@@ -3,20 +3,20 @@
 import PackageDescription
 
 let package = Package(
-    name: "HeliumCore",
+    name: "XenonCore",
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
-        .library(name: "HeliumCore", targets: ["HeliumCore"])
+        .library(name: "XenonCore", targets: ["XenonCore"])
     ],
     targets: [
         .target(
-            name: "HeliumCore",
-            path: "Core/Sources/HeliumCore"
+            name: "XenonCore",
+            path: "Core/Sources/XenonCore"
         ),
         .testTarget(
-            name: "HeliumCoreTests",
-            dependencies: ["HeliumCore"],
-            path: "Core/Tests/HeliumCoreTests"
+            name: "XenonCoreTests",
+            dependencies: ["XenonCore"],
+            path: "Core/Tests/XenonCoreTests"
         )
     ]
 )

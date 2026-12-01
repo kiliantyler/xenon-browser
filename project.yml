@@ -1,6 +1,6 @@
-name: Helium
+name: Xenon
 options:
-  bundleIdPrefix: computer.helium.community
+  bundleIdPrefix: dev.kil
   deploymentTarget:
     iOS: "17.0"
   developmentLanguage: en
@@ -11,28 +11,28 @@ settings:
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
 targets:
-  HeliumCore:
+  XenonCore:
     type: framework
     platform: iOS
     sources:
-      - path: Core/Sources/HeliumCore
+      - path: Core/Sources/XenonCore
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: computer.helium.community.core
+        PRODUCT_BUNDLE_IDENTIFIER: dev.kil.xenon.core
         GENERATE_INFOPLIST_FILE: YES
         SKIP_INSTALL: YES
         DEFINES_MODULE: YES
-  Helium:
+  Xenon:
     type: application
     platform: iOS
     sources:
-      - path: HeliumApp
+      - path: XenonApp
     dependencies:
-      - target: HeliumCore
+      - target: XenonCore
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: computer.helium.community.browser
-        PRODUCT_NAME: Helium
+        PRODUCT_BUNDLE_IDENTIFIER: dev.kil.xenon
+        PRODUCT_NAME: Xenon
         INFOPLIST_FILE: Config/Info.plist
         CODE_SIGN_STYLE: Automatic
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -41,27 +41,27 @@ targets:
         SUPPORTS_MACCATALYST: NO
     scheme:
       testTargets:
-        - HeliumTests
-        - HeliumUITests
-  HeliumTests:
+        - XenonTests
+        - XenonUITests
+  XenonTests:
     type: bundle.unit-test
     platform: iOS
     sources:
-      - path: Core/Tests/HeliumCoreTests
+      - path: Core/Tests/XenonCoreTests
     dependencies:
-      - target: HeliumCore
+      - target: XenonCore
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: computer.helium.community.browser.tests
+        PRODUCT_BUNDLE_IDENTIFIER: dev.kil.xenon.tests
         GENERATE_INFOPLIST_FILE: YES
-  HeliumUITests:
+  XenonUITests:
     type: bundle.ui-testing
     platform: iOS
     sources:
       - path: UITests
     dependencies:
-      - target: Helium
+      - target: Xenon
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: computer.helium.community.browser.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: dev.kil.xenon.uitests
         GENERATE_INFOPLIST_FILE: YES

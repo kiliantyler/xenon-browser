@@ -1,21 +1,11 @@
-# Helium for iPhone and iPad
+# Xenon Browser
 
-An **unofficial community port** of the Helium browser experience, rebuilt in SwiftUI for iOS and iPadOS. Its dark vertical-tab shell, compact omnibox, new-tab page, settings, and blocker panel are matched directly against the desktop Helium app while using Apple's supported WebKit engine.
-
-> This project is not created, reviewed, or endorsed by imput LLC or the official Helium project. “Helium” and the upstream mark identify the intended compatibility port. Get written brand permission or rename the app before an App Store release.
-
-| iPhone | iPad |
-| --- | --- |
-| <img src="Docs/iphone-new-tab.png" alt="Helium new tab on iPhone" width="260"> | <img src="Docs/ipad-new-tab.png" alt="Helium new tab on iPad" width="520"> |
-
-| Settings | Shields |
-| --- | --- |
-| <img src="Docs/ipad-settings.png" alt="Helium settings on iPad" width="520"> | <img src="Docs/ipad-shields.png" alt="Helium Shields on iPad" width="520"> |
+Xenon Browser is a SwiftUI and WebKit browser for iPhone and iPad. Its iOS bundle identifier is `dev.kil.xenon`.
 
 ## What works
 
-- Adaptive Helium vertical tabs: expanded desktop-style rail on wide iPads, collapsed rail and slide-out drawer on iPhone and compact iPad windows
-- Dark Chromium-density toolbar, rounded web-content frame, empty Helium new-tab state, and embedded `helium://settings` surface
+- Adaptive Xenon vertical tabs: expanded desktop-style rail on wide iPads, collapsed rail and slide-out drawer on iPhone and compact iPad windows
+- Dark Chromium-density toolbar, rounded web-content frame, empty Xenon new-tab state, and embedded `xenon://settings` surface
 - Multiple persistent tabs and non-persistent private tabs
 - iPad two-page split view
 - Address/search field with HTTPS-first navigation and common local `!bangs`
@@ -38,16 +28,16 @@ Requirements: macOS, Xcode 16 or newer, and [XcodeGen](https://github.com/yonask
 ```sh
 brew install xcodegen
 xcodegen generate
-open Helium.xcodeproj
+open Xenon.xcodeproj
 ```
 
-Choose the `Helium` scheme and an iPhone or iPad simulator. Set your development team before installing on a physical device.
+Choose the `Xenon` scheme and an iPhone or iPad simulator. Set your development team before installing on a physical device.
 
 If command-line tools are selected instead of Xcode:
 
 ```sh
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
-  xcodebuild -project Helium.xcodeproj -scheme Helium \
+  xcodebuild -project Xenon.xcodeproj -scheme Xenon \
   -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 ```
 
@@ -57,7 +47,7 @@ Run the platform-independent tests with:
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun swift test
 ```
 
-The checked-in `HeliumUITests` target verifies the vertical-tab shell, settings route, and Shields panel on an iPad simulator.
+The checked-in `XenonUITests` target verifies the vertical-tab shell, settings route, and Shields panel on an iPad simulator.
 
 `Config/ios-ci.yml.example` can be copied to `.github/workflows/ios.yml` to enable the included CI checks. GitHub credentials need `workflow` scope for that path.
 
@@ -69,13 +59,8 @@ Apple separately approves the `com.apple.developer.web-browser` entitlement. Aft
 
 Block rules are compiled on-device by `WKContentRuleListStore`. Private tabs use `WKWebsiteDataStore.nonPersistent()`. Settings and the small built-in filter set live on-device. Browsing history is never written for private tabs.
 
-This is a useful privacy baseline, not a claim of feature parity with Brave's native engine-level Shields or the official desktop Helium/uBlock fork. A production blocker should add signed, regularly updated public filter lists and regression tests.
+This is a useful privacy baseline, not a claim of feature parity with Brave's native engine-level Shields or the upstream Helium desktop blocker. A production blocker should add signed, regularly updated public filter lists and regression tests.
 
 ## License and upstream
 
-This repository is GPL-3.0-only to remain compatible with Helium's licensing direction. Helium-specific upstream code is GPL-3.0, while imported Chromium portions retain their original licenses. This repository is a clean Swift reimplementation and does not include Chromium or upstream Helium source.
-
-- Official Helium: <https://github.com/imputnet/helium>
-- Official site: <https://helium.computer/>
-- Helium brand guidance: <https://helium.computer/brand>
-- Apple browser-engine requirements: <https://developer.apple.com/support/alternative-browser-engines/>
+Xenon Browser is a GPL-3.0-only fork of [the unofficial Helium iOS port](https://github.com/exlon360/helium-ios). See [the notices](NOTICE.md) for attribution.

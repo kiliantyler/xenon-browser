@@ -1,0 +1,756 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		01542CB47AC84A0C16A72B23 /* BrowserWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0BF90D70F2B3D9492BD8EE9 /* BrowserWebView.swift */; };
+		20430B7CFF449D17CC585E8B /* BrowserChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD83C8B006DA242DB8F87650 /* BrowserChrome.swift */; };
+		26CCA1F858C35150B629BCAB /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 9D9448BF5F95E9ED85F94134 /* PrivacyInfo.xcprivacy */; };
+		279EAF69811E7A31F723442C /* BrowserTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67FBA4DE4E769263BCA3E150 /* BrowserTab.swift */; };
+		662084A68AEB86D01C47E8DC /* PrivacyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43E0D2850669A437CAA4DAAF /* PrivacyTests.swift */; };
+		6759626BE674C65840341210 /* Privacy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 548B2A33D76CBF5E6BE59182 /* Privacy.swift */; };
+		67CD949C7103DAF60151D60D /* XenonCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 171C47177ECD124EF560C3B3 /* XenonCore.framework */; };
+		696C5E7FC9A99F98D1306523 /* BrowserStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C33F4B455C7DFCD78E8E167 /* BrowserStore.swift */; };
+		75042319680F9691EA619C48 /* XenonApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B1886E63925BDB812154EDC /* XenonApp.swift */; };
+		84D586A2C090A1BD3DEC9A2A /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F008B07C800BDC1088D6D4C2 /* LibraryView.swift */; };
+		88218959869874C807A88D8F /* XenonUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E40D2DD7F950BE51E989931 /* XenonUITests.swift */; };
+		8BD76ACBD9D35A1046A6436C /* NewTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B749976BBD49F14F2E3BB26B /* NewTabView.swift */; };
+		930E5D95B4BF23621A39A44F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = CB947DB0D52B87E496563E19 /* Assets.xcassets */; };
+		9F4B375C88B743EEE911B5CB /* LibraryModelsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E713B73D2A2D950872D9F01 /* LibraryModelsTests.swift */; };
+		A77BCE7DB5033A31C16FA633 /* XenonCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 171C47177ECD124EF560C3B3 /* XenonCore.framework */; };
+		A993D0E543703703D08A6ADE /* TabStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57046555B959ED4C9B049DF9 /* TabStrip.swift */; };
+		AC876BC82C6FD022F922AD13 /* XenonCore.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 171C47177ECD124EF560C3B3 /* XenonCore.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		BF2E1BE9EE573620861633EE /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F163D68972F3A29FA3502265 /* SettingsView.swift */; };
+		BF6DCB5D0FD0890E793B9D34 /* AddressResolution.swift in Sources */ = {isa = PBXBuildFile; fileRef = 143727A45A7A8E9F83749838 /* AddressResolution.swift */; };
+		C5C7A1EB201ECCF736212F6B /* XenonCore.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 171C47177ECD124EF560C3B3 /* XenonCore.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		CBD75485141DBFE38A3A0517 /* AddressResolutionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A2F07DDD5F88A1D74A04A6D /* AddressResolutionTests.swift */; };
+		DDE0A2874BD5AB5D5D6D3A77 /* ShieldsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB1ED1F036DD6367A5E7A591 /* ShieldsPanel.swift */; };
+		E3F4E4C26ABD24E9C06EE48D /* LibraryModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1052AC5307DA4E970F7CD990 /* LibraryModels.swift */; };
+		EB1A1FBEF11FAC87D15D3BD8 /* XenonTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CF3BDFE200B156D2CD0E0D6 /* XenonTheme.swift */; };
+		EF0CF296A9BCB23848123BAD /* BrowserRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25FCD085985EA18B3A45C380 /* BrowserRootView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		871FDFD0E13B351EBB6C5A32 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 602E9AC848568511F0D6E7E7 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E271058DF1315C6E0750BC1F;
+			remoteInfo = XenonCore;
+		};
+		AA7B2F50FF79BCF00719811E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 602E9AC848568511F0D6E7E7 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E271058DF1315C6E0750BC1F;
+			remoteInfo = XenonCore;
+		};
+		ECD072E130E24D67CC2A81B3 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 602E9AC848568511F0D6E7E7 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7E169BF8FA8375653DA7DA98;
+			remoteInfo = Xenon;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		40F4105FE9873942D554270D /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				AC876BC82C6FD022F922AD13 /* XenonCore.framework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		636EE5A72B715B54C1FD49CC /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				C5C7A1EB201ECCF736212F6B /* XenonCore.framework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		0E40D2DD7F950BE51E989931 /* XenonUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XenonUITests.swift; sourceTree = "<group>"; };
+		1052AC5307DA4E970F7CD990 /* LibraryModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryModels.swift; sourceTree = "<group>"; };
+		143727A45A7A8E9F83749838 /* AddressResolution.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddressResolution.swift; sourceTree = "<group>"; };
+		171C47177ECD124EF560C3B3 /* XenonCore.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = XenonCore.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		25FCD085985EA18B3A45C380 /* BrowserRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserRootView.swift; sourceTree = "<group>"; };
+		27DABA7A801381B5F0490C64 /* XenonTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = XenonTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		2C33F4B455C7DFCD78E8E167 /* BrowserStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserStore.swift; sourceTree = "<group>"; };
+		3CF3BDFE200B156D2CD0E0D6 /* XenonTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XenonTheme.swift; sourceTree = "<group>"; };
+		43E0D2850669A437CAA4DAAF /* PrivacyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivacyTests.swift; sourceTree = "<group>"; };
+		548B2A33D76CBF5E6BE59182 /* Privacy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Privacy.swift; sourceTree = "<group>"; };
+		57046555B959ED4C9B049DF9 /* TabStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabStrip.swift; sourceTree = "<group>"; };
+		67FBA4DE4E769263BCA3E150 /* BrowserTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserTab.swift; sourceTree = "<group>"; };
+		6E713B73D2A2D950872D9F01 /* LibraryModelsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryModelsTests.swift; sourceTree = "<group>"; };
+		7A2F07DDD5F88A1D74A04A6D /* AddressResolutionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddressResolutionTests.swift; sourceTree = "<group>"; };
+		7B1886E63925BDB812154EDC /* XenonApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XenonApp.swift; sourceTree = "<group>"; };
+		8871C7A16E8EDF6676420485 /* Xenon.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Xenon.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		9D9448BF5F95E9ED85F94134 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		B749976BBD49F14F2E3BB26B /* NewTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewTabView.swift; sourceTree = "<group>"; };
+		C201FF8106B5B3BAD9F777B2 /* XenonUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = XenonUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		CB947DB0D52B87E496563E19 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		CD83C8B006DA242DB8F87650 /* BrowserChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserChrome.swift; sourceTree = "<group>"; };
+		DB1ED1F036DD6367A5E7A591 /* ShieldsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldsPanel.swift; sourceTree = "<group>"; };
+		F008B07C800BDC1088D6D4C2 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
+		F0BF90D70F2B3D9492BD8EE9 /* BrowserWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserWebView.swift; sourceTree = "<group>"; };
+		F163D68972F3A29FA3502265 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		90F2B2679CCF9F92648BA8AD /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A77BCE7DB5033A31C16FA633 /* XenonCore.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E9E4C3C512629738B349CAEC /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				67CD949C7103DAF60151D60D /* XenonCore.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1443A6B3B1A4D9357E8E8CA5 /* XenonCoreTests */ = {
+			isa = PBXGroup;
+			children = (
+				7A2F07DDD5F88A1D74A04A6D /* AddressResolutionTests.swift */,
+				6E713B73D2A2D950872D9F01 /* LibraryModelsTests.swift */,
+				43E0D2850669A437CAA4DAAF /* PrivacyTests.swift */,
+			);
+			name = XenonCoreTests;
+			path = Core/Tests/XenonCoreTests;
+			sourceTree = "<group>";
+		};
+		46F4F3544124FA070B8F30F4 /* XenonApp */ = {
+			isa = PBXGroup;
+			children = (
+				7B1886E63925BDB812154EDC /* XenonApp.swift */,
+				EF99610BEEC1DE1BAF14688A /* Browser */,
+				4EF425FBB6DEB15CDD4A7548 /* Resources */,
+				6B12177277480F4B02E30DED /* UI */,
+			);
+			path = XenonApp;
+			sourceTree = "<group>";
+		};
+		4EF425FBB6DEB15CDD4A7548 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				CB947DB0D52B87E496563E19 /* Assets.xcassets */,
+				9D9448BF5F95E9ED85F94134 /* PrivacyInfo.xcprivacy */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		6B12177277480F4B02E30DED /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				CD83C8B006DA242DB8F87650 /* BrowserChrome.swift */,
+				25FCD085985EA18B3A45C380 /* BrowserRootView.swift */,
+				F008B07C800BDC1088D6D4C2 /* LibraryView.swift */,
+				B749976BBD49F14F2E3BB26B /* NewTabView.swift */,
+				F163D68972F3A29FA3502265 /* SettingsView.swift */,
+				DB1ED1F036DD6367A5E7A591 /* ShieldsPanel.swift */,
+				57046555B959ED4C9B049DF9 /* TabStrip.swift */,
+				3CF3BDFE200B156D2CD0E0D6 /* XenonTheme.swift */,
+			);
+			path = UI;
+			sourceTree = "<group>";
+		};
+		7194135BF912D8AC004349B1 = {
+			isa = PBXGroup;
+			children = (
+				76C4756A3E76B1249BDC788F /* UITests */,
+				46F4F3544124FA070B8F30F4 /* XenonApp */,
+				E01899AD77100522ABD47FE3 /* XenonCore */,
+				1443A6B3B1A4D9357E8E8CA5 /* XenonCoreTests */,
+				905E4A4D2A30EFEB5101FBE0 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		76C4756A3E76B1249BDC788F /* UITests */ = {
+			isa = PBXGroup;
+			children = (
+				0E40D2DD7F950BE51E989931 /* XenonUITests.swift */,
+			);
+			path = UITests;
+			sourceTree = "<group>";
+		};
+		905E4A4D2A30EFEB5101FBE0 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				8871C7A16E8EDF6676420485 /* Xenon.app */,
+				171C47177ECD124EF560C3B3 /* XenonCore.framework */,
+				27DABA7A801381B5F0490C64 /* XenonTests.xctest */,
+				C201FF8106B5B3BAD9F777B2 /* XenonUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		E01899AD77100522ABD47FE3 /* XenonCore */ = {
+			isa = PBXGroup;
+			children = (
+				143727A45A7A8E9F83749838 /* AddressResolution.swift */,
+				1052AC5307DA4E970F7CD990 /* LibraryModels.swift */,
+				548B2A33D76CBF5E6BE59182 /* Privacy.swift */,
+			);
+			name = XenonCore;
+			path = Core/Sources/XenonCore;
+			sourceTree = "<group>";
+		};
+		EF99610BEEC1DE1BAF14688A /* Browser */ = {
+			isa = PBXGroup;
+			children = (
+				2C33F4B455C7DFCD78E8E167 /* BrowserStore.swift */,
+				67FBA4DE4E769263BCA3E150 /* BrowserTab.swift */,
+				F0BF90D70F2B3D9492BD8EE9 /* BrowserWebView.swift */,
+			);
+			path = Browser;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		6E48192344893FC491286D80 /* XenonTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 64E991D57D995C3F1C1D6733 /* Build configuration list for PBXNativeTarget "XenonTests" */;
+			buildPhases = (
+				4ED6600369EF3F5D479F1B05 /* Sources */,
+				90F2B2679CCF9F92648BA8AD /* Frameworks */,
+				636EE5A72B715B54C1FD49CC /* Embed Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				E7686C3BF948C0F1345EAF73 /* PBXTargetDependency */,
+			);
+			name = XenonTests;
+			packageProductDependencies = (
+			);
+			productName = XenonTests;
+			productReference = 27DABA7A801381B5F0490C64 /* XenonTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		7E169BF8FA8375653DA7DA98 /* Xenon */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E00D245F31855D74F553295C /* Build configuration list for PBXNativeTarget "Xenon" */;
+			buildPhases = (
+				50B56B965D405744DC4CFF55 /* Sources */,
+				70EE03E084BB32D6370D819F /* Resources */,
+				E9E4C3C512629738B349CAEC /* Frameworks */,
+				40F4105FE9873942D554270D /* Embed Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A7AF84DC2C603BCB53D89132 /* PBXTargetDependency */,
+			);
+			name = Xenon;
+			packageProductDependencies = (
+			);
+			productName = Xenon;
+			productReference = 8871C7A16E8EDF6676420485 /* Xenon.app */;
+			productType = "com.apple.product-type.application";
+		};
+		B9F47E71D59C8AAB8D7F5D52 /* XenonUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E99AA3816963875396A18662 /* Build configuration list for PBXNativeTarget "XenonUITests" */;
+			buildPhases = (
+				25117542F7A956B428D4CC78 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				3603ED8AFBCAE46EF8447CF6 /* PBXTargetDependency */,
+			);
+			name = XenonUITests;
+			packageProductDependencies = (
+			);
+			productName = XenonUITests;
+			productReference = C201FF8106B5B3BAD9F777B2 /* XenonUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		E271058DF1315C6E0750BC1F /* XenonCore */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 39417290E0F9ED304088A3F6 /* Build configuration list for PBXNativeTarget "XenonCore" */;
+			buildPhases = (
+				C0AF635AFDBE5442C4354FBC /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = XenonCore;
+			packageProductDependencies = (
+			);
+			productName = XenonCore;
+			productReference = 171C47177ECD124EF560C3B3 /* XenonCore.framework */;
+			productType = "com.apple.product-type.framework";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		602E9AC848568511F0D6E7E7 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					7E169BF8FA8375653DA7DA98 = {
+						ProvisioningStyle = Automatic;
+					};
+					B9F47E71D59C8AAB8D7F5D52 = {
+						TestTargetID = 7E169BF8FA8375653DA7DA98;
+					};
+				};
+			};
+			buildConfigurationList = 0AC64CB000306EA17F72E6A8 /* Build configuration list for PBXProject "Xenon" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 7194135BF912D8AC004349B1;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 905E4A4D2A30EFEB5101FBE0 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				E271058DF1315C6E0750BC1F /* XenonCore */,
+				7E169BF8FA8375653DA7DA98 /* Xenon */,
+				6E48192344893FC491286D80 /* XenonTests */,
+				B9F47E71D59C8AAB8D7F5D52 /* XenonUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		70EE03E084BB32D6370D819F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				930E5D95B4BF23621A39A44F /* Assets.xcassets in Resources */,
+				26CCA1F858C35150B629BCAB /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		25117542F7A956B428D4CC78 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				88218959869874C807A88D8F /* XenonUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4ED6600369EF3F5D479F1B05 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CBD75485141DBFE38A3A0517 /* AddressResolutionTests.swift in Sources */,
+				9F4B375C88B743EEE911B5CB /* LibraryModelsTests.swift in Sources */,
+				662084A68AEB86D01C47E8DC /* PrivacyTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		50B56B965D405744DC4CFF55 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				20430B7CFF449D17CC585E8B /* BrowserChrome.swift in Sources */,
+				EF0CF296A9BCB23848123BAD /* BrowserRootView.swift in Sources */,
+				696C5E7FC9A99F98D1306523 /* BrowserStore.swift in Sources */,
+				279EAF69811E7A31F723442C /* BrowserTab.swift in Sources */,
+				01542CB47AC84A0C16A72B23 /* BrowserWebView.swift in Sources */,
+				84D586A2C090A1BD3DEC9A2A /* LibraryView.swift in Sources */,
+				8BD76ACBD9D35A1046A6436C /* NewTabView.swift in Sources */,
+				BF2E1BE9EE573620861633EE /* SettingsView.swift in Sources */,
+				DDE0A2874BD5AB5D5D6D3A77 /* ShieldsPanel.swift in Sources */,
+				A993D0E543703703D08A6ADE /* TabStrip.swift in Sources */,
+				75042319680F9691EA619C48 /* XenonApp.swift in Sources */,
+				EB1A1FBEF11FAC87D15D3BD8 /* XenonTheme.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C0AF635AFDBE5442C4354FBC /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BF6DCB5D0FD0890E793B9D34 /* AddressResolution.swift in Sources */,
+				E3F4E4C26ABD24E9C06EE48D /* LibraryModels.swift in Sources */,
+				6759626BE674C65840341210 /* Privacy.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		3603ED8AFBCAE46EF8447CF6 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7E169BF8FA8375653DA7DA98 /* Xenon */;
+			targetProxy = ECD072E130E24D67CC2A81B3 /* PBXContainerItemProxy */;
+		};
+		A7AF84DC2C603BCB53D89132 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E271058DF1315C6E0750BC1F /* XenonCore */;
+			targetProxy = 871FDFD0E13B351EBB6C5A32 /* PBXContainerItemProxy */;
+		};
+		E7686C3BF948C0F1345EAF73 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E271058DF1315C6E0750BC1F /* XenonCore */;
+			targetProxy = AA7B2F50FF79BCF00719811E /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		150AFA841FD968A4F220413A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		5B06454F5A8BE3315F8DAFE9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "";
+				CURRENT_PROJECT_VERSION = 1;
+				DEFINES_MODULE = YES;
+				DYLIB_COMPATIBILITY_VERSION = 1;
+				DYLIB_CURRENT_VERSION = 1;
+				DYLIB_INSTALL_NAME_BASE = "@rpath";
+				GENERATE_INFOPLIST_FILE = YES;
+				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.kil.xenon.core;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VERSIONING_SYSTEM = "apple-generic";
+			};
+			name = Debug;
+		};
+		669E3D9DA9AAB793AAAF3F65 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "";
+				CURRENT_PROJECT_VERSION = 1;
+				DEFINES_MODULE = YES;
+				DYLIB_COMPATIBILITY_VERSION = 1;
+				DYLIB_CURRENT_VERSION = 1;
+				DYLIB_INSTALL_NAME_BASE = "@rpath";
+				GENERATE_INFOPLIST_FILE = YES;
+				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.kil.xenon.core;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VERSIONING_SYSTEM = "apple-generic";
+			};
+			name = Release;
+		};
+		7B65BC7835DEEF5294C2992E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				INFOPLIST_FILE = Config/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.kil.xenon;
+				PRODUCT_NAME = Xenon;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		A76FD5DA48F9E3FB97F370B6 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.kil.xenon.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Xenon;
+			};
+			name = Debug;
+		};
+		ADF79266466257D2D224EDEE /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.kil.xenon.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		B22AB8DB9A69F47115B26245 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				INFOPLIST_FILE = Config/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.kil.xenon;
+				PRODUCT_NAME = Xenon;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		C5BF7F9CBC5CE0F6CD3ACF30 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.kil.xenon.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Xenon;
+			};
+			name = Release;
+		};
+		CB9B56145105D7CD868D62F0 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		DD74250E73D13D095DB0F88A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.kil.xenon.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0AC64CB000306EA17F72E6A8 /* Build configuration list for PBXProject "Xenon" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CB9B56145105D7CD868D62F0 /* Debug */,
+				150AFA841FD968A4F220413A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		39417290E0F9ED304088A3F6 /* Build configuration list for PBXNativeTarget "XenonCore" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5B06454F5A8BE3315F8DAFE9 /* Debug */,
+				669E3D9DA9AAB793AAAF3F65 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		64E991D57D995C3F1C1D6733 /* Build configuration list for PBXNativeTarget "XenonTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DD74250E73D13D095DB0F88A /* Debug */,
+				ADF79266466257D2D224EDEE /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		E00D245F31855D74F553295C /* Build configuration list for PBXNativeTarget "Xenon" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B22AB8DB9A69F47115B26245 /* Debug */,
+				7B65BC7835DEEF5294C2992E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		E99AA3816963875396A18662 /* Build configuration list for PBXNativeTarget "XenonUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A76FD5DA48F9E3FB97F370B6 /* Debug */,
+				C5BF7F9CBC5CE0F6CD3ACF30 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 602E9AC848568511F0D6E7E7 /* Project object */;
+}

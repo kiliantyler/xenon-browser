@@ -21,6 +21,6 @@ jobs:
         run: xcodegen generate
       - name: Build
         run: >-
-          xcodebuild -project Helium.xcodeproj -scheme Helium
+          xcodebuild -project Xenon.xcodeproj -scheme Xenon
           -destination 'generic/platform=iOS Simulator'
           CODE_SIGNING_ALLOWED=NO build

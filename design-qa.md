@@ -1,17 +1,17 @@
-# Design QA
+# Upstream Helium design QA
 
 final result: passed
 
 ## Visual truth and implementation evidence
 
-- Source new tab: `/Users/orion/Documents/PHONE/helium-ios/Docs/References/helium-macos-new-tab-dark.jpeg`
-- Source collapsed tabs: `/Users/orion/Documents/PHONE/helium-ios/Docs/References/helium-macos-tabs-collapsed-dark.jpeg`
-- Source settings: `/Users/orion/Documents/PHONE/helium-ios/Docs/References/helium-macos-settings-dark.jpeg`
-- Source blocker: `/Users/orion/Documents/PHONE/helium-ios/Docs/References/helium-macos-shield-panel-dark.jpeg`
-- iPad new tab: `/Users/orion/Documents/PHONE/helium-ios/Docs/ipad-new-tab.png`
-- iPhone new tab: `/Users/orion/Documents/PHONE/helium-ios/Docs/iphone-new-tab.png`
-- iPad settings: `/Users/orion/Documents/PHONE/helium-ios/Docs/ipad-settings.png`
-- iPad Shields: `/Users/orion/Documents/PHONE/helium-ios/Docs/ipad-shields.png`
+- Source new tab: `Docs/References/helium-macos-new-tab-dark.jpeg`
+- Source collapsed tabs: `Docs/References/helium-macos-tabs-collapsed-dark.jpeg`
+- Source settings: `Docs/References/helium-macos-settings-dark.jpeg`
+- Source blocker: `Docs/References/helium-macos-shield-panel-dark.jpeg`
+- iPad new tab: `Docs/ipad-new-tab.png`
+- iPhone new tab: `Docs/iphone-new-tab.png`
+- iPad settings: `Docs/ipad-settings.png`
+- iPad Shields: `Docs/ipad-shields.png`
 - Full-view comparisons: `Docs/QA/newtab-comparison.png`, `Docs/QA/settings-comparison.png`, and `Docs/QA/shields-comparison.png`
 - Focused chrome comparison: `Docs/QA/chrome-comparison.png`
 - Source viewport: 1001 x 768 desktop Helium capture, dark appearance
