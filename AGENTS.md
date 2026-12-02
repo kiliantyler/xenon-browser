@@ -6,8 +6,9 @@ This file adds only what is local to this repository. A change to a shared rule 
 
 **Tracker.** Kanvil project `XEN`. Scopes:
 
-- `app`: the iOS and iPadOS app: `XenonApp/`, `Core/`, `UITests/`, `Config/`, `project.yml` and `Xenon.xcodeproj/`
-- `tooling`: CI, release, scripts and agent documentation, including this file
+- `app`: the iOS and iPadOS app: `XenonApp/`, `Core/`, `UITests/`, `Config/` (except the CI template), `project.yml`,
+  `Package.swift` and `Xenon.xcodeproj/`
+- `tooling`: CI (including `Config/ios-ci.yml.example`), release, scripts and agent documentation, including this file
 
 **Local rules.**
 
