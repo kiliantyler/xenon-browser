@@ -18,6 +18,7 @@
 		75042319680F9691EA619C48 /* XenonApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B1886E63925BDB812154EDC /* XenonApp.swift */; };
 		84D586A2C090A1BD3DEC9A2A /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F008B07C800BDC1088D6D4C2 /* LibraryView.swift */; };
 		88218959869874C807A88D8F /* XenonUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E40D2DD7F950BE51E989931 /* XenonUITests.swift */; };
+		88DB3AE3943125F386E82F60 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 74FAF214F11A61ED3C988920 /* AppIcon.icon */; };
 		8BD76ACBD9D35A1046A6436C /* NewTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B749976BBD49F14F2E3BB26B /* NewTabView.swift */; };
 		930E5D95B4BF23621A39A44F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = CB947DB0D52B87E496563E19 /* Assets.xcassets */; };
 		9F4B375C88B743EEE911B5CB /* LibraryModelsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E713B73D2A2D950872D9F01 /* LibraryModelsTests.swift */; };
@@ -97,6 +98,7 @@
 		57046555B959ED4C9B049DF9 /* TabStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabStrip.swift; sourceTree = "<group>"; };
 		67FBA4DE4E769263BCA3E150 /* BrowserTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserTab.swift; sourceTree = "<group>"; };
 		6E713B73D2A2D950872D9F01 /* LibraryModelsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryModelsTests.swift; sourceTree = "<group>"; };
+		74FAF214F11A61ED3C988920 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		7A2F07DDD5F88A1D74A04A6D /* AddressResolutionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddressResolutionTests.swift; sourceTree = "<group>"; };
 		7B1886E63925BDB812154EDC /* XenonApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XenonApp.swift; sourceTree = "<group>"; };
 		8871C7A16E8EDF6676420485 /* Xenon.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Xenon.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -156,6 +158,7 @@
 		4EF425FBB6DEB15CDD4A7548 /* Resources */ = {
 			isa = PBXGroup;
 			children = (
+				74FAF214F11A61ED3C988920 /* AppIcon.icon */,
 				CB947DB0D52B87E496563E19 /* Assets.xcassets */,
 				9D9448BF5F95E9ED85F94134 /* PrivacyInfo.xcprivacy */,
 			);
@@ -351,6 +354,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				88DB3AE3943125F386E82F60 /* AppIcon.icon in Resources */,
 				930E5D95B4BF23621A39A44F /* Assets.xcassets in Resources */,
 				26CCA1F858C35150B629BCAB /* PrivacyInfo.xcprivacy in Resources */,
 			);
