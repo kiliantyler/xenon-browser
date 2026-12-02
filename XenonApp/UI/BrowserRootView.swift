@@ -3,9 +3,12 @@ import XenonCore
 
 struct BrowserRootView: View {
     @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.browserAnimation) private var motion
     @State private var sheet: BrowserSheet?
     @State private var isShowingSettings = false
     @State private var showsSidebar = false
+
+    private let sidebarWidth: CGFloat = 222
 
     var body: some View {
         GeometryReader { proxy in
@@ -15,9 +18,17 @@ struct BrowserRootView: View {
             ZStack(alignment: .topLeading) {
                 if let tab = browser.selectedTab {
                     HStack(spacing: 0) {
-                        if canPin && showsSidebar {
-                            tabList(canSplit: layout.supportsSplit)
-                                .frame(width: 222)
+                        if canPin {
+                            Color.clear
+                                .frame(width: showsSidebar ? sidebarWidth : 0)
+                                .overlay(alignment: .trailing) {
+                                    if showsSidebar {
+                                        tabList(canSplit: layout.supportsSplit)
+                                            .frame(width: sidebarWidth)
+                                            .transition(.opacity)
+                                    }
+                                }
+                                .clipped()
                         }
                         primaryPane(tab, layout: layout, canPin: canPin)
                     }
@@ -42,11 +53,14 @@ struct BrowserRootView: View {
                         }
                         .frame(width: frame.width, height: frame.height)
                         .position(x: frame.midX, y: frame.midY)
+                        .transition(.opacity)
                     }
                 } else {
                     ProgressView().task { browser.newTab() }
                 }
             }
+            .animation(motion, value: showsSidebar)
+            .animation(motion, value: splitTab != nil)
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
             .sheet(item: $sheet) { destination in
                 switch destination {
@@ -90,7 +104,7 @@ struct BrowserRootView: View {
     }
 
     private func primaryPane(_ tab: BrowserTab, layout: BrowserLayout, canPin: Bool) -> some View {
-        let width = layout.primary.width - (canPin && showsSidebar ? 222 : 0)
+        let width = layout.primary.width - (canPin && showsSidebar ? sidebarWidth : 0)
         let compact = width < 550
         return BrowserPage(tab: tab, sheet: $sheet, controlsEdge: compact ? .bottom : .top,
                            showsSettings: isShowingSettings) {

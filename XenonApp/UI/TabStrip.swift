@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TabStrip: View {
     @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.browserAnimation) private var motion
     @Binding var isShowingSettings: Bool
     let supportsSplit: Bool
     let onSelect: () -> Void
@@ -36,10 +37,15 @@ struct TabStrip: View {
                             .id(tab.id)
                         }
                     }
+                    .animation(motion, value: browser.tabs.count)
+                    .animation(motion, value: browser.selectedTabID)
                     .padding(8)
                 }
-                .onChange(of: browser.selectedTabID, initial: true) { _, id in
-                    if let id { reader.scrollTo(id) }
+                .onChange(of: browser.selectedTabID, initial: true) { previous, id in
+                    guard let id else { return }
+                    withAnimation(previous == id ? nil : motion) {
+                        reader.scrollTo(id)
+                    }
                 }
             }
         }

@@ -6,7 +6,14 @@ enum XenonTheme {
     static let accent = Color.accentColor
 }
 
+extension EnvironmentValues {
+    var browserAnimation: Animation? {
+        accessibilityReduceMotion ? nil : .smooth(duration: 0.3)
+    }
+}
+
 struct BrowserControl: View {
+    @Environment(\.browserAnimation) private var motion
     let title: String
     let symbol: String
     let action: () -> Void
@@ -14,6 +21,8 @@ struct BrowserControl: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
+                .contentTransition(motion == nil ? .identity : .symbolEffect(.replace))
+                .animation(motion, value: symbol)
                 .font(.system(size: 17, weight: .medium))
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())

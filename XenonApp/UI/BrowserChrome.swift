@@ -2,6 +2,7 @@ import SwiftUI
 
 struct BrowserChrome: View {
     @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.browserAnimation) private var motion
     @ObservedObject var tab: BrowserTab
     @Binding var isShowingSettings: Bool
     @Binding var sheet: BrowserSheet?
@@ -10,16 +11,19 @@ struct BrowserChrome: View {
     let showTabs: () -> Void
     var sidebarVisible = false
 
+    private var showsBack: Bool { isShowingSettings || tab.canGoBack }
+    private var showsForward: Bool { !compact && !isShowingSettings && tab.canGoForward }
+
     var body: some View {
         HStack(spacing: 6) {
             BrowserControl(title: sidebarVisible ? "Collapse vertical tabs" : "Expand vertical tabs",
                            symbol: compact ? "square.on.square" : "sidebar.leading", action: showTabs)
                 .floatingBrowserControl()
-            if isShowingSettings || tab.canGoBack {
+            if showsBack {
                 BrowserControl(title: "Back", symbol: "chevron.backward", action: back)
                     .floatingBrowserControl()
             }
-            if !compact && !isShowingSettings && tab.canGoForward {
+            if showsForward {
                 BrowserControl(title: "Forward", symbol: "chevron.forward", action: tab.goForward)
                     .floatingBrowserControl()
             }
@@ -76,6 +80,8 @@ struct BrowserChrome: View {
             .help("Xenon menu")
             .floatingBrowserControl()
         }
+        .animation(motion, value: showsBack)
+        .animation(motion, value: showsForward)
         .padding(.horizontal, compact ? 8 : 14)
         .padding(.vertical, 8)
         .foregroundStyle(.primary)
