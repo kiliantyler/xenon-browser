@@ -81,6 +81,27 @@ of the release's `xcodegen.zip`), run `pnpm xcodegen generate` and commit the re
 `.github/actions/setup-ios` and follows the `xcode-27` runner image; `project.yml`'s `xcodeVersion` stays at 16.0 until
 Xcode's recommended project settings are reviewed and adopted.
 
+## Release
+
+Releases follow the shared tag-last contract ([RELEASES.md](https://github.com/MaudeCode/.github/blob/main/RELEASES.md)
+and [IOS.md](https://github.com/MaudeCode/.github/blob/main/IOS.md)). Dispatch `.github/workflows/release.yml` on
+`main` with a version and, optionally, the full SHA of a commit on `main` since the last release:
+
+```sh
+gh workflow run release.yml --repo kiliantyler/xenon-browser --ref main -f tag=v0.1.0
+```
+
+The workflow reuses the `ios` suite when CI already passed it on that commit and runs it otherwise. It then archives
+`dev.kil.xenon` at that commit with the release's version and the next App Store Connect build number, uploads it to
+TestFlight from the `testflight` environment and waits for Apple to process it. Only then does it create the `vX.Y.Z`
+tag and the GitHub release. A failed release leaves no tag. Release the same version again after fixing the cause;
+re-running or re-dispatching the same version from the same commit reuses the upload instead of sending a second
+build. While a release runs, the `release-freeze` status holds pull requests that change a workflow file; the last job
+lifts it however the release ended.
+
+`Config/Info.plist` declares `ITSAppUsesNonExemptEncryption` as `false`: the app's only encryption is the HTTPS that
+WebKit and the system provide. Review that value before adding any other cryptography.
+
 ## Default-browser entitlement
 
 Apple separately approves the `com.apple.developer.web-browser` entitlement. After Apple grants it for your App ID, copy the keys from `Config/DefaultBrowser.entitlements.example` into a real entitlements file, add it to the target's code-signing settings, and register the required HTTP/HTTPS URL schemes. Do not add the entitlement to an unapproved signing profile.

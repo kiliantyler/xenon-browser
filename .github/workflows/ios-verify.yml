@@ -1,0 +1,36 @@
+name: iOS package tests and simulator build
+
+# The ios suite. CI runs it for app changes; release.yml runs it on the release commit when CI has not passed it there.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to verify; empty for the commit that triggered the caller
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: package tests and simulator build
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci
+      - uses: ./.github/actions/setup-ios
+      - name: Run the Swift package tests on macOS
+        # Swift Testing writes its JUnit report beside the XCTest one, as xenon-core-swift-testing.xml.
+        run: |
+          swift test --xunit-output "$RUNNER_TEMP/xenon-core.xml"
+          pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP"/xenon-core*.xml
+      # Compiles the app and both test bundles for the simulator without booting one; UI tests run locally (IOS.md).
+      - name: Build the app and its tests for the simulator
+        run: >-
+          xcodebuild build-for-testing -project Xenon.xcodeproj -scheme Xenon
+          -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO

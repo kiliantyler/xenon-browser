@@ -1,7 +1,8 @@
 name: CI
 
 # CI.md in MaudeCode/.github: the router selects the suites a change reaches from .github/ci-suites.json, each suite
-# runs in its own job, and CI Gate, the required check, passes when every selected suite passed.
+# runs in its own job (the ios suite through ios-verify.yml, which release.yml also runs), and CI Gate, the required
+# check, passes when every selected suite passed.
 on:
   pull_request:
   push:
@@ -69,27 +70,10 @@ jobs:
         uses: MaudeCode/.github/actions/ci-suites@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
 
   ios:
-    name: ios / package tests and simulator build
+    name: ios
     needs: changes
     if: needs.changes.outputs.ios == 'true'
-    runs-on: xcode-27
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-ci
-      - uses: ./.github/actions/setup-ios
-      - name: Run the Swift package tests on macOS
-        # Swift Testing writes its JUnit report beside the XCTest one, as xenon-core-swift-testing.xml.
-        run: |
-          swift test --xunit-output "$RUNNER_TEMP/xenon-core.xml"
-          pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP"/xenon-core*.xml
-      # Compiles the app and both test bundles for the simulator without booting one; UI tests run locally (IOS.md).
-      - name: Build the app and its tests for the simulator
-        run: >-
-          xcodebuild build-for-testing -project Xenon.xcodeproj -scheme Xenon
-          -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+    uses: ./.github/workflows/ios-verify.yml
 
   tooling:
     name: tooling / suite routing
