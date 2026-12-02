@@ -8,10 +8,12 @@ struct XenonApp: App {
 
     var body: some Scene {
         WindowGroup {
-            BrowserRootView()
-                .environmentObject(browser)
-                .tint(XenonTheme.accent)
-                .preferredColorScheme(theme == "System" ? nil : theme == "Dark" ? .dark : .light)
+            NavigationStack {
+                BrowserRootView()
+            }
+            .environmentObject(browser)
+            .tint(XenonTheme.accent)
+            .preferredColorScheme(theme == "System" ? nil : theme == "Dark" ? .dark : .light)
         }
     }
 }

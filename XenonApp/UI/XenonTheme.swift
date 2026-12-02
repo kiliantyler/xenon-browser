@@ -23,13 +23,25 @@ struct BrowserControl: View {
             Image(systemName: symbol)
                 .contentTransition(motion == nil ? .identity : .symbolEffect(.replace))
                 .animation(motion, value: symbol)
-                .font(.system(size: 17, weight: .medium))
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BrowserIconButtonStyle())
         .accessibilityLabel(title)
         .help(title)
+    }
+}
+
+struct BrowserIconButtonStyle: ButtonStyle {
+    var floating = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let icon = configuration.label
+            .font(.system(size: 17, weight: .medium))
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        Group {
+            if floating { icon.floatingBrowserControl() } else { icon }
+        }
+        .opacity(configuration.isPressed ? 0.65 : 1)
     }
 }
 

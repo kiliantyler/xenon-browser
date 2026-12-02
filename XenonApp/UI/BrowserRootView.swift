@@ -8,9 +8,19 @@ struct BrowserRootView: View {
     @State private var isShowingSettings = false
     @State private var showsSidebar = false
 
+    @AppStorage("browser.controls.relocated") private var controlsRelocated = false
+
     private let sidebarWidth: CGFloat = 222
 
     var body: some View {
+        if #available(iOS 27.1, *) {
+            workspace.toolbarVerticalBehavior(controlsRelocated ? .disabled : .automatic)
+        } else {
+            workspace
+        }
+    }
+
+    private var workspace: some View {
         GeometryReader { proxy in
             let splitTab = browser.splitTab
             let layout = BrowserLayout(size: proxy.size, division: division(in: proxy), split: splitTab != nil)
@@ -37,7 +47,7 @@ struct BrowserRootView: View {
                     if let frame = layout.companion {
                         Group {
                             if let splitTab {
-                                BrowserPage(tab: splitTab, sheet: $sheet, controlsEdge: .top) {
+                                BrowserPage(tab: splitTab, sheet: $sheet, controlsEdge: controlsEdge(normallyAtBottom: false)) {
                                     HStack(spacing: 6) {
                                         AddressField(tab: splitTab).id(splitTab.id)
                                         BrowserControl(title: "Close split view", symbol: "xmark") {
@@ -94,6 +104,7 @@ struct BrowserRootView: View {
             }
         }
         .background(XenonTheme.window.ignoresSafeArea())
+        .toolbar(isShowingSettings ? .visible : .hidden, for: .navigationBar)
     }
 
     private func division(in proxy: GeometryProxy) -> CGRect? {
@@ -106,10 +117,12 @@ struct BrowserRootView: View {
     private func primaryPane(_ tab: BrowserTab, layout: BrowserLayout, canPin: Bool) -> some View {
         let width = layout.primary.width - (canPin && showsSidebar ? sidebarWidth : 0)
         let compact = width < 550
-        return BrowserPage(tab: tab, sheet: $sheet, controlsEdge: compact ? .bottom : .top,
+        let edge = controlsEdge(normallyAtBottom: compact)
+        return BrowserPage(tab: tab, sheet: $sheet, controlsEdge: edge,
                            showsSettings: isShowingSettings) {
             BrowserChrome(tab: tab, isShowingSettings: $isShowingSettings, sheet: $sheet,
-                          compact: compact, supportsSplit: layout.supportsSplit, showTabs: {
+                          compact: compact, supportsSplit: layout.supportsSplit, controlsEdge: edge,
+                          relocated: $controlsRelocated, showTabs: {
                 if canPin {
                     showsSidebar.toggle()
                 } else {
@@ -117,6 +130,10 @@ struct BrowserRootView: View {
                 }
             }, sidebarVisible: canPin && showsSidebar)
         }
+    }
+
+    private func controlsEdge(normallyAtBottom: Bool) -> VerticalEdge {
+        normallyAtBottom != controlsRelocated ? .bottom : .top
     }
 
     private func tabList(canSplit: Bool, presented: Bool = false) -> some View {
@@ -135,18 +152,12 @@ private struct BrowserPage<Controls: View>: View {
     @State private var controlsHeight: CGFloat = 60
 
     var body: some View {
-        Group {
-            if #available(iOS 26, *) {
-                pageContent.backgroundExtensionEffect()
-            } else {
-                pageContent
+        pageContent
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: controlsEdge == .top ? .top : .bottom) {
+                controls()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
             }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: controlsEdge == .top ? .top : .bottom) {
-            controls()
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
-        }
     }
 
     private var pageContent: some View {

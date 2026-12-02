@@ -28,25 +28,23 @@ struct SettingsView: View {
     @AppStorage("xenon.system.backgroundActivity") private var backgroundActivity = true
 
     var body: some View {
-        NavigationStack {
-            List(filteredCategories) { category in
-                NavigationLink(value: category) {
-                    Label(category.rawValue, systemImage: category.symbol)
-                }
-                .listRowSeparator(.hidden)
+        List(filteredCategories) { category in
+            NavigationLink(value: category) {
+                Label(category.rawValue, systemImage: category.symbol)
             }
-            .navigationTitle("Settings")
-            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: "Search settings")
-            .navigationDestination(for: SettingsCategory.self) { category in
-                Form {
-                    detail(for: category)
-                        .listRowSeparator(.hidden)
-                        .listSectionSeparator(.hidden)
-                }
-                    .navigationTitle(category.rawValue)
-                    .navigationBarTitleDisplayMode(.inline)
+            .listRowSeparator(.hidden)
+        }
+        .navigationTitle("Settings")
+        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: "Search settings")
+        .navigationDestination(for: SettingsCategory.self) { category in
+            Form {
+                detail(for: category)
+                    .listRowSeparator(.hidden)
+                    .listSectionSeparator(.hidden)
             }
+            .navigationTitle(category.rawValue)
+            .navigationBarTitleDisplayMode(.inline)
         }
         .confirmationDialog(
             "Clear history, cookies, caches, and website storage?",

@@ -22,6 +22,23 @@ final class XenonUITests: XCTestCase {
         let field = address.frame
         XCTAssertTrue(page.frame.contains(CGPoint(x: field.midX, y: field.midY)),
                       "The address bar should overlay the page rather than reserve a toolbar row.")
+
+        let move = app.buttons["browser.moveControls"]
+        move.tap()
+        let startedAtTop = field.midY < page.frame.midY
+        func waitForPlacement(atTop: Bool) {
+            let placement = NSPredicate { _, _ in
+                guard address.exists, address.isHittable, move.isHittable else { return false }
+                let frame = address.frame
+                return page.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
+                    && (frame.midY < page.frame.midY) == atTop
+            }
+            let settled = XCTNSPredicateExpectation(predicate: placement, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 5), .completed)
+        }
+        waitForPlacement(atTop: !startedAtTop)
+        move.tap()
+        waitForPlacement(atTop: startedAtTop)
     }
 
     func testVerticalTabsAndNewTabShell() {
