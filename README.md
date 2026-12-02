@@ -23,13 +23,20 @@ For that reason, Blink is **not** hidden behind a fake setting in this project. 
 
 ## Build
 
-Requirements: macOS, Xcode 16 or newer, and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+Requirements: macOS with Xcode 27.2 (the version `.github/actions/setup-ios` pins for CI), the Node version in
+`.node-version` and pnpm. The project builds in Swift 6 language mode and deploys to iOS 17.
+
+`Xenon.xcodeproj` is generated from `project.yml` by [XcodeGen](https://github.com/yonaskolb/XcodeGen). Its version is
+pinned in `scripts/xcodegen.cjs`, which downloads and checks that release on first use, so a Homebrew XcodeGen is not
+needed:
 
 ```sh
-brew install xcodegen
-xcodegen generate
+pnpm install --frozen-lockfile
+pnpm xcodegen generate
 open Xenon.xcodeproj
 ```
+
+Commit the regenerated project with every `project.yml` change; CI regenerates it and fails when the two differ.
 
 Choose the `Xenon` scheme and an iPhone or iPad simulator. Set your development team before installing on a physical device.
 
@@ -55,16 +62,24 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
   -destination 'platform=iOS Simulator,name=iPad Pro 11-inch (M5)' CODE_SIGNING_ALLOWED=NO test
 ```
 
-Turn on the pre-push hook once per clone. It needs the Node version in `.node-version` and pnpm:
+Turn on the pre-push hook once per clone, after `pnpm install --frozen-lockfile`:
 
 ```sh
-pnpm install --frozen-lockfile
 git config core.hooksPath .githooks
 ```
 
 The hook runs the fast checks of the suites a push reaches. Never push with `--no-verify`; fix what it reports and push again.
 
 CI (`.github/workflows/ci.yml`) runs on every pull request, every push to `main` and on manual dispatch. It routes each change through `.github/ci-suites.json`, following the shared [CI contract](https://github.com/MaudeCode/.github/blob/main/CI.md): documentation runs nothing, app changes run the `ios` suite (Swift package tests on macOS and a simulator build that boots no simulator), routing changes run the `tooling` suite, and workflow, toolchain and unknown paths run every suite. A manual run runs every suite. `CI Gate` reports whether the selected suites passed and is the check `main` requires. UI tests stay local, as the command above shows.
+
+## Tool updates
+
+`pnpm tool-updates` compares the XcodeGen pin and every commit-pinned action and `@maudecode/ci` with upstream, and
+exits 1 when one is behind. It reads the GitHub API, so set `GITHUB_TOKEN` (for example `GITHUB_TOKEN=$(gh auth token)`)
+to avoid the anonymous rate limit. To update XcodeGen, set `version` and `sha256` in `scripts/xcodegen.cjs` (the SHA-256
+of the release's `xcodegen.zip`), run `pnpm xcodegen generate` and commit the regenerated project. Xcode is pinned in
+`.github/actions/setup-ios` and follows the `xcode-27` runner image; `project.yml`'s `xcodeVersion` stays at 16.0 until
+Xcode's recommended project settings are reviewed and adopted.
 
 ## Default-browser entitlement
 

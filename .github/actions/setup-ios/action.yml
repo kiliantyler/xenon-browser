@@ -6,15 +6,9 @@ runs:
     - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90
       with:
         xcode-version: '27.2'
+    # scripts/xcodegen.cjs pins XcodeGen; setup-ci has already installed Node.
     - shell: bash
-      env:
-        XCODEGEN_VERSION: 2.46.0
-        XCODEGEN_SHA256: 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
       run: |
-        cd "$RUNNER_TEMP"
-        curl -fsSL "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip" -o xcodegen.zip
-        echo "$XCODEGEN_SHA256  xcodegen.zip" | shasum -a 256 --check
-        unzip -q xcodegen.zip
-        cd "$GITHUB_WORKSPACE"
-        "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+        node scripts/xcodegen.cjs generate
         git diff --exit-code -- Xenon.xcodeproj
+        test -z "$(git status --porcelain -- Xenon.xcodeproj)" || { git status --short -- Xenon.xcodeproj; exit 1; }

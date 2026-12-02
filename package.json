@@ -2,6 +2,10 @@
   "name": "xenon-browser-ci",
   "private": true,
   "packageManager": "pnpm@12.16.1",
+  "scripts": {
+    "xcodegen": "node scripts/xcodegen.cjs",
+    "tool-updates": "node scripts/tool-updates.cjs"
+  },
   "devDependencies": {
     "@maudecode/ci": "github:MaudeCode/.github#1e17ee3001c803227e0a82bd9e9a7ae8d278382f"
   }

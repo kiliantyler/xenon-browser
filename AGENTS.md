@@ -13,8 +13,8 @@ This file adds only what is local to this repository. A change to a shared rule 
 
 **Local rules.**
 
-- `project.yml` is the source of the Xcode project. After changing it, run `xcodegen generate` and commit the regenerated
-  `Xenon.xcodeproj` in the same change.
+- `project.yml` is the source of the Xcode project. After changing it, run `pnpm xcodegen generate` (the pinned
+  XcodeGen) and commit the regenerated `Xenon.xcodeproj` in the same change.
 - The browser engine is WebKit. Read [ENGINE.md](ENGINE.md) before proposing another engine.
 - Never add the default-browser entitlement to a signing profile Apple has not approved; see the README's
   default-browser section.

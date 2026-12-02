@@ -5,8 +5,8 @@
   },
   "rules": [
     {"paths": ["README.md", "AGENTS.md", "ENGINE.md", "NOTICE.md", "LICENSE", "design-qa.md", "Docs/**"], "suites": []},
+    {"paths": ["XenonApp/**", "Core/**", "UITests/**", "Config/**", "project.yml", "Package.swift", "Package.resolved", "Xenon.xcodeproj/**", "scripts/xcodegen.cjs"], "suites": ["ios"]},
     {"paths": ["scripts/**"], "suites": ["tooling"]},
-    {"paths": ["XenonApp/**", "Core/**", "UITests/**", "Config/**", "project.yml", "Package.swift", "Package.resolved", "Xenon.xcodeproj/**"], "suites": ["ios"]},
     {"paths": [".github/**", ".githooks/**", "package.json", "pnpm-lock.yaml", ".node-version"], "suites": "*"}
   ]
 }
