@@ -1,0 +1,175 @@
+name: Release
+run-name: Release ${{ inputs.tag }}
+
+# Tag-last release (RELEASES.md and IOS.md in MaudeCode/.github): dispatched with a version and any commit on main after
+# the last release, it publishes that commit to TestFlight and creates the tag as its last step. A failed release leaves
+# no tag, and every publishing step can run again for the same version from the same commit.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version to release, such as v1.2.3
+        required: true
+        type: string
+      sha:
+        description: Full SHA of the commit on main to release; empty for the head of main
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # to look up checks that already passed
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      version: ${{ steps.check.outputs.version }}
+      sha: ${{ steps.check.outputs.sha }}
+      prerelease: ${{ steps.check.outputs.prerelease }}
+      checks: ${{ steps.check.outputs.checks }}
+    steps:
+      - id: check
+        uses: MaudeCode/.github/actions/release-preflight@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
+        with:
+          tag: ${{ inputs.tag }}
+          sha: ${{ inputs.sha }}
+          # The app's suite, as ci.yml's push run on main names its jobs. When it already passed on the release commit
+          # it is reused; otherwise the ios job below runs it. The tooling suite tests CI routing, not the app.
+          checks: |
+            ci.yml: ios / *
+
+  # Fails the release-freeze status on open pull requests that change a workflow file, so none merges mid-release:
+  # GitHub refuses this workflow's token when it tags a commit whose workflow files differ from main's. publish needs
+  # it, so a release that could not set the freeze publishes nothing.
+  freeze:
+    name: Freeze Workflow Changes
+    needs: [preflight]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: { statuses: write, pull-requests: read, actions: read }
+    steps:
+      - uses: MaudeCode/.github/actions/release-freeze@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
+        with: { mode: start }
+
+  ios:
+    needs: preflight
+    if: "${{ !fromJSON(needs.preflight.outputs.checks)['ci.yml: ios / *'] }}"
+    uses: ./.github/workflows/ios-verify.yml
+    with:
+      ref: ${{ needs.preflight.outputs.sha }}
+
+  # ios-build-number returns the number this commit already uploaded for the version, and ios-publish treats a build
+  # App Store Connect already holds as done, so re-running this job, or dispatching the same version from the same
+  # commit again, uploads nothing twice. ios-publish returns only after App Store Connect has processed the build.
+  publish:
+    name: Publish to TestFlight
+    needs: [preflight, freeze, ios]
+    # A skipped ios job means CI already passed the suite on this commit; a failed one stops the release.
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: xcode-27
+    timeout-minutes: 90
+    environment: testflight
+    concurrency: { group: testflight, cancel-in-progress: false }
+    env:
+      BUNDLE_ID: dev.kil.xenon
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci
+      - uses: ./.github/actions/setup-ios
+      - name: Select the Apple marketing version
+        # App Store Connect takes only numeric versions, so v1.2.0-rc.1 ships as 1.2.0.
+        env:
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+        run: echo "VERSION=${RELEASE_VERSION%%-*}" >> "$GITHUB_ENV"
+      - id: number
+        uses: MaudeCode/.github/actions/ios-build-number@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
+        with:
+          bundle-id: ${{ env.BUNDLE_ID }}
+          version: ${{ env.VERSION }}
+          commit: ${{ needs.preflight.outputs.sha }}
+          app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+      - id: signing
+        uses: MaudeCode/.github/actions/ios-signing@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
+        with:
+          bundle-ids: ${{ env.BUNDLE_ID }}
+          certificate-p12-base64: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
+          certificate-password: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+          app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+      # APP_PROFILE_SPECIFIER reaches only the Xenon target (project.yml); the XenonCore framework takes no profile.
+      - name: Archive Xenon
+        env:
+          TEAM: ${{ steps.signing.outputs.team-id }}
+          APP_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles)[env.BUNDLE_ID] }}
+          BUILD: ${{ steps.number.outputs.build-number }}
+        run: |
+          xcodebuild archive -project Xenon.xcodeproj -scheme Xenon -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Xenon.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" \
+            APP_PROFILE_SPECIFIER="$APP_PROFILE" \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD"
+      - uses: MaudeCode/.github/actions/ios-publish@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
+        with:
+          archive: ${{ runner.temp }}/Xenon.xcarchive
+          export-options: ${{ steps.signing.outputs.export-options }}
+          bundle-id: ${{ env.BUNDLE_ID }}
+          version: ${{ env.VERSION }}
+          build-number: ${{ steps.number.outputs.build-number }}
+          commit: ${{ steps.number.outputs.commit }}
+          upload: true
+          app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+
+  release:
+    name: Tag and Release
+    needs: [preflight, publish]
+    # Only a processed TestFlight build gets the tag.
+    if: ${{ !failure() && !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: { contents: write }
+    steps:
+      - uses: MaudeCode/.github/actions/release-tag@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
+        with:
+          tag: ${{ needs.preflight.outputs.tag }}
+          sha: ${{ needs.preflight.outputs.sha }}
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+          PRERELEASE: ${{ needs.preflight.outputs.prerelease }}
+        run: |
+          flags=(--verify-tag --generate-notes)
+          if [[ "$PRERELEASE" == true ]]; then flags+=(--prerelease); fi
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" "${flags[@]}"
+          fi
+
+  # Passes the release-freeze status again however the release ended, failures and cancellations included.
+  thaw:
+    name: Thaw Workflow Changes
+    needs: [freeze, release]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: { statuses: write, pull-requests: read, actions: read }
+    steps:
+      - uses: MaudeCode/.github/actions/release-freeze@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
+        with: { mode: end }
