@@ -13,7 +13,7 @@ Xenon Browser is a SwiftUI and WebKit browser for iPhone and iPad. Its iOS bundl
 - Per-site Shields override, standard/aggressive modes, script blocking, and fingerprint hardening
 - Bookmarks, local history, search-engine choice, share sheet, and find/reload/back/forward basics
 - No analytics, accounts, first-party ads, or Google service dependency
-- Privacy manifest, core tests, and a ready-to-enable GitHub Actions simulator-build template
+- Privacy manifest, core tests, and routed GitHub Actions CI
 
 ## Engine choice
 
@@ -55,7 +55,16 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
   -destination 'platform=iOS Simulator,name=iPad Pro 11-inch (M5)' CODE_SIGNING_ALLOWED=NO test
 ```
 
-`Config/ios-ci.yml.example` can be copied to `.github/workflows/ios.yml` to enable the included CI checks. GitHub credentials need `workflow` scope for that path.
+Turn on the pre-push hook once per clone. It needs the Node version in `.node-version` and pnpm:
+
+```sh
+pnpm install --frozen-lockfile
+git config core.hooksPath .githooks
+```
+
+The hook runs the fast checks of the suites a push reaches. Never push with `--no-verify`; fix what it reports and push again.
+
+CI (`.github/workflows/ci.yml`) runs on every pull request, every push to `main` and on manual dispatch. It routes each change through `.github/ci-suites.json`, following the shared [CI contract](https://github.com/MaudeCode/.github/blob/main/CI.md): documentation runs nothing, app changes run the `ios` suite (Swift package tests on macOS and a simulator build that boots no simulator), routing changes run the `tooling` suite, and workflow, toolchain and unknown paths run every suite. A manual run runs every suite. `CI Gate` reports whether the selected suites passed and is the check `main` requires. UI tests stay local, as the command above shows.
 
 ## Default-browser entitlement
 
