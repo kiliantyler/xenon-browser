@@ -1,0 +1,14 @@
+name: Set up CI tools
+description: Install the pinned suite router and test checks, then hold the tests to the test-audit rules.
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      with:
+        node-version-file: .node-version
+        cache: pnpm
+    - shell: bash
+      run: pnpm install --frozen-lockfile
+    - shell: bash
+      run: pnpm exec maudecode-ci rules --config .github/test-rules.json

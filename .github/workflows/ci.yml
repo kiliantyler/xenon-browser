@@ -1,0 +1,121 @@
+name: CI
+
+# CI.md in MaudeCode/.github: the router selects the suites a change reaches from .github/ci-suites.json, each suite
+# runs in its own job, and CI Gate, the required check, passes when every selected suite passed.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A push to main queues behind the one before it. Every other run stands alone: a pull request's first attempt
+  # cancels the runs it replaces in `supersede`, and never waits for them to stop.
+  group: >-
+    ci-${{ github.event_name == 'push' && github.run_attempt == '1' && github.ref
+    || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: false
+
+jobs:
+  supersede:
+    name: Supersede
+    if: github.event_name == 'pull_request' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true # a fork's token cannot cancel
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel this pull request's older runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          BRANCH: ${{ github.head_ref }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          workflow="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .workflow_id)"
+          # The branch can hold URL-significant characters, so it goes as a query field. Another pull request from
+          # the same branch, to another base, keeps its runs.
+          gh api --method GET --paginate "repos/$REPO/actions/workflows/$workflow/runs" \
+            -f event=pull_request -f branch="$BRANCH" -F per_page=100 \
+            --jq ".workflow_runs[] | select(.id < $RUN_ID and .status != \"completed\"
+              and any(.pull_requests[]; .number == $PR)) | .id" |
+            while read -r id; do
+              gh api -X POST "repos/$REPO/actions/runs/$id/cancel" >/dev/null && echo "Cancelled run $id"
+            done
+
+  changes:
+    name: Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # a push compares with the last commit this workflow passed on
+    outputs:
+      suites: ${{ steps.suites.outputs.suites }}
+      ios: ${{ steps.suites.outputs.ios }}
+      tooling: ${{ steps.suites.outputs.tooling }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - id: suites
+        uses: MaudeCode/.github/actions/ci-suites@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
+
+  ios:
+    name: ios / package tests and simulator build
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci
+      - uses: ./.github/actions/setup-ios
+      - name: Run the Swift package tests on macOS
+        # Swift Testing writes its JUnit report beside the XCTest one, as xenon-core-swift-testing.xml.
+        run: |
+          swift test --xunit-output "$RUNNER_TEMP/xenon-core.xml"
+          pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP"/xenon-core*.xml
+      # Compiles the app and both test bundles for the simulator without booting one; UI tests run locally (IOS.md).
+      - name: Build the app and its tests for the simulator
+        run: >-
+          xcodebuild build-for-testing -project Xenon.xcodeproj -scheme Xenon
+          -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+
+  tooling:
+    name: tooling / suite routing
+    needs: changes
+    if: needs.changes.outputs.tooling == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci
+      - name: Test the suite routing
+        run: |
+          node --test --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=junit --test-reporter-destination="$RUNNER_TEMP/routing.xml" scripts/ci-routing.test.cjs
+          pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP/routing.xml"
+
+  gate:
+    name: CI Gate
+    needs: [changes, ios, tooling]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: MaudeCode/.github/actions/ci-gate@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
+        with:
+          needs: ${{ toJSON(needs) }}
+          selected: ${{ needs.changes.outputs.suites }}

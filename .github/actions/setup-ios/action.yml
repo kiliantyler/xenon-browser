@@ -1,0 +1,20 @@
+name: Set up Xenon for Xcode
+description: Select the pinned Xcode and check that the committed project matches project.yml.
+runs:
+  using: composite
+  steps:
+    - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90
+      with:
+        xcode-version: '27.2'
+    - shell: bash
+      env:
+        XCODEGEN_VERSION: 2.46.0
+        XCODEGEN_SHA256: 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
+      run: |
+        cd "$RUNNER_TEMP"
+        curl -fsSL "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip" -o xcodegen.zip
+        echo "$XCODEGEN_SHA256  xcodegen.zip" | shasum -a 256 --check
+        unzip -q xcodegen.zip
+        cd "$GITHUB_WORKSPACE"
+        "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+        git diff --exit-code -- Xenon.xcodeproj
