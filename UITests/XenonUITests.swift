@@ -10,6 +10,20 @@ final class XenonUITests: XCTestCase {
         app.launch()
     }
 
+    func testAddressFloatsOverWebContent() {
+        app.buttons["Xenon menu"].tap()
+        app.buttons["New Private Tab"].tap()
+        let address = app.textFields.firstMatch
+        address.tap()
+        address.typeText("about:blank\n")
+
+        let page = app.webViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 5))
+        let field = address.frame
+        XCTAssertTrue(page.frame.contains(CGPoint(x: field.midX, y: field.midY)),
+                      "The address bar should overlay the page rather than reserve a toolbar row.")
+    }
+
     func testVerticalTabsAndNewTabShell() {
         let expandTabs = app.buttons["Expand vertical tabs"]
         let collapseTabs = app.buttons["Collapse vertical tabs"]
@@ -40,8 +54,9 @@ final class XenonUITests: XCTestCase {
         settings.tap()
 
         XCTAssertTrue(app.staticTexts["Settings"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.textFields["Search settings"].exists)
-        XCTAssertTrue(app.staticTexts["Appearance and behavior"].exists)
+        XCTAssertTrue(app.searchFields.firstMatch.exists)
+        app.buttons["Search engine"].tap()
+        XCTAssertTrue(app.buttons["DuckDuckGo"].exists || app.staticTexts["DuckDuckGo"].exists)
 
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "Xenon iPad settings"

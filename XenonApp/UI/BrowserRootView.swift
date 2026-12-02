@@ -1,249 +1,173 @@
 import SwiftUI
+import XenonCore
 
 struct BrowserRootView: View {
     @EnvironmentObject private var browser: BrowserStore
     @State private var sheet: BrowserSheet?
     @State private var isShowingSettings = false
-    @State private var isSidebarExpanded = false
-    @State private var isRailOverlayPresented = false
-    @State private var didInitializeLayout = false
+    @State private var showsSidebar = false
 
     var body: some View {
         GeometryReader { proxy in
-            let mode = BrowserShellMode(
-                width: proxy.size.width,
-                idiom: UIDevice.current.userInterfaceIdiom
-            )
-
-            ZStack(alignment: .leading) {
-                Group {
-                    if let tab = browser.selectedTab {
-                        browserView(tab: tab, mode: mode)
-                    } else {
-                        ProgressView()
-                            .tint(XenonTheme.primaryText)
-                            .task { browser.newTab() }
+            let splitTab = browser.splitTab
+            let layout = BrowserLayout(size: proxy.size, division: division(in: proxy), split: splitTab != nil)
+            let canPin = proxy.size.width >= 800 && layout.companion == nil
+            ZStack(alignment: .topLeading) {
+                if let tab = browser.selectedTab {
+                    HStack(spacing: 0) {
+                        if canPin && showsSidebar {
+                            tabList(canSplit: layout.supportsSplit)
+                                .frame(width: 222)
+                        }
+                        primaryPane(tab, layout: layout, canPin: canPin)
                     }
+                    .frame(width: layout.primary.width, height: layout.primary.height)
+                    .position(x: layout.primary.midX, y: layout.primary.midY)
+                    if let frame = layout.companion {
+                        Group {
+                            if let splitTab {
+                                BrowserPage(tab: splitTab, sheet: $sheet, controlsEdge: .top) {
+                                    HStack(spacing: 6) {
+                                        AddressField(tab: splitTab).id(splitTab.id)
+                                        BrowserControl(title: "Close split view", symbol: "xmark") {
+                                            browser.splitTabID = nil
+                                        }
+                                        .floatingBrowserControl()
+                                    }
+                                    .padding(8)
+                                }
+                            } else {
+                                tabList(canSplit: true)
+                            }
+                        }
+                        .frame(width: frame.width, height: frame.height)
+                        .position(x: frame.midX, y: frame.midY)
+                    }
+                } else {
+                    ProgressView().task { browser.newTab() }
                 }
-
-                if mode.usesOverlayRail, isRailOverlayPresented {
-                    Color.black.opacity(0.42)
-                        .ignoresSafeArea()
-                        .contentShape(Rectangle())
-                        .onTapGesture { dismissRailOverlay() }
-                        .accessibilityHidden(true)
-
-                    TabStrip(
-                        isExpanded: overlayExpansionBinding,
-                        isShowingSettings: $isShowingSettings,
-                        isPhoneOverlay: mode == .phone
-                    )
-                    .environmentObject(browser)
-                    .transition(.move(edge: .leading).combined(with: .opacity))
-                    .zIndex(1)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+            .sheet(item: $sheet) { destination in
+                switch destination {
+                case .tabs:
+                    tabList(canSplit: layout.supportsSplit, presented: true)
+                        .presentationDragIndicator(.visible)
+                case .shields:
+                    if let tab = browser.selectedTab {
+                        ShieldsPanel(tab: tab)
+                            .presentationDetents([.medium, .large])
+                            .presentationDragIndicator(.visible)
+                    }
+                case .bookmarks, .history:
+                    LibraryView(selection: destination) { isShowingSettings = false }
+                case .extensions, .profile:
+                    NavigationStack {
+                        List {
+                            if destination == .extensions {
+                                Label("Xenon Shields", systemImage: "shield.lefthalf.filled")
+                            } else {
+                                Label("Bookmarks and preferences stay on this device.", systemImage: "iphone")
+                            }
+                        }
+                        .navigationTitle(destination == .extensions ? "Extensions" : "On this device")
+                        .toolbar {
+                            BrowserControl(title: "Close", symbol: "xmark") { sheet = nil }
+                        }
+                    }
+                    .presentationDetents([.medium])
                 }
-            }
-            .background(XenonTheme.window)
-            .onAppear { initializeLayout(for: mode) }
-            .onChange(of: mode) { oldMode, newMode in
-                adaptLayout(from: oldMode, to: newMode)
-            }
-            .onChange(of: browser.selectedTabID) { _, _ in
-                if mode.usesOverlayRail { dismissRailOverlay() }
-            }
-            .onChange(of: isShowingSettings) { _, _ in
-                if mode.usesOverlayRail { dismissRailOverlay() }
             }
         }
         .background(XenonTheme.window.ignoresSafeArea())
-        .sheet(item: $sheet) { destination in
-            switch destination {
-            case .shields:
-                if let tab = browser.selectedTab {
-                    ShieldsPanel(tab: tab)
-                        .environmentObject(browser)
-                        .presentationDetents([.height(430), .large])
-                        .presentationDragIndicator(.visible)
+    }
+
+    private func division(in proxy: GeometryProxy) -> CGRect? {
+        if #available(iOS 27.1, *) {
+            return proxy.reservedRegions(kind: .division, layoutDirectionBehavior: .fixed).first?.frame
+        }
+        return nil
+    }
+
+    private func primaryPane(_ tab: BrowserTab, layout: BrowserLayout, canPin: Bool) -> some View {
+        let width = layout.primary.width - (canPin && showsSidebar ? 222 : 0)
+        let compact = width < 550
+        return BrowserPage(tab: tab, sheet: $sheet, controlsEdge: compact ? .bottom : .top,
+                           showsSettings: isShowingSettings) {
+            BrowserChrome(tab: tab, isShowingSettings: $isShowingSettings, sheet: $sheet,
+                          compact: compact, supportsSplit: layout.supportsSplit, showTabs: {
+                if canPin {
+                    showsSidebar.toggle()
+                } else {
+                    sheet = .tabs
                 }
-            case .library:
-                LibraryView()
-                    .environmentObject(browser)
-            }
+            }, sidebarVisible: canPin && showsSidebar)
         }
     }
 
-    @ViewBuilder
-    private func browserView(tab: BrowserTab, mode: BrowserShellMode) -> some View {
-        HStack(spacing: 0) {
-            if mode == .wide {
-                TabStrip(
-                    isExpanded: $isSidebarExpanded,
-                    isShowingSettings: $isShowingSettings
-                )
-                .environmentObject(browser)
-            } else {
-                TabStrip(
-                    isExpanded: collapsedRailBinding,
-                    isShowingSettings: $isShowingSettings
-                )
-                .environmentObject(browser)
-            }
-
-            VStack(spacing: 0) {
-                BrowserChrome(
-                    tab: tab,
-                    isShowingSettings: $isShowingSettings,
-                    sheet: $sheet
-                )
-                .environmentObject(browser)
-
-                workspace(tab: tab, mode: mode)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func workspace(tab: BrowserTab, mode: BrowserShellMode) -> some View {
-        Group {
-            if isShowingSettings {
-                SettingsView()
-                    .environmentObject(browser)
-            } else {
-                BrowserWorkspace(
-                    primaryTab: tab,
-                    splitTab: mode.supportsSplitView ? browser.splitTab : nil
-                )
-            }
-        }
-        .background(XenonTheme.content)
-        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .stroke(XenonTheme.border, lineWidth: 0.75)
-        }
-        .padding(.trailing, 4)
-        .padding(.bottom, 4)
-    }
-
-    private var collapsedRailBinding: Binding<Bool> {
-        Binding(
-            get: { false },
-            set: { requestedExpansion in
-                guard requestedExpansion else { return }
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    isRailOverlayPresented = true
-                }
-            }
-        )
-    }
-
-    private var overlayExpansionBinding: Binding<Bool> {
-        Binding(
-            get: { true },
-            set: { requestedExpansion in
-                guard !requestedExpansion else { return }
-                dismissRailOverlay()
-            }
-        )
-    }
-
-    private func initializeLayout(for mode: BrowserShellMode) {
-        guard !didInitializeLayout else { return }
-        didInitializeLayout = true
-        isSidebarExpanded = mode == .wide
-    }
-
-    private func adaptLayout(from oldMode: BrowserShellMode, to newMode: BrowserShellMode) {
-        guard didInitializeLayout, oldMode != newMode else { return }
-        isRailOverlayPresented = false
-        isSidebarExpanded = newMode == .wide
-    }
-
-    private func dismissRailOverlay() {
-        withAnimation(.easeInOut(duration: 0.18)) {
-            isRailOverlayPresented = false
-        }
+    private func tabList(canSplit: Bool, presented: Bool = false) -> some View {
+        TabStrip(isShowingSettings: $isShowingSettings, supportsSplit: canSplit, onSelect: {
+            if presented { sheet = nil }
+        }, onClose: presented ? { sheet = nil } : nil)
     }
 }
 
-private enum BrowserShellMode: Equatable {
-    case wide
-    case compactRail
-    case phone
-
-    init(width: CGFloat, idiom: UIUserInterfaceIdiom) {
-        if idiom == .phone || width < 720 {
-            self = .phone
-        } else if width < 960 {
-            self = .compactRail
-        } else {
-            self = .wide
-        }
-    }
-
-    var usesOverlayRail: Bool { self != .wide }
-    var supportsSplitView: Bool { self != .phone }
-}
-
-private struct BrowserWorkspace: View {
-    @ObservedObject var primaryTab: BrowserTab
-    var splitTab: BrowserTab?
-
-    var body: some View {
-        HStack(spacing: 0) {
-            BrowserPage(tab: primaryTab)
-            if let splitTab, splitTab.id != primaryTab.id {
-                Divider()
-                BrowserPage(tab: splitTab)
-            }
-        }
-    }
-}
-
-private struct BrowserPage: View {
-    @EnvironmentObject private var browser: BrowserStore
+private struct BrowserPage<Controls: View>: View {
     @ObservedObject var tab: BrowserTab
+    @Binding var sheet: BrowserSheet?
+    let controlsEdge: VerticalEdge
+    var showsSettings = false
+    @ViewBuilder let controls: () -> Controls
+    @State private var controlsHeight: CGFloat = 60
 
     var body: some View {
-        ZStack {
-            if tab.url == nil {
-                NewTabView(tab: tab)
-                    .environmentObject(browser)
+        Group {
+            if #available(iOS 26, *) {
+                pageContent.backgroundExtensionEffect()
             } else {
-                BrowserWebView(tab: tab)
-                    .ignoresSafeArea(.keyboard, edges: .bottom)
+                pageContent
             }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: controlsEdge == .top ? .top : .bottom) {
+            controls()
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
+        }
+    }
 
-            if let error = tab.lastError {
+    private var pageContent: some View {
+        ZStack {
+            if showsSettings {
+                SettingsView()
+                    .safeAreaInset(edge: controlsEdge, spacing: 0) { Color.clear.frame(height: controlsHeight) }
+            } else if tab.url == nil {
+                NewTabView(tab: tab, sheet: $sheet, controlsEdge: controlsEdge, controlsHeight: controlsHeight)
+            } else {
+                BrowserWebView(tab: tab, controlsEdge: controlsEdge, controlsHeight: controlsHeight)
+                    .id(tab.id)
+            }
+            if !showsSettings, let error = tab.lastError {
                 ContentUnavailableView {
                     Label("Couldn’t Open Page", systemImage: "wifi.exclamationmark")
                 } description: {
                     Text(error)
                 } actions: {
-                    Button("Try Again") { tab.reloadOrStop() }
-                        .buttonStyle(.borderedProminent)
+                    BrowserControl(title: "Try again", symbol: "arrow.clockwise", action: tab.reloadOrStop)
                 }
-                .padding()
                 .background(.background)
             }
         }
-        .overlay(alignment: .top) {
+        .overlay(alignment: .topLeading) {
             if tab.isLoading {
-                GeometryReader { proxy in
-                    Capsule()
-                        .fill(.tint)
-                        .frame(width: max(8, proxy.size.width * tab.estimatedProgress), height: 2)
-                        .animation(.easeOut(duration: 0.15), value: tab.estimatedProgress)
-                }
-                .frame(height: 2)
+                ProgressView(value: tab.estimatedProgress)
+                    .progressViewStyle(.linear)
+                    .accessibilityLabel("Loading page")
             }
         }
     }
 }
 
 enum BrowserSheet: String, Identifiable {
-    case shields
-    case library
-
-    var id: String { rawValue }
+    case tabs, shields, bookmarks, history, extensions, profile
+    var id: Self { self }
 }
