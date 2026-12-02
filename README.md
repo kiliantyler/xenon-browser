@@ -47,7 +47,13 @@ Run the platform-independent tests with:
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun swift test
 ```
 
-The checked-in `XenonUITests` target verifies the vertical-tab shell, settings route, and Shields panel on an iPad simulator.
+The checked-in `XenonUITests` target verifies the vertical-tab shell, settings route, and Shields panel on an iPad simulator. Run it together with `XenonTests` through the `Xenon` scheme, naming any installed iPad simulator:
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+  xcodebuild -project Xenon.xcodeproj -scheme Xenon \
+  -destination 'platform=iOS Simulator,name=iPad Pro 11-inch (M5)' CODE_SIGNING_ALLOWED=NO test
+```
 
 `Config/ios-ci.yml.example` can be copied to `.github/workflows/ios.yml` to enable the included CI checks. GitHub credentials need `workflow` scope for that path.
 
