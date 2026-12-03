@@ -14,9 +14,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var canGoBack = false
     @Published var canGoForward = false
     @Published var estimatedProgress = 0.0
+    @Published var isReading = false
     @Published var isLoading = false
     @Published var lastError: String?
     @Published var faviconURL: URL?
+    nonisolated static let previewSettingKey = "xenon.appearance.showTabPreviews"
+    @Published private(set) var pagePreview: UIImage?
+    private var previewRequest: UUID?
 
     var onNavigation: ((BrowserTab, URL, String) -> Void)?
     var onOpenWindow: ((URL) -> Void)?
@@ -58,6 +62,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func load(_ url: URL) {
+        clearPagePreview()
+        isReading = false
         self.url = url
         faviconURL = nil
         lastError = nil
@@ -67,6 +73,31 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
         pendingURL = nil
         webView.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy))
+    }
+
+    /// Keep a small image of the visible viewport with this tab, in memory only.
+    func capturePagePreview() {
+        guard UserDefaults.standard.object(forKey: Self.previewSettingKey) as? Bool != false else { return }
+        let bounds = webView.bounds
+        guard let url = webView.url, url == self.url, webView.window != nil,
+              !webView.isLoading, bounds.width > 1, bounds.height > 1 else { return }
+        let configuration = WKSnapshotConfiguration()
+        configuration.rect = CGRect(origin: bounds.origin,
+                                    size: CGSize(width: bounds.width, height: min(bounds.height, bounds.width * 0.7)))
+        let scale = max(1, webView.traitCollection.displayScale)
+        configuration.snapshotWidth = NSNumber(value: Double(min(540 / scale, bounds.width)))
+        configuration.afterScreenUpdates = false
+        let request = UUID()
+        previewRequest = request
+        webView.takeSnapshot(with: configuration) { [weak self] image, _ in
+            guard let self, previewRequest == request, self.url == url, let image else { return }
+            pagePreview = image
+        }
+    }
+
+    func clearPagePreview() {
+        previewRequest = nil
+        pagePreview = nil
     }
 
     func reloadOrStop() {
@@ -196,11 +227,17 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 }
 
 extension BrowserTab: WKNavigationDelegate {
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        clearPagePreview()
+        isReading = false
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         lastError = nil
         guard let url = webView.url else { return }
         let resolvedTitle = webView.title?.nilIfEmpty ?? url.host ?? url.absoluteString
         onNavigation?(self, url, resolvedTitle)
+        capturePagePreview()
         Task {
             let script = "Array.from(document.querySelectorAll('link[rel~=icon]')).map(link => link.href).filter(Boolean).pop() || ''"
             guard let value = try? await webView.evaluateJavaScript(script) as? String,

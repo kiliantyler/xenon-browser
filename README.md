@@ -4,10 +4,11 @@ Xenon Browser is a SwiftUI and WebKit browser for iPhone and iPad. Its iOS bundl
 
 ## What works
 
-- Adaptive Xenon vertical tabs: expanded desktop-style rail on wide iPads, collapsed rail and slide-out drawer on iPhone and compact iPad windows
-- Dark Chromium-density toolbar, rounded web-content frame, empty Xenon new-tab state, and embedded `xenon://settings` surface
+- Scrollable horizontal tabs on wide windows and a full-screen overview with in-memory page previews for switching, closing, or splitting tabs
+- A bottom address bar on the Duo cover in either orientation and a top toolbar with horizontal tabs on the open display
+- An editable address bar that shrinks in place while reading, light and dark appearances, saved shortcuts, and native settings
 - Multiple persistent tabs and non-persistent private tabs
-- iPad two-page split view
+- Two live pages on an unfolded Duo or wide iPad, with panes arranged around an active fold
 - Address/search field with HTTPS-first navigation and common local `!bangs`
 - WebKit content-rule blocker for ads, trackers, cookie banners, and tracking cookies
 - Per-site Shields override, standard/aggressive modes, script blocking, and fingerprint hardening
@@ -54,7 +55,7 @@ Run the platform-independent tests with:
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun swift test
 ```
 
-The checked-in `XenonUITests` target verifies the vertical-tab shell, settings route, and Shields panel on an iPad simulator. Run it together with `XenonTests` through the `Xenon` scheme, naming any installed iPad simulator:
+The checked-in `XenonUITests` target checks the web viewport, scrolling address bar, tab overview, settings route, and Shields panel on an iPad simulator. Run it together with `XenonTests` through the `Xenon` scheme, naming any installed iPad simulator:
 
 ```sh
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \

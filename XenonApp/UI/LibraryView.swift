@@ -1,178 +1,83 @@
 import SwiftUI
 
 struct LibraryView: View {
-    private enum Section: String, CaseIterable, Identifiable {
-        case history = "History"
-        case bookmarks = "Bookmarks"
-        var id: String { rawValue }
-    }
-
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
-    @State private var selection: Section = .history
+    @State var selection: BrowserSheet
+    let onNavigate: () -> Void
+    @State private var confirmsClear = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            sectionPicker
-            Rectangle().fill(XenonTheme.border).frame(height: 1)
-            content
-        }
-        .background(XenonTheme.window)
-        .environment(\.colorScheme, .dark)
-    }
-
-    private var header: some View {
-        HStack {
-            Text("History and bookmarks")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(XenonTheme.primaryText)
-            Spacer()
-            if selection == .history, !browser.history.isEmpty {
-                Button("Clear") { browser.clearHistory() }
-                    .font(.system(size: 13))
-                    .foregroundStyle(XenonTheme.focus)
-            }
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 30, height: 30)
-                    .background(XenonTheme.raised, in: Circle())
-            }
-            .accessibilityLabel("Close")
-        }
-        .padding(.horizontal, 16)
-        .frame(height: 52)
-    }
-
-    private var sectionPicker: some View {
-        HStack(spacing: 4) {
-            ForEach(Section.allCases) { section in
-                Button {
-                    selection = section
-                } label: {
-                    Text(section.rawValue)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(selection == section ? XenonTheme.primaryText : XenonTheme.secondaryText)
-                        .padding(.horizontal, 14)
-                        .frame(height: 30)
-                        .background(
-                            selection == section ? XenonTheme.selected : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        )
+        NavigationStack {
+            VStack(spacing: 0) {
+                Picker("Library", selection: $selection) {
+                    Text("Bookmarks").tag(BrowserSheet.bookmarks)
+                    Text("History").tag(BrowserSheet.history)
                 }
-                .buttonStyle(.plain)
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 10)
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        switch selection {
-        case .bookmarks:
-            if browser.bookmarks.isEmpty {
-                emptyState(title: "No bookmarks", detail: "Bookmark a page from the Xenon menu.", icon: "star")
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(browser.bookmarks.enumerated()), id: \.element.id) { index, bookmark in
-                            libraryRow(title: bookmark.title, url: bookmark.url, detail: nil) {
-                                browser.deleteBookmarks(at: IndexSet(integer: index))
-                            }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+                .padding(.bottom, 8)
+                List {
+                    if selection == .bookmarks {
+                        ForEach(browser.bookmarks) { bookmark in
+                            row(bookmark.title, url: bookmark.url)
                         }
-                    }
-                    .padding(10)
-                }
-            }
-        case .history:
-            if browser.history.isEmpty {
-                emptyState(title: "No history", detail: "Private tabs never appear here.", icon: "clock")
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(browser.history.enumerated()), id: \.element.id) { index, entry in
-                            libraryRow(
-                                title: entry.title,
-                                url: entry.url,
-                                detail: entry.lastVisitedAt.formatted(date: .abbreviated, time: .shortened)
-                            ) {
-                                browser.deleteHistory(at: IndexSet(integer: index))
-                            }
+                        .onDelete(perform: browser.deleteBookmarks)
+                    } else {
+                        ForEach(browser.history) { visit in
+                            row(visit.title, url: visit.url,
+                                detail: visit.lastVisitedAt.formatted(date: .abbreviated, time: .shortened))
                         }
+                        .onDelete(perform: browser.deleteHistory)
                     }
-                    .padding(10)
                 }
+                .overlay {
+                    if selection == .bookmarks && browser.bookmarks.isEmpty {
+                        ContentUnavailableView("No bookmarks", systemImage: "bookmark",
+                                               description: Text("Save a page from the browser menu."))
+                    } else if selection == .history && browser.history.isEmpty {
+                        ContentUnavailableView("No history", systemImage: "clock",
+                                               description: Text("Pages you visit in regular tabs appear here."))
+                    }
+                }
+            }
+            .navigationTitle("Library")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    if selection == .history && !browser.history.isEmpty {
+                        BrowserControl(title: "Clear history", symbol: "trash") { confirmsClear = true }
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    BrowserControl(title: "Close", symbol: "xmark") { dismiss() }
+                }
+            }
+            .confirmationDialog("Clear browsing history?", isPresented: $confirmsClear) {
+                Button("Clear History", role: .destructive, action: browser.clearHistory)
             }
         }
     }
 
-    private func libraryRow(
-        title: String,
-        url: URL,
-        detail: String?,
-        delete: @escaping () -> Void
-    ) -> some View {
-        HStack(spacing: 10) {
-            Button {
-                if let tab = browser.selectedTab {
-                    browser.navigate(url.absoluteString, in: tab)
-                }
-                dismiss()
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "globe")
-                        .font(.system(size: 13))
-                        .foregroundStyle(XenonTheme.secondaryText)
-                        .frame(width: 22)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(title)
-                            .font(.system(size: 13))
-                            .foregroundStyle(XenonTheme.primaryText)
-                            .lineLimit(1)
-                        Text(detail ?? (url.host(percentEncoded: false) ?? url.absoluteString))
-                            .font(.system(size: 11))
-                            .foregroundStyle(XenonTheme.secondaryText)
-                            .lineLimit(1)
-                    }
-                    Spacer()
-                }
-                .contentShape(Rectangle())
+    private func row(_ title: String, url: URL, detail: String? = nil) -> some View {
+        Button {
+            if let tab = browser.selectedTab {
+                onNavigate()
+                browser.navigate(url.absoluteString, in: tab)
             }
-            .buttonStyle(.plain)
-
-            Button(role: .destructive, action: delete) {
-                Image(systemName: "trash")
-                    .font(.system(size: 12))
-                    .foregroundStyle(XenonTheme.secondaryText)
-                    .frame(width: 28, height: 28)
-            }
-            .accessibilityLabel("Delete (title)")
+            dismiss()
+        } label: {
+            Label {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).lineLimit(1)
+                    Text(detail ?? url.host ?? url.absoluteString)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            } icon: { Image(systemName: "globe") }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 52)
-        .background(XenonTheme.raised)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(XenonTheme.border).frame(height: 1)
-        }
-    }
-
-    private func emptyState(title: String, detail: String, icon: String) -> some View {
-        VStack(spacing: 10) {
-            Image(systemName: icon)
-                .font(.system(size: 28, weight: .light))
-                .foregroundStyle(XenonTheme.secondaryText)
-            Text(title)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(XenonTheme.primaryText)
-            Text(detail)
-                .font(.system(size: 13))
-                .foregroundStyle(XenonTheme.secondaryText)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .foregroundStyle(.primary)
+        .listRowSeparator(.hidden)
     }
 }
