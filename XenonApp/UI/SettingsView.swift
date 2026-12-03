@@ -10,8 +10,6 @@ struct SettingsView: View {
     @State private var isClearing = false
 
     @AppStorage("xenon.appearance.theme") private var theme = "System"
-    @AppStorage("xenon.appearance.browserLayout") private var browserLayout = "Vertical"
-    @AppStorage("xenon.appearance.verticalTabsRight") private var verticalTabsRight = false
     @AppStorage("xenon.appearance.centerAddressBar") private var centerAddressBar = false
     @AppStorage("xenon.appearance.minimalAddressBar") private var minimalAddressBar = false
     @AppStorage("xenon.appearance.framelessMode") private var framelessMode = false
@@ -113,8 +111,6 @@ struct SettingsView: View {
         Group {
             Section("Appearance") {
                 picker("Theme", $theme, ["System", "Light", "Dark"])
-                picker("Browser layout", $browserLayout, ["Vertical", "Horizontal"])
-                Toggle("Show vertical tabs on right side", isOn: $verticalTabsRight)
                 Toggle("Center the address bar", isOn: $centerAddressBar)
                 Toggle("Minimal address bar", isOn: $minimalAddressBar)
                 Toggle("Frameless mode", isOn: $framelessMode)
@@ -216,8 +212,6 @@ struct SettingsView: View {
 
     private func restoreAppearanceDefaults() {
         theme = "System"
-        browserLayout = "Vertical"
-        verticalTabsRight = false
         centerAddressBar = false
         minimalAddressBar = false
         framelessMode = false

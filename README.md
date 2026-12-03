@@ -4,8 +4,8 @@ Xenon Browser is a SwiftUI and WebKit browser for iPhone and iPad. Its iOS bundl
 
 ## What works
 
-- Vertical tabs in a sheet on narrow windows or an optional sidebar on wide windows
-- Adaptive address bar, light and dark appearances, a start page with saved shortcuts, and native settings
+- Scrollable horizontal tabs on wide windows and a tab overview for switching, closing, or splitting pages
+- An address bar that contracts to the site name while reading, light and dark appearances, saved shortcuts, and native settings
 - Multiple persistent tabs and non-persistent private tabs
 - Two live pages on an unfolded Duo or wide iPad, with panes arranged around an active fold
 - Address/search field with HTTPS-first navigation and common local `!bangs`
@@ -54,7 +54,7 @@ Run the platform-independent tests with:
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun swift test
 ```
 
-The checked-in `XenonUITests` target verifies the vertical-tab shell, settings route, and Shields panel on an iPad simulator. Run it together with `XenonTests` through the `Xenon` scheme, naming any installed iPad simulator:
+The checked-in `XenonUITests` target checks the web viewport, scrolling address bar, tab overview, settings route, and Shields panel on an iPad simulator. Run it together with `XenonTests` through the `Xenon` scheme, naming any installed iPad simulator:
 
 ```sh
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \

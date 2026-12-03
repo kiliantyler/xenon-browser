@@ -14,6 +14,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var canGoBack = false
     @Published var canGoForward = false
     @Published var estimatedProgress = 0.0
+    @Published var isReading = false
     @Published var isLoading = false
     @Published var lastError: String?
     @Published var faviconURL: URL?
@@ -58,6 +59,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func load(_ url: URL) {
+        isReading = false
         self.url = url
         faviconURL = nil
         lastError = nil
@@ -196,6 +198,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 }
 
 extension BrowserTab: WKNavigationDelegate {
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        isReading = false
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         lastError = nil
         guard let url = webView.url else { return }

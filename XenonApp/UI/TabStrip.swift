@@ -7,52 +7,63 @@ struct TabStrip: View {
     let supportsSplit: Bool
     let onSelect: () -> Void
     var onClose: (() -> Void)?
+    var horizontal = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Tabs").font(.title2.bold())
-                Spacer()
-                BrowserControl(title: "New tab", symbol: "plus") {
-                    browser.newTab()
-                    finishSelection()
-                }
-                if let onClose {
-                    BrowserControl(title: "Close tabs", symbol: "xmark", action: onClose)
-                }
-            }
-            .padding(.leading, 18)
-            .padding(.trailing, 6)
-            .padding(.top, 12)
-            ScrollViewReader { reader in
-                ScrollView {
-                    LazyVStack(spacing: 3) {
-                        ForEach(browser.tabs) { tab in
-                            VerticalTabRow(tab: tab, supportsSplit: supportsSplit,
-                                           settings: isShowingSettings && browser.selectedTabID == tab.id,
-                                           finishSplit: finishSelection) {
-                                browser.select(tab)
+        ScrollViewReader { reader in
+            Group {
+                if horizontal {
+                    ScrollView(.horizontal) {
+                        LazyHStack(spacing: 5) { tabItems }
+                            .padding(.horizontal, 8)
+                    }
+                    .scrollIndicators(.hidden)
+                    .frame(height: 40)
+                    .accessibilityLabel("Tab bar")
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Tabs").font(.title2.bold())
+                            Spacer()
+                            BrowserControl(title: "New private tab", symbol: "hand.raised") {
+                                browser.newTab(isPrivate: true)
                                 finishSelection()
                             }
-                            .id(tab.id)
+                            BrowserControl(title: "New tab", symbol: "plus") {
+                                browser.newTab()
+                                finishSelection()
+                            }
+                            if let onClose {
+                                BrowserControl(title: "Close tab overview", symbol: "xmark", action: onClose)
+                            }
+                        }
+                        .padding(.horizontal)
+                        .padding(.top, 14)
+                        ScrollView {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 148))], spacing: 12) { tabItems }
+                                .padding(.horizontal)
                         }
                     }
-                    .animation(motion, value: browser.tabs.count)
-                    .animation(motion, value: browser.selectedTabID)
-                    .padding(8)
-                }
-                .onChange(of: browser.selectedTabID, initial: true) { previous, id in
-                    guard let id else { return }
-                    withAnimation(previous == id ? nil : motion) {
-                        reader.scrollTo(id)
-                    }
+                    .background(XenonTheme.window)
                 }
             }
+            .onChange(of: browser.selectedTabID, initial: true) { previous, id in
+                guard let id else { return }
+                withAnimation(previous == id ? nil : motion) { reader.scrollTo(id) }
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(.regularMaterial)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Vertical tabs")
+    }
+
+    private var tabItems: some View {
+        ForEach(browser.tabs) { tab in
+            TabItem(tab: tab, compact: horizontal, supportsSplit: supportsSplit,
+                    settings: isShowingSettings && browser.selectedTabID == tab.id,
+                    finishSplit: finishSelection) {
+                browser.select(tab)
+                finishSelection()
+            }
+            .id(tab.id)
+        }
     }
 
     private func finishSelection() {
@@ -61,9 +72,10 @@ struct TabStrip: View {
     }
 }
 
-private struct VerticalTabRow: View {
+private struct TabItem: View {
     @EnvironmentObject private var browser: BrowserStore
     @ObservedObject var tab: BrowserTab
+    let compact: Bool
     let supportsSplit: Bool
     let settings: Bool
     let finishSplit: () -> Void
@@ -75,24 +87,41 @@ private struct VerticalTabRow: View {
     var body: some View {
         HStack(spacing: 0) {
             Button(action: select) {
-                HStack(spacing: 10) {
-                    favicon.frame(width: 20, height: 20)
+                let layout = compact ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                layout {
+                    favicon.frame(width: 20, height: 20).accessibilityHidden(true)
                     Text(title)
-                        .font(.subheadline)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
+                        .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                        .lineLimit(compact ? 1 : 2)
+                    if !compact, let host = tab.url?.host() {
+                        Text(host).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .padding(.leading, 10)
-                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
+            .accessibilityLabel(tab.isPrivate ? "Private tab, " + title : title)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             .help(title)
-            BrowserControl(title: "Close \(title)", symbol: "xmark", action: { browser.close(tab) })
-                .foregroundStyle(.secondary)
+            if !compact || isSelected {
+                let closeTitle = (tab.isPrivate ? "Close private tab, " : "Close ") + title
+                Button {
+                    browser.close(tab)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption)
+                        .frame(width: compact ? 36 : 44, height: compact ? 36 : 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(closeTitle)
+                .help(closeTitle)
+            }
         }
+        .frame(width: compact ? 156 : nil, height: compact ? 36 : 96)
         .buttonStyle(.plain)
         .background(isSelected ? XenonTheme.selected : .clear, in: RoundedRectangle(cornerRadius: 12))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
         .contextMenu {
             if supportsSplit {
                 Button("Open in Split View", systemImage: "rectangle.split.2x1") {

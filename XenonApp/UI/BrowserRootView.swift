@@ -3,14 +3,12 @@ import XenonCore
 
 struct BrowserRootView: View {
     @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.hasVerticalBrowserBar) private var railAvailable
     @Environment(\.browserAnimation) private var motion
     @State private var sheet: BrowserSheet?
     @State private var isShowingSettings = false
-    @State private var showsSidebar = false
 
     @AppStorage("browser.controls.relocated") private var controlsRelocated = false
-
-    private let sidebarWidth: CGFloat = 222
 
     var body: some View {
         if #available(iOS 27.1, *) {
@@ -24,42 +22,28 @@ struct BrowserRootView: View {
         GeometryReader { proxy in
             let splitTab = browser.splitTab
             let layout = BrowserLayout(size: proxy.size, division: division(in: proxy), split: splitTab != nil)
-            let canPin = proxy.size.width >= 800 && layout.companion == nil
+            // A single website can span the fold. Keep its interactive chrome in
+            // one usable region, and divide the website only for an explicit split.
+            let primaryFrame = splitTab == nil ? CGRect(origin: .zero, size: proxy.size) : layout.primary
             ZStack(alignment: .topLeading) {
                 if let tab = browser.selectedTab {
-                    HStack(spacing: 0) {
-                        if canPin {
-                            Color.clear
-                                .frame(width: showsSidebar ? sidebarWidth : 0)
-                                .overlay(alignment: .trailing) {
-                                    if showsSidebar {
-                                        tabList(canSplit: layout.supportsSplit)
-                                            .frame(width: sidebarWidth)
-                                            .transition(.opacity)
+                    primaryPane(tab, layout: layout, bleed: verticalBleed(for: primaryFrame, in: proxy))
+                        .frame(width: primaryFrame.width, height: primaryFrame.height)
+                        .position(x: primaryFrame.midX, y: primaryFrame.midY)
+                    if let frame = layout.companion, let splitTab {
+                        BrowserPage(tab: splitTab, sheet: $sheet, controlsEdge: controlsEdge(normallyAtBottom: false),
+                                    bleed: verticalBleed(for: frame, in: proxy), controlsSize: frame.size,
+                                    relocated: controlsRelocated) {
+                            HStack(spacing: 6) {
+                                AddressField(tab: splitTab).id(splitTab.id)
+                                if !splitTab.isReading {
+                                    BrowserControl(title: "Close split view", symbol: "xmark") {
+                                        browser.splitTabID = nil
                                     }
+                                    .floatingBrowserControl()
                                 }
-                                .clipped()
-                        }
-                        primaryPane(tab, layout: layout, canPin: canPin)
-                    }
-                    .frame(width: layout.primary.width, height: layout.primary.height)
-                    .position(x: layout.primary.midX, y: layout.primary.midY)
-                    if let frame = layout.companion {
-                        Group {
-                            if let splitTab {
-                                BrowserPage(tab: splitTab, sheet: $sheet, controlsEdge: controlsEdge(normallyAtBottom: false)) {
-                                    HStack(spacing: 6) {
-                                        AddressField(tab: splitTab).id(splitTab.id)
-                                        BrowserControl(title: "Close split view", symbol: "xmark") {
-                                            browser.splitTabID = nil
-                                        }
-                                        .floatingBrowserControl()
-                                    }
-                                    .padding(8)
-                                }
-                            } else {
-                                tabList(canSplit: true)
                             }
+                            .padding(8)
                         }
                         .frame(width: frame.width, height: frame.height)
                         .position(x: frame.midX, y: frame.midY)
@@ -69,13 +53,13 @@ struct BrowserRootView: View {
                     ProgressView().task { browser.newTab() }
                 }
             }
-            .animation(motion, value: showsSidebar)
             .animation(motion, value: splitTab != nil)
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
             .sheet(item: $sheet) { destination in
                 switch destination {
                 case .tabs:
-                    tabList(canSplit: layout.supportsSplit, presented: true)
+                    TabStrip(isShowingSettings: $isShowingSettings, supportsSplit: layout.supportsSplit,
+                             onSelect: { sheet = nil }, onClose: { sheet = nil })
                         .presentationDragIndicator(.visible)
                 case .shields:
                     if let tab = browser.selectedTab {
@@ -104,7 +88,8 @@ struct BrowserRootView: View {
             }
         }
         .background(XenonTheme.window.ignoresSafeArea())
-        .toolbar(isShowingSettings ? .visible : .hidden, for: .navigationBar)
+        .toolbar(isShowingSettings || (railAvailable && !controlsRelocated) ? .visible : .hidden, for: .navigationBar)
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func division(in proxy: GeometryProxy) -> CGRect? {
@@ -114,32 +99,25 @@ struct BrowserRootView: View {
         return nil
     }
 
-    private func primaryPane(_ tab: BrowserTab, layout: BrowserLayout, canPin: Bool) -> some View {
-        let width = layout.primary.width - (canPin && showsSidebar ? sidebarWidth : 0)
-        let compact = width < 550
+    private func verticalBleed(for frame: CGRect, in proxy: GeometryProxy) -> EdgeInsets {
+        EdgeInsets(top: frame.minY == 0 ? proxy.safeAreaInsets.top : 0, leading: 0,
+                   bottom: frame.maxY == proxy.size.height ? proxy.safeAreaInsets.bottom : 0, trailing: 0)
+    }
+
+    private func primaryPane(_ tab: BrowserTab, layout: BrowserLayout, bleed: EdgeInsets) -> some View {
+        let compact = layout.primary.width < 550
         let edge = controlsEdge(normallyAtBottom: compact)
-        return BrowserPage(tab: tab, sheet: $sheet, controlsEdge: edge,
+        return BrowserPage(tab: tab, sheet: $sheet, controlsEdge: edge, bleed: bleed,
+                           controlsSize: layout.primary.size, relocated: controlsRelocated,
                            showsSettings: isShowingSettings) {
             BrowserChrome(tab: tab, isShowingSettings: $isShowingSettings, sheet: $sheet,
                           compact: compact, supportsSplit: layout.supportsSplit, controlsEdge: edge,
-                          relocated: $controlsRelocated, showTabs: {
-                if canPin {
-                    showsSidebar.toggle()
-                } else {
-                    sheet = .tabs
-                }
-            }, sidebarVisible: canPin && showsSidebar)
+                          relocated: $controlsRelocated)
         }
     }
 
     private func controlsEdge(normallyAtBottom: Bool) -> VerticalEdge {
         normallyAtBottom != controlsRelocated ? .bottom : .top
-    }
-
-    private func tabList(canSplit: Bool, presented: Bool = false) -> some View {
-        TabStrip(isShowingSettings: $isShowingSettings, supportsSplit: canSplit, onSelect: {
-            if presented { sheet = nil }
-        }, onClose: presented ? { sheet = nil } : nil)
     }
 }
 
@@ -147,16 +125,25 @@ private struct BrowserPage<Controls: View>: View {
     @ObservedObject var tab: BrowserTab
     @Binding var sheet: BrowserSheet?
     let controlsEdge: VerticalEdge
+    let bleed: EdgeInsets
+    let controlsSize: CGSize
+    let relocated: Bool
     var showsSettings = false
     @ViewBuilder let controls: () -> Controls
     @State private var controlsHeight: CGFloat = 60
 
+    private var activeEdge: VerticalEdge {
+        tab.isReading && !showsSettings ? (relocated ? .top : .bottom) : controlsEdge
+    }
+
     var body: some View {
         pageContent
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(alignment: controlsEdge == .top ? .top : .bottom) {
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .overlay(alignment: .topLeading) {
                 controls()
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
+                    .frame(width: controlsSize.width, height: controlsSize.height,
+                           alignment: activeEdge == .top ? .top : .bottom)
             }
     }
 
@@ -165,11 +152,15 @@ private struct BrowserPage<Controls: View>: View {
             if showsSettings {
                 SettingsView()
                     .safeAreaInset(edge: controlsEdge, spacing: 0) { Color.clear.frame(height: controlsHeight) }
+                    .frame(width: controlsSize.width, height: controlsSize.height)
             } else if tab.url == nil {
                 NewTabView(tab: tab, sheet: $sheet, controlsEdge: controlsEdge, controlsHeight: controlsHeight)
+                    .frame(width: controlsSize.width, height: controlsSize.height)
             } else {
-                BrowserWebView(tab: tab, controlsEdge: controlsEdge, controlsHeight: controlsHeight)
+                BrowserWebView(tab: tab, controlsEdge: activeEdge, controlsHeight: controlsHeight, bleed: bleed)
                     .id(tab.id)
+                    .padding(.top, -bleed.top)
+                    .padding(.bottom, -bleed.bottom)
             }
             if !showsSettings, let error = tab.lastError {
                 ContentUnavailableView {

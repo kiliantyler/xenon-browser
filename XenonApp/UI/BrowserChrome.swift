@@ -1,6 +1,6 @@
 import SwiftUI
 
-private extension EnvironmentValues {
+extension EnvironmentValues {
     var hasVerticalBrowserBar: Bool {
         if #available(iOS 27.1, *) { return toolbarVerticalEdge != nil }
         return false
@@ -18,64 +18,81 @@ struct BrowserChrome: View {
     let supportsSplit: Bool
     let controlsEdge: VerticalEdge
     @Binding var relocated: Bool
-    let showTabs: () -> Void
-    var sidebarVisible = false
 
     private var showsBack: Bool { isShowingSettings || tab.canGoBack }
     private var showsForward: Bool { !compact && !isShowingSettings && tab.canGoForward }
 
     private var usesRail: Bool { railAvailable && !relocated }
-    private var stacksActions: Bool { compact && !usesRail }
+    private var reading: Bool { tab.isReading && tab.url != nil && !isShowingSettings }
+    private var showsStrip: Bool { !compact && !reading && !isShowingSettings && browser.tabs.count > 1 }
 
     var body: some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 6) {
-                if !usesRail && !stacksActions { navigationActions }
+        VStack(spacing: 2) {
+            if showsStrip && controlsEdge == .bottom { strip }
+            HStack(spacing: 4) {
+                if !usesRail && !reading {
+                    historyButtons
+                    if !compact { bookmarksButton }
+                }
                 AddressField(tab: tab, displayOverride: isShowingSettings ? "xenon://settings" : nil) {
                     isShowingSettings = false
                 }
                 .id(tab.id)
-                .frame(maxWidth: 720)
-                .frame(maxWidth: .infinity)
-                if !usesRail && !stacksActions { inlinePageActions }
-            }
-            if stacksActions {
-                HStack(spacing: 6) {
-                    navigationActions
-                    inlinePageActions
+                .frame(maxWidth: reading ? nil : 640)
+                if !reading {
+                    pageMenu
+                    if !usesRail {
+                        if !compact { newTabButton }
+                        tabsButton
+                        moveButton
+                    }
                 }
             }
+            if showsStrip && controlsEdge == .top { strip }
         }
         .buttonStyle(BrowserIconButtonStyle(floating: true))
+        .animation(motion, value: reading)
         .animation(motion, value: showsBack)
         .animation(motion, value: showsForward)
-        .padding(.horizontal, compact ? 8 : 14)
-        .padding(.vertical, 8)
+        .padding(.horizontal, compact ? 4 : 12)
+        .padding(.vertical, reading ? 2 : 5)
         .foregroundStyle(.primary)
-        .frame(maxWidth: 850)
         .labelStyle(.iconOnly)
         .toolbar {
             if #available(iOS 27.1, *), usesRail {
-                ToolbarItemGroup(placement: .bottomBar) {
-                    navigationActions
-                    newTabButton
-                    pageActions
+                ToolbarItemGroup(placement: .topBarLeading) {
+                    historyButtons
+                    bookmarksButton
                 }
+                ToolbarItemGroup(placement: .bottomBar) {
+                    newTabButton
+                    tabsButton
+                }
+                ToolbarSpacer(.fixed, placement: .bottomBar)
                 ToolbarItem(placement: .bottomBar) { moveButton }
                     .visibilityPriority(.high)
             }
         }
     }
 
+    private var strip: some View {
+        TabStrip(isShowingSettings: $isShowingSettings, supportsSplit: supportsSplit, onSelect: {}, horizontal: true)
+    }
+
+    private var tabsButton: some View {
+        Button("Tabs", systemImage: "square.on.square") { sheet = .tabs }
+            .accessibilityValue(String(browser.tabs.count))
+            .help("Show tabs")
+    }
+
+    private var bookmarksButton: some View {
+        Button("Bookmarks", systemImage: "book") { sheet = .bookmarks }
+            .help("Bookmarks")
+    }
+
     private var newTabButton: some View {
         Button("New Tab", systemImage: "plus") { newTab() }
             .help("New tab")
-    }
-
-    @ViewBuilder private var inlinePageActions: some View {
-        if relocated { newTabButton }
-        pageActions
-        moveButton
     }
 
     private var moveButton: some View {
@@ -89,10 +106,7 @@ struct BrowserChrome: View {
         .help(title)
     }
 
-    @ViewBuilder private var navigationActions: some View {
-        Button(sidebarVisible ? "Collapse vertical tabs" : "Expand vertical tabs",
-               systemImage: compact ? "square.on.square" : "sidebar.leading", action: showTabs)
-            .help(sidebarVisible ? "Collapse vertical tabs" : "Expand vertical tabs")
+    @ViewBuilder private var historyButtons: some View {
         if showsBack {
             Button("Back", systemImage: "chevron.backward", action: back).help("Back")
         }
@@ -101,12 +115,10 @@ struct BrowserChrome: View {
         }
     }
 
-    @ViewBuilder private var pageActions: some View {
-        Button("Privacy shields", systemImage: browser.shieldsAreEnabled(for: tab.url)
-               ? "shield.lefthalf.filled" : "shield.slash") { sheet = .shields }
-            .help("Privacy shields")
+    private var pageMenu: some View {
         Menu("Xenon menu", systemImage: "ellipsis") {
             Section {
+                Button("Privacy shields", systemImage: "shield.lefthalf.filled") { sheet = .shields }
                 newTabButton.keyboardShortcut("t")
                 Button("New Private Tab", systemImage: "hand.raised") { newTab(isPrivate: true) }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
@@ -161,6 +173,30 @@ struct AddressField: View {
     @State private var text = ""
 
     var body: some View {
+        if tab.isReading, displayOverride == nil, let host = tab.url?.host(), !host.isEmpty {
+            Button {
+                tab.isReading = false
+            } label: {
+                Text(host)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .floatingBrowserControl()
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Show address bar, " + host)
+            .accessibilityIdentifier("browser.domainPill")
+            .help("Show browser controls")
+        } else {
+            editor
+        }
+    }
+
+    private var editor: some View {
         HStack(spacing: 7) {
             Image(systemName: tab.isPrivate ? "hand.raised.fill" : (tab.url == nil ? "magnifyingglass" : "globe"))
                 .font(.subheadline)
