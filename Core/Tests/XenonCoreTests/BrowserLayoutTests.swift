@@ -4,6 +4,21 @@ import XenonCore
 
 @Suite("Browser window layout")
 struct BrowserLayoutTests {
+    @Test(arguments: [(CGSize(width: 466, height: 678), true), (CGSize(width: 669, height: 951), false),
+                      (CGSize(width: 385, height: 640), true), (CGSize(width: 834, height: 1210), false)])
+    func rotatingTheWindowPreservesItsToolbarMode(_ window: CGSize, compact: Bool) {
+        #expect(BrowserLayout.usesCompactToolbar(in: window) == compact)
+        #expect(BrowserLayout.usesCompactToolbar(in: CGSize(width: window.height, height: window.width)) == compact)
+    }
+
+    @Test func toolbarUsesOnlyTheUnobstructedTopBand() {
+        let status = CGRect(x: 817, y: -82, width: 134, height: 82)
+        let lane = BrowserLayout.topToolbarLane(width: 951, safeTop: 82, exclusions: [status])
+        #expect(lane == CGRect(x: 0, y: -82, width: 817, height: 82))
+        let camera = CGRect(x: 400, y: -50, width: 50, height: 30)
+        #expect(BrowserLayout.topToolbarLane(width: 951, safeTop: 82, exclusions: [status, camera]) == nil)
+    }
+
     @Test(arguments: [
         (CGSize(width: 382, height: 580), false), (CGSize(width: 594, height: 368), false),
         (CGSize(width: 385, height: 571), false), (CGSize(width: 669, height: 867), true),

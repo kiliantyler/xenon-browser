@@ -32,10 +32,11 @@ struct BrowserControl: View {
 
 struct BrowserIconButtonStyle: ButtonStyle {
     var floating = false
+    var symbolSize: CGFloat = 17
 
     func makeBody(configuration: Configuration) -> some View {
         let icon = configuration.label
-            .font(.system(size: 17, weight: .medium))
+            .font(.system(size: symbolSize, weight: .medium))
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
         Group {
@@ -46,11 +47,18 @@ struct BrowserIconButtonStyle: ButtonStyle {
 }
 
 extension View {
-    func floatingBrowserControl(verticalInset: CGFloat = 0) -> some View {
+    func floatingBrowserControl(verticalInset: CGFloat = 0, enabled: Bool = true) -> some View {
         background {
-            Capsule().fill(.regularMaterial)
-                .padding(.vertical, verticalInset)
-                .shadow(color: .black.opacity(0.13), radius: 5, y: 2)
+            if enabled {
+                if #available(iOS 26, *) {
+                    Color.clear.glassEffect(.regular, in: Capsule())
+                        .padding(.vertical, verticalInset)
+                } else {
+                    Capsule().fill(.regularMaterial)
+                        .padding(.vertical, verticalInset)
+                        .shadow(color: .black.opacity(0.13), radius: 5, y: 2)
+                }
+            }
         }
     }
 }

@@ -25,13 +25,8 @@ final class XenonUITests: XCTestCase {
         XCTAssertEqual(page.frame.height, app.frame.height, accuracy: 1)
         let expectedViewport = "Viewport \(Int(page.frame.height.rounded()))"
         XCTAssertTrue(page.staticTexts[expectedViewport].waitForExistence(timeout: 5))
-        let field = address.frame
-        XCTAssertTrue(page.frame.contains(CGPoint(x: field.midX, y: field.midY)),
-                      "The address bar should overlay the page rather than reserve a toolbar row.")
-
         let move = app.buttons["browser.moveControls"]
-        move.tap()
-        let startedAtTop = field.midY < page.frame.midY
+        let coverSized = min(app.frame.width, app.frame.height) < 500
         func waitForPlacement(atTop: Bool) {
             let placement = NSPredicate { _, _ in
                 guard address.exists, address.isHittable, move.isHittable else { return false }
@@ -42,9 +37,16 @@ final class XenonUITests: XCTestCase {
             let settled = XCTNSPredicateExpectation(predicate: placement, object: nil)
             XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 5), .completed)
         }
-        waitForPlacement(atTop: !startedAtTop)
+        if move.label == "Restore browser controls" {
+            move.tap()
+        }
+        waitForPlacement(atTop: !coverSized)
+        let movingOutOfRail = app.toolbars.buttons["browser.moveControls"].exists
         move.tap()
-        waitForPlacement(atTop: startedAtTop)
+        waitForPlacement(atTop: !movingOutOfRail && coverSized)
+        XCTAssertEqual(move.label, "Restore browser controls")
+        move.tap()
+        waitForPlacement(atTop: !coverSized)
     }
 
     func testScrollingCollapsesAndRestoresTheAddressField() throws {
@@ -81,6 +83,24 @@ final class XenonUITests: XCTestCase {
         let grew = NSPredicate { _, _ in abs(address.frame.width - expanded.width) < 2 }
         let restored = XCTNSPredicateExpectation(predicate: grew, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed)
+    }
+
+    func testSwipingAcrossTheAddressFieldSelectsThePreviousTab() throws {
+        let (listener, url) = try readingFixture()
+        defer { listener.cancel() }
+        let menu = app.buttons["Xenon menu"]
+        menu.tap()
+        app.buttons["New Private Tab"].tap()
+        let address = app.textFields.firstMatch
+        address.tap()
+        address.typeText(url.absoluteString + "\n")
+        let article = app.webViews.firstMatch.staticTexts["Long article"]
+        XCTAssertTrue(article.waitForExistence(timeout: 5))
+        menu.tap()
+        app.buttons["New Private Tab"].tap()
+        XCTAssertTrue(app.staticTexts["Private Browsing"].waitForExistence(timeout: 5))
+        address.swipeRight()
+        XCTAssertTrue(article.waitForExistence(timeout: 5))
     }
 
     func testTabOverviewSelectsAndClosesAPrivateTab() throws {

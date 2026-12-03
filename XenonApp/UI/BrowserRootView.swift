@@ -9,13 +9,23 @@ struct BrowserRootView: View {
     @State private var sheet: BrowserSheet?
     @State private var isShowingSettings = false
 
-    @AppStorage("browser.controls.relocated") private var controlsRelocated = false
+    @State private var compactWindow = true
+    @AppStorage("browser.controls.placement") private var placement: BrowserControlsPlacement =
+        UserDefaults.standard.bool(forKey: "browser.controls.relocated") ? .bottom : .automatic
 
     var body: some View {
-        if #available(iOS 27.1, *) {
-            workspace.toolbarVerticalBehavior(controlsRelocated ? .disabled : .automatic)
-        } else {
-            workspace
+        NavigationStack {
+            if #available(iOS 27.1, *) {
+                workspace.toolbarVerticalBehavior(compactWindow && placement == .automatic ? .automatic : .disabled)
+            } else {
+                workspace
+            }
+        }
+        .background {
+            Color.clear
+                .onGeometryChange(for: Bool.self) { BrowserLayout.usesCompactToolbar(in: $0.size) }
+                    action: { compactWindow = $0 }
+                .ignoresSafeArea()
         }
     }
 
@@ -28,14 +38,20 @@ struct BrowserRootView: View {
             let primaryFrame = splitTab == nil ? CGRect(origin: .zero, size: proxy.size) : layout.primary
             ZStack(alignment: .topLeading) {
                 if let tab = browser.selectedTab {
-                    primaryPane(tab, layout: layout, bleed: verticalBleed(for: primaryFrame, in: proxy))
+                    primaryPane(tab, layout: layout, bleed: verticalBleed(for: primaryFrame, in: proxy),
+                                topLane: topToolbarLane(in: proxy, layout: layout),
+                                railCenterOffset: (proxy.safeAreaInsets.trailing - proxy.safeAreaInsets.leading) / 2)
                         .frame(width: primaryFrame.width, height: primaryFrame.height)
                         .position(x: primaryFrame.midX, y: primaryFrame.midY)
                     if let frame = layout.companion, let splitTab {
                         BrowserPage(tab: splitTab, sheet: $sheet, controlsEdge: controlsEdge(normallyAtBottom: false),
                                     bleed: verticalBleed(for: frame, in: proxy), controlsSize: frame.size) {
                             HStack(spacing: 6) {
-                                AddressField(tab: splitTab).id(splitTab.id)
+                                AddressField(tab: splitTab) {
+                                    Image(systemName: splitTab.isPrivate ? "hand.raised" : "globe")
+                                        .foregroundStyle(.secondary)
+                                }
+                                .id(splitTab.id)
                                 BrowserControl(title: "Close split view", symbol: "xmark") {
                                     browser.splitTabID = nil
                                 }
@@ -86,7 +102,7 @@ struct BrowserRootView: View {
             }
         }
         .background(XenonTheme.window.ignoresSafeArea())
-        .toolbar(isShowingSettings || (railAvailable && !controlsRelocated) ? .visible : .hidden, for: .navigationBar)
+        .toolbar(isShowingSettings || (compactWindow && railAvailable && placement == .automatic) ? .visible : .hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -102,15 +118,25 @@ struct BrowserRootView: View {
                    bottom: frame.maxY == proxy.size.height ? proxy.safeAreaInsets.bottom : 0, trailing: 0)
     }
 
-    private func primaryPane(_ tab: BrowserTab, layout: BrowserLayout, bleed: EdgeInsets) -> some View {
-        let compact = layout.primary.width < 550
+    private func topToolbarLane(in proxy: GeometryProxy, layout: BrowserLayout) -> CGRect? {
+        guard #available(iOS 27.1, *), !compactWindow, !isShowingSettings,
+              placement != .bottom, layout.companion == nil else { return nil }
+        let exclusions = proxy.reservedRegions(kind: .occlusion)
+        return BrowserLayout.topToolbarLane(width: proxy.size.width, safeTop: proxy.safeAreaInsets.top,
+                                            exclusions: exclusions.map(\.frame))
+    }
+
+    private func primaryPane(_ tab: BrowserTab, layout: BrowserLayout, bleed: EdgeInsets,
+                             topLane: CGRect?, railCenterOffset: CGFloat) -> some View {
+        let compact = compactWindow || layout.primary.width < 550
         let edge = controlsEdge(normallyAtBottom: compact)
         return BrowserPage(tab: tab, sheet: $sheet, controlsEdge: edge, bleed: bleed,
-                           controlsSize: layout.primary.size,
+                           controlsSize: layout.primary.size, extraTop: topLane?.height ?? 0,
                            showsSettings: isShowingSettings) {
             BrowserChrome(tab: tab, isShowingSettings: $isShowingSettings, sheet: $sheet,
                           compact: compact, supportsSplit: layout.supportsSplit, controlsEdge: edge,
-                          relocated: $controlsRelocated) {
+                          placement: $placement, compactWindow: compactWindow, topLane: topLane,
+                          railCenterOffset: layout.companion == nil ? railCenterOffset : 0) {
                 tab.capturePagePreview()
                 browser.splitTab?.capturePagePreview()
                 showsTabOverview = true
@@ -119,7 +145,11 @@ struct BrowserRootView: View {
     }
 
     private func controlsEdge(normallyAtBottom: Bool) -> VerticalEdge {
-        normallyAtBottom != controlsRelocated ? .bottom : .top
+        switch placement {
+        case .automatic: normallyAtBottom ? .bottom : .top
+        case .top: .top
+        case .bottom: .bottom
+        }
     }
 }
 
@@ -129,6 +159,7 @@ private struct BrowserPage<Controls: View>: View {
     let controlsEdge: VerticalEdge
     let bleed: EdgeInsets
     let controlsSize: CGSize
+    var extraTop: CGFloat = 0
     var showsSettings = false
     @ViewBuilder let controls: () -> Controls
     @State private var controlsHeight: CGFloat = 60
@@ -139,8 +170,9 @@ private struct BrowserPage<Controls: View>: View {
             .overlay(alignment: .topLeading) {
                 controls()
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
-                    .frame(width: controlsSize.width, height: controlsSize.height,
+                    .frame(width: controlsSize.width, height: controlsSize.height + extraTop,
                            alignment: controlsEdge == .top ? .top : .bottom)
+                    .offset(y: -extraTop)
             }
     }
 

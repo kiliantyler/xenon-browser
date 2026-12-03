@@ -7,6 +7,10 @@ extension EnvironmentValues {
     }
 }
 
+enum BrowserControlsPlacement: String {
+    case automatic, top, bottom
+}
+
 struct BrowserChrome: View {
     @Environment(\.hasVerticalBrowserBar) private var railAvailable
     @EnvironmentObject private var browser: BrowserStore
@@ -17,50 +21,52 @@ struct BrowserChrome: View {
     let compact: Bool
     let supportsSplit: Bool
     let controlsEdge: VerticalEdge
-    @Binding var relocated: Bool
+    @Binding var placement: BrowserControlsPlacement
+    let compactWindow: Bool
+    let topLane: CGRect?
+    let railCenterOffset: CGFloat
     let showTabs: () -> Void
 
     private var showsBack: Bool { isShowingSettings || tab.canGoBack }
     private var showsForward: Bool { !compact && !isShowingSettings && tab.canGoForward }
 
-    private var usesRail: Bool { railAvailable && !relocated }
+    private var usesRail: Bool { compactWindow && railAvailable && placement == .automatic }
     private var showsStrip: Bool { !compact && !isShowingSettings && browser.tabs.count > 1 }
 
     var body: some View {
         VStack(spacing: 2) {
             if showsStrip && controlsEdge == .bottom { strip }
-            HStack(spacing: 4) {
-                if !usesRail {
-                    historyButtons
-                    if !compact { bookmarksButton }
+            if compact && !usesRail {
+                address
+                HStack(spacing: 8) {
+                    navigationGroup
+                    Spacer()
+                    tabActions
                 }
-                AddressField(tab: tab, displayOverride: isShowingSettings ? "xenon://settings" : nil) {
-                    isShowingSettings = false
+            } else {
+                AddressBarRow(lane: topLane, margin: usesRail ? 22 : 14,
+                              preferredWidth: usesRail ? 340 : 360, centerOffset: usesRail ? railCenterOffset : 0) {
+                    HStack(spacing: 6) { if !usesRail { navigationGroup } }
+                    address
+                    HStack(spacing: 6) { if !usesRail { tabActions } }
                 }
-                .id(tab.id)
-                .frame(maxWidth: 640)
-                pageMenu
-                if !usesRail {
-                    if !compact { newTabButton }
-                    tabsButton
-                    moveButton
-                }
+                .padding(.top, topLane == nil ? 0 : 14)
+                .frame(height: topLane?.height ?? 44)
             }
             if showsStrip && controlsEdge == .top { strip }
         }
-        .buttonStyle(BrowserIconButtonStyle(floating: true))
+        .buttonStyle(BrowserIconButtonStyle(floating: true, symbolSize: 20))
         .animation(motion, value: showsBack)
         .animation(motion, value: showsForward)
-        .padding(.horizontal, compact ? 4 : 12)
-        .padding(.vertical, 5)
+        .padding(.horizontal, compact && !usesRail ? 6 : 0)
+        .padding(.vertical, topLane == nil ? 5 : 0)
         .foregroundStyle(.primary)
         .labelStyle(.iconOnly)
         .toolbar {
             if #available(iOS 27.1, *), usesRail {
-                ToolbarItemGroup(placement: .topBarLeading) {
-                    historyButtons
-                    bookmarksButton
-                }
+                ToolbarItemGroup(placement: .topBarLeading) { historyButtons }
+                ToolbarSpacer(.fixed, placement: .topBarLeading)
+                ToolbarItem(placement: .topBarLeading) { bookmarksButton }
                 ToolbarItemGroup(placement: .bottomBar) {
                     newTabButton
                     tabsButton
@@ -70,6 +76,28 @@ struct BrowserChrome: View {
                     .visibilityPriority(.high)
             }
         }
+    }
+
+    private var address: some View {
+        AddressField(tab: tab, displayOverride: isShowingSettings ? "xenon://settings" : nil,
+                     onNavigate: { isShowingSettings = false }) { pageMenu }
+            .id(tab.id)
+            .frame(maxWidth: 360)
+    }
+
+    @ViewBuilder private var navigationGroup: some View {
+        historyButtons
+        bookmarksButton
+    }
+
+    @ViewBuilder private var tabActions: some View {
+        HStack(spacing: 0) {
+            newTabButton
+            tabsButton
+        }
+        .buttonStyle(BrowserIconButtonStyle(symbolSize: 20))
+        .floatingBrowserControl()
+        moveButton
     }
 
     private var strip: some View {
@@ -93,27 +121,27 @@ struct BrowserChrome: View {
     }
 
     private var moveButton: some View {
-        let destination = controlsEdge == .top ? "bottom" : "top"
-        let moveTitle = railAvailable ? "Move controls out of rail" : "Move controls to " + destination
-        let title = relocated ? "Restore browser controls" : moveTitle
-        return Button(title, systemImage: relocated ? "arrow.uturn.backward" : "arrow.up.arrow.down") {
-            relocated.toggle()
+        let destination: BrowserControlsPlacement = usesRail || controlsEdge == .top ? .bottom : .top
+        let moveTitle = usesRail ? "Move controls out of rail" : "Move controls to " + destination.rawValue
+        let title = placement == .automatic ? moveTitle : "Restore browser controls"
+        return Button(title, systemImage: placement == .automatic ? "arrow.up.arrow.down" : "arrow.uturn.backward") {
+            placement = placement == .automatic ? destination : .automatic
         }
         .accessibilityIdentifier("browser.moveControls")
         .help(title)
     }
 
     @ViewBuilder private var historyButtons: some View {
-        if showsBack {
-            Button("Back", systemImage: "chevron.backward", action: back).help("Back")
-        }
+        Button("Back", systemImage: "chevron.backward", action: back)
+            .disabled(!showsBack)
+            .help("Back")
         if showsForward {
             Button("Forward", systemImage: "chevron.forward", action: tab.goForward).help("Forward")
         }
     }
 
     private var pageMenu: some View {
-        Menu("Xenon menu", systemImage: "ellipsis") {
+        Menu("Xenon menu", systemImage: tab.isPrivate ? "hand.raised" : "line.3.horizontal.decrease") {
             Section {
                 Button("Privacy shields", systemImage: "shield.lefthalf.filled") { sheet = .shields }
                 newTabButton.keyboardShortcut("t")
@@ -161,11 +189,41 @@ struct BrowserChrome: View {
     }
 }
 
-struct AddressField: View {
+/// Keep the location centered in the window unless it would overlap either
+/// action group or the system status cluster.
+private struct AddressBarRow: Layout {
+    let lane: CGRect?
+    let margin: CGFloat
+    let preferredWidth: CGFloat
+    let centerOffset: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? 360, height: proposal.height ?? 44)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let left = bounds.minX + (lane?.minX ?? 0) + margin
+        let right = bounds.minX + min(bounds.width, lane?.maxX ?? bounds.width) - margin
+        let first = subviews[0].sizeThatFits(.unspecified)
+        let last = subviews[2].sizeThatFits(.unspecified)
+        subviews[0].place(at: CGPoint(x: left, y: bounds.midY), anchor: .leading, proposal: .unspecified)
+        subviews[2].place(at: CGPoint(x: right, y: bounds.midY), anchor: .trailing, proposal: .unspecified)
+        let start = left + first.width + (first.width > 0 ? 6 : 0)
+        let end = right - last.width - (last.width > 0 ? 6 : 0)
+        let width = min(preferredWidth, max(0, end - start))
+        let center = min(max(bounds.midX + centerOffset, start + width / 2), end - width / 2)
+        subviews[1].place(at: CGPoint(x: center, y: bounds.midY), anchor: .center,
+                          proposal: ProposedViewSize(width: width, height: 44))
+    }
+}
+
+struct AddressField<Leading: View>: View {
+    @Environment(\.layoutDirection) private var direction
     @EnvironmentObject private var browser: BrowserStore
     @ObservedObject var tab: BrowserTab
     var displayOverride: String? = nil
     var onNavigate: () -> Void = {}
+    @ViewBuilder let leading: () -> Leading
     @FocusState private var isFocused: Bool
     @State private var text = ""
 
@@ -176,42 +234,64 @@ struct AddressField: View {
     }
 
     var body: some View {
-        HStack(spacing: 7) {
-            Image(systemName: tab.isPrivate ? "hand.raised.fill" : (tab.url == nil ? "magnifyingglass" : "globe"))
-                .font(.subheadline)
-                .foregroundStyle(tab.isPrivate ? Color.indigo : .secondary)
-                .accessibilityHidden(true)
-            // The host sets the compact width; the same text field handles editing in both sizes.
-            Text(collapsed ? displayedAddress : " ")
-                .font(.subheadline)
-                .lineLimit(1)
-                .hidden()
-                .accessibilityHidden(true)
-                .frame(maxWidth: collapsed ? nil : .infinity)
-                .overlay {
-                    editor
-                }
+        HStack(spacing: 0) {
+            leading()
+                .labelStyle(.iconOnly)
+                .buttonStyle(BrowserIconButtonStyle())
+                .frame(width: 44)
+                .floatingBrowserControl(enabled: collapsed)
+            HStack(spacing: 0) {
+                // The host sets the compact width; the same text field handles editing in both sizes.
+                Text(collapsed ? displayedAddress : " ")
+                    .font(.subheadline)
+                    .lineLimit(1)
+                    .hidden()
+                    .accessibilityHidden(true)
+                    .frame(maxWidth: collapsed ? nil : .infinity)
+                    .overlay {
+                        editor
+                    }
 
-            if isFocused && !text.isEmpty {
-                BrowserControl(title: "Clear address", symbol: "xmark.circle.fill") { text = "" }
-            } else if !isFocused && tab.url != nil && displayOverride == nil {
-                BrowserControl(title: tab.isLoading ? "Stop loading" : "Reload",
-                               symbol: tab.isLoading ? "xmark" : "arrow.clockwise", action: tab.reloadOrStop)
+                if isFocused && !text.isEmpty {
+                    BrowserControl(title: "Clear address", symbol: "xmark.circle.fill") { text = "" }
+                } else if !isFocused && tab.url != nil && displayOverride == nil {
+                    BrowserControl(title: tab.isLoading ? "Stop loading" : "Reload",
+                                   symbol: tab.isLoading ? "xmark" : "arrow.clockwise", action: tab.reloadOrStop)
+                }
             }
+            .frame(minHeight: 44)
+            .floatingBrowserControl(verticalInset: 5, enabled: collapsed)
+            .frame(maxWidth: collapsed ? 210 : .infinity)
+            .frame(maxWidth: .infinity)
         }
-        .padding(.leading, 13)
-        .padding(.trailing, 4)
+        .padding(.horizontal, 2)
         .frame(minHeight: 44)
-        .floatingBrowserControl(verticalInset: collapsed ? 5 : 0)
-        .frame(maxWidth: collapsed ? 240 : .infinity)
+        .floatingBrowserControl(enabled: !collapsed)
         .animation(motion, value: collapsed)
         .frame(maxWidth: .infinity)
+        .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { drag in
+            let offset = drag.translation
+            guard !isFocused, displayOverride == nil, browser.selectedTabID == tab.id,
+                  abs(offset.width) >= 50, abs(offset.width) > 2 * abs(offset.height),
+                  let index = browser.tabs.firstIndex(where: { $0.id == tab.id }) else { return }
+            let movesBack = (offset.width > 0) == (direction == .leftToRight)
+            let adjacent = index + (movesBack ? -1 : 1)
+            if browser.tabs.indices.contains(adjacent) { browser.select(browser.tabs[adjacent]) }
+        })
         .onChange(of: displayedAddress, initial: true) { _, value in
             if !isFocused { text = value }
         }
         .onChange(of: isFocused) { _, focused in
             if focused { tab.isReading = false }
             text = focused ? (displayOverride ?? tab.url?.absoluteString ?? "") : displayedAddress
+            if focused && !text.isEmpty {
+                let initialURL = text
+                Task { @MainActor in
+                    await Task.yield()
+                    guard isFocused, text == initialURL else { return }
+                    UIApplication.shared.sendAction(#selector(UITextField.selectAll(_:)), to: nil, from: nil, for: nil)
+                }
+            }
         }
     }
 
@@ -219,6 +299,7 @@ struct AddressField: View {
         TextField("Search or enter URL", text: $text)
             .accessibilityLabel("Address")
             .font(.subheadline)
+            .multilineTextAlignment(isFocused ? .leading : .center)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .keyboardType(.webSearch)

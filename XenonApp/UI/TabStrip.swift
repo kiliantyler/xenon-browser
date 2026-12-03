@@ -13,11 +13,16 @@ struct TabStrip: View {
         ScrollViewReader { reader in
             Group {
                 if horizontal {
-                    ScrollView(.horizontal) {
-                        LazyHStack(spacing: 5) { tabItems }
-                            .padding(.horizontal, 8)
+                    GeometryReader { proxy in
+                        let width = max(110, (proxy.size.width - 24) / CGFloat(max(1, browser.tabs.count)))
+                        ScrollView(.horizontal) {
+                            LazyHStack(spacing: 0) { tabItems(width: width) }
+                        }
+                        .scrollIndicators(.hidden)
+                        .background(.regularMaterial, in: Capsule())
+                        .clipShape(Capsule())
+                        .padding(.horizontal, 12)
                     }
-                    .scrollIndicators(.hidden)
                     .frame(height: 40)
                     .accessibilityLabel("Tab bar")
                 } else {
@@ -43,7 +48,7 @@ struct TabStrip: View {
                             let minimum = min(240, max(140, (proxy.size.width - 46) / 2))
                             ScrollView {
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum), spacing: 14)], spacing: 18) {
-                                    tabItems
+                                    tabItems()
                                 }
                                 .padding(.horizontal)
                                 .padding(.bottom, 20)
@@ -61,9 +66,9 @@ struct TabStrip: View {
         }
     }
 
-    private var tabItems: some View {
+    private func tabItems(width: CGFloat? = nil) -> some View {
         ForEach(browser.tabs) { tab in
-            TabItem(tab: tab, compact: horizontal, supportsSplit: supportsSplit,
+            TabItem(tab: tab, stripWidth: width, supportsSplit: supportsSplit,
                     settings: isShowingSettings && browser.selectedTabID == tab.id,
                     finishSplit: finishSelection) {
                 browser.select(tab)
@@ -83,7 +88,8 @@ private struct TabItem: View {
     @AppStorage(BrowserTab.previewSettingKey) private var showPreviews = true
     @EnvironmentObject private var browser: BrowserStore
     @ObservedObject var tab: BrowserTab
-    let compact: Bool
+    let stripWidth: CGFloat?
+    private var compact: Bool { stripWidth != nil }
     let supportsSplit: Bool
     let settings: Bool
     let finishSplit: () -> Void
@@ -96,10 +102,10 @@ private struct TabItem: View {
         Group {
             if compact {
                 HStack(spacing: 0) {
-                    selectionButton
                     if isSelected { closeButton }
+                    selectionButton
                 }
-                .frame(width: 156, height: 36)
+                .frame(width: stripWidth, height: 36)
             } else {
                 ZStack(alignment: .topTrailing) {
                     selectionButton
@@ -109,8 +115,14 @@ private struct TabItem: View {
             }
         }
         .buttonStyle(.plain)
-        .background(isSelected ? XenonTheme.selected : .clear, in: RoundedRectangle(cornerRadius: 12))
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .background {
+            if compact {
+                if isSelected { Capsule().fill(.thickMaterial) }
+            } else {
+                RoundedRectangle(cornerRadius: 12).fill(.regularMaterial)
+                    .overlay { if isSelected { RoundedRectangle(cornerRadius: 12).fill(XenonTheme.selected) } }
+            }
+        }
         .contextMenu {
             if supportsSplit {
                 Button("Open in Split View", systemImage: "rectangle.split.2x1") {
@@ -141,9 +153,10 @@ private struct TabItem: View {
                             Text(host).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
-                    Spacer(minLength: 0)
+                    if !compact { Spacer(minLength: 0) }
                 }
-                .padding(.leading, 10)
+                .frame(maxWidth: .infinity)
+                .padding(.leading, compact ? 4 : 10)
                 .padding(.trailing, !compact && !showPreviews ? 44 : 10)
                 .frame(minHeight: compact ? 36 : 48)
             }
