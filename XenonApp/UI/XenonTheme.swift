@@ -46,8 +46,11 @@ struct BrowserIconButtonStyle: ButtonStyle {
 }
 
 extension View {
-    func floatingBrowserControl() -> some View {
-        background(.regularMaterial, in: Capsule())
-            .shadow(color: .black.opacity(0.13), radius: 5, y: 2)
+    func floatingBrowserControl(verticalInset: CGFloat = 0) -> some View {
+        background {
+            Capsule().fill(.regularMaterial)
+                .padding(.vertical, verticalInset)
+                .shadow(color: .black.opacity(0.13), radius: 5, y: 2)
+        }
     }
 }

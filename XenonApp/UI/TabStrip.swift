@@ -21,9 +21,9 @@ struct TabStrip: View {
                     .frame(height: 40)
                     .accessibilityLabel("Tab bar")
                 } else {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 16) {
                         HStack {
-                            Text("Tabs").font(.title2.bold())
+                            Text("Tabs").font(.largeTitle.bold())
                             Spacer()
                             BrowserControl(title: "New private tab", symbol: "hand.raised") {
                                 browser.newTab(isPrivate: true)
@@ -38,13 +38,20 @@ struct TabStrip: View {
                             }
                         }
                         .padding(.horizontal)
-                        .padding(.top, 14)
-                        ScrollView {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 148))], spacing: 12) { tabItems }
+                        .padding(.top, 18)
+                        GeometryReader { proxy in
+                            let minimum = min(240, max(140, (proxy.size.width - 46) / 2))
+                            ScrollView {
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum), spacing: 14)], spacing: 18) {
+                                    tabItems
+                                }
                                 .padding(.horizontal)
+                                .padding(.bottom, 20)
+                            }
+                            .accessibilityIdentifier("browser.previewGrid")
                         }
                     }
-                    .background(XenonTheme.window)
+                    .background(XenonTheme.window.ignoresSafeArea())
                 }
             }
             .onChange(of: browser.selectedTabID, initial: true) { previous, id in
@@ -73,6 +80,7 @@ struct TabStrip: View {
 }
 
 private struct TabItem: View {
+    @AppStorage(BrowserTab.previewSettingKey) private var showPreviews = true
     @EnvironmentObject private var browser: BrowserStore
     @ObservedObject var tab: BrowserTab
     let compact: Bool
@@ -85,40 +93,21 @@ private struct TabItem: View {
     private var isSelected: Bool { tab.id == browser.selectedTabID }
 
     var body: some View {
-        HStack(spacing: 0) {
-            Button(action: select) {
-                let layout = compact ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
-                layout {
-                    favicon.frame(width: 20, height: 20).accessibilityHidden(true)
-                    Text(title)
-                        .font(.subheadline.weight(isSelected ? .semibold : .regular))
-                        .lineLimit(compact ? 1 : 2)
-                    if !compact, let host = tab.url?.host() {
-                        Text(host).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    }
+        Group {
+            if compact {
+                HStack(spacing: 0) {
+                    selectionButton
+                    if isSelected { closeButton }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .padding(.leading, 10)
-                .contentShape(Rectangle())
-            }
-            .accessibilityLabel(tab.isPrivate ? "Private tab, " + title : title)
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
-            .help(title)
-            if !compact || isSelected {
-                let closeTitle = (tab.isPrivate ? "Close private tab, " : "Close ") + title
-                Button {
-                    browser.close(tab)
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.caption)
-                        .frame(width: compact ? 36 : 44, height: compact ? 36 : 44)
-                        .contentShape(Rectangle())
+                .frame(width: 156, height: 36)
+            } else {
+                ZStack(alignment: .topTrailing) {
+                    selectionButton
+                    closeButton
+                        .padding(showPreviews ? 3 : 0)
                 }
-                .accessibilityLabel(closeTitle)
-                .help(closeTitle)
             }
         }
-        .frame(width: compact ? 156 : nil, height: compact ? 36 : 96)
         .buttonStyle(.plain)
         .background(isSelected ? XenonTheme.selected : .clear, in: RoundedRectangle(cornerRadius: 12))
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
@@ -131,6 +120,68 @@ private struct TabItem: View {
             }
             Button("Close Tab", systemImage: "xmark") { browser.close(tab) }
         }
+    }
+
+    private var selectionButton: some View {
+        Button(action: select) {
+            VStack(alignment: .leading, spacing: 0) {
+                if !compact && showPreviews {
+                    Color(uiColor: .secondarySystemBackground)
+                        .aspectRatio(1.55, contentMode: .fit)
+                        .overlay { preview }
+                        .clipped()
+                }
+                HStack(spacing: 8) {
+                    favicon.frame(width: 18, height: 18).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title)
+                            .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                            .lineLimit(1)
+                        if !compact, let host = tab.url?.host() {
+                            Text(host).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, 10)
+                .padding(.trailing, !compact && !showPreviews ? 44 : 10)
+                .frame(minHeight: compact ? 36 : 48)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(tab.isPrivate ? "Private tab, " + title : title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .help(title)
+    }
+
+    @ViewBuilder private var preview: some View {
+        if settings {
+            Image(systemName: "gearshape").font(.largeTitle).foregroundStyle(.secondary)
+        } else if tab.url == nil {
+            Image("CoastRange").resizable().scaledToFill()
+        } else if let image = tab.pagePreview {
+            Image(uiImage: image).resizable().scaledToFill()
+                .accessibilityIdentifier("browser.pagePreview")
+        } else {
+            Image(systemName: "globe").font(.largeTitle).foregroundStyle(.secondary)
+        }
+    }
+
+    private var closeButton: some View {
+        let closeTitle = (tab.isPrivate ? "Close private tab, " : "Close ") + title
+        return Button {
+            browser.close(tab)
+        } label: {
+            Image(systemName: "xmark")
+                .font(.caption.weight(.semibold))
+                .frame(width: compact ? 36 : 28, height: compact ? 36 : 28)
+                .background { if !compact { Circle().fill(.regularMaterial) } }
+                .frame(width: compact ? 36 : 44, height: compact ? 36 : 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(closeTitle)
+        .help(closeTitle)
     }
 
     @ViewBuilder private var favicon: some View {

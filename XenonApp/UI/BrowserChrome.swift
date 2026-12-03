@@ -18,19 +18,19 @@ struct BrowserChrome: View {
     let supportsSplit: Bool
     let controlsEdge: VerticalEdge
     @Binding var relocated: Bool
+    let showTabs: () -> Void
 
     private var showsBack: Bool { isShowingSettings || tab.canGoBack }
     private var showsForward: Bool { !compact && !isShowingSettings && tab.canGoForward }
 
     private var usesRail: Bool { railAvailable && !relocated }
-    private var reading: Bool { tab.isReading && tab.url != nil && !isShowingSettings }
-    private var showsStrip: Bool { !compact && !reading && !isShowingSettings && browser.tabs.count > 1 }
+    private var showsStrip: Bool { !compact && !isShowingSettings && browser.tabs.count > 1 }
 
     var body: some View {
         VStack(spacing: 2) {
             if showsStrip && controlsEdge == .bottom { strip }
             HStack(spacing: 4) {
-                if !usesRail && !reading {
+                if !usesRail {
                     historyButtons
                     if !compact { bookmarksButton }
                 }
@@ -38,24 +38,21 @@ struct BrowserChrome: View {
                     isShowingSettings = false
                 }
                 .id(tab.id)
-                .frame(maxWidth: reading ? nil : 640)
-                if !reading {
-                    pageMenu
-                    if !usesRail {
-                        if !compact { newTabButton }
-                        tabsButton
-                        moveButton
-                    }
+                .frame(maxWidth: 640)
+                pageMenu
+                if !usesRail {
+                    if !compact { newTabButton }
+                    tabsButton
+                    moveButton
                 }
             }
             if showsStrip && controlsEdge == .top { strip }
         }
         .buttonStyle(BrowserIconButtonStyle(floating: true))
-        .animation(motion, value: reading)
         .animation(motion, value: showsBack)
         .animation(motion, value: showsForward)
         .padding(.horizontal, compact ? 4 : 12)
-        .padding(.vertical, reading ? 2 : 5)
+        .padding(.vertical, 5)
         .foregroundStyle(.primary)
         .labelStyle(.iconOnly)
         .toolbar {
@@ -80,7 +77,7 @@ struct BrowserChrome: View {
     }
 
     private var tabsButton: some View {
-        Button("Tabs", systemImage: "square.on.square") { sheet = .tabs }
+        Button("Tabs", systemImage: "square.on.square", action: showTabs)
             .accessibilityValue(String(browser.tabs.count))
             .help("Show tabs")
     }
@@ -172,51 +169,29 @@ struct AddressField: View {
     @FocusState private var isFocused: Bool
     @State private var text = ""
 
-    var body: some View {
-        if tab.isReading, displayOverride == nil, let host = tab.url?.host(), !host.isEmpty {
-            Button {
-                tab.isReading = false
-            } label: {
-                Text(host)
-                    .font(.subheadline.weight(.medium))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
-                    .floatingBrowserControl()
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Show address bar, " + host)
-            .accessibilityIdentifier("browser.domainPill")
-            .help("Show browser controls")
-        } else {
-            editor
-        }
+    @Environment(\.browserAnimation) private var motion
+
+    private var collapsed: Bool {
+        tab.isReading && displayOverride == nil && tab.url?.host() != nil && !isFocused
     }
 
-    private var editor: some View {
+    var body: some View {
         HStack(spacing: 7) {
             Image(systemName: tab.isPrivate ? "hand.raised.fill" : (tab.url == nil ? "magnifyingglass" : "globe"))
                 .font(.subheadline)
                 .foregroundStyle(tab.isPrivate ? Color.indigo : .secondary)
                 .accessibilityHidden(true)
-            TextField("Search or enter URL", text: $text)
-                .accessibilityLabel("Address")
+            // The host sets the compact width; the same text field handles editing in both sizes.
+            Text(collapsed ? displayedAddress : " ")
                 .font(.subheadline)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.webSearch)
-                .submitLabel(.go)
-                .focused($isFocused)
-                .onSubmit {
-                    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                    let input = text
-                    onNavigate()
-                    browser.navigate(input, in: tab)
-                    isFocused = false
+                .lineLimit(1)
+                .hidden()
+                .accessibilityHidden(true)
+                .frame(maxWidth: collapsed ? nil : .infinity)
+                .overlay {
+                    editor
                 }
+
             if isFocused && !text.isEmpty {
                 BrowserControl(title: "Clear address", symbol: "xmark.circle.fill") { text = "" }
             } else if !isFocused && tab.url != nil && displayOverride == nil {
@@ -227,13 +202,35 @@ struct AddressField: View {
         .padding(.leading, 13)
         .padding(.trailing, 4)
         .frame(minHeight: 44)
-        .floatingBrowserControl()
+        .floatingBrowserControl(verticalInset: collapsed ? 5 : 0)
+        .frame(maxWidth: collapsed ? 240 : .infinity)
+        .animation(motion, value: collapsed)
+        .frame(maxWidth: .infinity)
         .onChange(of: displayedAddress, initial: true) { _, value in
             if !isFocused { text = value }
         }
         .onChange(of: isFocused) { _, focused in
+            if focused { tab.isReading = false }
             text = focused ? (displayOverride ?? tab.url?.absoluteString ?? "") : displayedAddress
         }
+    }
+
+    private var editor: some View {
+        TextField("Search or enter URL", text: $text)
+            .accessibilityLabel("Address")
+            .font(.subheadline)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .keyboardType(.webSearch)
+            .submitLabel(.go)
+            .focused($isFocused)
+            .onSubmit {
+                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                let input = text
+                onNavigate()
+                browser.navigate(input, in: tab)
+                isFocused = false
+            }
     }
 
     private var displayedAddress: String {

@@ -4,8 +4,8 @@ Xenon Browser is a SwiftUI and WebKit browser for iPhone and iPad. Its iOS bundl
 
 ## What works
 
-- Scrollable horizontal tabs on wide windows and a tab overview for switching, closing, or splitting pages
-- An address bar that contracts to the site name while reading, light and dark appearances, saved shortcuts, and native settings
+- Scrollable horizontal tabs on wide windows and a full-screen overview with in-memory page previews for switching, closing, or splitting tabs
+- An editable address bar that shrinks in place while reading, light and dark appearances, saved shortcuts, and native settings
 - Multiple persistent tabs and non-persistent private tabs
 - Two live pages on an unfolded Duo or wide iPad, with panes arranged around an active fold
 - Address/search field with HTTPS-first navigation and common local `!bangs`

@@ -18,7 +18,7 @@ struct SettingsView: View {
     @AppStorage("xenon.appearance.bookmarksBar") private var bookmarksBar = "Only show on New Tab page"
     @AppStorage("xenon.appearance.showBookmarkGroups") private var showBookmarkGroups = false
     @AppStorage("xenon.appearance.sidePanel") private var sidePanel = "Right"
-    @AppStorage("xenon.appearance.showTabPreviews") private var showTabPreviews = true
+    @AppStorage(BrowserTab.previewSettingKey) private var showTabPreviews = true
     @AppStorage("xenon.performance.memorySaver") private var memorySaver = true
     @AppStorage("xenon.performance.preloadPages") private var preloadPages = false
     @AppStorage("xenon.startup.behavior") private var startupBehavior = "Continue where you left off"
@@ -43,6 +43,9 @@ struct SettingsView: View {
             }
             .navigationTitle(category.rawValue)
             .navigationBarTitleDisplayMode(.inline)
+        }
+        .onChange(of: showTabPreviews) { _, enabled in
+            if !enabled { browser.tabs.forEach { $0.clearPagePreview() } }
         }
         .confirmationDialog(
             "Clear history, cookies, caches, and website storage?",

@@ -18,6 +18,7 @@ struct BrowserWebView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
+        coordinator.tab.capturePagePreview()
         webView.scrollView.panGestureRecognizer.removeTarget(coordinator, action: #selector(Coordinator.pan(_:)))
     }
 

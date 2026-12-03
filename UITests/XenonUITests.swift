@@ -57,25 +57,54 @@ final class XenonUITests: XCTestCase {
         address.typeText(url.absoluteString + "\n")
         let page = app.webViews.firstMatch
         XCTAssertTrue(page.staticTexts["Long article"].waitForExistence(timeout: 5))
+        let expanded = address.frame
+        let menu = app.buttons["Xenon menu"]
+        let controls = [menu, app.buttons["browser.moveControls"], app.buttons["Tabs"].firstMatch,
+                        app.scrollViews["Tab bar"]]
+        let originalFrames = controls.map { $0.frame }
         page.swipeUp()
-        XCTAssertTrue(app.buttons["browser.domainPill"].waitForExistence(timeout: 5))
+        let shrank = NSPredicate { _, _ in address.exists && address.frame.width < expanded.width - 8 }
+        let compact = XCTNSPredicateExpectation(predicate: shrank, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [compact], timeout: 5), .completed)
+        XCTAssertEqual(address.value as? String, "127.0.0.1")
+        XCTAssertTrue(address.isHittable)
+        XCTAssertTrue(app.buttons["Reload"].isHittable)
+        for (control, original) in zip(controls, originalFrames) {
+            XCTAssertTrue(control.isHittable)
+            XCTAssertEqual(control.frame.midX, original.midX, accuracy: 2)
+            XCTAssertEqual(control.frame.midY, original.midY, accuracy: 2)
+        }
+        menu.tap()
+        app.buttons["Privacy shields"].tap()
+        app.buttons["Close"].tap()
         page.swipeDown()
-        XCTAssertTrue(address.waitForExistence(timeout: 5))
+        let grew = NSPredicate { _, _ in abs(address.frame.width - expanded.width) < 2 }
+        let restored = XCTNSPredicateExpectation(predicate: grew, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed)
     }
 
-    func testTabOverviewSelectsAndClosesAPrivateTab() {
+    func testTabOverviewSelectsAndClosesAPrivateTab() throws {
+        let (listener, url) = try readingFixture()
+        defer { listener.cancel() }
         app.buttons["Xenon menu"].tap()
         app.buttons["New Private Tab"].tap()
+        let address = app.textFields.firstMatch
+        address.tap()
+        address.typeText(url.absoluteString + "\n")
+        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].waitForExistence(timeout: 5))
+        let pageWidth = app.webViews.firstMatch.frame.width
         let tabs = app.buttons["Tabs"].firstMatch
         tabs.tap()
         let overview = app.buttons["Close tab overview"]
         XCTAssertTrue(overview.waitForExistence(timeout: 5))
-        let privateTab = app.buttons["Private tab, New Tab"].firstMatch
+        XCTAssertGreaterThanOrEqual(app.scrollViews["browser.previewGrid"].frame.width, pageWidth - 2)
+        let privateTab = app.buttons["Private tab, Reading fixture"].firstMatch
+        XCTAssertTrue(privateTab.images["browser.pagePreview"].waitForExistence(timeout: 5))
         privateTab.tap()
         XCTAssertFalse(overview.exists)
-        XCTAssertTrue(app.staticTexts["Private Browsing"].exists)
+        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].exists)
         tabs.tap()
-        app.buttons["Close private tab, New Tab"].firstMatch.tap()
+        app.buttons["Close private tab, Reading fixture"].firstMatch.tap()
         XCTAssertTrue(overview.exists)
         XCTAssertFalse(privateTab.exists)
     }

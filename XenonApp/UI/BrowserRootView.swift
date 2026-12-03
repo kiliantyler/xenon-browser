@@ -5,6 +5,7 @@ struct BrowserRootView: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.hasVerticalBrowserBar) private var railAvailable
     @Environment(\.browserAnimation) private var motion
+    @State private var showsTabOverview = false
     @State private var sheet: BrowserSheet?
     @State private var isShowingSettings = false
 
@@ -32,16 +33,13 @@ struct BrowserRootView: View {
                         .position(x: primaryFrame.midX, y: primaryFrame.midY)
                     if let frame = layout.companion, let splitTab {
                         BrowserPage(tab: splitTab, sheet: $sheet, controlsEdge: controlsEdge(normallyAtBottom: false),
-                                    bleed: verticalBleed(for: frame, in: proxy), controlsSize: frame.size,
-                                    relocated: controlsRelocated) {
+                                    bleed: verticalBleed(for: frame, in: proxy), controlsSize: frame.size) {
                             HStack(spacing: 6) {
                                 AddressField(tab: splitTab).id(splitTab.id)
-                                if !splitTab.isReading {
-                                    BrowserControl(title: "Close split view", symbol: "xmark") {
-                                        browser.splitTabID = nil
-                                    }
-                                    .floatingBrowserControl()
+                                BrowserControl(title: "Close split view", symbol: "xmark") {
+                                    browser.splitTabID = nil
                                 }
+                                .floatingBrowserControl()
                             }
                             .padding(8)
                         }
@@ -55,12 +53,12 @@ struct BrowserRootView: View {
             }
             .animation(motion, value: splitTab != nil)
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+            .fullScreenCover(isPresented: $showsTabOverview) {
+                TabStrip(isShowingSettings: $isShowingSettings, supportsSplit: layout.supportsSplit,
+                         onSelect: { showsTabOverview = false }, onClose: { showsTabOverview = false })
+            }
             .sheet(item: $sheet) { destination in
                 switch destination {
-                case .tabs:
-                    TabStrip(isShowingSettings: $isShowingSettings, supportsSplit: layout.supportsSplit,
-                             onSelect: { sheet = nil }, onClose: { sheet = nil })
-                        .presentationDragIndicator(.visible)
                 case .shields:
                     if let tab = browser.selectedTab {
                         ShieldsPanel(tab: tab)
@@ -108,11 +106,15 @@ struct BrowserRootView: View {
         let compact = layout.primary.width < 550
         let edge = controlsEdge(normallyAtBottom: compact)
         return BrowserPage(tab: tab, sheet: $sheet, controlsEdge: edge, bleed: bleed,
-                           controlsSize: layout.primary.size, relocated: controlsRelocated,
+                           controlsSize: layout.primary.size,
                            showsSettings: isShowingSettings) {
             BrowserChrome(tab: tab, isShowingSettings: $isShowingSettings, sheet: $sheet,
                           compact: compact, supportsSplit: layout.supportsSplit, controlsEdge: edge,
-                          relocated: $controlsRelocated)
+                          relocated: $controlsRelocated) {
+                tab.capturePagePreview()
+                browser.splitTab?.capturePagePreview()
+                showsTabOverview = true
+            }
         }
     }
 
@@ -127,14 +129,9 @@ private struct BrowserPage<Controls: View>: View {
     let controlsEdge: VerticalEdge
     let bleed: EdgeInsets
     let controlsSize: CGSize
-    let relocated: Bool
     var showsSettings = false
     @ViewBuilder let controls: () -> Controls
     @State private var controlsHeight: CGFloat = 60
-
-    private var activeEdge: VerticalEdge {
-        tab.isReading && !showsSettings ? (relocated ? .top : .bottom) : controlsEdge
-    }
 
     var body: some View {
         pageContent
@@ -143,7 +140,7 @@ private struct BrowserPage<Controls: View>: View {
                 controls()
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
                     .frame(width: controlsSize.width, height: controlsSize.height,
-                           alignment: activeEdge == .top ? .top : .bottom)
+                           alignment: controlsEdge == .top ? .top : .bottom)
             }
     }
 
@@ -157,7 +154,7 @@ private struct BrowserPage<Controls: View>: View {
                 NewTabView(tab: tab, sheet: $sheet, controlsEdge: controlsEdge, controlsHeight: controlsHeight)
                     .frame(width: controlsSize.width, height: controlsSize.height)
             } else {
-                BrowserWebView(tab: tab, controlsEdge: activeEdge, controlsHeight: controlsHeight, bleed: bleed)
+                BrowserWebView(tab: tab, controlsEdge: controlsEdge, controlsHeight: controlsHeight, bleed: bleed)
                     .id(tab.id)
                     .padding(.top, -bleed.top)
                     .padding(.bottom, -bleed.bottom)
@@ -184,6 +181,6 @@ private struct BrowserPage<Controls: View>: View {
 }
 
 enum BrowserSheet: String, Identifiable {
-    case tabs, shields, bookmarks, history, extensions, profile
+    case shields, bookmarks, history, extensions, profile
     var id: Self { self }
 }
