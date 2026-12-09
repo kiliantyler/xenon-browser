@@ -174,6 +174,9 @@ struct LibraryRow: View {
                         .lineLimit(1)
                 }
             } icon: { Image(systemName: symbol) }
+            // The whole row opens the page, not only its words.
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .foregroundStyle(.primary)
         .listRowSeparator(.hidden)
