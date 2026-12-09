@@ -25,6 +25,11 @@ This file adds only what is local to this repository. A change to a shared rule 
   run `pnpm app-icons` to validate, regenerate Light/Dark Settings previews via `ictool`, and update `Xenon.xcodeproj`.
   Preview Default, Dark, Clear, and Tinted renders with `ictool` before committing icon changes, and get approval before
   changing the primary `AppIcon.icon`.
+- A change to the shipped app (`XenonApp/`, `Core/Sources/`, `Config/`, `project.yml`) adds its release note,
+  `changelog.d/XEN-<number>.json`, written as
+  [Release notes](https://github.com/MaudeCode/.github/blob/main/RELEASES.md#release-notes) says: one line per change
+  in the words of someone using the browser, or a `skip` reason when nobody using it can see the change. CI refuses
+  the pull request without one, and the release prints the notes in TestFlight and the GitHub release.
 - The browser engine is WebKit. Read [ENGINE.md](ENGINE.md) before proposing another engine.
 - Never add the default-browser entitlement to a signing profile Apple has not approved; see the README's
   default-browser section.

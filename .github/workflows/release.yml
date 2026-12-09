@@ -37,6 +37,8 @@ jobs:
       sha: ${{ steps.check.outputs.sha }}
       prerelease: ${{ steps.check.outputs.prerelease }}
       checks: ${{ steps.check.outputs.checks }}
+      notes-text: ${{ steps.notes.outputs.text }}
+      notes-markdown: ${{ steps.notes.outputs.markdown }}
     steps:
       - id: check
         uses: MaudeCode/.github/actions/release-preflight@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
@@ -47,6 +49,19 @@ jobs:
           # it is reused; otherwise the ios job below runs it. The tooling suite tests CI routing, not the app.
           checks: |
             ci.yml: ios / *
+      # The release's notes: the changelog.d fragments added since the last release. Empty when there are none.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.check.outputs.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - id: notes
+        uses: MaudeCode/.github/actions/release-notes@94f95784980893e3fd9f1080b7ca96f1fef1f5ac
+        with:
+          mode: render
+          tag: ${{ steps.check.outputs.tag }}
+          sha: ${{ steps.check.outputs.sha }}
 
   # Fails the release-freeze status on open pull requests that change a workflow file, so none merges mid-release:
   # GitHub refuses this workflow's token when it tags a commit whose workflow files differ from main's. publish needs
@@ -124,7 +139,8 @@ jobs:
             DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" \
             APP_PROFILE_SPECIFIER="$APP_PROFILE" \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD"
-      - uses: MaudeCode/.github/actions/ios-publish@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
+      # This pin sends a note Apple refuses for a symbol again in ASCII, so a note cannot fail an uploaded build.
+      - uses: MaudeCode/.github/actions/ios-publish@94f95784980893e3fd9f1080b7ca96f1fef1f5ac
         with:
           archive: ${{ runner.temp }}/Xenon.xcarchive
           export-options: ${{ steps.signing.outputs.export-options }}
@@ -133,6 +149,7 @@ jobs:
           build-number: ${{ steps.number.outputs.build-number }}
           commit: ${{ steps.number.outputs.commit }}
           upload: true
+          whats-new: ${{ needs.preflight.outputs.notes-text }}
           app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
@@ -155,8 +172,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.preflight.outputs.tag }}
           PRERELEASE: ${{ needs.preflight.outputs.prerelease }}
+          NOTES: ${{ needs.preflight.outputs.notes-markdown }}
         run: |
-          flags=(--verify-tag --generate-notes)
+          # The written notes sit above GitHub's generated list of pull requests.
+          flags=(--verify-tag --generate-notes --notes "$NOTES")
           if [[ "$PRERELEASE" == true ]]; then flags+=(--prerelease); fi
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" "${flags[@]}"

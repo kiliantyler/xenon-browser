@@ -125,6 +125,12 @@ re-running or re-dispatching the same version from the same commit reuses the up
 build. While a release runs, the `release-freeze` status holds pull requests that change a workflow file; the last job
 lifts it however the release ended.
 
+A release's notes come from `changelog.d/`. Each change to the shipped app adds a fragment there, one line per change
+in the words of someone using the browser
+([Release notes](https://github.com/MaudeCode/.github/blob/main/RELEASES.md#release-notes)), and CI refuses an app
+change without one. The release prints the fragments added since the last release as the TestFlight build's "What to
+Test" text and above the pull request list in the GitHub release. A release with no fragments publishes without them.
+
 A released build reaches internal testers automatically. Sending a shipped version to public testers is a separate
 dispatch: run the TestFlight Public workflow with its tag, or press "Make public" for that version on GitHub Scheduler's
 Releases page. It adds the build to the external `Public` TestFlight group and submits it for Beta App Review; public
