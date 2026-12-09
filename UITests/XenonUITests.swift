@@ -117,6 +117,33 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(done.waitForExistence(timeout: 5))
     }
 
+    func testSwipingATabsCardAwayClosesTheTab() throws {
+        _ = try openReadingFixture()
+        app.buttons["Tabs"].firstMatch.tap()
+        let card = app.buttons["Private tab, Reading fixture"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.swipeLeft()
+        XCTAssertTrue(card.waitForNonExistence(timeout: 5))
+        // The swipe took the card and did not turn the page: the private tabs are still up, now empty.
+        XCTAssertTrue(app.buttons["New private tab"].exists)
+    }
+
+    func testALongPressOnDoneOffersToCloseThePagesTabs() throws {
+        _ = try openReadingFixture()
+        app.buttons["Tabs"].firstMatch.tap()
+        let done = app.buttons["Close tab overview"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        done.press(forDuration: 1)
+        let closeAll = app.buttons["Close Private Tab"].firstMatch
+        XCTAssertTrue(closeAll.waitForExistence(timeout: 5))
+        closeAll.tap()
+        // It asks first, under the same words.
+        XCTAssertTrue(app.staticTexts["Close Private Tab?"].waitForExistence(timeout: 5))
+        closeAll.tap()
+        XCTAssertTrue(app.buttons["Private tab, Reading fixture"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+    }
+
     func testSettingsSurface() {
         let menu = app.buttons["Xenon menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 5))

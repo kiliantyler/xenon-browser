@@ -1,0 +1,1 @@
+{"entries": [{"category": "Fixed", "summary": "The address bar and buttons now fade with the page as it shrinks into its tab and grows back, and no longer vanish and pop back in."}, {"category": "Fixed", "summary": "A page keeps the colour behind the status bar while it shrinks into its tab, and no longer flashes grey when it lands."}]}
