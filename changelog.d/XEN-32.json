@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "A page now stays below the status bar while it shows and slides up to fill the screen when the toolbars hide, so a site's own bar ends at the top and nothing scrolls above it."
+    },
+    {
+      "category": "Fixed",
+      "summary": "bbc.com no longer loads with an empty gap above its bar where an ad was blocked."
+    }
+  ]
+}

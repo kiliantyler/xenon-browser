@@ -4,9 +4,10 @@ import XenonCore
 
 struct BrowserWebView: UIViewRepresentable {
     @ObservedObject var tab: BrowserTab
-    /// The status band above the page. A page at rest starts below it and scrolls up into it.
+    /// The status band above the page, which the page takes while the controls are hidden.
     let top: CGFloat
-    /// Whether the page's own fixed bars stay below that band, clear of the camera, or slide under it.
+    /// Whether the page stays below that band, with its own fixed bars clear of the status icons, or fills
+    /// the window and starts inset, so that it scrolls up under them.
     let keepsBarsBelowTop: Bool
     /// The Website Settings zoom for this display, which a tab follows until it is given its own.
     let defaultZoom: Double
@@ -26,8 +27,6 @@ struct BrowserWebView: UIViewRepresentable {
         let webView = tab.webView
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.scrollView.delegate = context.coordinator
-        // The page draws on into the band above its own frame as it scrolls.
-        webView.scrollView.clipsToBounds = false
         let host = PageHost()
         host.clipsToBounds = true
         host.addSubview(webView)
@@ -50,18 +49,20 @@ struct BrowserWebView: UIViewRepresentable {
         if webView.allowsLinkPreview != linkPreviews { webView.allowsLinkPreview = linkPreviews }
         let scroll = webView.scrollView
         if scroll.bounces != bounces { scroll.bounces = bounces }
-        // Hiding the controls hides the status bar, and the band goes with it. The page keeps the room it
-        // had, or it would jump under the camera and back.
-        // ponytail: a band that shrinks while the controls are hidden is taken up when they next show.
-        let coordinator = context.coordinator
-        if top != coordinator.top {
-            coordinator.top = top
-            if tab.controls == .shown || top > coordinator.band { coordinator.band = top }
+        // Hiding the controls hides the status bar, and the page takes its band: a site's own bar slides to
+        // the top of the screen, and back down when the controls return.
+        let band = tab.controls == .shown ? top : 0
+        // A page below the band is as tall as the room there, which is what `vh` measures. One that slides
+        // its bars under the band fills the window and starts inset.
+        let room = keepsBarsBelowTop ? band : 0
+        if host.band != room {
+            host.band = room
+            if host.window != nil, context.environment.browserAnimation != nil {
+                UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                    host.layoutIfNeeded()
+                }
+            }
         }
-        // A page whose bars stay clear of the camera is as tall as the room below the band, which is what
-        // `vh` measures. One that slides its bars under the band fills the window and starts inset.
-        let band = coordinator.band
-        host.band = keepsBarsBelowTop ? band : 0
         let backdrop = webView.underPageBackgroundColor
         if host.backgroundColor != backdrop { host.backgroundColor = backdrop }
         let inset = keepsBarsBelowTop ? 0 : band
@@ -81,23 +82,12 @@ struct BrowserWebView: UIViewRepresentable {
             let frame = bounds.inset(by: UIEdgeInsets(top: band, left: 0, bottom: 0, right: 0))
             for page in subviews where page.frame != frame { page.frame = frame }
         }
-
-        /// The page shows in the band once it has scrolled, so it takes the touches that land on it there.
-        override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-            let hit = super.hitTest(point, with: event)
-            guard hit === self, let scroll = (subviews.first as? WKWebView)?.scrollView else { return hit }
-            let page = scroll.subviews.lazy.compactMap { $0.hitTest(self.convert(point, to: $0), with: event) }.first
-            return page ?? hit
-        }
     }
 
     @MainActor final class Coordinator: NSObject, UIScrollViewDelegate {
         let tab: BrowserTab
         var onPinchClosed: () -> Void = {}
         var folded = true
-        /// The status band last reported, and the room the page keeps for it.
-        var top: CGFloat?
-        var band: CGFloat = 0
         private var anchor: CGFloat = 0
         private var pinchedClosed = false
 

@@ -122,7 +122,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Keep a small image of the page as its pane shows it with this tab, in memory only. `shown` gets that
     /// image at full size, of a page still loading too, to stand in for the page as the tab overview opens.
     func capturePagePreview(shown: (@MainActor (UIImage?) -> Void)? = nil) {
-        // The page hangs below its pane's status band and draws up into the band once it has scrolled.
+        // The page hangs below its pane's status band, which shows the page's colour.
         let band = webView.frame.minY
         let pane = webView.bounds.inset(by: UIEdgeInsets(top: -band, left: 0, bottom: 0, right: 0))
         guard UserDefaults.standard.object(forKey: Self.previewSettingKey) as? Bool != false,
@@ -139,15 +139,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         configuration.afterScreenUpdates = false
         let request = UUID()
         previewRequest = request
-        // Until the page scrolls, nothing of it is in the band above the web view, and the page on screen shows
-        // this colour there.
+        // The picture holds what a scrolled page would draw above the web view, which the screen never shows:
+        // the band there is this colour.
         let backdrop = webView.underPageBackgroundColor ?? .systemBackground
         webView.takeSnapshot(with: configuration) { [weak self] snapshot, _ in
             guard let self, previewRequest == request, self.url == url, let snapshot else {
                 shown?(nil)
                 return
             }
-            let image = snapshot.over(backdrop)
+            let image = snapshot.over(backdrop, band: band * snapshot.size.width / pane.width)
             let card = CGSize(width: small, height: small * pane.height / pane.width)
             pagePreview = shown == nil ? image : image.preparingThumbnail(of: card) ?? image
             shown?(image)
@@ -701,8 +701,8 @@ private extension String {
 }
 
 private extension UIImage {
-    /// The image drawn over `colour`, which shows wherever the image is clear.
-    func over(_ colour: UIColor) -> UIImage {
+    /// The image drawn over `colour`, which shows wherever the image is clear and across its top `band`.
+    func over(_ colour: UIColor, band: CGFloat) -> UIImage {
         let format = UIGraphicsImageRendererFormat.preferred()
         format.scale = scale
         format.opaque = true
@@ -710,6 +710,7 @@ private extension UIImage {
             colour.setFill()
             context.fill(CGRect(origin: .zero, size: size))
             draw(at: .zero)
+            context.fill(CGRect(x: 0, y: 0, width: size.width, height: band))
         }
     }
 }
