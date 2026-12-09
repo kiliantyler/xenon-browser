@@ -1,64 +1,221 @@
 import SwiftUI
+import XenonCore
 
-/// Every open tab as a card, big enough to tell apart. Private tabs have their own side.
+/// Every open tab as a card, big enough to tell apart. The private tabs and each tab group are pages side by
+/// side, and the page a tab shows shrinks into its card and grows back out of it.
 struct TabOverview: View {
     @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.browserAnimation) private var motion
     let supportsSplit: Bool
+    /// The free run of the status band, where a page's title goes.
+    let band: CGRect?
+    /// The edge a start page keeps clear for the address, and how much of it.
+    let addressEdge: VerticalEdge
+    let addressRoom: CGFloat
+    /// A tab's page as it looked when the overview was asked for.
+    let shot: (tab: UUID, image: UIImage)?
     let close: () -> Void
-    @State var showsPrivate: Bool
+    @State var page: TabSet?
+    /// The tab whose page is shrinking into its card or growing out of it.
+    @State var flying: BrowserTab?
+    /// How much of the screen the flying page fills: all of it at 1, its card at 0.
+    @State private var zoom: CGFloat = 1
+    @State private var card = CGRect.zero
+    @State private var arriving = true
+    @State private var cards = CardFrames()
     /// The tabs picked while selecting; `nil` outside that mode.
     @State private var selection: Set<UUID>?
     @State private var namesGroup = false
     @State private var groupName = ""
 
-    private var tabs: [BrowserTab] {
-        browser.listedTabs(private: showsPrivate)
+    fileprivate static let space = "browser.tabOverview"
+
+    private var pages: [TabSet] {
+        [TabSet(isPrivate: true, group: nil), TabSet(isPrivate: false, group: nil)]
+            + browser.groups.map { TabSet(isPrivate: false, group: $0.id) }
+    }
+
+    private var showsPrivate: Bool { page?.isPrivate == true }
+
+    /// The tabs on a page, and none of the private page while it is locked.
+    private func tabs(on set: TabSet?) -> [BrowserTab] {
+        guard let set else { return [] }
+        return set.isPrivate ? browser.listedTabs(private: true) : browser.tabs(inGroup: set.group)
     }
 
     var body: some View {
         GeometryReader { proxy in
-            // One tab gets a single large card; more share an adaptive grid.
-            let columns = tabs.count == 1
-                ? [GridItem(.fixed(min(260, proxy.size.width * 0.54)))]
-                : [GridItem(.adaptive(minimum: 150, maximum: 230), spacing: 18)]
-            ScrollView {
-                LazyVGrid(columns: columns, spacing: 22) {
-                    ForEach(tabs) { tab in
-                        TabCard(tab: tab, aspect: screenAspect(proxy), supportsSplit: supportsSplit,
-                                marked: selection?.contains(tab.id), finish: close) {
-                            if selection != nil {
-                                selection?.formSymmetricDifference([tab.id])
-                            } else {
-                                browser.select(tab)
-                                close()
-                            }
-                        }
+            let insets = proxy.safeAreaInsets
+            // The whole display, in the coordinates the cards report theirs in.
+            let screen = CGRect(x: -insets.leading, y: -insets.top,
+                                width: proxy.size.width + insets.leading + insets.trailing,
+                                height: proxy.size.height + insets.top + insets.bottom)
+            let shape = PageShape(screen: screen, insets: insets, addressEdge: addressEdge, addressRoom: addressRoom)
+            ScrollViewReader { pager in
+                ScrollView(.horizontal) {
+                    HStack(spacing: 0) {
+                        ForEach(pages, id: \.self) { panel($0, shape).frame(width: proxy.size.width) }
                     }
+                    .scrollTargetLayout()
+                }
+                .scrollTargetBehavior(.paging)
+                .scrollPosition(id: $page)
+                .scrollIndicators(.hidden)
+                .accessibilityIdentifier("browser.previewGrid")
+                // A scroll view starts at its first page whatever its position names, and a display that
+                // folds leaves it between two.
+                .onAppear { settle(pager) }
+                .onChange(of: proxy.size) { settle(pager) }
+            }
+            .overlay(alignment: .bottom) { bar(shape) }
+            .opacity(1 - zoom)
+            .blur(radius: 12 * zoom)
+            .overlay(alignment: .topLeading) {
+                ZStack {
+                    // Private Browsing can lock while the overview is up, as the app comes back from the background.
+                    if let flying, !browser.isLocked(flying) {
+                        TabPreview(tab: flying, shot: shot?.tab == flying.id ? shot?.image : nil, shape: shape)
+                            .transition(.identity)
+                    }
+                }
+                .flown(to: card, from: screen, zoom: zoom)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+            // Pinching the overview open goes back to the page.
+            .simultaneousGesture(MagnifyGesture().onEnded {
+                if $0.magnification > 1.25 { leave(for: browser.selectedTab, shape) }
+            })
+        }
+        .coordinateSpace(.named(Self.space))
+        .background(XenonTheme.window.ignoresSafeArea())
+        // VoiceOver keeps to the overview while it stands over the browser.
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .onChange(of: page) { selection = nil }
+        .task {
+            // ponytail: a flying page whose card is too far down the grid to exist yet fades in after a beat.
+            if flying != nil { try? await Task.sleep(for: .milliseconds(250)) }
+            arrive(at: nil)
+        }
+        .alert("New Tab Group", isPresented: $namesGroup) {
+            TextField("Name", text: $groupName)
+            Button("Cancel", role: .cancel) {}
+            Button("Create") {
+                browser.newGroup(named: groupName)
+                show(TabSet(isPrivate: false, group: browser.currentGroup))
+            }
+        }
+    }
+
+    /// Put the pager squarely on its page.
+    private func settle(_ pager: ScrollViewProxy) {
+        guard let page else { return }
+        var jump = Transaction()
+        jump.disablesAnimations = true
+        withTransaction(jump) { pager.scrollTo(page, anchor: .leading) }
+    }
+
+    private func show(_ set: TabSet) {
+        withAnimation(motion) { page = set }
+    }
+
+    /// The flying page shrinks into its card at `frame`; with no card to shrink into, the overview fades in.
+    private func arrive(at frame: CGRect?) {
+        guard arriving else { return }
+        arriving = false
+        if let frame { card = frame } else { flying = nil }
+        withAnimation(motion) { zoom = 0 } completion: { if zoom == 0 { flying = nil } }
+    }
+
+    /// Leave for `tab`: its card grows into the page where that card is on screen, and the overview fades
+    /// where it is not.
+    private func leave(for tab: BrowserTab?, _ shape: PageShape) {
+        arriving = false
+        guard motion != nil, browser.splitTab == nil, let tab, !browser.isLocked(tab),
+              tab.url == nil || tab.pagePreview != nil,
+              let frame = cards.frames[tab.id], frame.intersects(shape.screen) else { return close() }
+        flying = tab
+        card = frame
+        withAnimation(motion) { zoom = 1 } completion: { close() }
+    }
+
+    private func panel(_ set: TabSet, _ shape: PageShape) -> some View {
+        let tabs = tabs(on: set)
+        let title = set.isPrivate ? "Private" : browser.groups.first { $0.id == set.group }?.name
+        let heading = title.map { Text($0).font(.largeTitle.bold()).lineLimit(1).accessibilityAddTraits(.isHeader) }
+        // One tab gets a single large card; more share a grid of two columns on a phone and three on a
+        // wider display.
+        let least = max(150, shape.screen.width / 3.6)
+        let columns = tabs.count == 1
+            ? [GridItem(.fixed(shape.screen.width * 0.54))]
+            : [GridItem(.adaptive(minimum: least, maximum: least * 1.5), spacing: 18)]
+        return ScrollViewReader { reader in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if band == nil { heading }
+                    LazyVGrid(columns: columns, spacing: 22) {
+                        ForEach(tabs) { card($0, shape) }
+                    }
+                    .animation(motion, value: tabs.map(\.id))
                 }
                 .padding(.horizontal, 34)
                 .padding(.top, 16)
                 .padding(.bottom, 150)
             }
-            .accessibilityIdentifier("browser.previewGrid")
-            .overlay { if showsPrivate, browser.privateIsLocked { PrivateLock() } }
+            .onAppear { if let id = browser.selectedTabID { reader.scrollTo(id, anchor: .center) } }
         }
-        .overlay(alignment: .bottom) { bar }
-        .background(XenonTheme.window.ignoresSafeArea())
-        // Pinching the overview open goes back to the page.
-        .simultaneousGesture(MagnifyGesture().onEnded { if $0.magnification > 1.25 { close() } })
-        .alert("New Tab Group", isPresented: $namesGroup) {
-            TextField("Name", text: $groupName)
-            Button("Cancel", role: .cancel) {}
-            Button("Create") {
-                showsPrivate = false
-                browser.newGroup(named: groupName)
+        .overlay {
+            if set.isPrivate, browser.privateIsLocked {
+                PrivateLock()
+            } else if set.isPrivate, tabs.isEmpty {
+                ContentUnavailableView {
+                    Label("Private Browsing", systemImage: "hand.raised.fill")
+                } description: {
+                    Text("Private tabs stay out of your history, and their cookies go when you close them.")
+                }
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if let band {
+                heading.frame(width: band.width - 40, height: band.height, alignment: .leading)
+                    .offset(x: band.minX + 20, y: band.minY)
+            }
+        }
+        // Each page is a panel of its own while one is swiped to the next.
+        .background {
+            ZStack {
+                Color(uiColor: .systemGray4)
+                    .scrollTransition(.animated(.easeOut(duration: 0.15))) { edge, phase in
+                        edge.opacity(phase.isIdentity ? 0 : 1)
+                    }
+                RoundedRectangle(cornerRadius: 44).fill(XenonTheme.window).padding(.horizontal, 5)
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    private func card(_ tab: BrowserTab, _ shape: PageShape) -> some View {
+        TabCard(tab: tab, shape: shape, supportsSplit: supportsSplit, marked: selection?.contains(tab.id),
+                flying: flying?.id == tab.id, finish: { leave(for: nil, shape) }) { frame in
+            cards.frames[tab.id] = frame
+            if arriving, flying?.id == tab.id, frame.intersects(shape.screen) { arrive(at: frame) }
+        } select: {
+            if selection != nil {
+                selection?.formSymmetricDifference([tab.id])
+            } else {
+                browser.select(tab)
+                leave(for: tab, shape)
             }
         }
     }
 
-    private var bar: some View {
-        let count = browser.tabs(inGroup: browser.currentGroup).count
-        let group = browser.groups.first { $0.id == browser.currentGroup }?.name
+    private func bar(_ shape: PageShape) -> some View {
+        // Beside Private stands the group that is up, or the one to go back to.
+        let regular = page.flatMap { $0.isPrivate ? nil : $0 } ?? TabSet(isPrivate: false, group: browser.currentGroup)
+        let count = browser.tabs(inGroup: regular.group).count
+        let group = browser.groups.first { $0.id == regular.group }?.name
+        let empty = tabs(on: page).isEmpty
         return ZStack(alignment: .bottom) {
             options
                 .labelStyle(.iconOnly)
@@ -66,7 +223,7 @@ struct TabOverview: View {
                 .floatingBrowserControl()
                 .help("Tab options")
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Picker("Tabs", selection: $showsPrivate) {
+            Picker("Tabs", selection: Binding { showsPrivate } set: { show($0 ? pages[0] : regular) }) {
                 Text("Private").tag(true)
                 Text(group ?? (count == 1 ? "1 Tab" : "\(count) Tabs")).tag(false)
             }
@@ -76,16 +233,23 @@ struct TabOverview: View {
             .padding(.bottom, 6)
             VStack(spacing: 12) {
                 BrowserControl(title: showsPrivate ? "New private tab" : "New tab", symbol: "plus") {
-                    browser.newTab(isPrivate: showsPrivate)
-                    close()
+                    browser.newTab(in: page ?? regular)
+                    leave(for: nil, shape)
                 }
                 .frame(width: 52, height: 52)
                 .floatingBrowserControl()
-                BrowserControl(title: "Close tab overview", symbol: "checkmark", action: close)
+                // A page with no tabs has nothing to go back to.
+                if !empty {
+                    BrowserControl(title: "Close tab overview", symbol: "checkmark") {
+                        leave(for: browser.selectedTab, shape)
+                    }
                     .frame(width: 52, height: 52)
                     .foregroundStyle(.white)
                     .background(.tint, in: Circle())
+                    .transition(.scale.combined(with: .opacity))
+                }
             }
+            .animation(motion, value: empty)
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(.horizontal, 25)
@@ -116,9 +280,8 @@ struct TabOverview: View {
                     groupName = ""
                     namesGroup = true
                 }
-                Picker(selection: Binding { browser.currentGroup } set: { group in
-                    showsPrivate = false
-                    browser.show(group: group)
+                Picker(selection: Binding { showsPrivate ? browser.currentGroup : page?.group } set: { group in
+                    show(TabSet(isPrivate: false, group: group))
                 }) {
                     Text("Tabs").tag(UUID?.none)
                     ForEach(browser.groups) { Text($0.name).tag(UUID?.some($0.id)) }
@@ -126,9 +289,10 @@ struct TabOverview: View {
                     Label("Tab Groups", systemImage: "square.on.square")
                 }
                 .pickerStyle(.menu)
-                if !showsPrivate, let group = browser.currentGroup {
+                if !showsPrivate, let group = page?.group {
                     Button("Delete Tab Group", systemImage: "trash", role: .destructive) {
                         browser.deleteGroup(group)
+                        show(pages[1])
                     }
                 }
                 Button("Select Tabs", systemImage: "checkmark.circle") { selection = [] }
@@ -140,11 +304,75 @@ struct TabOverview: View {
         browser.move(tabs, toGroup: group)
         selection = nil
     }
+}
 
-    /// Cards keep the shape of the whole display, like the pages they show.
-    private func screenAspect(_ proxy: GeometryProxy) -> CGFloat {
-        let insets = proxy.safeAreaInsets
-        return proxy.size.width / max(1, proxy.size.height + insets.top + insets.bottom)
+/// The display a tab's page fills, for drawing that page at any other size.
+private struct PageShape {
+    /// The whole display, in the overview's coordinates.
+    let screen: CGRect
+    let insets: EdgeInsets
+    let addressEdge: VerticalEdge
+    let addressRoom: CGFloat
+}
+
+/// Where each card's page is, kept out of view state so that a scrolling grid redraws nothing.
+private final class CardFrames {
+    var frames: [UUID: CGRect] = [:]
+}
+
+/// Moves a view the size of `screen` onto `card`, or anywhere on its way to filling the screen.
+private struct Flight: GeometryEffect {
+    let card: CGRect
+    let screen: CGRect
+    var zoom: CGFloat
+
+    var animatableData: CGFloat {
+        get { zoom }
+        set { zoom = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        let scale = card.width / screen.width * (1 - zoom) + zoom
+        let move = CGAffineTransform(translationX: card.minX + (screen.minX - card.minX) * zoom,
+                                     y: card.minY + (screen.minY - card.minY) * zoom)
+        return ProjectionTransform(move.scaledBy(x: scale, y: scale))
+    }
+}
+
+private extension View {
+    /// Draws a view the size of `screen` on `card`, with the card's corners, or on its way to filling the screen.
+    func flown(to card: CGRect, from screen: CGRect, zoom: CGFloat = 0) -> some View {
+        frame(width: screen.width, height: screen.height)
+            .clipShape(RoundedRectangle(cornerRadius: card.width > 0 ? 12 * screen.width / card.width : 0))
+            .modifier(Flight(card: card, screen: screen, zoom: zoom))
+    }
+}
+
+/// A tab's page at the size of the display: its last capture, or the start page itself.
+private struct TabPreview: View {
+    @ObservedObject var tab: BrowserTab
+    /// A sharper capture than the tab keeps, where there is one.
+    var shot: UIImage?
+    let shape: PageShape
+
+    var body: some View {
+        if tab.url == nil {
+            NewTabView(tab: tab, controlsEdge: shape.addressEdge, controlsHeight: shape.addressRoom)
+                .padding(shape.insets)
+                .background(XenonTheme.window)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        } else if let image = shot ?? tab.pagePreview {
+            Color(uiColor: .secondarySystemBackground)
+                .overlay(alignment: .top) {
+                    Image(uiImage: image).resizable().scaledToFill()
+                        .accessibilityIdentifier("browser.pagePreview")
+                }
+        } else {
+            Image(systemName: "globe").font(.system(size: 96)).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(uiColor: .secondarySystemBackground))
+        }
     }
 }
 
@@ -205,11 +433,15 @@ struct TabList: View {
 private struct TabCard: View {
     @EnvironmentObject private var browser: BrowserStore
     @ObservedObject var tab: BrowserTab
-    let aspect: CGFloat
+    let shape: PageShape
     let supportsSplit: Bool
     /// Whether the card is picked while tabs are being selected; `nil` outside that mode.
     let marked: Bool?
+    /// Whether the tab's page is in flight between the screen and this card, which stays empty meanwhile.
+    let flying: Bool
     let finish: () -> Void
+    /// Takes where the card's page is, in the overview's coordinates.
+    let place: (CGRect) -> Void
     let select: () -> Void
 
     private var title: String { tab.title }
@@ -217,10 +449,21 @@ private struct TabCard: View {
     var body: some View {
         Button(action: select) {
             VStack(spacing: 8) {
-                Color(uiColor: .secondarySystemBackground)
-                    .aspectRatio(aspect, contentMode: .fit)
-                    .overlay(alignment: .top) { preview }
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                // Cards keep the shape of the whole display, like the pages they show.
+                Color.clear
+                    .aspectRatio(shape.screen.width / shape.screen.height, contentMode: .fit)
+                    .overlay(alignment: .topLeading) {
+                        GeometryReader { card in
+                            TabPreview(tab: tab, shape: shape)
+                                .flown(to: CGRect(origin: .zero, size: card.size),
+                                       from: CGRect(origin: .zero, size: shape.screen.size))
+                                .frame(width: card.size.width, height: card.size.height, alignment: .topLeading)
+                        }
+                    }
+                    // A start page is the colour of the overview behind it.
+                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(uiColor: .separator)) }
+                    .opacity(flying ? 0 : 1)
+                    .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(TabOverview.space)) }, action: place)
                 HStack(spacing: 6) {
                     favicon.frame(width: 16, height: 16).accessibilityHidden(true)
                     Text(title).font(.footnote.weight(.medium)).lineLimit(1)
@@ -254,30 +497,22 @@ private struct TabCard: View {
         }
     }
 
-    @ViewBuilder private var preview: some View {
-        if tab.url == nil {
-            Image(systemName: "house").font(.largeTitle).foregroundStyle(.secondary).frame(maxHeight: .infinity)
-        } else if let image = tab.pagePreview {
-            Image(uiImage: image).resizable().scaledToFill()
-                .accessibilityIdentifier("browser.pagePreview")
-        } else {
-            Image(systemName: "globe").font(.largeTitle).foregroundStyle(.secondary).frame(maxHeight: .infinity)
-        }
-    }
-
+    /// A solid circle on the card's corner.
     private var closeButton: some View {
         let closeTitle = (tab.isPrivate ? "Close private tab, " : "Close ") + title
         return Button {
             browser.close(tab)
         } label: {
             Image(systemName: "xmark")
-                .font(.caption.weight(.bold))
-                .frame(width: 26, height: 26)
-                .background(.regularMaterial, in: Circle())
+                .font(.caption2.weight(.heavy))
+                .foregroundStyle(Color(uiColor: .systemBackground))
+                .frame(width: 22, height: 22)
+                .background(.primary, in: Circle())
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .offset(x: 14, y: -14)
         .accessibilityLabel(closeTitle)
         .help(closeTitle)
     }

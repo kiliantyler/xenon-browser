@@ -119,22 +119,34 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 
-    /// Keep a small image of the visible viewport with this tab, in memory only.
-    func capturePagePreview() {
-        guard UserDefaults.standard.object(forKey: Self.previewSettingKey) as? Bool != false else { return }
-        let bounds = webView.bounds
-        guard let url = webView.url, url == self.url, webView.window != nil,
-              !webView.isLoading, bounds.width > 1, bounds.height > 1 else { return }
+    /// Keep a small image of the page as its pane shows it with this tab, in memory only. `shown` gets that
+    /// image at full size, of a page still loading too, to stand in for the page as the tab overview opens.
+    func capturePagePreview(shown: (@MainActor (UIImage?) -> Void)? = nil) {
+        // The page hangs below its pane's status band and draws up into the band once it has scrolled.
+        let band = webView.frame.minY
+        let pane = webView.bounds.inset(by: UIEdgeInsets(top: -band, left: 0, bottom: 0, right: 0))
+        guard UserDefaults.standard.object(forKey: Self.previewSettingKey) as? Bool != false,
+              let url = webView.url, url == self.url, webView.window != nil,
+              shown != nil || !webView.isLoading, pane.width > 1, pane.height > 1 else {
+            shown?(nil)
+            return
+        }
         let configuration = WKSnapshotConfiguration()
-        configuration.rect = bounds
+        configuration.rect = pane
         let scale = max(1, webView.traitCollection.displayScale)
-        configuration.snapshotWidth = NSNumber(value: Double(min(540 / scale, bounds.width)))
+        let small = min(540 / scale, pane.width)
+        configuration.snapshotWidth = shown == nil ? NSNumber(value: Double(small)) : nil
         configuration.afterScreenUpdates = false
         let request = UUID()
         previewRequest = request
         webView.takeSnapshot(with: configuration) { [weak self] image, _ in
-            guard let self, previewRequest == request, self.url == url, let image else { return }
-            pagePreview = image
+            guard let self, previewRequest == request, self.url == url, let image else {
+                shown?(nil)
+                return
+            }
+            let card = CGSize(width: small, height: small * pane.height / pane.width)
+            pagePreview = shown == nil ? image : image.preparingThumbnail(of: card) ?? image
+            shown?(image)
         }
     }
 

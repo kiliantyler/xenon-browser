@@ -96,12 +96,25 @@ final class XenonUITests: XCTestCase {
         let privateTab = app.buttons["Private tab, Reading fixture"].firstMatch
         XCTAssertTrue(privateTab.images["browser.pagePreview"].waitForExistence(timeout: 5))
         privateTab.tap()
-        XCTAssertFalse(overview.exists)
+        XCTAssertTrue(overview.waitForNonExistence(timeout: 5))
         XCTAssertTrue(page.staticTexts["Long article"].exists)
         tabs.tap()
         app.buttons["Close private tab, Reading fixture"].firstMatch.tap()
-        XCTAssertTrue(overview.exists)
-        XCTAssertFalse(privateTab.exists)
+        XCTAssertTrue(privateTab.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["New private tab"].exists)
+    }
+
+    func testSwipingTheTabOverviewMovesBetweenThePrivateAndTheRegularTabs() {
+        app.buttons["Tabs"].firstMatch.tap()
+        let done = app.buttons["Close tab overview"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        app.scrollViews["browser.previewGrid"].swipeRight()
+        // A page with no tabs says what it is for, and has no tab to go back to.
+        let purpose = "Private tabs stay out of your history, and their cookies go when you close them."
+        XCTAssertTrue(app.staticTexts[purpose].waitForExistence(timeout: 5))
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        app.scrollViews["browser.previewGrid"].swipeLeft()
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
     }
 
     func testSettingsSurface() {

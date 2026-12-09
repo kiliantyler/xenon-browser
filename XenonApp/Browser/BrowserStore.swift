@@ -96,6 +96,12 @@ final class BrowserStore: ObservableObject {
         return tab
     }
 
+    /// A new tab on `set`'s page of the tab overview, whichever page the selected tab is on.
+    func newTab(in set: TabSet) {
+        if !set.isPrivate { currentGroup = set.group }
+        newTab(isPrivate: set.isPrivate)
+    }
+
     func select(_ tab: BrowserTab) {
         guard tabs.contains(where: { $0.id == tab.id }) else { return }
         if splitTabID == tab.id { splitTabID = selectedTabID }
@@ -306,6 +312,9 @@ final class BrowserStore: ObservableObject {
     var privateIsLocked: Bool {
         !privateUnlocked && UserDefaults.standard.bool(forKey: Self.privateLockKey)
     }
+
+    /// Whether `tab` is a private tab whose page and title stay out of sight until the owner is confirmed.
+    func isLocked(_ tab: BrowserTab) -> Bool { tab.isPrivate && privateIsLocked }
 
     func unlockPrivate() async {
         if await confirmOwner("Show your private tabs") { privateUnlocked = true }
