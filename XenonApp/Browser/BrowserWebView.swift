@@ -63,6 +63,9 @@ struct BrowserWebView: UIViewRepresentable {
                 }
             }
         }
+        // A page is cut off at the band only below a bar of its own, which nothing is to show above. One
+        // with no bar scrolls up through the band, behind the status icons.
+        if scroll.clipsToBounds != tab.pinsItsTop { scroll.clipsToBounds = tab.pinsItsTop }
         let backdrop = tab.bandColour
         if host.backgroundColor != backdrop { host.backgroundColor = backdrop }
         let inset = keepsBarsBelowTop ? 0 : band
@@ -106,6 +109,7 @@ struct BrowserWebView: UIViewRepresentable {
         }
 
         func scrollViewDidScroll(_ scroll: UIScrollView) {
+            tab.notePinnedTop()
             guard scroll.isDragging else { return }
             let offset = scroll.contentOffset.y
             let top = -scroll.contentInset.top

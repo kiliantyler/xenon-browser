@@ -26,6 +26,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var wantsAddressFocus = false
     @Published private(set) var isReader = false
     @Published private(set) var isDarkPage = false
+    /// Whether the page holds something of its own at the top of the screen, such as a site's bar.
+    @Published private(set) var pinsItsTop = false
+    private var pinCheck: Task<Void, Never>?
+    private var pinIsStale = false
     /// This tab's own request for the desktop or mobile layout; nil follows the site's stored choice.
     @Published private var desktopRequest: Bool?
     var isDesktopSite: Bool { desktopSite(for: url) }
@@ -139,15 +143,16 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         configuration.afterScreenUpdates = false
         let request = UUID()
         previewRequest = request
-        // The picture holds what a scrolled page would draw above the web view, which the screen never shows:
-        // the band there is this colour.
+        // The picture holds what a scrolled page draws above the web view. Below a bar of the page's own the
+        // screen never shows that: the band there is this colour.
         let backdrop = bandColour
+        let covered = pinsItsTop ? band : 0
         webView.takeSnapshot(with: configuration) { [weak self] snapshot, _ in
             guard let self, previewRequest == request, self.url == url, let snapshot else {
                 shown?(nil)
                 return
             }
-            let image = snapshot.over(backdrop, band: band * snapshot.size.width / pane.width)
+            let image = snapshot.over(backdrop, band: covered * snapshot.size.width / pane.width)
             let card = CGSize(width: small, height: small * pane.height / pane.width)
             pagePreview = shown == nil ? image : image.preparingThumbnail(of: card) ?? image
             shown?(image)
@@ -348,6 +353,36 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             lastError = error.localizedDescription
         }
     }
+
+    // ponytail: the page is asked on load and at most five times a second while it scrolls, so a bar that
+    // pins without a scroll goes unseen until the next one. A script that reports the change is the upgrade.
+    /// Looks again at whether the page holds a bar at its top.
+    func notePinnedTop() {
+        pinIsStale = true
+        guard pinCheck == nil else { return }
+        pinCheck = Task {
+            while pinIsStale {
+                pinIsStale = false
+                let pinned = await run(Self.pinnedTopScript) as? Bool ?? false
+                if pinsItsTop != pinned { pinsItsTop = pinned }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            pinCheck = nil
+        }
+    }
+
+    /// Whether a bar is fixed or sticky under the top edge of the page's window. Something pinned that fills
+    /// the window, such as a backdrop, is no bar.
+    private static let pinnedTopScript = """
+    document.elementsFromPoint(innerWidth / 2, 1).some(hit => {
+      for (let element = hit; element && element !== document.documentElement; element = element.parentElement) {
+        if (['fixed', 'sticky'].includes(getComputedStyle(element).position)) {
+          return element.getBoundingClientRect().height < innerHeight / 2;
+        }
+      }
+      return false;
+    })
+    """
 
     /// Xenon's page tools run apart from the page's own scripts.
     private func run(_ script: String) async -> Any? {
@@ -574,6 +609,7 @@ extension BrowserTab: WKNavigationDelegate {
         controls = .shown
         isReader = false
         isDarkPage = false
+        pinsItsTop = false
         applyZoom()
     }
 
@@ -583,6 +619,7 @@ extension BrowserTab: WKNavigationDelegate {
         let resolvedTitle = webView.title?.nilIfEmpty ?? url.host ?? url.absoluteString
         onNavigation?(self, url, resolvedTitle)
         applyDarkPagesSetting()
+        notePinnedTop()
         if UserDefaults.standard.bool(forKey: Self.cookiePopupsKey) { Task { _ = await run(Self.cookiePopupScript) } }
         capturePagePreview()
         Task {
