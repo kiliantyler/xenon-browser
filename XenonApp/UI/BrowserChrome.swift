@@ -557,6 +557,13 @@ struct BrowserChrome: View {
     }
 }
 
+/// One connection for every suggestion request, so an answer does not wait on a new one. It keeps no cookies.
+private let suggestionSession: URLSession = {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.httpCookieStorage = nil
+    return URLSession(configuration: configuration)
+}()
+
 struct AddressField<Leading: View>: View {
     @Environment(\.layoutDirection) private var direction
     @EnvironmentObject private var browser: BrowserStore
@@ -658,15 +665,14 @@ struct AddressField<Leading: View>: View {
                 text = whole
             }
         }
-        // ponytail: one request per pause in typing, to the chosen search engine, never from a private
-        // tab. No cache; add one if the engine starts refusing.
+        // One request per key, to the chosen search engine, never from a private tab; the next key cancels it.
+        // The last answer stays up until the next one lands, so the list changes in place.
+        // ponytail: no cache; add one if the engine starts refusing.
         .task(id: typed) {
-            remote = []
             guard isFocused, searchSuggestions, !tab.isPrivate, typed.count >= 2,
-                  let url = browser.preferences.searchEngine.suggestionsURL(for: typed) else { return }
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled, let (data, _) = try? await Self.suggestionSession.data(from: url) else { return }
-            if !Task.isCancelled { remote = SearchEngine.suggestions(fromOpenSearch: data) }
+                  let url = browser.preferences.searchEngine.suggestionsURL(for: typed) else { return remote = [] }
+            let answer = try? await suggestionSession.data(from: url).0
+            if !Task.isCancelled { remote = answer.map(SearchEngine.suggestions(fromOpenSearch:)) ?? [] }
         }
         // A tab the user just opened starts with the keyboard up.
         .onChange(of: tab.wantsAddressFocus, initial: true) { _, wanted in
@@ -693,8 +699,6 @@ struct AddressField<Leading: View>: View {
             }
         }
     }
-
-    private static var suggestionSession: URLSession { URLSession(configuration: .ephemeral) }
 
     /// Hosts the user has been to or saved, most recent first.
     private var knownHosts: [String] {

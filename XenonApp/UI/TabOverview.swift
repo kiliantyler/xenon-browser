@@ -471,15 +471,18 @@ private struct TabCard: View {
     @Environment(\.browserAnimation) private var motion
     /// How far the card has been dragged towards closing its tab; never to the right.
     @State private var swipe: CGFloat = 0
-    @State private var width: CGFloat = 1
+    /// Where on the card the finger took hold. The card turns about it, so that part leads and the rest trails.
+    @State private var grip = UnitPoint.center
+    @State private var size = CGSize(width: 1, height: 1)
 
     private var title: String { tab.title }
 
     /// The card goes with the finger, and closes its tab once let go most of the way out or flicked.
-    private func swiped(to offset: CGFloat, speed: CGFloat, ended: Bool) {
+    private func swiped(from start: CGPoint, to offset: CGFloat, speed: CGFloat, ended: Bool) {
+        grip = UnitPoint(x: start.x / size.width, y: start.y / size.height)
         guard ended else { return swipe = offset }
-        guard offset < -width * 0.4 || speed < -600 else { return withAnimation(motion) { swipe = 0 } }
-        withAnimation(motion) { swipe = -width * 1.5 } completion: { browser.close(tab) }
+        guard offset < -size.width * 0.4 || speed < -600 else { return withAnimation(motion) { swipe = 0 } }
+        withAnimation(motion) { swipe = -size.width * 1.5 } completion: { browser.close(tab) }
     }
 
     var body: some View {
@@ -511,7 +514,7 @@ private struct TabCard: View {
         .accessibilityLabel(tab.isPrivate ? "Private tab, " + title : title)
         .accessibilityAddTraits(marked ?? (tab.id == browser.selectedTabID) ? .isSelected : [])
         .help(title)
-        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
+        .onGeometryChange(for: CGSize.self, of: \.size) { size = $0 }
         .swipedAway(enabled: marked == nil, swiped)
         .overlay(alignment: .topTrailing) {
             if let marked {
@@ -533,8 +536,10 @@ private struct TabCard: View {
             }
             Button("Close Tab", systemImage: "xmark") { browser.close(tab) }
         }
+        // Held at the top, the top goes first; held at the bottom, the bottom; held in the middle, it stays level.
+        .rotationEffect(.degrees(15 * swipe / size.width * (1 - 2 * grip.y)), anchor: grip)
         .offset(x: swipe)
-        .opacity(1 + Double(swipe / width))
+        .opacity(1 + Double(swipe / size.width))
     }
 
     /// A solid circle on the card's corner.
@@ -572,8 +577,10 @@ private struct TabCard: View {
 }
 
 private extension View {
-    /// Reports a drag to the left across the view: how far it has gone, how fast, and whether it has ended.
-    @ViewBuilder func swipedAway(enabled: Bool, _ action: @escaping (CGFloat, CGFloat, Bool) -> Void) -> some View {
+    /// Reports a drag to the left across the view: where on the view it began, how far it has gone, how fast, and
+    /// whether it has ended.
+    @ViewBuilder func swipedAway(enabled: Bool,
+                                 _ action: @escaping (CGPoint, CGFloat, CGFloat, Bool) -> Void) -> some View {
         // ponytail: iOS 17 has no way to make the scroll views wait on a gesture, so it closes with the button alone.
         if #available(iOS 18.0, *) { gesture(SwipeAway(enabled: enabled, action: action)) } else { self }
     }
@@ -584,7 +591,7 @@ private extension View {
 @available(iOS 18.0, *)
 private struct SwipeAway: UIGestureRecognizerRepresentable {
     let enabled: Bool
-    let action: (CGFloat, CGFloat, Bool) -> Void
+    let action: (CGPoint, CGFloat, CGFloat, Bool) -> Void
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
@@ -597,16 +604,21 @@ private struct SwipeAway: UIGestureRecognizerRepresentable {
     }
 
     func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        let held = context.coordinator
         let offset = min(0, pan.translation(in: pan.view).x)
         switch pan.state {
-        case .changed: action(offset, 0, false)
-        case .ended: action(offset, pan.velocity(in: pan.view).x, true)
-        case .cancelled, .failed: action(0, 0, true)
+        // The view has not moved yet, so this is a point on it.
+        case .began: held.start = context.converter.localLocation
+        case .changed: action(held.start, offset, 0, false)
+        case .ended: action(held.start, offset, pan.velocity(in: pan.view).x, true)
+        case .cancelled, .failed: action(held.start, 0, 0, true)
         default: break
         }
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var start = CGPoint.zero
+
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
             guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
             let velocity = pan.velocity(in: pan.view)
