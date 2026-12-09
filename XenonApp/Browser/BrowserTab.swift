@@ -81,6 +81,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = isPrivate ? .nonPersistent() : .default()
         configuration.preferences.isElementFullscreenEnabled = true
+        // Off on iPhone unless asked for, and a video that may only play full screen never starts by itself.
+        configuration.allowsInlineMediaPlayback = true
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.upgradeKnownHostsToHTTPS = true
         self.webView = WKWebView(frame: .zero, configuration: configuration)
