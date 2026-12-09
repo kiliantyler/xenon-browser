@@ -1,0 +1,11 @@
+// Xenon Dev: the side-by-side development app, installed beside the App Store or TestFlight app without
+// sharing its data. DevApps builds use it; the release workflow does not.
+//
+// Use with:
+// xcodebuild ... -xcconfig Config/Dev.xcconfig
+//
+// The derived bundle ID is dev.kil.xenon.dev.
+
+APP_IDENTIFIER_SUFFIX = .dev
+APP_DISPLAY_NAME = Xenon Dev
+APP_ICON_NAME = AppIconDev
