@@ -1,47 +1,31 @@
+import QuickLook
 import SwiftUI
+import XenonCore
 
 struct LibraryView: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
     @State var selection: BrowserSheet
-    let onNavigate: () -> Void
     @State private var confirmsClear = false
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 Picker("Library", selection: $selection) {
-                    Text("Bookmarks").tag(BrowserSheet.bookmarks)
-                    Text("History").tag(BrowserSheet.history)
+                    Image(systemName: "star").accessibilityLabel("Favorites").tag(BrowserSheet.favorites)
+                    Image(systemName: "book").accessibilityLabel("Bookmarks").tag(BrowserSheet.bookmarks)
+                    Image(systemName: "eyeglasses").accessibilityLabel("Reading List").tag(BrowserSheet.reading)
+                    Image(systemName: "clock").accessibilityLabel("History").tag(BrowserSheet.history)
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
                 .padding(.bottom, 8)
-                List {
-                    if selection == .bookmarks {
-                        ForEach(browser.bookmarks) { bookmark in
-                            row(bookmark.title, url: bookmark.url)
-                        }
-                        .onDelete(perform: browser.deleteBookmarks)
-                    } else {
-                        ForEach(browser.history) { visit in
-                            row(visit.title, url: visit.url,
-                                detail: visit.lastVisitedAt.formatted(date: .abbreviated, time: .shortened))
-                        }
-                        .onDelete(perform: browser.deleteHistory)
-                    }
-                }
-                .overlay {
-                    if selection == .bookmarks && browser.bookmarks.isEmpty {
-                        ContentUnavailableView("No bookmarks", systemImage: "bookmark",
-                                               description: Text("Save a page from the browser menu."))
-                    } else if selection == .history && browser.history.isEmpty {
-                        ContentUnavailableView("No history", systemImage: "clock",
-                                               description: Text("Pages you visit in regular tabs appear here."))
-                    }
+                LibraryList(kind: selection) { url in
+                    if let tab = browser.selectedTab { browser.navigate(url.absoluteString, in: tab) }
+                    dismiss()
                 }
             }
-            .navigationTitle("Library")
+            .navigationTitle(selection.libraryTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -58,15 +42,129 @@ struct LibraryView: View {
             }
         }
     }
+}
 
-    private func row(_ title: String, url: URL, detail: String? = nil) -> some View {
-        Button {
-            if let tab = browser.selectedTab {
-                onNavigate()
-                browser.navigate(url.absoluteString, in: tab)
+/// Bookmarks, the reading list or history as rows that open a page. The library sheet and the start
+/// page both show it.
+struct LibraryList: View {
+    @EnvironmentObject private var browser: BrowserStore
+    let kind: BrowserSheet
+    let open: (URL) -> Void
+
+    var body: some View {
+        List {
+            switch kind {
+            case .history:
+                ForEach(browser.history) { visit in
+                    LibraryRow(title: visit.title, url: visit.url,
+                               detail: visit.lastVisitedAt.formatted(date: .abbreviated, time: .shortened), open: open)
+                }
+                .onDelete(perform: browser.deleteHistory)
+            case .reading:
+                ForEach(browser.readingList) { LibraryRow(title: $0.title, url: $0.url, open: open) }
+                    .onDelete(perform: browser.deleteReadingList)
+            case .favorites:
+                ForEach(browser.shortcuts) { favorite in
+                    if let url = AddressResolver.resolve(favorite.address) {
+                        LibraryRow(title: favorite.title, url: url, symbol: "star", open: open)
+                    }
+                }
+                .onDelete { offsets in offsets.map { browser.shortcuts[$0] }.forEach(browser.removeShortcut) }
+            default:
+                ForEach(browser.bookmarks) { LibraryRow(title: $0.title, url: $0.url, open: open) }
+                    .onDelete(perform: browser.deleteBookmarks)
             }
-            dismiss()
-        } label: {
+        }
+        .overlay {
+            switch kind {
+            case .history where browser.history.isEmpty:
+                ContentUnavailableView("No history", systemImage: "clock",
+                                       description: Text("Pages you visit in regular tabs appear here."))
+            case .favorites where browser.shortcuts.isEmpty:
+                ContentUnavailableView("No favorites", systemImage: "star",
+                                       description: Text("Add a page from the browser menu or the start page."))
+            case .reading where browser.readingList.isEmpty:
+                ContentUnavailableView("No reading list", systemImage: "eyeglasses",
+                                       description: Text("Save a page for later from the browser menu."))
+            case .bookmarks where browser.bookmarks.isEmpty:
+                ContentUnavailableView("No bookmarks", systemImage: "bookmark",
+                                       description: Text("Save a page from the browser menu."))
+            default:
+                EmptyView()
+            }
+        }
+    }
+}
+
+extension BrowserSheet {
+    var libraryTitle: String {
+        switch self {
+        case .favorites: "Favorites"
+        case .reading: "Reading List"
+        case .history: "History"
+        default: "Bookmarks"
+        }
+    }
+}
+
+/// Downloads in flight and the files already saved. A file opens in a preview and can be shared from it.
+struct DownloadsList: View {
+    @EnvironmentObject private var browser: BrowserStore
+    @State private var previewed: URL?
+
+    var body: some View {
+        DownloadRows(downloads: browser.downloads, previewed: $previewed)
+            .quickLookPreview($previewed)
+    }
+
+    private struct DownloadRows: View {
+        @ObservedObject var downloads: DownloadStore
+        @Binding var previewed: URL?
+
+        var body: some View {
+            List {
+                ForEach(downloads.active) { item in
+                    VStack(alignment: .leading) {
+                        Label(item.name, systemImage: "arrow.down.circle")
+                        ProgressView(item.progress)
+                    }
+                    .listRowSeparator(.hidden)
+                }
+                ForEach(downloads.files, id: \.self) { file in
+                    let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                    LibraryRow(title: file.lastPathComponent, url: file,
+                               detail: Int64(size).formatted(.byteCount(style: .file)), symbol: "doc") {
+                        previewed = $0
+                    }
+                    .swipeActions {
+                        Button("Delete", systemImage: "trash", role: .destructive) { downloads.delete(file) }
+                        ShareLink(item: file)
+                    }
+                }
+                if let error = downloads.lastError {
+                    Text(error).foregroundStyle(.red).listRowSeparator(.hidden)
+                }
+            }
+            .overlay {
+                if downloads.active.isEmpty, downloads.files.isEmpty {
+                    ContentUnavailableView("No downloads", systemImage: "arrow.down.circle",
+                                           description: Text("Files you download are kept here and in Files."))
+                }
+            }
+            .onAppear(perform: downloads.refresh)
+        }
+    }
+}
+
+struct LibraryRow: View {
+    let title: String
+    let url: URL
+    var detail: String?
+    var symbol = "globe"
+    let open: (URL) -> Void
+
+    var body: some View {
+        Button { open(url) } label: {
             Label {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).lineLimit(1)
@@ -75,7 +173,7 @@ struct LibraryView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-            } icon: { Image(systemName: "globe") }
+            } icon: { Image(systemName: symbol) }
         }
         .foregroundStyle(.primary)
         .listRowSeparator(.hidden)

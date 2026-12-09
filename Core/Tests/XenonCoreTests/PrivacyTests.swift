@@ -49,7 +49,10 @@ struct PrivacyTests {
         let rules = try decodedRules(settings: PrivacySettings())
         let actions = rules.compactMap { ($0["action"] as? [String: Any])?["type"] as? String }
 
-        #expect(actions.contains("make-https"))
+        // A default browser opens the link it was given: an http address stays http unless the user asks.
+        #expect(!actions.contains("make-https"))
+        let upgrading = try decodedRules(settings: PrivacySettings(upgradeConnections: true))
+        #expect(upgrading.contains { ($0["action"] as? [String: Any])?["type"] as? String == "make-https" })
         #expect(actions.contains("block"))
         #expect(actions.contains("block-cookies"))
         #expect(!actions.contains("ignore-previous-rules"))

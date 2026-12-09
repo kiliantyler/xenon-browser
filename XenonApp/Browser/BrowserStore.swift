@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import LocalAuthentication
 import XenonCore
 import WebKit
 
@@ -17,8 +18,29 @@ final class BrowserStore: ObservableObject {
     @Published private(set) var bookmarks: [Bookmark]
     @Published private(set) var shortcuts: [QuickLink]
     @Published private(set) var history: [HistoryEntry]
+    @Published private(set) var readingList: [Bookmark]
+    @Published private(set) var recentlyClosed: [Bookmark]
+    @Published private(set) var groups: [TabGroup]
+    /// The tab group the overview and new regular tabs use; `nil` is the ungrouped set.
+    @Published private(set) var currentGroup: UUID?
     @Published private(set) var shieldExceptions: Set<String>
     @Published private(set) var privacyError: String?
+    /// What was searched for from regular tabs, newest first.
+    @Published private(set) var pastSearches: [String]
+    /// Per-site choices, by host without its "www.".
+    @Published private(set) var siteSettings: [String: SiteSettings]
+    /// Whether a locked private side has been opened since the app last left the screen.
+    @Published var privateUnlocked = false
+    /// The login token of the saved Kagi Session Link. Private tabs sign in to Kagi with it.
+    @Published private(set) var kagiToken = KagiSession.token
+    /// The answers behind Open Links in Apps.
+    @Published var linkRules: LinkRules { didSet { persist(linkRules, key: Keys.links) } }
+    /// The catalog apps iOS reports installed.
+    @Published private(set) var installedApps: Set<String> = []
+    let downloads = DownloadStore()
+
+    static let privateLockKey = "xenon.private.lock"
+    static let privateBlockingKey = "xenon.private.block"
 
     private var privacyUpdateTask: Task<Void, Never>?
     private var currentRuleList: WKContentRuleList?
@@ -34,20 +56,26 @@ final class BrowserStore: ObservableObject {
     }
 
     init() {
-        preferences = Self.read(BrowserPreferences.self, key: Keys.preferences) ?? BrowserPreferences(
-            searchEngine: .duckDuckGo
-        )
+        preferences = Self.read(BrowserPreferences.self, key: Keys.preferences) ?? BrowserPreferences()
         bookmarks = Self.read([Bookmark].self, key: Keys.bookmarks) ?? []
         shortcuts = Self.read([QuickLink].self, key: Keys.shortcuts) ?? []
         history = Self.read([HistoryEntry].self, key: Keys.history) ?? []
         shieldExceptions = Set(Self.read([String].self, key: Keys.shieldExceptions) ?? [])
+        readingList = Self.read([Bookmark].self, key: Keys.readingList) ?? []
+        recentlyClosed = Self.read([Bookmark].self, key: Keys.recentlyClosed) ?? []
+        groups = Self.read([TabGroup].self, key: Keys.groups) ?? []
+        pastSearches = Self.read([String].self, key: Keys.searches) ?? []
+        siteSettings = Self.read([String: SiteSettings].self, key: Keys.sites) ?? [:]
+        linkRules = Self.read(LinkRules.self, key: Keys.links) ?? LinkRules()
 
         let session = Self.read([SavedTab].self, key: Keys.session) ?? []
-        let restored = session.prefix(20).map {
-            makeTab(url: $0.url, title: $0.title, isPrivate: false)
+        let restored = session.prefix(20).map { saved in
+            makeTab(url: saved.url, title: saved.title, isPrivate: false,
+                    group: groups.contains { $0.id == saved.group } ? saved.group : nil)
         }
         tabs = restored.isEmpty ? [makeTab()] : restored
         selectedTabID = tabs.first?.id
+        currentGroup = tabs.first?.group
         schedulePrivacyUpdate()
     }
 
@@ -57,9 +85,12 @@ final class BrowserStore: ObservableObject {
 
     @discardableResult
     func newTab(isPrivate: Bool = false, select: Bool = true, url: URL? = nil) -> BrowserTab {
-        let tab = makeTab(url: url, isPrivate: isPrivate)
+        let tab = makeTab(url: url, isPrivate: isPrivate, group: currentGroup)
         tabs.append(tab)
-        if select { selectedTabID = tab.id }
+        if select {
+            selectedTabID = tab.id
+            tab.wantsAddressFocus = url == nil
+        }
         persistSession()
         if currentRuleList == nil { schedulePrivacyUpdate() }
         return tab
@@ -69,23 +100,127 @@ final class BrowserStore: ObservableObject {
         guard tabs.contains(where: { $0.id == tab.id }) else { return }
         if splitTabID == tab.id { splitTabID = selectedTabID }
         selectedTabID = tab.id
+        if !tab.isPrivate { currentGroup = tab.group }
+    }
+
+    /// The tabs `tab` shares its overview page and swipe order with, itself included.
+    func siblings(of tab: BrowserTab) -> [BrowserTab] { tabs.filter { $0.set == tab.set } }
+
+    func tabs(inGroup group: UUID?) -> [BrowserTab] { tabs.filter { !$0.isPrivate && $0.group == group } }
+
+    /// The tabs a tab view lists: one side at a time, and none of the private side while it is locked, so
+    /// their titles reach neither the screen nor VoiceOver.
+    func listedTabs(private showsPrivate: Bool) -> [BrowserTab] {
+        guard showsPrivate else { return tabs(inGroup: currentGroup) }
+        return privateIsLocked ? [] : tabs.filter(\.isPrivate)
+    }
+
+    func newGroup(named name: String) {
+        let group = TabGroup(name: name.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !group.name.isEmpty else { return }
+        groups.append(group)
+        persist(groups, key: Keys.groups)
+        show(group: group.id)
+    }
+
+    /// Switch the overview to a group, opening a tab in one that has none.
+    func show(group: UUID?) {
+        currentGroup = group
+        if let tab = tabs(inGroup: group).first { select(tab) } else { newTab().wantsAddressFocus = false }
+    }
+
+    func deleteGroup(_ id: UUID) {
+        groups.removeAll { $0.id == id }
+        persist(groups, key: Keys.groups)
+        let members = Set(tabs(inGroup: id).map(\.id))
+        tabs.removeAll { members.contains($0.id) }
+        if splitTabID.map(members.contains) == true { splitTabID = nil }
+        if currentGroup == id || selectedTabID.map(members.contains) == true { show(group: nil) }
+        persistSession()
+    }
+
+    func move(_ ids: Set<UUID>, toGroup group: UUID?) {
+        for tab in tabs where ids.contains(tab.id) && !tab.isPrivate { tab.group = group }
+        objectWillChange.send()
+        // The overview stays on its group; a group the move emptied gets a fresh tab.
+        if selectedTab?.isPrivate == false, selectedTab?.group != currentGroup { show(group: currentGroup) }
+        persistSession()
+    }
+
+    func close(_ ids: Set<UUID>) {
+        tabs.filter { ids.contains($0.id) }.forEach(close)
+    }
+
+    func reopen(_ closed: Bookmark, in tab: BrowserTab) {
+        recentlyClosed.removeAll { $0.id == closed.id }
+        persist(recentlyClosed, key: Keys.recentlyClosed)
+        tab.load(closed.url)
     }
 
     func close(_ tab: BrowserTab) {
         guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
         let wasSelected = selectedTabID == tab.id
+        let successor = TabSet.successor(closing: index, in: tabs.map(\.set)).map { tabs[$0] }
+        if !tab.isPrivate, let url = tab.url {
+            recentlyClosed.insert(Bookmark(title: tab.title, url: url), at: 0)
+            recentlyClosed = Array(recentlyClosed.prefix(10))
+            persist(recentlyClosed, key: Keys.recentlyClosed)
+        }
         tabs.remove(at: index)
         if splitTabID == tab.id { splitTabID = nil }
 
-        if tabs.isEmpty {
-            let replacement = makeTab()
-            tabs = [replacement]
-            selectedTabID = replacement.id
+        if let successor {
+            if wasSelected { selectedTabID = successor.id }
+        } else if tabs.isEmpty || !tab.isPrivate {
+            // An emptied window or set of regular tabs starts over with a fresh tab.
+            let replacement = makeTab(group: tab.group)
+            tabs.append(replacement)
+            if wasSelected { selectedTabID = replacement.id }
         } else if wasSelected {
-            selectedTabID = tabs[min(index, tabs.count - 1)].id
+            let next = tabs[min(index, tabs.count - 1)]
+            selectedTabID = next.id
+            if !next.isPrivate { currentGroup = next.group }
         }
         if splitTabID == selectedTabID { splitTabID = nil }
         persistSession()
+    }
+
+    func isFavorite(_ url: URL) -> Bool { shortcuts.contains { $0.address == url.absoluteString } }
+
+    func toggleFavorite(for tab: BrowserTab) {
+        guard let url = tab.url else { return }
+        if isFavorite(url) {
+            shortcuts.removeAll { $0.address == url.absoluteString }
+            persist(shortcuts, key: Keys.shortcuts)
+        } else {
+            addShortcut(name: tab.title, address: url.absoluteString)
+        }
+    }
+
+    func removeShortcut(_ shortcut: QuickLink) {
+        shortcuts.removeAll { $0.id == shortcut.id }
+        persist(shortcuts, key: Keys.shortcuts)
+    }
+
+    func isInReadingList(_ url: URL) -> Bool {
+        readingList.contains { normalizedURL($0.url) == normalizedURL(url) }
+    }
+
+    func toggleReadingList(for tab: BrowserTab) {
+        guard let url = tab.url else { return }
+        if isInReadingList(url) {
+            readingList.removeAll { normalizedURL($0.url) == normalizedURL(url) }
+        } else {
+            readingList.insert(Bookmark(title: tab.title, url: url), at: 0)
+        }
+        persist(readingList, key: Keys.readingList)
+    }
+
+    func deleteReadingList(at offsets: IndexSet) {
+        for offset in offsets.sorted(by: >) where readingList.indices.contains(offset) {
+            readingList.remove(at: offset)
+        }
+        persist(readingList, key: Keys.readingList)
     }
 
     func addShortcut(name: String, address: String) {
@@ -96,8 +231,91 @@ final class BrowserStore: ObservableObject {
 
     func navigate(_ input: String, in tab: BrowserTab) {
         let resolver = BrowserAddressResolver(searchEngine: preferences.searchEngine)
-        guard let url = resolver.resolve(input) else { return }
-        tab.load(url)
+        guard let resolved = resolver.resolveDetailed(input) else { return }
+        if case .search(let query, _) = resolved.kind, !tab.isPrivate {
+            pastSearches = Array(([query] + pastSearches.filter { $0 != query }).prefix(30))
+            persist(pastSearches, key: Keys.searches)
+        }
+        tab.load(resolved.url)
+    }
+
+    /// A web link handed to Xenon by the system opens in a regular tab, in place of an empty start page.
+    func open(_ url: URL) {
+        guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
+        if let tab = selectedTab, tab.url == nil, !tab.isPrivate {
+            tab.wantsAddressFocus = false
+            tab.load(url)
+        } else {
+            newTab(url: url)
+        }
+    }
+
+    func site(for url: URL?) -> SiteSettings {
+        normalizedHost(url?.host).flatMap { siteSettings[$0] } ?? SiteSettings()
+    }
+
+    /// Change a site's settings and bring its open tabs in line. A site back on the defaults is forgotten.
+    func updateSite(for url: URL?, _ change: (inout SiteSettings) -> Void) {
+        guard let host = normalizedHost(url?.host) else { return }
+        var settings = siteSettings[host] ?? SiteSettings()
+        let before = settings
+        change(&settings)
+        siteSettings[host] = settings == SiteSettings() ? nil : settings
+        persist(siteSettings, key: Keys.sites)
+        for tab in tabs where normalizedHost(tab.url?.host) == host { tab.siteSettingsChanged(from: before) }
+    }
+
+    /// Keeps the token of a pasted Session Link; `false` when the paste holds none. `nil` forgets it.
+    @discardableResult
+    func setKagiSession(_ pasted: String?) -> Bool {
+        let token = pasted.flatMap(Kagi.token(from:))
+        guard pasted == nil || token != nil else { return false }
+        KagiSession.token = token
+        kagiToken = token
+        return true
+    }
+
+    /// Apps come and go while Xenon is away.
+    func findInstalledApps() { installedApps = LinkApp.installed() }
+
+    /// Opens the link a tab asked about, and with `always` every later link like it. False when
+    /// no app took it.
+    func open(_ prompt: LinkPrompt, in app: LinkApp?, always: Bool) async -> Bool {
+        guard await LinkApp.hand(prompt.url, to: app) else { return false }
+        if always { linkRules.remember(opens: true, in: app, for: prompt) }
+        return true
+    }
+
+    func forgetSite(_ host: String) {
+        updateSite(for: URL(string: "https://\(host)/")) { $0 = SiteSettings() }
+    }
+
+    /// Adds the bookmarks that are not saved yet and returns how many that was.
+    @discardableResult
+    func importBookmarks(_ imported: [Bookmark]) -> Int {
+        var known = Set(bookmarks.map { normalizedURL($0.url) })
+        let new = imported.filter { known.insert(normalizedURL($0.url)).inserted }
+        bookmarks.append(contentsOf: new)
+        persist(bookmarks, key: Keys.bookmarks)
+        return new.count
+    }
+
+    /// Ask for the device owner before showing private tabs. A device with no way to ask opens them.
+    /// Private tabs stay behind the lock until the device's owner is confirmed. The setting's switch
+    /// publishes `privateUnlocked`, so views reading this follow it.
+    var privateIsLocked: Bool {
+        !privateUnlocked && UserDefaults.standard.bool(forKey: Self.privateLockKey)
+    }
+
+    func unlockPrivate() async {
+        if await confirmOwner("Show your private tabs") { privateUnlocked = true }
+    }
+
+    /// Whether the device's owner is at the device. A device with no way to ask answers yes.
+    func confirmOwner(_ reason: String) async -> Bool {
+        let context = LAContext()
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return true }
+        return (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) == true
     }
 
     func toggleSplitView() {
@@ -173,6 +391,8 @@ final class BrowserStore: ObservableObject {
     func clearHistory() {
         history.removeAll()
         persist(history, key: Keys.history)
+        pastSearches.removeAll()
+        persist(pastSearches, key: Keys.searches)
     }
 
     func clearWebsiteData() async {
@@ -187,16 +407,30 @@ final class BrowserStore: ObservableObject {
 
     private func makeTab(
         url: URL? = nil,
-        title: String = "New Tab",
-        isPrivate: Bool = false
+        title: String = BrowserTab.startTitle,
+        isPrivate: Bool = false,
+        group: UUID? = nil
     ) -> BrowserTab {
-        let tab = BrowserTab(url: url, title: title, isPrivate: isPrivate)
+        let tab = BrowserTab(url: url, title: title, isPrivate: isPrivate, group: group)
         tab.onNavigation = { [weak self] tab, url, title in
             self?.recordNavigation(tab: tab, url: url, title: title)
         }
-        tab.onOpenWindow = { [weak self] url in
-            self?.newTab(url: url)
+        tab.onOpenWindow = { [weak self] url, prompt in
+            self?.newTab(isPrivate: isPrivate, url: url).linkPrompt = prompt
         }
+        tab.linkVerdict = { [weak self] url in
+            guard let self else { return .stay }
+            return linkRules.verdict(for: url, catalog: LinkApp.catalog, installed: installedApps)
+        }
+        tab.onAppFound = { [weak self] url in
+            // With other links allowed, a site whose app took a link is listed so it can be turned off.
+            guard !isPrivate, url.scheme?.hasPrefix("http") == true, let host = self?.normalizedHost(url.host)
+            else { return }
+            self?.linkRules.sites[host] = LinkRule(opens: true)
+        }
+        tab.siteSettings = { [weak self] url in self?.site(for: url) ?? SiteSettings() }
+        tab.downloads = downloads
+        tab.kagiToken = { [weak self] in self?.kagiToken }
         if let currentRuleList {
             configure(tab, ruleList: currentRuleList, preferences: preferences)
         }
@@ -205,6 +439,7 @@ final class BrowserStore: ObservableObject {
 
     private func recordNavigation(tab: BrowserTab, url: URL, title: String) {
         persistSession()
+        let url = Kagi.withoutToken(url)
         guard !tab.isPrivate, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
 
         if let index = history.firstIndex(where: { normalizedURL($0.url) == normalizedURL(url) }) {
@@ -257,8 +492,10 @@ final class BrowserStore: ObservableObject {
         ruleList: WKContentRuleList?,
         preferences: BrowserPreferences
     ) {
+        // Private tabs can browse without the content blocker.
+        let blocksInPrivate = UserDefaults.standard.object(forKey: Self.privateBlockingKey) as? Bool ?? true
         tab.configurePrivacy(
-            ruleList: ruleList,
+            ruleList: tab.isPrivate && !blocksInPrivate ? nil : ruleList,
             blockScripts: preferences.privacy.blockScripts,
             fingerprintProtection: preferences.privacy.blockFingerprinting,
             sendGlobalPrivacyControl: preferences.privacy.sendGlobalPrivacyControl,
@@ -269,7 +506,7 @@ final class BrowserStore: ObservableObject {
     private func persistSession() {
         let saved = tabs.compactMap { tab -> SavedTab? in
             guard !tab.isPrivate else { return nil }
-            return SavedTab(title: tab.title, url: tab.url)
+            return SavedTab(title: tab.title, url: tab.url, group: tab.group)
         }
         persist(saved, key: Keys.session)
     }
@@ -305,6 +542,7 @@ final class BrowserStore: ObservableObject {
     private struct SavedTab: Codable {
         let title: String
         let url: URL?
+        var group: UUID?
     }
 
     private enum Keys {
@@ -314,11 +552,30 @@ final class BrowserStore: ObservableObject {
         static let shieldExceptions = "browser.shieldExceptions.v1"
         static let shortcuts = "browser.shortcuts.v1"
         static let session = "browser.session.v1"
+        static let readingList = "browser.readingList.v1"
+        static let recentlyClosed = "browser.recentlyClosed.v1"
+        static let groups = "browser.groups.v1"
+        static let searches = "browser.searches.v1"
+        static let sites = "browser.sites.v1"
+        static let links = "browser.links.v1"
     }
+}
+
+/// What a site is shown with, where it differs from the Website Settings defaults.
+struct SiteSettings: Codable, Equatable {
+    var zoom: Double?
+    var darkPage: Bool?
+    var desktop: Bool?
+    /// Whether the site's own bars stay below the camera; `nil` follows the Toolbars setting.
+    var clearCamera: Bool?
 }
 
 struct QuickLink: Identifiable, Codable {
     let id: UUID
     let title: String
     let address: String
+}
+
+extension BrowserTab {
+    var set: TabSet { TabSet(isPrivate: isPrivate, group: group) }
 }

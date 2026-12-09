@@ -11,12 +11,114 @@ struct BrowserLayoutTests {
         #expect(BrowserLayout.usesCompactToolbar(in: CGSize(width: window.height, height: window.width)) == compact)
     }
 
-    @Test func toolbarUsesOnlyTheUnobstructedTopBand() {
+    @Test func addressLaneIsTheWidestFreeRunOfTheStatusBand() {
         let status = CGRect(x: 817, y: -82, width: 134, height: 82)
-        let lane = BrowserLayout.topToolbarLane(width: 951, safeTop: 82, exclusions: [status])
-        #expect(lane == CGRect(x: 0, y: -82, width: 817, height: 82))
-        let camera = CGRect(x: 400, y: -50, width: 50, height: 30)
-        #expect(BrowserLayout.topToolbarLane(width: 951, safeTop: 82, exclusions: [status, camera]) == nil)
+        func lane(_ span: ClosedRange<CGFloat>, width: CGFloat = 951, _ exclusions: [CGRect]) -> CGRect? {
+            BrowserLayout.topToolbarLane(span: span, width: width, safeTop: 82, exclusions: exclusions)
+        }
+        #expect(lane(0...951, [status]) == CGRect(x: 0, y: -68, width: 817, height: 68))
+        // Each pane of a split has the part of the band above it.
+        #expect(lane(0...470, [status]) == CGRect(x: 0, y: -68, width: 470, height: 68))
+        #expect(lane(481...951, [status]) == CGRect(x: 481, y: -68, width: 336, height: 68))
+        // The cover reports its camera inside the status cluster.
+        let cover = [CGRect(x: 399.7, y: -52.7, width: 37, height: 37), CGRect(x: 276, y: -82, width: 190, height: 82)]
+        #expect(lane(0...466, width: 466, cover) == CGRect(x: 0, y: -68, width: 276, height: 68))
+        // A centred island, a band with no cluster, and a run too narrow for the pill leave no lane.
+        #expect(lane(0...393, width: 393, [CGRect(x: 133, y: -48, width: 126, height: 37)]) == nil)
+        #expect(lane(0...951, []) == nil)
+        #expect(lane(700...951, [status]) == nil)
+    }
+
+    @Test func addressPillSitsInTheLaneOrFloatsInsideThePane() {
+        let cover = CGSize(width: 466, height: 562)
+        let lane = CGRect(x: 0, y: -68, width: 276, height: 68)
+        #expect(BrowserLayout.addressFrame(pane: cover, lane: lane, atTop: true)
+                == CGRect(x: 16, y: -57, width: 244, height: 46))
+        // A wide lane centres the pill on the pane.
+        let open = BrowserLayout.addressFrame(pane: CGSize(width: 951, height: 553),
+                                              lane: CGRect(x: 0, y: -68, width: 817, height: 68), atTop: true)
+        #expect(open == CGRect(x: 295.5, y: -57, width: 360, height: 46))
+        let bottom = BrowserLayout.addressFrame(pane: cover, lane: lane, atTop: false)
+        #expect(bottom.maxY == cover.height - 2)
+        #expect(bottom.midX == cover.width / 2)
+        #expect(BrowserLayout.addressFrame(pane: cover, lane: nil, atTop: true).minY == 8)
+        // Editing widens a pill inside the pane; one in the lane has no more room.
+        #expect(BrowserLayout.addressFrame(pane: cover, lane: nil, atTop: false, editing: true).width == 434)
+        #expect(BrowserLayout.addressFrame(pane: cover, lane: lane, atTop: true, editing: true).width == 244)
+        // Over a home indicator the resting pill dips toward it; a keyboard or an edit keeps it inside.
+        let dipped = { (safeBottom: CGFloat, editing: Bool) in
+            BrowserLayout.addressFrame(pane: cover, lane: nil, atTop: false, editing: editing,
+                                       safeBottom: safeBottom).maxY - cover.height
+        }
+        #expect(dipped(34, false) == 8)
+        #expect(dipped(20, false) == -2)
+        #expect(dipped(336, false) == -2)
+        #expect(dipped(34, true) == -2)
+    }
+
+    @Test(arguments: [true, false], [0, 3, 7])
+    func buttonPillStaysOnItsEdgeClearOfTheAddress(addressAtTop: Bool, buttons: Int) {
+        let pane = CGSize(width: 466, height: 562)
+        let address = BrowserLayout.addressFrame(pane: pane, lane: nil, atTop: addressAtTop)
+        for fraction: CGFloat in [-1, 0, 0.5, 1, 2] {
+            let right = BrowserLayout.pillFrame(onRight: true, fraction: fraction, pane: pane, address: address,
+                                                buttons: buttons)
+            let left = BrowserLayout.pillFrame(onRight: false, fraction: fraction, pane: pane, address: address,
+                                               buttons: buttons)
+            #expect(right.height == CGFloat(buttons + 1) * 44 + 2)
+            #expect(right.maxX == pane.width - 21)
+            #expect(left.minX == 21)
+            #expect(CGRect(origin: .zero, size: pane).contains(right))
+            #expect(right.minY >= address.maxY + 10 || right.maxY <= address.minY - 10)
+        }
+    }
+
+    @Test func bottomButtonBarSharesTheBottomEdgeWithTheAddress() {
+        let folded = CGSize(width: 466, height: 562), open = CGSize(width: 951, height: 600)
+        func bar(_ pane: CGSize, atTop: Bool, beside: Bool) -> (bar: CGRect, address: CGRect, rest: CGRect) {
+            let rest = BrowserLayout.addressFrame(pane: pane, lane: nil, atTop: atTop)
+            let placed = BrowserLayout.bottomBar(pane: pane, slots: 4, address: rest, beside: beside)
+            return (placed.bar, placed.address, rest)
+        }
+        // An address at the top keeps its place, and the bar is centred on the bottom edge.
+        let apart = bar(folded, atTop: true, beside: true)
+        #expect(apart.address == apart.rest)
+        #expect(apart.bar.midX == folded.width / 2)
+        #expect(apart.bar.maxY == folded.height - 2)
+        // Both at the bottom: the bar takes the edge and the address moves above it.
+        let stacked = bar(folded, atTop: false, beside: true)
+        #expect(stacked.bar.minY == stacked.rest.minY)
+        #expect(stacked.address.maxY == stacked.bar.minY - 8)
+        #expect(stacked.address.width == stacked.rest.width)
+        // Where a row has the room and the setting asks for it, they sit side by side.
+        let row = bar(open, atTop: false, beside: true)
+        #expect(row.bar.minY == row.address.minY)
+        #expect(row.bar.minX == row.address.maxX + 10)
+        #expect(row.address.minX + row.bar.maxX == open.width)
+        #expect(bar(open, atTop: false, beside: false).address.maxY < row.address.minY)
+    }
+
+    @Test func droppedButtonPillRestsOnTheNearerEdgeAtThatHeight() {
+        let pane = CGSize(width: 466, height: 562)
+        let address = BrowserLayout.addressFrame(pane: pane, lane: nil, atTop: false)
+        let rest = BrowserLayout.pillRest(droppedAt: CGPoint(x: 120, y: 300), pane: pane, address: address)
+        let frame = BrowserLayout.pillFrame(onRight: rest.onRight, fraction: rest.fraction, pane: pane,
+                                            address: address)
+        #expect(!rest.onRight)
+        #expect(frame.midY == 300)
+        // A drop past the end of the travel stops at the address pill.
+        let low = BrowserLayout.pillRest(droppedAt: CGPoint(x: 400, y: 560), pane: pane, address: address)
+        #expect(low.onRight)
+        #expect(low.fraction == 1)
+    }
+
+    @Test func toolbarsTuckAwayOnTheWayDownAndReturnOnTheWayUp() {
+        #expect(ToolbarHiding.onScroll.scrolledDown(from: .shown) == .tucked)
+        #expect(ControlsVisibility.tucked.scrolledUp == .shown)
+        // Sent away, they wait for a tap whichever way the page scrolls.
+        #expect(ToolbarHiding.untilTapped.scrolledDown(from: .shown).scrolledUp == .away)
+        #expect(ToolbarHiding.onScroll.scrolledDown(from: .away) == .away)
+        #expect(ToolbarHiding.never.scrolledDown(from: .shown) == .shown)
     }
 
     @Test(arguments: [
@@ -46,5 +148,16 @@ struct BrowserLayoutTests {
         #expect(layout.primary.intersection(division).isEmpty)
         #expect(companion.intersection(division).isEmpty)
         #expect(layout.primary.union(companion).size == CGSize(width: 669, height: 860))
+    }
+
+    @Test func storedToolbarButtonsKeepTheirOrderAndAlwaysHoldTheHandle() {
+        #expect(ToolbarButton.stored(ToolbarButton.standard) == [.backForward, .handle, .share, .tabs])
+        // A name twice, an unknown name and a missing handle are all repaired.
+        #expect(ToolbarButton.stored("tabs,tabs,gone,reload") == [.tabs, .handle, .reload])
+        #expect(ToolbarButton.stored("") == [.handle])
+        // Back and Forward count as two of the five; the sixth is dropped.
+        #expect(ToolbarButton.stored("backForward,handle,share,tabs,reload,find")
+                == [.backForward, .handle, .share, .tabs, .reload])
+        #expect(ToolbarButton.store([.handle, .tabs]) == "handle,tabs")
     }
 }

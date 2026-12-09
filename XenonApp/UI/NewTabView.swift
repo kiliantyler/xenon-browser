@@ -1,128 +1,172 @@
 import SwiftUI
+import XenonCore
 
+/// The start page: favorites, recent and recently closed pages, with the library one tap away.
 struct NewTabView: View {
     @EnvironmentObject private var browser: BrowserStore
     @ObservedObject var tab: BrowserTab
-    @Binding var sheet: BrowserSheet?
     let controlsEdge: VerticalEdge
     let controlsHeight: CGFloat
+    /// The library list on show; `nil` is the home section.
+    @State private var library: BrowserSheet?
     @State private var isAddingShortcut = false
     @State private var shortcutName = ""
     @State private var shortcutAddress = ""
+    @State private var confirmsClear = false
 
     var body: some View {
-        GeometryReader { proxy in
-            let inset: CGFloat = proxy.size.width < 480 ? 20 : 32
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    ZStack(alignment: .bottomLeading) {
-                        Color(red: 0.12, green: 0.20, blue: 0.34)
-                            .overlay {
-                                Image("CoastRange")
-                                    .resizable().scaledToFill()
-                                    .accessibilityHidden(true)
-                            }
-                            .clipped()
-                        LinearGradient(colors: [.clear, .black.opacity(0.48)],
-                                       startPoint: .center, endPoint: .bottom)
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            if tab.isPrivate { Image(systemName: "hand.raised.fill") }
-                            Text(tab.isPrivate ? "Private Browsing" : "Xenon")
-                                .font(.system(size: tab.isPrivate ? 31 : 46, weight: .semibold, design: .serif))
-                        }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, inset)
-                        .frame(maxWidth: 700, alignment: .leading)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.bottom, 14)
-                    }
-                    .frame(height: min(310, max(118, proxy.size.height * 0.36) + (controlsEdge == .top ? controlsHeight : 0)))
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text("Shortcuts").font(.title3.bold())
-                            Spacer()
-                            BrowserControl(title: "Add shortcut", symbol: "plus") {
-                                shortcutName = ""
-                                shortcutAddress = ""
-                                isAddingShortcut = true
-                            }
-                        }
-                        if !browser.shortcuts.isEmpty {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 84, maximum: 116))], alignment: .leading) {
-                                ForEach(browser.shortcuts) { shortcut in
-                                    Button {
-                                        browser.navigate(shortcut.address, in: tab)
-                                    } label: {
-                                        VStack(spacing: 5) {
-                                            Image(systemName: "globe")
-                                                .frame(width: 44, height: 44)
-                                                .background(.tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 13))
-                                            Text(shortcut.title).font(.caption).lineLimit(1)
-                                        }
-                                    }
-                                    .help(shortcut.title)
-                                }
-                            }
-                        }
-
-                        libraryRow("Bookmarks", icon: "bookmark", destination: .bookmarks)
-                        libraryRow("History", icon: "clock.arrow.circlepath", destination: .history)
-                    }
-                    .padding(.horizontal, inset)
-                    .frame(maxWidth: 700)
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.plain)
-                .padding(.bottom, controlsEdge == .bottom ? controlsHeight : 16)
-                .frame(maxWidth: .infinity)
+        VStack(spacing: 0) {
+            header
+            if let library {
+                LibraryList(kind: library, open: open).scrollContentBackground(.hidden)
+            } else {
+                home
             }
-            .scrollBounceBehavior(.basedOnSize)
         }
+        .frame(maxWidth: 700)
+        .frame(maxWidth: .infinity)
+        .safeAreaInset(edge: controlsEdge, spacing: 0) { Color.clear.frame(height: controlsHeight) }
         .background(XenonTheme.window)
-        .sheet(isPresented: $isAddingShortcut) {
-            NavigationStack {
-                Form {
-                    TextField("Name", text: $shortcutName)
-                    TextField("URL", text: $shortcutAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                }
-                .navigationTitle("Add shortcut")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        BrowserControl(title: "Cancel", symbol: "xmark") { isAddingShortcut = false }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Add") {
-                            browser.addShortcut(name: shortcutName, address: shortcutAddress)
-                            isAddingShortcut = false
-                        }
-                        .disabled(shortcutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                                  shortcutAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                }
-            }
-            .presentationDetents([.medium, .large])
+        .confirmationDialog("Clear browsing history?", isPresented: $confirmsClear) {
+            Button("Clear History", role: .destructive, action: browser.clearHistory)
         }
+        .sheet(isPresented: $isAddingShortcut) { addFavorite }
     }
 
-    private func libraryRow(_ title: String, icon: String, destination: BrowserSheet) -> some View {
-        Button {
-            browser.select(tab)
-            sheet = destination
-        } label: {
-            HStack(spacing: 14) {
-                Image(systemName: icon).foregroundStyle(.tint).frame(width: 22)
-                Text(title).font(.body)
-                Spacer()
-                Image(systemName: "chevron.forward").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+    private var header: some View {
+        VStack(spacing: 12) {
+            if tab.isPrivate {
+                Label("Private Browsing", systemImage: "hand.raised.fill").font(.headline)
             }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            HStack(spacing: 14) {
+                Picker("Start page", selection: $library) {
+                    Image(systemName: "house").accessibilityLabel("Home").tag(BrowserSheet?.none)
+                    Image(systemName: "book").accessibilityLabel("Bookmarks").tag(BrowserSheet?.some(.bookmarks))
+                    Image(systemName: "clock").accessibilityLabel("History").tag(BrowserSheet?.some(.history))
+                    Image(systemName: "eyeglasses").accessibilityLabel("Reading List")
+                        .tag(BrowserSheet?.some(.reading))
+                }
+                .pickerStyle(.segmented)
+                .controlSize(.large)
+                .frame(maxWidth: 270)
+                Menu("Start page options", systemImage: "ellipsis") {
+                    Button("Add Favorite", systemImage: "plus", action: startAddingFavorite)
+                    if !browser.history.isEmpty {
+                        Button("Clear History", systemImage: "trash", role: .destructive) { confirmsClear = true }
+                    }
+                }
+                .labelStyle(.iconOnly)
+                .frame(width: 52, height: 36)
+                .floatingBrowserControl()
+                .help("Start page options")
+            }
         }
-        .help(title)
+        .padding(.vertical, 12)
+    }
+
+    private var home: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                heading("Favorites")
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 76, maximum: 104))], alignment: .leading, spacing: 14) {
+                    ForEach(browser.shortcuts) { favorite in
+                        Button { browser.navigate(favorite.address, in: tab) } label: {
+                            VStack(spacing: 6) {
+                                FavoriteIcon(favorite: favorite, fetches: !tab.isPrivate)
+                                Text(favorite.title).font(.caption).lineLimit(1)
+                            }
+                        }
+                        .help(favorite.title)
+                        .contextMenu {
+                            Button("Remove from Favorites", systemImage: "star.slash", role: .destructive) {
+                                browser.removeShortcut(favorite)
+                            }
+                        }
+                    }
+                    BrowserControl(title: "Add favorite", symbol: "plus", action: startAddingFavorite)
+                        .frame(width: 60, height: 60)
+                        .background(.tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+                        .frame(maxHeight: .infinity, alignment: .top)
+                }
+                if !tab.isPrivate, !browser.history.isEmpty {
+                    heading("Recent")
+                    ForEach(browser.history.prefix(5)) { visit in
+                        let time = visit.lastVisitedAt.formatted(date: .omitted, time: .shortened)
+                        LibraryRow(title: visit.title, url: visit.url,
+                                   detail: [visit.url.host, time].compactMap { $0 }.joined(separator: " · "),
+                                   open: open)
+                    }
+                }
+                if !browser.recentlyClosed.isEmpty {
+                    heading("Recently Closed")
+                    ForEach(browser.recentlyClosed.prefix(5)) { closed in
+                        LibraryRow(title: closed.title, url: closed.url,
+                                   detail: ["Closed Tab", closed.url.host].compactMap { $0 }.joined(separator: " · "),
+                                   symbol: "arrow.uturn.backward.square") { _ in browser.reopen(closed, in: tab) }
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    private var addFavorite: some View {
+        NavigationStack {
+            Form {
+                TextField("Name", text: $shortcutName)
+                TextField("URL", text: $shortcutAddress)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+            }
+            .navigationTitle("Add favorite")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    BrowserControl(title: "Cancel", symbol: "xmark") { isAddingShortcut = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Add") {
+                        browser.addShortcut(name: shortcutName, address: shortcutAddress)
+                        isAddingShortcut = false
+                    }
+                    .disabled(shortcutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                              shortcutAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func heading(_ title: String) -> some View {
+        Text(title).font(.title3.bold()).padding(.top, 12)
+    }
+
+    private func open(_ url: URL) {
+        browser.navigate(url.absoluteString, in: tab)
+    }
+
+    private func startAddingFavorite() {
+        shortcutName = ""
+        shortcutAddress = ""
+        isAddingShortcut = true
+    }
+}
+
+/// A favorite's site icon, or its initial while the site offers none.
+private struct FavoriteIcon: View {
+    let favorite: QuickLink
+    let fetches: Bool
+
+    var body: some View {
+        // ponytail: the icon is the site's own apple-touch-icon, fetched each time the page shows and
+        // never from a private tab. Cache icons on disk if the start page should work offline.
+        let host = URL(string: favorite.address)?.host
+        let icon = fetches ? host.flatMap { URL(string: "https://\($0)/apple-touch-icon.png") } : nil
+        IconTile(url: icon, initial: favorite.title.prefix(1).uppercased(), size: 60)
     }
 }

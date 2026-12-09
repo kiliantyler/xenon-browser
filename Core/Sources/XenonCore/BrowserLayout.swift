@@ -8,26 +8,96 @@ public struct BrowserLayout {
         min(window.width, window.height) < 550
     }
 
-    /// A tall top safe area can contain only a corner status cluster. Put
-    /// the toolbar in the free part of that band while the tab strip stays below.
-    public static func topToolbarLane(width: CGFloat, safeTop: CGFloat, exclusions: [CGRect]) -> CGRect? {
+    /// A tall top safe area holds only a corner status cluster. Return the widest free run of that
+    /// band between `span`'s edges, in window coordinates. The status row sits low in the band.
+    public static func topToolbarLane(span: ClosedRange<CGFloat>, width: CGFloat, safeTop: CGFloat,
+                                      exclusions: [CGRect]) -> CGRect? {
         guard safeTop >= 44 else { return nil }
         let band = CGRect(x: 0, y: -safeTop, width: width, height: safeTop)
-        var leading = band.minX
-        var trailing = band.maxX
+        var runs = [(span.lowerBound, span.upperBound)]
+        var obstructed = false
         for exclusion in exclusions {
             let overlap = band.intersection(exclusion)
             guard !overlap.isEmpty else { continue }
-            if overlap.minX <= band.minX {
-                leading = max(leading, overlap.maxX)
-            } else if overlap.maxX >= band.maxX {
-                trailing = min(trailing, overlap.minX)
+            obstructed = true
+            runs = runs.flatMap { [($0.0, min($0.1, overlap.minX)), (max($0.0, overlap.maxX), $0.1)] }
+                .filter { $0.1 > $0.0 }
+        }
+        guard obstructed, let lane = runs.max(by: { $0.1 - $0.0 < $1.1 - $1.0 }), lane.1 - lane.0 >= 200 else {
+            return nil
+        }
+        return CGRect(x: lane.0, y: 14 - safeTop, width: lane.1 - lane.0, height: safeTop - 14)
+    }
+
+    public static let addressHeight: CGFloat = 46
+    /// The button pill holds a grab handle and `buttons` buttons, one 44pt slot each.
+    public static func pillSize(buttons: Int = 3) -> CGSize {
+        CGSize(width: 46, height: CGFloat(buttons + 1) * 44 + 2)
+    }
+
+    /// The address pill in a pane's safe content coordinates. `lane` is the pane's free status band.
+    /// While its text is edited, a pill inside the pane takes the pane's width. At rest at the bottom
+    /// it dips into a home-indicator safe area (`safeBottom`), stopping clear of the indicator.
+    public static func addressFrame(pane: CGSize, lane: CGRect?, atTop: Bool, editing: Bool = false,
+                                    safeBottom: CGFloat = 0) -> CGRect {
+        if atTop, let lane {
+            let width = min(360, lane.width - 32)
+            let x = min(max((pane.width - width) / 2, lane.minX + 16), lane.maxX - 16 - width)
+            return CGRect(x: x, y: lane.midY - addressHeight / 2, width: width, height: addressHeight)
+        }
+        let width = editing ? pane.width - 32 : min(360, pane.width * 0.72)
+        // A larger bottom inset is the keyboard, which the pill stays above.
+        let dip = editing || !(24...40).contains(safeBottom) ? 0 : min(10, safeBottom - 24)
+        return CGRect(x: (pane.width - width) / 2, y: atTop ? 8 : pane.height - addressHeight - 2 + dip,
+                      width: width, height: addressHeight)
+    }
+
+    /// The button pill against a side edge. `fraction` runs from the top of its free travel to the
+    /// bottom, and an address pill inside the pane keeps its own row.
+    public static func pillFrame(onRight: Bool, fraction: CGFloat, pane: CGSize, address: CGRect,
+                                 buttons: Int = 3) -> CGRect {
+        let pillSize = pillSize(buttons: buttons)
+        var top: CGFloat = 8
+        var bottom = pane.height - pillSize.height - 8
+        if address.minY >= 0 {
+            if address.midY > pane.height / 2 {
+                bottom = address.minY - 10 - pillSize.height
             } else {
-                return nil
+                top = address.maxY + 10
             }
         }
-        guard trailing - leading >= 460, leading > 0 || trailing < width else { return nil }
-        return CGRect(x: leading, y: -safeTop, width: trailing - leading, height: safeTop)
+        let y = top + min(max(fraction, 0), 1) * max(0, bottom - top)
+        return CGRect(origin: CGPoint(x: onRight ? pane.width - pillSize.width - 21 : 21, y: y), size: pillSize)
+    }
+
+    /// Where a pill dropped with its centre at `point` comes to rest: the nearer side, at that height.
+    public static func pillRest(droppedAt point: CGPoint, pane: CGSize, address: CGRect,
+                                buttons: Int = 3) -> (onRight: Bool, fraction: CGFloat) {
+        let onRight = point.x > pane.width / 2
+        let top = pillFrame(onRight: onRight, fraction: 0, pane: pane, address: address, buttons: buttons).midY
+        let bottom = pillFrame(onRight: onRight, fraction: 1, pane: pane, address: address, buttons: buttons).midY
+        return (onRight, bottom > top ? min(max((point.y - top) / (bottom - top), 0), 1) : 1)
+    }
+
+    /// The button bar along the bottom edge, with the address pill it shares that edge with. An address at
+    /// the bottom sits beside the bar where `beside` is set and both fit in one row, and above it otherwise.
+    public static func bottomBar(pane: CGSize, slots: Int, address: CGRect, beside: Bool,
+                                 safeBottom: CGFloat = 0) -> (bar: CGRect, address: CGRect) {
+        let size = CGSize(width: CGFloat(slots) * 44 + 2, height: addressHeight)
+        let atBottom = address.minY >= 0 && address.midY > pane.height / 2
+        guard atBottom else {
+            let dip = (24...40).contains(safeBottom) ? min(10, safeBottom - 24) : 0
+            return (CGRect(x: (pane.width - size.width) / 2, y: pane.height - size.height - 2 + dip,
+                           width: size.width, height: size.height), address)
+        }
+        let row = address.width + 10 + size.width
+        if beside, row <= pane.width - 32 {
+            let x = (pane.width - row) / 2
+            return (CGRect(x: x + address.width + 10, y: address.minY, width: size.width, height: size.height),
+                    CGRect(x: x, y: address.minY, width: address.width, height: address.height))
+        }
+        return (CGRect(x: (pane.width - size.width) / 2, y: address.minY, width: size.width, height: size.height),
+                address.offsetBy(dx: 0, dy: -size.height - 8))
     }
 
     public let primary: CGRect
@@ -61,5 +131,74 @@ public struct BrowserLayout {
             primary = bounds
             companion = nil
         }
+    }
+}
+
+/// Whether a pane's floating controls are on screen. Hidden, the address is a small domain pill.
+public enum ControlsVisibility: Equatable, Sendable {
+    case shown
+    /// Hidden until the page scrolls back up.
+    case tucked
+    /// Hidden until the domain pill is tapped.
+    case away
+
+    public var scrolledUp: ControlsVisibility { self == .tucked ? .shown : self }
+}
+
+/// The Hide Toolbars setting. Raw values are both the stored and the displayed choice.
+public enum ToolbarHiding: String, CaseIterable, Sendable {
+    case never = "Never"
+    case onScroll = "When scrolling down"
+    case untilTapped = "Until tapped"
+
+    /// The folded display's choice, and the open display's.
+    public static let key = "xenon.toolbars.hide"
+    public static let openKey = "xenon.toolbars.hide.open"
+
+    public static func current(folded: Bool) -> ToolbarHiding {
+        UserDefaults.standard.string(forKey: folded ? key : openKey).flatMap(ToolbarHiding.init) ?? .onScroll
+    }
+
+    public func scrolledDown(from visibility: ControlsVisibility) -> ControlsVisibility {
+        guard visibility == .shown else { return visibility }
+        switch self {
+        case .never: return .shown
+        case .onScroll: return .tucked
+        case .untilTapped: return .away
+        }
+    }
+}
+
+/// What the movable button pill can hold. The stored setting is the shown buttons, top to bottom.
+public enum ToolbarButton: String, CaseIterable, Identifiable, Sendable {
+    case backForward, handle, share, tabs, search, bookmarks, newTab, reload, history, reader, find,
+         addBookmark, addReadingList, newPrivateTab, closeTab, copyLink, translate, darkPage, desktopSite,
+         contentBlockers, hideToolbars, settings, pageMenu, favorites, downloads, siteSettings
+
+    public static let key = "xenon.pill.buttons"
+    public static let standard = "backForward,handle,share,tabs"
+    /// The most buttons the pill holds, Back and Forward counting as two.
+    public static let limit = 5
+
+    public var id: Self { self }
+
+    /// The room a button takes against `limit`. The handle is always there and takes none.
+    public var weight: Int { self == .backForward ? 2 : self == .handle ? 0 : 1 }
+
+    /// The shown buttons in their stored order: each once, unknown names dropped, the handle always among
+    /// them, and nothing past the limit.
+    public static func stored(_ raw: String) -> [ToolbarButton] {
+        var shown: [ToolbarButton] = []
+        for name in raw.split(separator: ",") {
+            guard let button = ToolbarButton(rawValue: String(name)), !shown.contains(button),
+                  shown.reduce(0, { $0 + $1.weight }) + button.weight <= limit else { continue }
+            shown.append(button)
+        }
+        if !shown.contains(.handle) { shown.insert(.handle, at: min(1, shown.count)) }
+        return shown
+    }
+
+    public static func store(_ shown: [ToolbarButton]) -> String {
+        shown.map(\.rawValue).joined(separator: ",")
     }
 }
