@@ -5,3 +5,4 @@ DerivedData/
 xcuserdata/
 .swiftpm/
 node_modules/
+site/dist/
