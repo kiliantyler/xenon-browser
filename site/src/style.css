@@ -1,0 +1,78 @@
+/* The app's look: the icon's navy field and pale blue loop, and the app's accent (AccentColor). */
+:root {
+  color-scheme: light dark;
+  --background: #f6f8fc;
+  --ink: #0b1629;
+  --muted: #4a5873;
+  --line: #d6dde9;
+  --accent-text: #3450d1;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0b1629;
+    --ink: #eef3fb;
+    --muted: #9aa9c2;
+    --line: #1f2e48;
+    --accent-text: #8aadff;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  background: var(--background);
+  color: var(--ink);
+  font: 1rem/1.55 system-ui, -apple-system, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+header, main, footer {
+  width: 100%;
+  max-width: 44rem;
+  margin: 0 auto;
+  padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right));
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding-block: 0.875rem;
+  border-bottom: 2px solid transparent;
+  border-image: linear-gradient(90deg, #628abd, #b9d3f0, #628abd) 1;
+}
+
+nav { display: flex; gap: 1rem; }
+
+a { color: var(--accent-text); }
+a:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.brand { display: inline-flex; align-items: center; gap: 0.5rem; color: var(--ink); font-weight: 650; text-decoration: none; }
+.brand img { border-radius: 22.5%; }
+nav a { color: var(--muted); text-decoration: none; padding-block: 0.5rem; }
+nav a[aria-current="page"] { color: var(--ink); font-weight: 600; }
+
+main { padding-block: 1.5rem 2.5rem; }
+h1 { font-size: 1.875rem; line-height: 1.2; margin: 0 0 0.75rem; letter-spacing: -0.02em; }
+h2 { font-size: 1.25rem; margin: 2.25rem 0 0.5rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
+p, li { margin: 0 0 0.75rem; }
+ul { padding-left: 1.25rem; }
+.lead { color: var(--muted); font-size: 1.0625rem; }
+code { font-size: 0.9375em; }
+
+.hero { padding-block: 1.5rem 0.5rem; }
+.hero img { display: block; border-radius: 22.5%; margin-bottom: 1.25rem; }
+.hero h1 { font-size: 2.5rem; }
+.availability { font-weight: 600; }
+
+.features { list-style: none; padding: 0; margin: 0; }
+.features h2 { font-size: 1.125rem; margin-top: 1.5rem; }
+
+footer { padding-block: 1.25rem 2rem; color: var(--muted); font-size: 0.875rem; border-top: 1px solid var(--line); }
+footer p { margin: 0; }

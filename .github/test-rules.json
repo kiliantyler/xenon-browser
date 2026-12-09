@@ -1,7 +1,7 @@
 {
   "extends": "@maudecode/ci/rules/test-rules.base.json",
   "root": "..",
-  "roots": ["Core/Tests", "UITests", "scripts"],
-  "filePattern": "(Tests[.]swift|[.]test[.]cjs)$",
+  "roots": ["Core/Tests", "UITests", "scripts", "site"],
+  "filePattern": "(Tests[.]swift|[.]test[.][cm]js)$",
   "baseline": ".github/test-rules-baseline.json"
 }
