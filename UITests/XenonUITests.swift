@@ -39,7 +39,15 @@ final class XenonUITests: XCTestCase {
     func testAScreenTallPageIsAsTallAsWhatShows() throws {
         // A page sized to the screen in `vh` has nothing to scroll, whatever the status band covers.
         let page = try openReadingFixture()
-        XCTAssertTrue(page.staticTexts["Screen 0"].waitForExistence(timeout: 5))
+        XCTAssertTrue(page.staticTexts["Screen 0 at 100%"].waitForExistence(timeout: 5))
+    }
+
+    func testAZoomedPageIsLaidOutSmallerAndStillAsTallAsWhatShows() throws {
+        let page = try openReadingFixture()
+        app.buttons["Xenon menu"].tap()
+        app.buttons["Page Zoom"].tap()
+        app.buttons["125%"].tap()
+        XCTAssertTrue(page.staticTexts["Screen 0 at 125%"].waitForExistence(timeout: 5))
     }
 
     func testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem() throws {
@@ -165,7 +173,7 @@ final class XenonUITests: XCTestCase {
         <title>Reading fixture</title><main style="height:400vh;padding-top:20vh">
         <p>Long article</p><p id="height"></p><p id="screen"></p><i id="vh" style="position:absolute;height:100vh"></i></main>
         <script>function measure(){document.getElementById('height').textContent='Viewport '+Math.round(visualViewport.height)
-        document.getElementById('screen').textContent='Screen '+Math.round(document.getElementById('vh').offsetHeight-innerHeight)}
+        document.getElementById('screen').textContent='Screen '+Math.round(document.getElementById('vh').offsetHeight-innerHeight)+' at '+Math.round(visualViewport.scale*100)+'%'}
         measure();visualViewport.addEventListener('resize',measure);new ResizeObserver(measure).observe(document.getElementById('vh'))</script>
         """
         let response = Data("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(html.utf8.count)\r\nConnection: close\r\n\r\n\(html)".utf8)

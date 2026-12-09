@@ -62,7 +62,6 @@ struct BrowserWebView: UIViewRepresentable {
         // `vh` measures. One that slides its bars under the band fills the window and starts inset.
         let band = coordinator.band
         host.band = keepsBarsBelowTop ? band : 0
-        // ponytail: the band takes the page's backdrop when the tab next reports a change, not as it repaints.
         let backdrop = webView.underPageBackgroundColor
         if host.backgroundColor != backdrop { host.backgroundColor = backdrop }
         let inset = keepsBarsBelowTop ? 0 : band
