@@ -4,7 +4,7 @@ import XenonCore
 
 struct BrowserWebView: UIViewRepresentable {
     @ObservedObject var tab: BrowserTab
-    /// The status band the web view reaches under. A page at rest starts below it and scrolls beneath it.
+    /// The status band above the page. A page at rest starts below it and scrolls up into it.
     let top: CGFloat
     /// Whether the page's own fixed bars stay below that band, clear of the camera, or slide under it.
     let keepsBarsBelowTop: Bool
@@ -22,26 +22,32 @@ struct BrowserWebView: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(tab: tab) }
 
-    func makeUIView(context: Context) -> WKWebView {
+    func makeUIView(context: Context) -> PageHost {
         let webView = tab.webView
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.scrollView.delegate = context.coordinator
-        return webView
+        // The page draws on into the band above its own frame as it scrolls.
+        webView.scrollView.clipsToBounds = false
+        let host = PageHost()
+        host.clipsToBounds = true
+        host.addSubview(webView)
+        return host
     }
 
-    static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
+    static func dismantleUIView(_ host: PageHost, coordinator: Coordinator) {
+        let webView = coordinator.tab.webView
         coordinator.tab.capturePagePreview()
         if webView.scrollView.delegate === coordinator { webView.scrollView.delegate = nil }
     }
 
-    func updateUIView(_ webView: WKWebView, context: Context) {
+    func updateUIView(_ host: PageHost, context: Context) {
+        let webView = tab.webView
         context.coordinator.onPinchClosed = onPinchClosed
         context.coordinator.folded = folded
         let style: UIUserInterfaceStyle = context.environment.colorScheme == .dark ? .dark : .light
         if webView.overrideUserInterfaceStyle != style { webView.overrideUserInterfaceStyle = style }
         if tab.defaultZoom != defaultZoom { tab.defaultZoom = defaultZoom }
         if webView.allowsLinkPreview != linkPreviews { webView.allowsLinkPreview = linkPreviews }
-        // The controls float over the page and take no room from it; only the band is inset.
         let scroll = webView.scrollView
         if scroll.bounces != bounces { scroll.bounces = bounces }
         // Hiding the controls hides the status bar, and the band goes with it. The page keeps the room it
@@ -52,20 +58,38 @@ struct BrowserWebView: UIViewRepresentable {
             coordinator.top = top
             if tab.controls == .shown || top > coordinator.band { coordinator.band = top }
         }
+        // A page whose bars stay clear of the camera is as tall as the room below the band, which is what
+        // `vh` measures. One that slides its bars under the band fills the window and starts inset.
         let band = coordinator.band
-        obscure(webView, by: band)
-        guard scroll.contentInset.top != band else { return }
+        host.band = keepsBarsBelowTop ? band : 0
+        // ponytail: the band takes the page's backdrop when the tab next reports a change, not as it repaints.
+        let backdrop = webView.underPageBackgroundColor
+        if host.backgroundColor != backdrop { host.backgroundColor = backdrop }
+        let inset = keepsBarsBelowTop ? 0 : band
+        guard scroll.contentInset.top != inset else { return }
         let atTop = scroll.contentOffset.y <= -scroll.contentInset.top
-        scroll.contentInset.top = band
-        scroll.verticalScrollIndicatorInsets.top = band
-        if atTop { scroll.contentOffset.y = -band }
+        scroll.contentInset.top = inset
+        scroll.verticalScrollIndicatorInsets.top = inset
+        if atTop { scroll.contentOffset.y = -inset }
     }
 
-    /// WebKit lays fixed and sticky bars out below an obscured edge, while the page scrolls beneath it.
-    private func obscure(_ webView: WKWebView, by band: CGFloat) {
-        guard #available(iOS 26.0, *) else { return }
-        let inset = keepsBarsBelowTop ? band : 0
-        if webView.obscuredContentInsets.top != inset { webView.obscuredContentInsets.top = inset }
+    /// The window a pane's page fills, with the web view held `band` below its top edge.
+    final class PageHost: UIView {
+        var band: CGFloat = 0 { didSet { if band != oldValue { setNeedsLayout() } } }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            let frame = bounds.inset(by: UIEdgeInsets(top: band, left: 0, bottom: 0, right: 0))
+            for page in subviews where page.frame != frame { page.frame = frame }
+        }
+
+        /// The page shows in the band once it has scrolled, so it takes the touches that land on it there.
+        override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+            let hit = super.hitTest(point, with: event)
+            guard hit === self, let scroll = (subviews.first as? WKWebView)?.scrollView else { return hit }
+            let page = scroll.subviews.lazy.compactMap { $0.hitTest(self.convert(point, to: $0), with: event) }.first
+            return page ?? hit
+        }
     }
 
     @MainActor final class Coordinator: NSObject, UIScrollViewDelegate {
@@ -95,14 +119,10 @@ struct BrowserWebView: UIViewRepresentable {
         func scrollViewDidScroll(_ scroll: UIScrollView) {
             guard scroll.isDragging else { return }
             let offset = scroll.contentOffset.y
-            let next: ControlsVisibility
-            if offset - anchor > 30, offset > -scroll.contentInset.top {
-                next = ToolbarHiding.current(folded: folded).scrolledDown(from: tab.controls)
-            } else if offset - anchor < -16 {
-                next = tab.controls.scrolledUp
-            } else {
-                return
-            }
+            let top = -scroll.contentInset.top
+            let end = scroll.contentSize.height + scroll.contentInset.bottom - scroll.bounds.height
+            guard let next = ToolbarHiding.current(folded: folded)
+                .dragged(tab.controls, from: anchor, to: offset, within: top...max(top, end)) else { return }
             anchor = offset
             if tab.controls != next { tab.controls = next }
         }
