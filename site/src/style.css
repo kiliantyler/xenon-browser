@@ -1,4 +1,5 @@
 /* The app icon's world: a faceted pale blue X flying out of a deep indigo field of blue and violet streaks.
+   Every page sits on that one field from top to bottom, in both colour schemes.
    Headings are Unbounded, wide and geometric like the X. Text is the system face, as in the app. */
 @font-face {
   font-family: Unbounded;
@@ -8,28 +9,19 @@
 }
 
 :root {
-  color-scheme: light dark;
-  /* The band under the header is the same in both schemes. */
-  --field: #0a0f2e;
+  color-scheme: dark;
   --ice: #eef4fc;
   --haze: #a9b6d6;
   --glint: #a2d6ff;
-  /* The page below it follows the device. */
-  --paper: #f3f6fb;
-  --ink: #0a0f2e;
-  --muted: #4a5873;
-  --link: #3450d1;
   --display: Unbounded, system-ui, sans-serif;
+  /* The icon's indigo at the top, settling into its darkest blue below the opening. */
+  --field: #060918 linear-gradient(#132157, #0a0f30 46rem, #060918 105rem) no-repeat;
+  /* Streaks fly --reach wide out of a point --focus from the right edge, and fade before they reach the text. */
+  --focus: max(9rem, 50vw - 27rem);
+  --reach: 64rem;
 }
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #060918;
-    --ink: #eef4fc;
-    --muted: #a3b3cf;
-    --link: #8aadff;
-  }
-}
+/* Where the words run the full width, the point moves off the edge and the streaks stay near it. */
+@media (max-width: 62rem) { :root { --focus: -4rem; --reach: 30rem; } }
 
 * { box-sizing: border-box; }
 
@@ -38,14 +30,20 @@ body {
   min-height: 100dvh;
   display: grid;
   grid-template-rows: auto 1fr auto;
-  background: var(--paper);
-  color: var(--ink);
+  background: var(--field);
+  color: var(--ice);
   font: 1.0625rem/1.6 system-ui, -apple-system, sans-serif;
   -webkit-text-size-adjust: 100%;
 }
+/* Pages without devices open with the streaks beside their heading. */
+body:not(:has(.stage)) {
+  background:
+    url("/warp.svg") right calc(var(--focus) - var(--reach) / 2) top calc(11rem - var(--reach) / 2) / var(--reach) no-repeat,
+    var(--field);
+}
 
 img { display: block; max-width: 100%; height: auto; }
-a { color: var(--link); text-underline-offset: 0.18em; }
+a { color: var(--glint); text-underline-offset: 0.18em; }
 a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 2px; }
 p { margin: 0 0 1rem; max-width: 62ch; }
 code { font-size: 0.9375em; }
@@ -57,22 +55,8 @@ code { font-size: 0.9375em; }
   padding-inline: max(1.25rem, env(safe-area-inset-left)) max(1.25rem, env(safe-area-inset-right));
 }
 
-/* The field: the header with each page's opening, and the closing band, on the icon's indigo. */
-.field, .pledge {
-  --base: linear-gradient(165deg, #132157, #050715);
-  /* Streaks fly --reach wide out of a point --focus from the right edge, and fade before they reach the text. */
-  --focus: max(9rem, 50vw - 27rem);
-  --reach: 64rem;
-  --streaks: url("/warp.svg") right calc(var(--focus) - var(--reach) / 2) center / var(--reach) no-repeat;
-  background: var(--streaks), var(--base);
-  color: var(--ice);
-  overflow: hidden;
-}
-/* On the home page the streaks come from behind the devices instead. */
-.field:has(.stage) { background: var(--base); }
-.field a, .pledge a { color: var(--glint); }
-/* Where the words run the full width, the point moves off the edge and the streaks stay near it. */
-@media (max-width: 62rem) { .field, .pledge { --focus: -5rem; --reach: 40rem; } }
+/* The header and each page's opening. It clips the home page's streaks at the sides only, so they fade out below. */
+.field { overflow-x: clip; }
 
 header {
   display: flex;
@@ -86,37 +70,38 @@ header {
   display: inline-flex;
   align-items: center;
   gap: 0.625rem;
+  color: var(--ice);
   font: 500 1.0625rem/1 var(--display);
   text-decoration: none;
 }
-.field .brand { color: var(--ice); }
 nav { display: flex; gap: 1.5rem; }
-.field nav a { color: var(--haze); text-decoration: none; padding-block: 0.5rem; }
-.field nav a:hover, .field nav a[aria-current="page"] { color: var(--ice); }
+nav a { color: var(--haze); text-decoration: none; padding-block: 0.5rem; }
+nav a:hover, nav a[aria-current="page"] { color: var(--ice); }
 
 h1, h2 { font-family: var(--display); margin: 0; text-wrap: balance; }
 h1 { font-weight: 300; font-size: clamp(2rem, 6.2vw, 4.25rem); line-height: 1.08; letter-spacing: -0.035em; }
 h2 { font-weight: 500; font-size: 1.25rem; line-height: 1.3; letter-spacing: -0.02em; margin-bottom: 0.75rem; }
 
 .hero { padding-block: clamp(2.5rem, 8vw, 6rem) clamp(2.5rem, 6vw, 4.5rem); }
-.hero h1 { max-width: 17ch; }
+.hero h1 { max-width: 20ch; }
 .hero .lead { margin-top: 1.5rem; font-size: 1.1875rem; line-height: 1.55; color: var(--haze); max-width: 56ch; }
-.hero .availability { color: var(--ice); font-weight: 600; }
+.hero .availability { font-weight: 600; }
 .hero.plain h1 { font-size: clamp(2rem, 5vw, 3.25rem); }
 
 /* App screens. A device is a whole display in a bezel as wide as --w; a sheet is one panel cut from a display. */
-.device, .sheet { overflow: hidden; background: #000; }
+.device, .sheet { overflow: hidden; background: #000; box-shadow: 0 0 0 1px #2c3566, 0 1.5rem 4rem rgb(2 4 16 / 0.55); }
 .device {
   width: var(--w);
   max-width: 100%;
   border: calc(var(--w) * var(--bezel)) solid #04070d;
   border-radius: calc(var(--w) * var(--corner));
-  box-shadow: 0 0 0 1px #2c3566, 0 1.5rem 4rem rgb(2 4 16 / 0.45);
 }
 .phone { --w: 16rem; --bezel: 0.028; --corner: 0.165; }
-.ipad { --w: 84cqw; --bezel: 0.016; --corner: 0.04; }
-.duo { --w: min(38rem, 56vw); --bezel: 0.012; --corner: 0.055; }
-.sheet { border-radius: 2rem; box-shadow: 0 1.5rem 4rem rgb(2 4 16 / 0.35); }
+.ipad { --w: 76cqw; --bezel: 0.016; --corner: 0.04; }
+/* An iPhone Duo closed, showing its outer display, and one unfolded. */
+.duo { --w: 16rem; --bezel: 0.025; --corner: 0.11; }
+.duo.open { --w: min(38rem, 56vw); --bezel: 0.012; --corner: 0.055; }
+.sheet { border-radius: 2rem; }
 
 .stage { margin: clamp(2.5rem, 6vw, 4.5rem) 0 0; position: relative; }
 /* The one moving thing: the icon's streaks flying out from behind the devices. */
@@ -128,22 +113,25 @@ h2 { font-weight: 500; font-size: 1.25rem; line-height: 1.3; letter-spacing: -0.
   width: max(150%, 56rem);
   aspect-ratio: 1;
   translate: -50% -50%;
+  z-index: -1;
   background:
     url("/warp.svg") center / contain no-repeat,
     radial-gradient(closest-side, rgb(102 212 255 / 0.5), rgb(124 200 255 / 0.2) 38%, rgb(139 107 255 / 0.1) 72%, transparent);
-  /* They thin out above the devices, where the words are. */
-  mask-image: linear-gradient(transparent 12%, #000 38%);
+  /* They thin out above the devices, where the words are, and end before the next section. */
+  mask-image: linear-gradient(transparent 12%, #000 38%, #000 60%, transparent 80%);
   animation: warp 1.6s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
-/* The iPad with the iPhone standing in front of its right edge. */
-.set { position: relative; container-type: inline-size; padding-bottom: 4%; }
-.set .phone { --w: 23cqw; position: absolute; right: 0; bottom: 0; }
+/* The iPad, with the iPhone Duo standing in front of its left edge and the iPhone in front of its right. */
+.set { position: relative; container-type: inline-size; display: grid; justify-items: center; padding-bottom: 5%; }
+.set .duo, .set .phone { position: absolute; bottom: 0; }
+.set .duo { --w: 21cqw; left: 0; }
+.set .phone { --w: 19cqw; right: 0; }
 .stage figcaption { position: relative; margin-top: 1.25rem; color: var(--haze); font-size: 0.9375rem; }
 @keyframes warp { from { opacity: 0; scale: 0.55; } }
 @media (prefers-reduced-motion: reduce) { .stage::before { animation: none; } }
 
 main { padding-block: clamp(3rem, 8vw, 6rem) 0; }
-main p { color: var(--muted); }
+main p { color: var(--haze); }
 
 .show {
   display: grid;
@@ -156,6 +144,10 @@ main p { color: var(--muted); }
 .show p { font-size: 1.125rem; }
 .show > :last-child { justify-self: end; }
 .show.wide { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+/* The same screen on an iPhone and an iPhone Duo, standing on one line. */
+.pair { container-type: inline-size; width: min(29rem, 100%); display: flex; justify-content: space-between; align-items: flex-end; }
+.pair .phone { --w: 45cqw; }
+.pair .duo { --w: 50cqw; }
 
 .more {
   list-style: none;
@@ -163,34 +155,40 @@ main p { color: var(--muted); }
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 2.5rem clamp(2rem, 5vw, 4rem);
   padding-block: 0;
-  margin-block: 0 clamp(4rem, 10vw, 7rem);
+  margin-block: 0;
 }
 
-.pledge { padding-block: clamp(4rem, 10vw, 7rem); }
-/* With room beside the words, the icon's X sits where the streaks start. */
-@media (min-width: 62rem) { .pledge { background: url("/symbol.svg") right calc(var(--focus) - 12rem) center / 24rem no-repeat, var(--streaks), var(--base); } }
+/* The closing statement, with the streaks again and, where there is room beside the words, the icon's X at their centre. */
+.pledge {
+  --reach: 34rem;
+  padding-block: clamp(6rem, 14vw, 10rem);
+  background: url("/warp.svg") right calc(var(--focus) - var(--reach) / 2) center / var(--reach) no-repeat;
+}
+@media (min-width: 62rem) {
+  .pledge { background: url("/symbol.svg") right calc(var(--focus) - 8rem) center / 16rem no-repeat, url("/warp.svg") right calc(var(--focus) - var(--reach) / 2) center / var(--reach) no-repeat; }
+}
 .pledge h2 { font-weight: 300; font-size: clamp(1.75rem, 4.6vw, 3rem); line-height: 1.12; letter-spacing: -0.035em; max-width: 18ch; margin-bottom: 1.5rem; }
-.pledge p { color: var(--haze); font-size: 1.125rem; }
+.pledge p { font-size: 1.125rem; }
 
 /* Privacy and support. */
 .prose { padding-bottom: clamp(3rem, 8vw, 5rem); }
 .prose section + section { margin-top: 3rem; }
-.prose ul { padding-left: 1.25rem; margin: 0 0 1rem; color: var(--muted); }
+.prose ul { padding-left: 1.25rem; margin: 0 0 1rem; color: var(--haze); }
 .prose li { margin-bottom: 0.75rem; max-width: 62ch; }
-.prose strong { color: var(--ink); }
+.prose strong { color: var(--ice); }
 
-footer { padding-block: 2rem 2.5rem; color: var(--muted); font-size: 0.875rem; }
+footer { padding-block: 2rem 2.5rem; color: var(--haze); font-size: 0.875rem; }
 footer p { margin-bottom: 0.375rem; max-width: none; }
 
 @media (max-width: 46rem) {
-  .show { grid-template-columns: minmax(0, 1fr); }
-  .show.wide { grid-template-columns: minmax(0, 1fr); }
+  .show, .show.wide { grid-template-columns: minmax(0, 1fr); }
   .show > :last-child { justify-self: start; }
   .show .sheet { max-width: 18rem; }
-  .duo { --w: calc(100vw - 2.5rem); }
-  .set { padding-bottom: 10%; }
-  .set .ipad { --w: 88cqw; }
-  .set .phone { --w: 31cqw; }
+  .duo.open { --w: calc(100vw - 2.5rem); }
   .more { grid-template-columns: minmax(0, 1fr); }
   nav { gap: 1.125rem; }
+  .set { padding-bottom: 12%; }
+  .set .ipad { --w: 84cqw; }
+  .set .duo { --w: 27cqw; }
+  .set .phone { --w: 25cqw; }
 }

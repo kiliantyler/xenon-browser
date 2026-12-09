@@ -7,7 +7,7 @@ const source = (name) => fileURLToPath(new URL(`src/${name}`, import.meta.url));
 const pages = {
   "index.html": {
     title: "Xenon Browser",
-    description: "A private web browser for iPhone and iPad that blocks ads and trackers on your device.",
+    description: "A private web browser for iPhone, iPad, and Duo that blocks ads and trackers on your device.",
   },
   "privacy.html": {
     title: "Privacy policy · Xenon Browser",
