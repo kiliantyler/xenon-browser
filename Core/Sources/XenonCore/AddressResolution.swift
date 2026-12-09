@@ -150,9 +150,21 @@ public enum Kagi {
     }
 }
 
+/// A site the address field offers: the name it goes by and its front page.
+public struct SiteSuggestion: Hashable, Identifiable, Sendable {
+    public let name: String
+    public let url: URL
+    /// Whether the user has been to the site or saved it, as against a well-known site they have not.
+    public let isOwn: Bool
+
+    public var id: URL { url }
+    /// The site's host as it is shown and completed, without a leading "www." and with a port of its own.
+    public var host: String { AddressSuggestions.site(of: url) ?? "" }
+}
+
 /// What the address field offers while it is typed in.
 public enum AddressSuggestions {
-    /// The items every typed word appears in, best first: a text that starts with what was typed, then
+    /// The items every typed word starts a word of, best first: a text that starts with what was typed, then
     /// the rest in their given order. `texts` names an item's searchable texts, most telling first.
     public static func matches<Item>(_ typed: String, in items: [Item], limit: Int,
                                      texts: (Item) -> [String]) -> [Item] {
@@ -162,10 +174,82 @@ public enum AddressSuggestions {
         var leading: [Item] = [], others: [Item] = []
         for item in items {
             let candidates = texts(item).map { $0.lowercased() }
-            guard words.allSatisfy({ word in candidates.contains { $0.contains(word) } }) else { continue }
+            guard words.allSatisfy({ word in candidates.contains { startsAWord(word, in: $0) } }) else { continue }
             if candidates.contains(where: { $0.hasPrefix(whole) }) { leading.append(item) } else { others.append(item) }
         }
         return Array((leading + others).prefix(limit))
+    }
+
+    /// Whether `start` begins the text or a word in it. A match after an ASCII letter or digit is the middle of
+    /// a word; scripts written without spaces match anywhere.
+    static func startsAWord(_ start: some StringProtocol, in text: String) -> Bool {
+        var from = text.startIndex
+        while let found = text.range(of: start, range: from..<text.endIndex) {
+            guard found.lowerBound > text.startIndex else { return true }
+            let before = text[text.index(before: found.lowerBound)]
+            if !(before.isASCII && (before.isLetter || before.isNumber)) { return true }
+            from = text.index(after: found.lowerBound)
+        }
+        return false
+    }
+
+    static func bare(_ host: String) -> String {
+        let host = host.lowercased()
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+
+    /// What tells one site from another: the bare host, and its port where the address names one, since
+    /// two ports on a host are two services.
+    static func site(of url: URL) -> String? {
+        url.host.map { bare($0) + (url.port.map { ":\($0)" } ?? "") }
+    }
+
+    /// The sites a typed start points at, best first. A site matches when its host or its name starts with
+    /// what was typed, or less well when a later part of either does. The user's own sites, `visited` and
+    /// `saved`, lead by how often and how lately they were visited; well-known sites follow once two
+    /// characters are typed.
+    public static func sites(_ typed: String, visited: [HistoryEntry], saved: [URL], limit: Int,
+                             now: Date = Date()) -> [SiteSuggestion] {
+        let start = typed.lowercased().trimmingCharacters(in: .whitespaces)
+        guard !start.isEmpty else { return [] }
+        var weights: [String: Double] = [:], fronts: [String: URL] = [:]
+        func count(_ url: URL, _ weight: Double) {
+            guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+                  let host = url.host, let site = site(of: url),
+                  let front = URL(string: scheme + "://" + host + (url.port.map { ":\($0)" } ?? "") + "/")
+            else { return }
+            weights[site, default: 0] += weight
+            if fronts[site] == nil { fronts[site] = front }
+        }
+        // A saved site counts as five fresh visits.
+        saved.forEach { count($0, 5) }
+        visited.forEach { count($0.url, $0.weight(at: now)) }
+        let names = Dictionary(WellKnownSites.all.map { ($0.host, $0.name) }, uniquingKeysWith: { first, _ in first })
+        // 0 when the host or the name starts with what was typed, 1 when a later label or word does.
+        func rank(host: String, name: String?) -> Int? {
+            let name = name?.lowercased() ?? ""
+            if host.hasPrefix(start) || name.hasPrefix(start) { return 0 }
+            let site = host.split(separator: ".").dropLast().joined(separator: ".")
+            return startsAWord(start, in: site) || startsAWord(start, in: name) ? 1 : nil
+        }
+        var found: [(rank: Int, weight: Double, site: SiteSuggestion)] = []
+        for (host, weight) in weights {
+            guard let rank = rank(host: host, name: names[host]), let front = fronts[host] else { continue }
+            found.append((rank, weight, SiteSuggestion(name: names[host] ?? host, url: front, isOwn: true)))
+        }
+        if start.count >= 2 {
+            for (place, known) in WellKnownSites.all.enumerated() where weights[known.host] == nil {
+                // A site kept under another's name, such as "open.spotify.com", is found by its name alone:
+                // "open" and "store" are not what anyone calls it.
+                let host = known.host.split(separator: ".").count > 2 ? "" : known.host
+                guard let rank = rank(host: host, name: known.name),
+                      let front = URL(string: "https://" + known.host + "/") else { continue }
+                // Below every site of the user's own, in the list's order.
+                found.append((rank, -Double(place) - 1, SiteSuggestion(name: known.name, url: front, isOwn: false)))
+            }
+        }
+        return found.sorted { ($0.rank, -$0.weight, $0.site.host) < ($1.rank, -$1.weight, $1.site.host) }
+            .prefix(limit).map(\.site)
     }
 
     /// The rest of an address the user has started: the first of `hosts` that begins with what was typed,

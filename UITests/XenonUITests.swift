@@ -144,6 +144,13 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(done.waitForNonExistence(timeout: 5))
     }
 
+    func testTypingAnAddressSuggestsASiteToOpen() {
+        // A private tab asks no search engine, so the site comes from the list Xenon ships.
+        openPrivateTab()
+        app.textFields.firstMatch.typeText("wikip")
+        XCTAssertTrue(app.buttons["Wikipedia, wikipedia.org"].waitForExistence(timeout: 5))
+    }
+
     func testSettingsSurface() {
         let menu = app.buttons["Xenon menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 5))

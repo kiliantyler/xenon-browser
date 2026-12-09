@@ -1,0 +1,56 @@
+import Foundation
+
+/// Sites offered for a typed start before the user has been to them, best known first. Each is its name and
+/// its host; every one answers on `https://`.
+// ponytail: a fixed list in the app, English names. Move it to a data file with regions if it has to grow.
+public enum WellKnownSites {
+    public static let all: [(name: String, host: String)] = [
+        ("Google", "google.com"), ("YouTube", "youtube.com"), ("Wikipedia", "wikipedia.org"),
+        ("Reddit", "reddit.com"), ("Amazon", "amazon.com"), ("Facebook", "facebook.com"),
+        ("Instagram", "instagram.com"), ("X", "x.com"), ("TikTok", "tiktok.com"), ("LinkedIn", "linkedin.com"),
+        ("Netflix", "netflix.com"), ("GitHub", "github.com"), ("Stack Overflow", "stackoverflow.com"),
+        ("Apple", "apple.com"), ("Microsoft", "microsoft.com"), ("Yahoo", "yahoo.com"), ("Bing", "bing.com"),
+        ("DuckDuckGo", "duckduckgo.com"), ("Kagi", "kagi.com"), ("Brave Search", "search.brave.com"),
+        ("Gmail", "mail.google.com"), ("Google Maps", "maps.google.com"), ("Google Drive", "drive.google.com"),
+        ("Google Docs", "docs.google.com"), ("Google Translate", "translate.google.com"),
+        ("Google Calendar", "calendar.google.com"), ("Google News", "news.google.com"),
+        ("Outlook", "outlook.com"), ("iCloud", "icloud.com"), ("Proton Mail", "mail.proton.me"),
+        ("WhatsApp", "web.whatsapp.com"), ("Discord", "discord.com"), ("Slack", "slack.com"),
+        ("Telegram", "web.telegram.org"), ("Zoom", "zoom.us"), ("Twitch", "twitch.tv"),
+        ("Spotify", "open.spotify.com"), ("SoundCloud", "soundcloud.com"), ("Bandcamp", "bandcamp.com"),
+        ("Pinterest", "pinterest.com"), ("Tumblr", "tumblr.com"), ("Bluesky", "bsky.app"),
+        ("Mastodon", "mastodon.social"), ("Threads", "threads.net"), ("Snapchat", "snapchat.com"),
+        ("Hacker News", "news.ycombinator.com"), ("Lobsters", "lobste.rs"), ("Medium", "medium.com"),
+        ("Substack", "substack.com"), ("Quora", "quora.com"), ("IMDb", "imdb.com"),
+        ("Letterboxd", "letterboxd.com"), ("Rotten Tomatoes", "rottentomatoes.com"),
+        ("Goodreads", "goodreads.com"), ("Internet Archive", "archive.org"),
+        ("OpenStreetMap", "openstreetmap.org"), ("Wiktionary", "wiktionary.org"),
+        ("Wikimedia Commons", "commons.wikimedia.org"), ("Wolfram Alpha", "wolframalpha.com"),
+        ("ChatGPT", "chatgpt.com"), ("Claude", "claude.ai"), ("Gemini", "gemini.google.com"),
+        ("Perplexity", "perplexity.ai"), ("DeepL", "deepl.com"),
+        ("eBay", "ebay.com"), ("Etsy", "etsy.com"), ("Walmart", "walmart.com"), ("Target", "target.com"),
+        ("Best Buy", "bestbuy.com"), ("Costco", "costco.com"), ("IKEA", "ikea.com"),
+        ("AliExpress", "aliexpress.com"), ("Craigslist", "craigslist.org"), ("PayPal", "paypal.com"),
+        ("Airbnb", "airbnb.com"), ("Booking.com", "booking.com"), ("Expedia", "expedia.com"),
+        ("Tripadvisor", "tripadvisor.com"), ("Uber", "uber.com"), ("Yelp", "yelp.com"),
+        ("The New York Times", "nytimes.com"), ("The Guardian", "theguardian.com"), ("BBC", "bbc.com"),
+        ("CNN", "cnn.com"), ("Reuters", "reuters.com"), ("AP News", "apnews.com"), ("NPR", "npr.org"),
+        ("The Washington Post", "washingtonpost.com"), ("The Wall Street Journal", "wsj.com"),
+        ("Bloomberg", "bloomberg.com"), ("The Verge", "theverge.com"), ("Ars Technica", "arstechnica.com"),
+        ("Wired", "wired.com"), ("TechCrunch", "techcrunch.com"), ("ESPN", "espn.com"),
+        ("Weather.com", "weather.com"), ("AccuWeather", "accuweather.com"),
+        ("GitLab", "gitlab.com"), ("Bitbucket", "bitbucket.org"), ("npm", "npmjs.com"), ("PyPI", "pypi.org"),
+        ("MDN Web Docs", "developer.mozilla.org"), ("Apple Developer", "developer.apple.com"),
+        ("Swift.org", "swift.org"), ("Docker Hub", "hub.docker.com"), ("Cloudflare", "cloudflare.com"),
+        ("Vercel", "vercel.com"), ("Netlify", "netlify.com"), ("Amazon Web Services", "aws.amazon.com"),
+        ("Hugging Face", "huggingface.co"), ("Kaggle", "kaggle.com"), ("arXiv", "arxiv.org"),
+        ("Notion", "notion.so"), ("Figma", "figma.com"), ("Canva", "canva.com"), ("Trello", "trello.com"),
+        ("Dropbox", "dropbox.com"), ("Linear", "linear.app"), ("Asana", "asana.com"),
+        ("Steam", "store.steampowered.com"), ("Epic Games", "epicgames.com"), ("Roblox", "roblox.com"),
+        ("Chess.com", "chess.com"), ("Lichess", "lichess.org"), ("Duolingo", "duolingo.com"),
+        ("Khan Academy", "khanacademy.org"), ("Coursera", "coursera.org"),
+        ("Disney+", "disneyplus.com"), ("Hulu", "hulu.com"), ("Max", "max.com"),
+        ("Prime Video", "primevideo.com"), ("Vimeo", "vimeo.com"), ("Apple Music", "music.apple.com"),
+        ("YouTube Music", "music.youtube.com")
+    ]
+}
