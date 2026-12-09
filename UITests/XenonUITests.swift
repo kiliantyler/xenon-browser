@@ -182,9 +182,11 @@ final class XenonUITests: XCTestCase {
 
         // About carries the legal notices and opens the licence the app ships with.
         app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Privacy & Security"].swipeUp()
         app.buttons["About"].tap()
-        let notice = NSPredicate(format: "label CONTAINS 'GNU General Public License v3, with no warranty'")
-        XCTAssertTrue(app.staticTexts.containing(notice).firstMatch.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts
+            .matching(NSPredicate(format: "label CONTAINS 'GNU General Public License v3, with no warranty'"))
+            .firstMatch.waitForExistence(timeout: 3))
         app.buttons["License"].tap()
         XCTAssertTrue(app.staticTexts["GNU GENERAL PUBLIC LICENSE Version 3, 29 June 2007"].waitForExistence(timeout: 3))
     }
