@@ -80,6 +80,24 @@ The hook runs the fast checks of the suites a push reaches. Never push with `--n
 
 CI (`.github/workflows/ci.yml`) runs on every pull request, every push to `main` and on manual dispatch. It routes each change through `.github/ci-suites.json`, following the shared [CI contract](https://github.com/MaudeCode/.github/blob/main/CI.md): documentation runs nothing, app changes run the `ios` suite (Swift package tests on macOS and a simulator build that boots no simulator), routing changes run the `tooling` suite, and workflow, toolchain and unknown paths run every suite. A manual run runs every suite. `CI Gate` reports whether the selected suites passed and is the check `main` requires. UI tests stay local, as the command above shows.
 
+## Xenon Dev
+
+Development builds for a phone use the side-by-side Xenon Dev identity in `Config/Dev.xcconfig`: bundle ID
+`dev.kil.xenon.dev`, display name `Xenon Dev` and the DEV-banner icon `XenonApp/Resources/AppIconDev.icon`. Xenon Dev
+keeps its own tabs, history, settings and sign-ins, so it installs beside the App Store or TestFlight app and never
+replaces it. Add the xcconfig to an archive to build it:
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+  xcodebuild -project Xenon.xcodeproj -scheme Xenon -configuration Release \
+  -destination 'generic/platform=iOS' -archivePath build/XenonDev.xcarchive \
+  -xcconfig Config/Dev.xcconfig CURRENT_PROJECT_VERSION=<build-number> archive
+```
+
+A build without the xcconfig is Xenon Browser, `dev.kil.xenon`; the release workflow passes none. `project.yml` holds
+the three settings the xcconfig overrides. `AppIconDev.icon` carries copies of `AppIcon.icon`'s layers under the
+banner, because an Icon Composer icon cannot reference another's files: change the two together.
+
 ## Tool updates
 
 `pnpm tool-updates` compares the XcodeGen pin and every commit-pinned action and `@maudecode/ci` with upstream, and
