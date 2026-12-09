@@ -18,6 +18,7 @@
 		5346F0CCF0102CD4C2218F9E /* AppIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78E34B494B2F7CDD6B8B2A08 /* AppIcons.swift */; };
 		5463F75B62ABB4A7A3C7A808 /* BrowserLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF632173E0AFAF523370C839 /* BrowserLayoutTests.swift */; };
 		585C99FD04EA63B40C8D8A6F /* Downloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 222782492FB220BE72A9E9F4 /* Downloads.swift */; };
+		58C6F804EC1F1BE62EEE9875 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = D1F2521878A6DE87CD9E01D6 /* LICENSE */; };
 		632694CFB387927B0C3A16BF /* NebulaIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = FD7EB7AF903AC1DE056E3818 /* NebulaIcon.icon */; };
 		633C21F1383479B83E0C8626 /* PageColour.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E9B8B8B142632B1F4CCA613 /* PageColour.swift */; };
 		662084A68AEB86D01C47E8DC /* PrivacyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43E0D2850669A437CAA4DAAF /* PrivacyTests.swift */; };
@@ -143,6 +144,7 @@
 		C62E5F6C41645FF246F03432 /* AppIconsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconsTests.swift; sourceTree = "<group>"; };
 		CB947DB0D52B87E496563E19 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		CD83C8B006DA242DB8F87650 /* BrowserChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserChrome.swift; sourceTree = "<group>"; };
+		D1F2521878A6DE87CD9E01D6 /* LICENSE */ = {isa = PBXFileReference; path = LICENSE; sourceTree = "<group>"; };
 		DB1ED1F036DD6367A5E7A591 /* ShieldsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldsPanel.swift; sourceTree = "<group>"; };
 		F008B07C800BDC1088D6D4C2 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
 		F0439BC97A5B31677CA15672 /* AppLinksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLinksTests.swift; sourceTree = "<group>"; };
@@ -234,6 +236,7 @@
 		7194135BF912D8AC004349B1 = {
 			isa = PBXGroup;
 			children = (
+				D1F2521878A6DE87CD9E01D6 /* LICENSE */,
 				76C4756A3E76B1249BDC788F /* UITests */,
 				46F4F3544124FA070B8F30F4 /* XenonApp */,
 				E01899AD77100522ABD47FE3 /* XenonCore */,
@@ -418,6 +421,7 @@
 				DAEB6C21238E65869367C70A /* AppIconDev.icon in Resources */,
 				DAA67CE470207D22278D2E06 /* AppIcons.json in Resources */,
 				930E5D95B4BF23621A39A44F /* Assets.xcassets in Resources */,
+				58C6F804EC1F1BE62EEE9875 /* LICENSE in Resources */,
 				08EAC0A3B5624F757DBA1FD2 /* LinkApps.json in Resources */,
 				632694CFB387927B0C3A16BF /* NebulaIcon.icon in Resources */,
 				26CCA1F858C35150B629BCAB /* PrivacyInfo.xcprivacy in Resources */,

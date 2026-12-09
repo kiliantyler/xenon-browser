@@ -179,6 +179,16 @@ final class XenonUITests: XCTestCase {
         screenshot.name = "Xenon iPad settings"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+
+        // About carries the legal notices and opens the licence the app ships with.
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Privacy & Security"].swipeUp()
+        app.buttons["About"].tap()
+        XCTAssertTrue(app.staticTexts
+            .matching(NSPredicate(format: "label CONTAINS 'GNU General Public License v3, with no warranty'"))
+            .firstMatch.waitForExistence(timeout: 3))
+        app.buttons["License"].tap()
+        XCTAssertTrue(app.staticTexts["GNU GENERAL PUBLIC LICENSE Version 3, 29 June 2007"].waitForExistence(timeout: 3))
     }
 
     func testWebsiteSettingsPanel() throws {
