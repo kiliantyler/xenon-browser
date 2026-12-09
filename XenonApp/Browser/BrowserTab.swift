@@ -143,15 +143,16 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         configuration.afterScreenUpdates = false
         let request = UUID()
         previewRequest = request
-        // The picture holds what a scrolled page would draw above the web view, which the screen never shows:
-        // the band there is this colour.
+        // The picture holds what a scrolled page draws above the web view. Below a bar of the page's own the
+        // screen never shows that: the band there is this colour.
         let backdrop = bandColour
+        let covered = pinsItsTop ? band : 0
         webView.takeSnapshot(with: configuration) { [weak self] snapshot, _ in
             guard let self, previewRequest == request, self.url == url, let snapshot else {
                 shown?(nil)
                 return
             }
-            let image = snapshot.over(backdrop, band: band * snapshot.size.width / pane.width)
+            let image = snapshot.over(backdrop, band: covered * snapshot.size.width / pane.width)
             let card = CGSize(width: small, height: small * pane.height / pane.width)
             pagePreview = shown == nil ? image : image.preparingThumbnail(of: card) ?? image
             shown?(image)
@@ -370,11 +371,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
     }
 
-    /// Whether anything under the top edge of the page's window is fixed or sticky there.
+    /// Whether a bar is fixed or sticky under the top edge of the page's window. Something pinned that fills
+    /// the window, such as a backdrop, is no bar.
     private static let pinnedTopScript = """
     document.elementsFromPoint(innerWidth / 2, 1).some(hit => {
       for (let element = hit; element && element !== document.documentElement; element = element.parentElement) {
-        if (['fixed', 'sticky'].includes(getComputedStyle(element).position)) return true;
+        if (['fixed', 'sticky'].includes(getComputedStyle(element).position)) {
+          return element.getBoundingClientRect().height < innerHeight / 2;
+        }
       }
       return false;
     })
