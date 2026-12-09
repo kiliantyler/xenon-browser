@@ -1,24 +1,40 @@
 {
-  "fill": {
-    "solid": "extended-srgb:0.0353,0.0745,0.1373,1"
-  },
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:0.075,0.130,0.340,1",
+          "extended-srgb:0.020,0.026,0.082,1"
+        ]
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:0.048,0.072,0.165,1",
+          "extended-srgb:0.012,0.015,0.042,1"
+        ]
+      }
+    }
+  ],
   "groups": [
     {
       "layers": [
         {
-          "name": "Signal",
-          "image-name": "Signal.svg",
-          "glass": false
+          "name": "Symbol",
+          "image-name": "Symbol.svg",
+          "glass": true
         }
       ],
-      "specular": false,
+      "specular": true,
       "shadow": {
         "kind": "neutral",
-        "opacity": 0
+        "opacity": 0.58
       },
       "translucency": {
-        "enabled": false,
-        "value": 0
+        "enabled": true,
+        "value": 0.14
       }
     },
     {
@@ -32,11 +48,11 @@
       "specular": false,
       "shadow": {
         "kind": "neutral",
-        "opacity": 0
+        "opacity": 0.0
       },
       "translucency": {
         "enabled": false,
-        "value": 0
+        "value": 0.0
       }
     }
   ],

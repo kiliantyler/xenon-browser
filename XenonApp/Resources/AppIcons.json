@@ -1,0 +1,27 @@
+{
+  "categories": [
+    {
+      "id": "default",
+      "title": "Default",
+      "icons": [
+        {
+          "id": "AppIcon",
+          "title": "Xenon",
+          "subtitle": "Hyperdrive warp",
+          "primary": true
+        }
+      ]
+    },
+    {
+      "id": "cosmos",
+      "title": "Cosmos",
+      "icons": [
+        {
+          "id": "NebulaIcon",
+          "title": "Cosmic Nebula",
+          "subtitle": "Deep space starlight"
+        }
+      ]
+    }
+  ]
+}

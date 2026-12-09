@@ -40,6 +40,7 @@ struct SettingsView: View {
                     } label: {
                         Label("Appearance", systemImage: "circle.lefthalf.filled")
                     }
+                    page("App Icon", "app") { AppIconSettings() }
                     page("Toolbars", "dock.rectangle") { ToolbarSettings() }
                     page("Website Settings", "globe") { WebsiteSettings() }
                     page("Open Links in Apps", "arrow.up.forward.app") { OpenLinksSettings() }
@@ -605,6 +606,94 @@ extension FeatureSettings {
     /// Off the main actor, where the system's language list is made.
     nonisolated fileprivate static func translationLanguages() async -> [String] {
         await LanguageAvailability().supportedLanguages.map(\.minimalIdentifier)
+    }
+}
+
+private extension AppIconCatalog {
+    /// The app icon catalog bundled from `XenonApp/Resources/AppIcons.json`.
+    static let bundled: Self = {
+        guard let file = Bundle.main.url(forResource: "AppIcons", withExtension: "json"),
+              let data = try? Data(contentsOf: file),
+              let decoded = try? decode(from: data) else {
+            return AppIconCatalog(categories: [
+                AppIconCategory(id: "default", title: "Default", icons: [
+                    AppIconEntry(id: "AppIcon", title: "Xenon", primary: true),
+                ]),
+            ])
+        }
+        return decoded
+    }()
+}
+
+private struct AppIconSettings: View {
+    private let catalog = AppIconCatalog.bundled
+    @State private var selectedID: String?
+    @State private var errorMessage: String?
+
+    var body: some View {
+        Form {
+            ForEach(catalog.nonEmptyCategories) { category in
+                Section(category.title) {
+                    ForEach(category.icons) { icon in
+                        let isSelected = selectedID == icon.id
+                        Button {
+                            choose(icon)
+                        } label: {
+                            HStack(spacing: 14) {
+                                Image(icon.previewAsset)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 52, height: 52)
+                                    .accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(icon.title)
+                                        .foregroundStyle(.primary)
+                                    if let subtitle = icon.subtitle {
+                                        Text(subtitle)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer()
+                                if isSelected {
+                                    Image(systemName: "checkmark")
+                                        .foregroundStyle(.tint)
+                                        .fontWeight(.semibold)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!UIApplication.shared.supportsAlternateIcons)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    }
+                }
+            }
+            if let errorMessage {
+                Section {
+                    Text(errorMessage).foregroundStyle(.red)
+                }
+            }
+        }
+        .onAppear { syncSelection() }
+    }
+
+    private func syncSelection() {
+        selectedID = catalog.selectedIcon(for: UIApplication.shared.alternateIconName)?.id
+    }
+
+    private func choose(_ icon: AppIconEntry) {
+        guard selectedID != icon.id else { return }
+        errorMessage = nil
+        Task {
+            do {
+                try await UIApplication.shared.setAlternateIconName(icon.alternateIconName)
+                syncSelection()
+            } catch {
+                errorMessage = error.localizedDescription
+                syncSelection()
+            }
+        }
     }
 }
 
