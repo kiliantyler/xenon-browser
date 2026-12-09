@@ -11,7 +11,7 @@ const filesUnder = (dir) =>
     .filter((path) => statSync(path).isFile());
 
 test("a documentation-only change runs no suite", () => {
-  for (const path of ["README.md", "AGENTS.md", "ENGINE.md", "NOTICE.md", "LICENSE", "design-qa.md", ...filesUnder("Docs")]) {
+  for (const path of ["README.md", "AGENTS.md", "ENGINE.md", "NOTICE.md", "LICENSE", "design-qa.md", "site/README.md", ...filesUnder("Docs")]) {
     assert.deepEqual(select(config, [path]).selected, [], path);
   }
 });
@@ -24,6 +24,12 @@ test("an app, package or project change runs only the iOS suite", () => {
 
 test("a CI script change runs only the tooling suite", () => {
   assert.deepEqual(select(config, ["scripts/ci-routing.test.cjs"]).selected, ["tooling"]);
+});
+
+test("a site change runs only the site suite", () => {
+  for (const path of filesUnder("site").filter((path) => path !== "site/README.md")) {
+    assert.deepEqual(select(config, [path]).selected, ["site"], path);
+  }
 });
 
 test("a workflow, suites file, hook or toolchain change runs every suite", () => {
