@@ -53,9 +53,12 @@ struct BrowserWebView: UIViewRepresentable {
         // the bar slides to the top of the screen, and gives it back when the controls return. Any other page
         // shows through the band as it is, and is never moved.
         let band = tab.controls == .shown ? top : 0
+        // The band's height as last shown: on a screen with no camera in it the window reports none once
+        // the status bar hides, and a page that is not to move keeps the room it had.
+        if tab.controls == .shown { context.coordinator.shownTop = top }
         // A page below the band is as tall as the room there, which is what `vh` measures. One that slides
         // its bars under the band fills the window and starts inset.
-        let room = !keepsBarsBelowTop ? 0 : tab.pinsItsTop ? band : top
+        let room = !keepsBarsBelowTop ? 0 : tab.pinsItsTop ? band : context.coordinator.shownTop
         if host.band != room {
             // What the page shows stays where it is on the screen: it scrolls by as much as its web view
             // moves. A page at its top stays at its top.
@@ -112,6 +115,7 @@ struct BrowserWebView: UIViewRepresentable {
         let tab: BrowserTab
         var onPinchClosed: () -> Void = {}
         var folded = true
+        var shownTop: CGFloat = 0
         /// Where the scroll that hides and shows the controls is measured from.
         var anchor: CGFloat = 0
         private var pinchedClosed = false

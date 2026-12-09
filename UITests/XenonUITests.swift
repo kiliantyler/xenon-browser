@@ -52,12 +52,14 @@ final class XenonUITests: XCTestCase {
 
     func testAPageWithNoBarOfItsOwnKeepsItsPlaceWhenTheToolbarsTuck() throws {
         let page = try openReadingFixture()
-        let band = page.frame.minY
-        XCTAssertGreaterThan(band, app.frame.minY)
+        // The fixture writes down the height of its window, which a web view that moved to take the status
+        // band would change.
+        let window = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Viewport '")).firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+        let height = window.label
         page.swipeUp()
         XCTAssertTrue(app.buttons["Show toolbars"].waitForExistence(timeout: 5))
-        // Nothing moves the page but the scroll: it shows through the band where it is.
-        XCTAssertEqual(page.frame.minY, band, accuracy: 1)
+        XCTAssertEqual(window.label, height)
     }
 
     func testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem() throws {
