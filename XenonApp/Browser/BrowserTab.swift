@@ -26,7 +26,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var wantsAddressFocus = false
     @Published private(set) var isReader = false
     @Published private(set) var isDarkPage = false
-    @Published private(set) var isDesktopSite = false
+    /// This tab's own request for the desktop or mobile layout; nil follows the site's stored choice.
+    @Published private var desktopRequest: Bool?
+    var isDesktopSite: Bool { desktopSite(for: url) }
     /// This tab's own zoom; `nil` follows the Website Settings default for the display.
     @Published var zoom: Double? { didSet { applyZoom() } }
     var defaultZoom = 1.0 { didSet { if zoom == nil, defaultZoom != oldValue { applyZoom() } } }
@@ -164,7 +166,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// A site's stored choice changed while this tab shows it.
     func siteSettingsChanged(from old: SiteSettings) {
         let new = siteSettings(url)
-        if new.desktop != old.desktop { webView.reload() }
+        if new.desktop != old.desktop {
+            desktopRequest = nil
+            webView.reload()
+        }
         if new.zoom != old.zoom { applyZoom() }
         if new.darkPage != old.darkPage, (new.darkPage ?? isDarkPage) != isDarkPage { toggleDarkPage() }
     }
@@ -174,8 +179,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         stored.isEmpty ? Locale.current.language : Locale.Language(identifier: stored)
     }
 
+    private func desktopSite(for page: URL?) -> Bool { desktopRequest ?? (siteSettings(page).desktop == true) }
+
     func toggleDesktopSite() {
-        isDesktopSite.toggle()
+        desktopRequest = !isDesktopSite
         webView.reload()
     }
 
@@ -549,8 +556,7 @@ extension BrowserTab: WKNavigationDelegate {
         preferences: WKWebpagePreferences
     ) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
         let page = navigationAction.targetFrame?.isMainFrame == false ? webView.url : navigationAction.request.url
-        let desktop = isDesktopSite || siteSettings(page).desktop == true
-        preferences.preferredContentMode = desktop ? .desktop : .recommended
+        preferences.preferredContentMode = desktopSite(for: page) ? .desktop : .recommended
         guard let url = navigationAction.request.url else {
             return (.cancel, preferences)
         }
