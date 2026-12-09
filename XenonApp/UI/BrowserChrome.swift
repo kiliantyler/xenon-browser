@@ -102,10 +102,10 @@ extension ToolbarButton {
         case .contentBlockers: "shield.slash"
         case .hideToolbars: "arrow.down.right.and.arrow.up.left"
         case .settings: "gearshape"
-        case .pageMenu: "line.3.horizontal"
+        case .pageMenu: "slider.horizontal.3"
         case .favorites: "star"
         case .downloads: "arrow.down.circle"
-        case .siteSettings: "slider.horizontal.3"
+        case .siteSettings: "globe"
         }
     }
 
@@ -185,7 +185,7 @@ enum PageMenuItem: String, CaseIterable, Identifiable {
         case .darkPage: "moon"
         case .contentBlockers: "shield.slash"
         case .connection: "lock"
-        case .shields: "slider.horizontal.3"
+        case .shields: ToolbarButton.siteSettings.symbol
         case .report: "exclamationmark.bubble"
         case .favorites: "star"
         case .downloads: "arrow.down.circle"
@@ -314,6 +314,8 @@ struct BrowserChrome: View {
         .offset(y: -band)
         .animation(motion, value: hidden)
         .animation(motion, value: isEditing)
+        // The keyboard moves the address after the typing ends, and the icons in it are to go along.
+        .animation(motion, value: address)
         .animation(motion, value: buttonSlots)
         .animation(motion, value: atBottom)
         // A page opened from the start page under the keyboard ends the typing.
@@ -445,7 +447,7 @@ struct BrowserChrome: View {
 
     private var pageMenu: some View {
         let hidden = PageMenuItem.hidden(hiddenMenuItems)
-        return Menu("Xenon menu", systemImage: tab.isPrivate ? "hand.raised" : "line.3.horizontal") {
+        return Menu("Xenon menu", systemImage: tab.isPrivate ? "hand.raised" : ToolbarButton.pageMenu.symbol) {
             ForEach(PageMenuItem.sections, id: \.self) { section in
                 Section {
                     ForEach(section.filter { !hidden.contains($0) }) { menuItem($0) }
@@ -569,6 +571,7 @@ struct BrowserChrome: View {
 
 struct AddressField<Leading: View>: View {
     @Environment(\.layoutDirection) private var direction
+    @Environment(\.browserAnimation) private var motion
     @EnvironmentObject private var browser: BrowserStore
     @ObservedObject var tab: BrowserTab
     @Binding var isEditing: Bool
@@ -605,6 +608,8 @@ struct AddressField<Leading: View>: View {
                 }
                 .frame(width: 44)
             }
+            // The pill's buttons fade in and out with the keyboard.
+            .animation(motion, value: isFocused)
             .padding(.horizontal, 2)
             .frame(maxHeight: .infinity)
             .floatingBrowserControl()
