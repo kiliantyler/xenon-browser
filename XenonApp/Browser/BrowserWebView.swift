@@ -63,7 +63,7 @@ struct BrowserWebView: UIViewRepresentable {
                 }
             }
         }
-        let backdrop = webView.underPageBackgroundColor
+        let backdrop = tab.bandColour
         if host.backgroundColor != backdrop { host.backgroundColor = backdrop }
         let inset = keepsBarsBelowTop ? 0 : band
         guard scroll.contentInset.top != inset else { return }
