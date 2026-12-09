@@ -15,6 +15,7 @@ final class BrowserStore: ObservableObject {
         }
     }
     @Published private(set) var bookmarks: [Bookmark]
+    @Published private(set) var shortcuts: [QuickLink]
     @Published private(set) var history: [HistoryEntry]
     @Published private(set) var shieldExceptions: Set<String>
     @Published private(set) var privacyError: String?
@@ -37,6 +38,7 @@ final class BrowserStore: ObservableObject {
             searchEngine: .duckDuckGo
         )
         bookmarks = Self.read([Bookmark].self, key: Keys.bookmarks) ?? []
+        shortcuts = Self.read([QuickLink].self, key: Keys.shortcuts) ?? []
         history = Self.read([HistoryEntry].self, key: Keys.history) ?? []
         shieldExceptions = Set(Self.read([String].self, key: Keys.shieldExceptions) ?? [])
 
@@ -65,6 +67,7 @@ final class BrowserStore: ObservableObject {
 
     func select(_ tab: BrowserTab) {
         guard tabs.contains(where: { $0.id == tab.id }) else { return }
+        if splitTabID == tab.id { splitTabID = selectedTabID }
         selectedTabID = tab.id
     }
 
@@ -81,7 +84,14 @@ final class BrowserStore: ObservableObject {
         } else if wasSelected {
             selectedTabID = tabs[min(index, tabs.count - 1)].id
         }
+        if splitTabID == selectedTabID { splitTabID = nil }
         persistSession()
+    }
+
+    func addShortcut(name: String, address: String) {
+        shortcuts.append(QuickLink(id: UUID(), title: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                                   address: address.trimmingCharacters(in: .whitespacesAndNewlines)))
+        persist(shortcuts, key: Keys.shortcuts)
     }
 
     func navigate(_ input: String, in tab: BrowserTab) {
@@ -302,6 +312,13 @@ final class BrowserStore: ObservableObject {
         static let bookmarks = "browser.bookmarks.v1"
         static let history = "browser.history.v1"
         static let shieldExceptions = "browser.shieldExceptions.v1"
+        static let shortcuts = "browser.shortcuts.v1"
         static let session = "browser.session.v1"
     }
+}
+
+struct QuickLink: Identifiable, Codable {
+    let id: UUID
+    let title: String
+    let address: String
 }

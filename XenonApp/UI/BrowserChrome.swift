@@ -1,338 +1,320 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    var hasVerticalBrowserBar: Bool {
+        if #available(iOS 27.1, *) { return toolbarVerticalEdge != nil }
+        return false
+    }
+}
+
+enum BrowserControlsPlacement: String {
+    case automatic, top, bottom
+}
+
 struct BrowserChrome: View {
+    @Environment(\.hasVerticalBrowserBar) private var railAvailable
     @EnvironmentObject private var browser: BrowserStore
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.browserAnimation) private var motion
     @ObservedObject var tab: BrowserTab
     @Binding var isShowingSettings: Bool
     @Binding var sheet: BrowserSheet?
+    let compact: Bool
+    let supportsSplit: Bool
+    let controlsEdge: VerticalEdge
+    @Binding var placement: BrowserControlsPlacement
+    let compactWindow: Bool
+    let topLane: CGRect?
+    let railCenterOffset: CGFloat
+    let showTabs: () -> Void
 
-    @State private var isShowingMenu = false
-    @State private var isShowingExtensions = false
-    @State private var isShowingProfile = false
+    private var showsBack: Bool { isShowingSettings || tab.canGoBack }
+    private var showsForward: Bool { !compact && !isShowingSettings && tab.canGoForward }
 
-    private var isWide: Bool { horizontalSizeClass == .regular }
+    private var usesRail: Bool { compactWindow && railAvailable && placement == .automatic }
+    private var showsStrip: Bool { !compact && !isShowingSettings && browser.tabs.count > 1 }
 
     var body: some View {
-        HStack(spacing: 3) {
-            navigationButtons
-
-            AddressField(
-                tab: tab,
-                displayOverride: isShowingSettings ? "xenon://settings" : nil,
-                onNavigate: { isShowingSettings = false }
-            )
-            .environmentObject(browser)
-            .frame(maxWidth: .infinity)
-
-            trailingControls
-        }
-        .padding(.horizontal, 4)
-        .frame(height: 38)
-        .buttonStyle(.plain)
-        .foregroundStyle(XenonTheme.primaryText)
-        .background(XenonTheme.toolbar)
-    }
-
-    private var navigationButtons: some View {
-        HStack(spacing: 0) {
-            Button {
-                if isShowingSettings {
-                    isShowingSettings = false
-                } else {
-                    tab.goBack()
-                }
-            } label: {
-                chromeIcon("chevron.left")
-            }
-            .disabled(!isShowingSettings && !tab.canGoBack)
-            .accessibilityLabel("Back")
-
-            Button(action: tab.goForward) {
-                chromeIcon("chevron.right")
-            }
-            .disabled(isShowingSettings || !tab.canGoForward)
-            .accessibilityLabel("Forward")
-
-            Button {
-                if isShowingSettings { return }
-                tab.reloadOrStop()
-            } label: {
-                chromeIcon(tab.isLoading ? "xmark" : "arrow.clockwise")
-            }
-            .disabled(isShowingSettings)
-            .accessibilityLabel(tab.isLoading ? "Stop" : "Reload")
-        }
-    }
-
-    private var trailingControls: some View {
-        HStack(spacing: 0) {
-            Button {
-                sheet = .shields
-            } label: {
-                Image(systemName: browser.shieldsAreEnabled(for: tab.url) ? "shield.fill" : "shield.slash.fill")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(XenonTheme.shield)
-                    .frame(width: 30, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Privacy shields")
-
-            if isWide {
-                Button {
-                    isShowingExtensions.toggle()
-                } label: {
-                    chromeIcon("puzzlepiece.extension")
-                }
-                .accessibilityLabel("Extensions")
-                .popover(isPresented: $isShowingExtensions, arrowEdge: .top) {
-                    compactInfoPopover(
-                        icon: "puzzlepiece.extension",
-                        title: "Extensions",
-                        detail: "Xenon Shields is built into this iOS port."
-                    )
-                    .presentationCompactAdaptation(.popover)
-                }
-
-                Button {
-                    isShowingProfile.toggle()
-                } label: {
-                    chromeIcon("person.circle")
-                }
-                .accessibilityLabel("Profile")
-                .popover(isPresented: $isShowingProfile, arrowEdge: .top) {
-                    compactInfoPopover(
-                        icon: "person.circle.fill",
-                        title: "You",
-                        detail: "Bookmarks and preferences stay on this device."
-                    )
-                    .presentationCompactAdaptation(.popover)
-                }
-            }
-
-            Button {
-                isShowingMenu.toggle()
-            } label: {
-                chromeIcon("ellipsis", rotation: 90)
-            }
-            .accessibilityLabel("Xenon menu")
-            .popover(isPresented: $isShowingMenu, arrowEdge: .top) {
-                browserMenu
-                    .presentationCompactAdaptation(.popover)
-            }
-        }
-    }
-
-    private var browserMenu: some View {
         VStack(spacing: 2) {
-            menuButton("New Tab", icon: "plus", shortcut: "⌘T") {
-                browser.newTab()
-                isShowingSettings = false
-            }
-            menuButton("New Private Tab", icon: "hand.raised", shortcut: "⇧⌘N") {
-                browser.newTab(isPrivate: true)
-                isShowingSettings = false
-            }
-            menuDivider
-            menuButton("History and Bookmarks", icon: "clock.arrow.circlepath") {
-                sheet = .library
-            }
-            menuButton("Extensions", icon: "puzzlepiece.extension") {
-                isShowingExtensions = true
-            }
-            menuButton("Reload", icon: tab.isLoading ? "xmark" : "arrow.clockwise") {
-                tab.reloadOrStop()
-            }
-            if let url = tab.url {
-                ShareLink(item: url) {
-                    BrowserMenuRow(title: "Share", icon: "square.and.arrow.up")
+            if showsStrip && controlsEdge == .bottom { strip }
+            if compact && !usesRail {
+                address
+                HStack(spacing: 8) {
+                    navigationGroup
+                    Spacer()
+                    tabActions
                 }
-                .buttonStyle(.plain)
-                menuButton(
-                    browser.isBookmarked(url) ? "Remove Bookmark" : "Add Bookmark",
-                    icon: browser.isBookmarked(url) ? "star.slash" : "star"
-                ) {
-                    browser.toggleBookmark(for: tab)
+            } else {
+                AddressBarRow(lane: topLane, margin: usesRail ? 22 : 14,
+                              preferredWidth: usesRail ? 340 : 360, centerOffset: usesRail ? railCenterOffset : 0) {
+                    HStack(spacing: 6) { if !usesRail { navigationGroup } }
+                    address
+                    HStack(spacing: 6) { if !usesRail { tabActions } }
                 }
+                .padding(.top, topLane == nil ? 0 : 14)
+                .frame(height: topLane?.height ?? 44)
             }
-            if isWide {
-                menuButton("Toggle Split View", icon: "rectangle.split.2x1") {
-                    browser.toggleSplitView()
+            if showsStrip && controlsEdge == .top { strip }
+        }
+        .buttonStyle(BrowserIconButtonStyle(floating: true, symbolSize: 20))
+        .animation(motion, value: showsBack)
+        .animation(motion, value: showsForward)
+        .padding(.horizontal, compact && !usesRail ? 6 : 0)
+        .padding(.vertical, topLane == nil ? 5 : 0)
+        .foregroundStyle(.primary)
+        .labelStyle(.iconOnly)
+        .toolbar {
+            if #available(iOS 27.1, *), usesRail {
+                ToolbarItemGroup(placement: .topBarLeading) { historyButtons }
+                ToolbarSpacer(.fixed, placement: .topBarLeading)
+                ToolbarItem(placement: .topBarLeading) { bookmarksButton }
+                ToolbarItemGroup(placement: .bottomBar) {
+                    newTabButton
+                    tabsButton
                 }
-            }
-            menuDivider
-            menuButton("Settings", icon: "gearshape", shortcut: "⌘,") {
-                isShowingSettings = true
+                ToolbarSpacer(.fixed, placement: .bottomBar)
+                ToolbarItem(placement: .bottomBar) { moveButton }
+                    .visibilityPriority(.high)
             }
         }
-        .padding(6)
-        .frame(width: 286)
-        .background(XenonTheme.raised)
-        .environment(\.colorScheme, .dark)
     }
 
-    private func menuButton(
-        _ title: String,
-        icon: String,
-        shortcut: String? = nil,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button {
-            isShowingMenu = false
-            action()
-        } label: {
-            BrowserMenuRow(title: title, icon: icon, shortcut: shortcut)
+    private var address: some View {
+        AddressField(tab: tab, displayOverride: isShowingSettings ? "xenon://settings" : nil,
+                     onNavigate: { isShowingSettings = false }) { pageMenu }
+            .id(tab.id)
+            .frame(maxWidth: 360)
+    }
+
+    @ViewBuilder private var navigationGroup: some View {
+        historyButtons
+        bookmarksButton
+    }
+
+    @ViewBuilder private var tabActions: some View {
+        HStack(spacing: 0) {
+            newTabButton
+            tabsButton
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
+        .buttonStyle(BrowserIconButtonStyle(symbolSize: 20))
+        .floatingBrowserControl()
+        moveButton
     }
 
-    private var menuDivider: some View {
-        Rectangle()
-            .fill(XenonTheme.border)
-            .frame(height: 1)
-            .padding(.vertical, 4)
+    private var strip: some View {
+        TabStrip(isShowingSettings: $isShowingSettings, supportsSplit: supportsSplit, onSelect: {}, horizontal: true)
     }
 
-    private func compactInfoPopover(icon: String, title: String, detail: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 22))
-                .foregroundStyle(XenonTheme.primaryText)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.headline)
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(XenonTheme.secondaryText)
+    private var tabsButton: some View {
+        Button("Tabs", systemImage: "square.on.square", action: showTabs)
+            .accessibilityValue(String(browser.tabs.count))
+            .help("Show tabs")
+    }
+
+    private var bookmarksButton: some View {
+        Button("Bookmarks", systemImage: "book") { sheet = .bookmarks }
+            .help("Bookmarks")
+    }
+
+    private var newTabButton: some View {
+        Button("New Tab", systemImage: "plus") { newTab() }
+            .help("New tab")
+    }
+
+    private var moveButton: some View {
+        let destination: BrowserControlsPlacement = usesRail || controlsEdge == .top ? .bottom : .top
+        let moveTitle = usesRail ? "Move controls out of rail" : "Move controls to " + destination.rawValue
+        let title = placement == .automatic ? moveTitle : "Restore browser controls"
+        return Button(title, systemImage: placement == .automatic ? "arrow.up.arrow.down" : "arrow.uturn.backward") {
+            placement = placement == .automatic ? destination : .automatic
+        }
+        .accessibilityIdentifier("browser.moveControls")
+        .help(title)
+    }
+
+    @ViewBuilder private var historyButtons: some View {
+        Button("Back", systemImage: "chevron.backward", action: back)
+            .disabled(!showsBack)
+            .help("Back")
+        if showsForward {
+            Button("Forward", systemImage: "chevron.forward", action: tab.goForward).help("Forward")
+        }
+    }
+
+    private var pageMenu: some View {
+        Menu("Xenon menu", systemImage: tab.isPrivate ? "hand.raised" : "line.3.horizontal.decrease") {
+            Section {
+                Button("Privacy shields", systemImage: "shield.lefthalf.filled") { sheet = .shields }
+                newTabButton.keyboardShortcut("t")
+                Button("New Private Tab", systemImage: "hand.raised") { newTab(isPrivate: true) }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                if supportsSplit {
+                    Button(browser.splitTab == nil ? "Open Split View" : "Close Split View",
+                           systemImage: "rectangle.split.2x1") {
+                        isShowingSettings = false
+                        browser.toggleSplitView()
+                    }
+                }
+            }
+            if compact && tab.canGoForward {
+                Button("Forward", systemImage: "chevron.forward", action: tab.goForward)
+            }
+            if let url = tab.url, !isShowingSettings {
+                Section {
+                    ShareLink(item: url)
+                    Button(browser.isBookmarked(url) ? "Remove Bookmark" : "Add Bookmark",
+                           systemImage: browser.isBookmarked(url) ? "bookmark.slash" : "bookmark") {
+                        browser.toggleBookmark(for: tab)
+                    }
+                }
+            }
+            Section {
+                Button("Bookmarks", systemImage: "bookmark") { sheet = .bookmarks }
+                Button("History", systemImage: "clock") { sheet = .history }
+                Button("Extensions", systemImage: "puzzlepiece.extension") { sheet = .extensions }
+                Button("Profile", systemImage: "person.crop.circle") { sheet = .profile }
+                Button("Settings", systemImage: "gearshape") { isShowingSettings = true }
+                    .keyboardShortcut(",")
             }
         }
-        .padding(16)
-        .frame(width: 270, alignment: .leading)
-        .background(XenonTheme.raised)
-        .environment(\.colorScheme, .dark)
+        .help("Xenon menu")
     }
 
-    private func chromeIcon(_ systemName: String, rotation: Double = 0) -> some View {
-        Image(systemName: systemName)
-            .font(.system(size: 13, weight: .medium))
-            .rotationEffect(.degrees(rotation))
-            .foregroundStyle(XenonTheme.secondaryText)
-            .frame(width: 29, height: 32)
-            .contentShape(Rectangle())
+    private func back() {
+        if isShowingSettings { isShowingSettings = false } else { tab.goBack() }
+    }
+
+    private func newTab(isPrivate: Bool = false) {
+        isShowingSettings = false
+        browser.newTab(isPrivate: isPrivate)
     }
 }
 
-private struct BrowserMenuRow: View {
-    let title: String
-    let icon: String
-    var shortcut: String? = nil
+/// Keep the location centered in the window unless it would overlap either
+/// action group or the system status cluster.
+private struct AddressBarRow: Layout {
+    let lane: CGRect?
+    let margin: CGFloat
+    let preferredWidth: CGFloat
+    let centerOffset: CGFloat
 
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: icon)
-                .font(.system(size: 13, weight: .medium))
-                .frame(width: 18)
-            Text(title)
-                .font(.system(size: 13))
-            Spacer()
-            if let shortcut {
-                Text(shortcut)
-                    .font(.system(size: 12))
-                    .foregroundStyle(XenonTheme.tertiaryText)
-            }
-        }
-        .foregroundStyle(XenonTheme.primaryText)
-        .padding(.horizontal, 9)
-        .frame(height: 31)
-        .contentShape(Rectangle())
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? 360, height: proposal.height ?? 44)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let left = bounds.minX + (lane?.minX ?? 0) + margin
+        let right = bounds.minX + min(bounds.width, lane?.maxX ?? bounds.width) - margin
+        let first = subviews[0].sizeThatFits(.unspecified)
+        let last = subviews[2].sizeThatFits(.unspecified)
+        subviews[0].place(at: CGPoint(x: left, y: bounds.midY), anchor: .leading, proposal: .unspecified)
+        subviews[2].place(at: CGPoint(x: right, y: bounds.midY), anchor: .trailing, proposal: .unspecified)
+        let start = left + first.width + (first.width > 0 ? 6 : 0)
+        let end = right - last.width - (last.width > 0 ? 6 : 0)
+        let width = min(preferredWidth, max(0, end - start))
+        let center = min(max(bounds.midX + centerOffset, start + width / 2), end - width / 2)
+        subviews[1].place(at: CGPoint(x: center, y: bounds.midY), anchor: .center,
+                          proposal: ProposedViewSize(width: width, height: 44))
     }
 }
 
-private struct AddressField: View {
+struct AddressField<Leading: View>: View {
+    @Environment(\.layoutDirection) private var direction
     @EnvironmentObject private var browser: BrowserStore
     @ObservedObject var tab: BrowserTab
-    let displayOverride: String?
-    let onNavigate: () -> Void
-
+    var displayOverride: String? = nil
+    var onNavigate: () -> Void = {}
+    @ViewBuilder let leading: () -> Leading
     @FocusState private var isFocused: Bool
     @State private var text = ""
 
+    @Environment(\.browserAnimation) private var motion
+
+    private var collapsed: Bool {
+        tab.isReading && displayOverride == nil && tab.url?.host() != nil && !isFocused
+    }
+
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: tab.url == nil && displayOverride == nil ? "magnifyingglass" : "globe")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(XenonTheme.secondaryText)
-                .frame(width: 17, height: 17)
-                .accessibilityHidden(true)
+        HStack(spacing: 0) {
+            leading()
+                .labelStyle(.iconOnly)
+                .buttonStyle(BrowserIconButtonStyle())
+                .frame(width: 44)
+                .floatingBrowserControl(enabled: collapsed)
+            HStack(spacing: 0) {
+                // The host sets the compact width; the same text field handles editing in both sizes.
+                Text(collapsed ? displayedAddress : " ")
+                    .font(.subheadline)
+                    .lineLimit(1)
+                    .hidden()
+                    .accessibilityHidden(true)
+                    .frame(maxWidth: collapsed ? nil : .infinity)
+                    .overlay {
+                        editor
+                    }
 
-            TextField("Search Google or type a URL", text: $text)
-                .font(.system(size: 13))
-                .foregroundStyle(XenonTheme.primaryText)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.webSearch)
-                .submitLabel(.go)
-                .focused($isFocused)
-                .onSubmit {
-                    onNavigate()
-                    browser.navigate(text, in: tab)
-                    isFocused = false
+                if isFocused && !text.isEmpty {
+                    BrowserControl(title: "Clear address", symbol: "xmark.circle.fill") { text = "" }
+                } else if !isFocused && tab.url != nil && displayOverride == nil {
+                    BrowserControl(title: tab.isLoading ? "Stop loading" : "Reload",
+                                   symbol: tab.isLoading ? "xmark" : "arrow.clockwise", action: tab.reloadOrStop)
                 }
-                .onChange(of: isFocused) { _, focused in
-                    text = focused ? editableText : displayText
+            }
+            .frame(minHeight: 44)
+            .floatingBrowserControl(verticalInset: 5, enabled: collapsed)
+            .frame(maxWidth: collapsed ? 210 : .infinity)
+            .frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal, 2)
+        .frame(minHeight: 44)
+        .floatingBrowserControl(enabled: !collapsed)
+        .animation(motion, value: collapsed)
+        .frame(maxWidth: .infinity)
+        .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { drag in
+            let offset = drag.translation
+            guard !isFocused, displayOverride == nil, browser.selectedTabID == tab.id,
+                  abs(offset.width) >= 50, abs(offset.width) > 2 * abs(offset.height),
+                  let index = browser.tabs.firstIndex(where: { $0.id == tab.id }) else { return }
+            let movesBack = (offset.width > 0) == (direction == .leftToRight)
+            let adjacent = index + (movesBack ? -1 : 1)
+            if browser.tabs.indices.contains(adjacent) { browser.select(browser.tabs[adjacent]) }
+        })
+        .onChange(of: displayedAddress, initial: true) { _, value in
+            if !isFocused { text = value }
+        }
+        .onChange(of: isFocused) { _, focused in
+            if focused { tab.isReading = false }
+            text = focused ? (displayOverride ?? tab.url?.absoluteString ?? "") : displayedAddress
+            if focused && !text.isEmpty {
+                let initialURL = text
+                Task { @MainActor in
+                    await Task.yield()
+                    guard isFocused, text == initialURL else { return }
+                    UIApplication.shared.sendAction(#selector(UITextField.selectAll(_:)), to: nil, from: nil, for: nil)
                 }
-                .onChange(of: tab.url) { _, _ in
-                    if !isFocused { text = displayText }
-                }
-                .onChange(of: displayOverride) { _, _ in
-                    if !isFocused { text = displayText }
-                }
-
-            if isFocused, !text.isEmpty {
-                Button {
-                    text = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(XenonTheme.tertiaryText)
-                        .frame(width: 18, height: 18)
-                }
-                .accessibilityLabel("Clear address")
-            } else if displayOverride == nil {
-                Button {
-                    browser.toggleBookmark(for: tab)
-                } label: {
-                    Image(systemName: isBookmarked ? "star.fill" : "star")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(isBookmarked ? Color.yellow : XenonTheme.secondaryText)
-                        .frame(width: 18, height: 18)
-                }
-                .disabled(tab.url == nil)
-                .accessibilityLabel(isBookmarked ? "Remove bookmark" : "Add bookmark")
             }
         }
-        .padding(.horizontal, 8)
-        .frame(height: 29)
-        .background(XenonTheme.field, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .stroke(isFocused ? XenonTheme.focus : XenonTheme.border, lineWidth: isFocused ? 1.5 : 1)
-        }
-        .onAppear { text = displayText }
     }
 
-    private var displayText: String {
-        if let displayOverride { return displayOverride }
-        guard let url = tab.url else { return "" }
-        return url.host(percentEncoded: false) ?? url.absoluteString
+    private var editor: some View {
+        TextField("Search or enter URL", text: $text)
+            .accessibilityLabel("Address")
+            .font(.subheadline)
+            .multilineTextAlignment(isFocused ? .leading : .center)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .keyboardType(.webSearch)
+            .submitLabel(.go)
+            .focused($isFocused)
+            .onSubmit {
+                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                let input = text
+                onNavigate()
+                browser.navigate(input, in: tab)
+                isFocused = false
+            }
     }
 
-    private var editableText: String {
-        displayOverride ?? tab.url?.absoluteString ?? ""
-    }
-
-    private var isBookmarked: Bool {
-        guard let url = tab.url else { return false }
-        return browser.isBookmarked(url)
+    private var displayedAddress: String {
+        displayOverride ?? tab.url?.host(percentEncoded: false) ?? tab.url?.absoluteString ?? ""
     }
 }
