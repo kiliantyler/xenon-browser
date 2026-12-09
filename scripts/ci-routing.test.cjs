@@ -10,8 +10,8 @@ const filesUnder = (dir) =>
     .map((name) => `${dir}/${name}`)
     .filter((path) => statSync(path).isFile());
 
-test("a documentation-only change runs no suite", () => {
-  for (const path of ["README.md", "AGENTS.md", "ENGINE.md", "NOTICE.md", "LICENSE", "design-qa.md", "site/README.md", ...filesUnder("Docs")]) {
+test("a documentation or release-note change runs no suite", () => {
+  for (const path of ["changelog.d/XEN-1.json", "README.md", "AGENTS.md", "ENGINE.md", "NOTICE.md", "LICENSE", "design-qa.md", "site/README.md", ...filesUnder("Docs")]) {
     assert.deepEqual(select(config, [path]).selected, [], path);
   }
 });

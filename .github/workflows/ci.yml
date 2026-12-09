@@ -69,6 +69,20 @@ jobs:
           persist-credentials: false
       - id: suites
         uses: MaudeCode/.github/actions/ci-suites@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
+      # A change to the shipped app adds its release note (RELEASES.md in MaudeCode/.github, "Release notes"). The
+      # paths are what ships: tests, the generated project, documentation and CI need none.
+      - name: Check the release note
+        if: github.event_name == 'pull_request' && steps.suites.outputs.base != ''
+        uses: MaudeCode/.github/actions/release-notes@94f95784980893e3fd9f1080b7ca96f1fef1f5ac
+        with:
+          mode: check
+          base: ${{ steps.suites.outputs.base }}
+          head: ${{ github.event.pull_request.head.sha }}
+          paths: |
+            XenonApp/**
+            Core/Sources/**
+            Config/**
+            project.yml
 
   ios:
     name: ios
