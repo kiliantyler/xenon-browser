@@ -49,18 +49,30 @@ struct BrowserWebView: UIViewRepresentable {
         if webView.allowsLinkPreview != linkPreviews { webView.allowsLinkPreview = linkPreviews }
         let scroll = webView.scrollView
         if scroll.bounces != bounces { scroll.bounces = bounces }
-        // Hiding the controls hides the status bar, and the page takes its band: a site's own bar slides to
-        // the top of the screen, and back down when the controls return.
+        // Hiding the controls hides the status bar. A page with a bar of its own then takes the band, so that
+        // the bar slides to the top of the screen, and gives it back when the controls return. Any other page
+        // shows through the band as it is, and is never moved.
         let band = tab.controls == .shown ? top : 0
         // A page below the band is as tall as the room there, which is what `vh` measures. One that slides
         // its bars under the band fills the window and starts inset.
-        let room = keepsBarsBelowTop ? band : 0
+        let room = !keepsBarsBelowTop ? 0 : tab.pinsItsTop ? band : top
         if host.band != room {
+            // What the page shows stays where it is on the screen: it scrolls by as much as its web view
+            // moves. A page at its top stays at its top.
+            let from = scroll.contentOffset.y
+            let offset = from <= 0 ? from : max(0, from + room - host.band)
             host.band = room
+            // That scroll is the web view's, not the finger's, and is not to hide or show the controls.
+            context.coordinator.anchor += offset - from
+            let settle = {
+                host.layoutIfNeeded()
+                if scroll.contentOffset.y != offset { scroll.contentOffset.y = offset }
+            }
             if host.window != nil, context.environment.browserAnimation != nil {
-                UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
-                    host.layoutIfNeeded()
-                }
+                UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction],
+                               animations: settle)
+            } else {
+                settle()
             }
         }
         // A page is cut off at the band only below a bar of its own, which nothing is to show above. One
@@ -85,13 +97,23 @@ struct BrowserWebView: UIViewRepresentable {
             let frame = bounds.inset(by: UIEdgeInsets(top: band, left: 0, bottom: 0, right: 0))
             for page in subviews where page.frame != frame { page.frame = frame }
         }
+
+        /// A page that shows through the band takes the touches that land on it there.
+        override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+            let hit = super.hitTest(point, with: event)
+            guard hit === self, let scroll = (subviews.first as? WKWebView)?.scrollView, !scroll.clipsToBounds else {
+                return hit
+            }
+            return scroll.subviews.lazy.compactMap { $0.hitTest(self.convert(point, to: $0), with: event) }.first ?? hit
+        }
     }
 
     @MainActor final class Coordinator: NSObject, UIScrollViewDelegate {
         let tab: BrowserTab
         var onPinchClosed: () -> Void = {}
         var folded = true
-        private var anchor: CGFloat = 0
+        /// Where the scroll that hides and shows the controls is measured from.
+        var anchor: CGFloat = 0
         private var pinchedClosed = false
 
         init(tab: BrowserTab) { self.tab = tab }
