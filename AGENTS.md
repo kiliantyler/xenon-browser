@@ -8,6 +8,7 @@ This file adds only what is local to this repository. A change to a shared rule 
 
 - `app`: the iOS and iPadOS app: `XenonApp/`, `Core/`, `UITests/`, `Config/`, `project.yml`, `Package.swift`
   and `Xenon.xcodeproj/`
+- `site`: the xenonbrowser.com website in `site/`
 - `tooling`: CI (`.github/`, `.githooks/`, `scripts/`, `package.json`), release and agent documentation, including this
   file
 
@@ -29,3 +30,4 @@ This file adds only what is local to this repository. A change to a shared rule 
 - `xcrun swift test` runs `XenonCoreTests` (`Core/Tests/XenonCoreTests`) for `Core/`.
 - `xcodebuild ... test` on an iPad simulator runs `XenonTests` and `XenonUITests` (`UITests/`) for app changes.
 - `node --test scripts/ci-routing.test.cjs` runs the routing test for CI changes.
+- `node --test site/build.test.mjs` builds and tests the website for `site/` changes.
