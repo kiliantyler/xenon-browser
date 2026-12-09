@@ -78,6 +78,11 @@ extension View {
     @ViewBuilder func statusClusterInCorner() -> some View {
         if #available(iOS 27.1, *) {
             toolbarVerticalBehavior(.disabled)
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                    for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+                        scene.windows.forEach(UIViewController.turnRailOff)
+                    }
+                }
         } else {
             self
         }
@@ -92,5 +97,23 @@ extension View {
                     .shadow(color: .black.opacity(0.13), radius: 5, y: 2)
             }
         }
+    }
+}
+
+extension UIViewController {
+    /// UIKit's own windows answer for themselves whether the rail keeps its strip, and the keyboard's says yes,
+    /// which stops the bar above the keyboard short of an edge Xenon has cleared. Their root view controllers
+    /// are UIKit's classes, so the answer is replaced at runtime.
+    @available(iOS 27.1, *)
+    static func turnRailOff(in window: UIWindow?) {
+        guard let controller = window?.rootViewController, controller.traitCollection.verticalBarEdge != .unspecified,
+              controller.preferredVerticalBarBehavior != .disabled else { return }
+        let owner: AnyClass = type(of: controller)
+        let selector = #selector(getter: preferredVerticalBarBehavior)
+        guard owner != UIViewController.self, Bundle(for: owner) == Bundle(for: UIViewController.self),
+              let method = class_getInstanceMethod(owner, selector) else { return }
+        let disabled: @convention(block) (UIViewController) -> Int = { _ in UIVerticalBarBehavior.disabled.rawValue }
+        class_replaceMethod(owner, selector, imp_implementationWithBlock(disabled), method_getTypeEncoding(method))
+        controller.setNeedsUpdateOfVerticalBarConfiguration()
     }
 }

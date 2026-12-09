@@ -167,6 +167,18 @@ public enum ToolbarHiding: String, CaseIterable, Sendable {
         case .untilTapped: return .away
         }
     }
+
+    /// Where a drag that took the page from `anchor` to `offset` leaves the controls, or nil while it has
+    /// not gone far enough to say. Hiding takes travel inside `range`, the offsets the page rests at:
+    /// pulling a page past its end is not scrolling it.
+    public func dragged(_ visibility: ControlsVisibility, from anchor: CGFloat, to offset: CGFloat,
+                        within range: ClosedRange<CGFloat>) -> ControlsVisibility? {
+        let travel = min(max(offset, range.lowerBound), range.upperBound)
+            - min(max(anchor, range.lowerBound), range.upperBound)
+        if travel > 30 { return scrolledDown(from: visibility) }
+        if offset - anchor < -16 { return visibility.scrolledUp }
+        return nil
+    }
 }
 
 /// What the movable button pill can hold. The stored setting is the shown buttons, top to bottom.

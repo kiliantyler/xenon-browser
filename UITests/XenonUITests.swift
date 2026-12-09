@@ -21,7 +21,8 @@ final class XenonUITests: XCTestCase {
     func testAddressFloatsOverWebContent() throws {
         let page = try openReadingFixture()
         let address = app.textFields.firstMatch
-        XCTAssertEqual(page.frame.height, app.frame.height, accuracy: 1)
+        // The page starts below the status band and runs to the window's far edge.
+        XCTAssertEqual(page.frame.maxY, app.frame.maxY, accuracy: 1)
         XCTAssertTrue(page.frame.contains(CGPoint(x: address.frame.midX, y: address.frame.midY)))
         // A page that made room for the address would end at the field's far edge.
         let taken = address.frame.midY < page.frame.midY
@@ -33,6 +34,20 @@ final class XenonUITests: XCTestCase {
         }
         let settled = XCTNSPredicateExpectation(predicate: runsUnderTheAddress, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 5), .completed)
+    }
+
+    func testAScreenTallPageIsAsTallAsWhatShows() throws {
+        // A page sized to the screen in `vh` has nothing to scroll, whatever the status band covers.
+        let page = try openReadingFixture()
+        XCTAssertTrue(page.staticTexts["Screen 0 at 100%"].waitForExistence(timeout: 5))
+    }
+
+    func testAZoomedPageIsLaidOutSmallerAndStillAsTallAsWhatShows() throws {
+        let page = try openReadingFixture()
+        app.buttons["Xenon menu"].tap()
+        app.buttons["Page Zoom"].tap()
+        app.buttons["125%"].tap()
+        XCTAssertTrue(page.staticTexts["Screen 0 at 125%"].waitForExistence(timeout: 5))
     }
 
     func testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem() throws {
@@ -156,9 +171,10 @@ final class XenonUITests: XCTestCase {
         let html = """
         <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
         <title>Reading fixture</title><main style="height:400vh;padding-top:20vh">
-        <p>Long article</p><p id="height"></p></main>
-        <script>function measure(){document.getElementById('height').textContent='Viewport '+Math.round(visualViewport.height)}
-        measure();visualViewport.addEventListener('resize',measure)</script>
+        <p>Long article</p><p id="height"></p><p id="screen"></p><i id="vh" style="position:absolute;height:100vh"></i></main>
+        <script>function measure(){document.getElementById('height').textContent='Viewport '+Math.round(visualViewport.height)
+        document.getElementById('screen').textContent='Screen '+Math.round(document.getElementById('vh').offsetHeight-innerHeight)+' at '+Math.round(visualViewport.scale*100)+'%'}
+        measure();visualViewport.addEventListener('resize',measure);new ResizeObserver(measure).observe(document.getElementById('vh'))</script>
         """
         let response = Data("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(html.utf8.count)\r\nConnection: close\r\n\r\n\(html)".utf8)
         listener.newConnectionHandler = { connection in

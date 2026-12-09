@@ -121,6 +121,18 @@ struct BrowserLayoutTests {
         #expect(ToolbarHiding.never.scrolledDown(from: .shown) == .shown)
     }
 
+    @Test func onlyAPageThatScrollsHidesTheToolbars() {
+        let hiding = ToolbarHiding.onScroll
+        #expect(hiding.dragged(.shown, from: 0, to: 40, within: 0...900) == .tucked)
+        #expect(hiding.dragged(.shown, from: 0, to: 20, within: 0...900) == nil)
+        // A page one screen tall only stretches, and so does the end of a long one.
+        #expect(hiding.dragged(.shown, from: 0, to: 60, within: 0...0) == nil)
+        #expect(hiding.dragged(.shown, from: 890, to: 950, within: 0...900) == nil)
+        // Any pull back brings them out, at the top of the page too.
+        #expect(hiding.dragged(.tucked, from: 400, to: 380, within: 0...900) == .shown)
+        #expect(hiding.dragged(.tucked, from: 0, to: -20, within: 0...900) == .shown)
+    }
+
     @Test(arguments: [
         (CGSize(width: 382, height: 580), false), (CGSize(width: 594, height: 368), false),
         (CGSize(width: 385, height: 571), false), (CGSize(width: 669, height: 867), true),
