@@ -108,6 +108,13 @@ final class BrowserStore: ObservableObject {
 
     func tabs(inGroup group: UUID?) -> [BrowserTab] { tabs.filter { !$0.isPrivate && $0.group == group } }
 
+    /// The tabs a tab view lists: one side at a time, and none of the private side while it is locked, so
+    /// their titles reach neither the screen nor VoiceOver.
+    func listedTabs(private showsPrivate: Bool) -> [BrowserTab] {
+        guard showsPrivate else { return tabs(inGroup: currentGroup) }
+        return privateIsLocked ? [] : tabs.filter(\.isPrivate)
+    }
+
     func newGroup(named name: String) {
         let group = TabGroup(name: name.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !group.name.isEmpty else { return }
@@ -301,14 +308,14 @@ final class BrowserStore: ObservableObject {
     }
 
     func unlockPrivate() async {
+        if await confirmOwner("Show your private tabs") { privateUnlocked = true }
+    }
+
+    /// Whether the device's owner is at the device. A device with no way to ask answers yes.
+    func confirmOwner(_ reason: String) async -> Bool {
         let context = LAContext()
-        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else {
-            privateUnlocked = true
-            return
-        }
-        let passed = try? await context.evaluatePolicy(.deviceOwnerAuthentication,
-                                                       localizedReason: "Show your private tabs")
-        if passed == true { privateUnlocked = true }
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return true }
+        return (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) == true
     }
 
     func toggleSplitView() {

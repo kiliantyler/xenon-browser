@@ -672,8 +672,6 @@ struct AddressField<Leading: View>: View {
         .onChange(of: tab.wantsAddressFocus, initial: true) { _, wanted in
             guard wanted else { return }
             tab.wantsAddressFocus = false
-            // A locked private tab shows its lock, not a keyboard.
-            guard !(tab.isPrivate && browser.privateIsLocked) else { return }
             Task { @MainActor in isFocused = true }
         }
         .onChange(of: isEditing) { _, editing in

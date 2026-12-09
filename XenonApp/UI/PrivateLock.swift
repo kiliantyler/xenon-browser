@@ -1,9 +1,12 @@
 import LocalAuthentication
 import SwiftUI
+import XenonCore
 
 /// Stands in for private tabs while Private Browsing is locked.
 struct PrivateLock: View {
     @EnvironmentObject private var browser: BrowserStore
+    /// The way out to the other tabs, where the lock covers a page and its controls.
+    var showTabs: (() -> Void)?
 
     /// What the device asks with, for the setting's name and the unlock button.
     static var method: (name: String, symbol: String) {
@@ -21,11 +24,18 @@ struct PrivateLock: View {
         ContentUnavailableView {
             Label("Private Browsing Is Locked", systemImage: "lock")
         } actions: {
-            BrowserControl(title: "Unlock with " + Self.method.name, symbol: Self.method.symbol) {
-                Task { await browser.unlockPrivate() }
+            HStack(spacing: 16) {
+                BrowserControl(title: "Unlock with " + Self.method.name, symbol: Self.method.symbol) {
+                    Task { await browser.unlockPrivate() }
+                }
+                .frame(width: 52, height: 52)
+                .floatingBrowserControl()
+                if let showTabs {
+                    BrowserControl(title: ToolbarButton.tabs.title, symbol: ToolbarButton.tabs.symbol, action: showTabs)
+                        .frame(width: 52, height: 52)
+                        .floatingBrowserControl()
+                }
             }
-            .frame(width: 52, height: 52)
-            .floatingBrowserControl()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(XenonTheme.window)

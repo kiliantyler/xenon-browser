@@ -12,7 +12,7 @@ struct TabOverview: View {
     @State private var groupName = ""
 
     private var tabs: [BrowserTab] {
-        showsPrivate ? browser.tabs.filter(\.isPrivate) : browser.tabs(inGroup: browser.currentGroup)
+        browser.listedTabs(private: showsPrivate)
     }
 
     var body: some View {
@@ -155,7 +155,7 @@ struct TabList: View {
     let close: () -> Void
 
     private var tabs: [BrowserTab] {
-        showsPrivate ? browser.tabs.filter(\.isPrivate) : browser.tabs(inGroup: browser.currentGroup)
+        browser.listedTabs(private: showsPrivate)
     }
 
     var body: some View {

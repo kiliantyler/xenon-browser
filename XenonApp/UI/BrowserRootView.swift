@@ -180,13 +180,16 @@ private struct BrowserPage<Chrome: View>: View {
     var body: some View {
         pageContent
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .overlay(alignment: .topLeading, content: chrome)
+            // The controls name the page and can share it, so a locked private tab goes without them.
+            .overlay(alignment: .topLeading) { if !locked { chrome() } }
     }
+
+    private var locked: Bool { tab.isPrivate && browser.privateIsLocked }
 
     private var pageContent: some View {
         ZStack {
-            if tab.isPrivate, browser.privateIsLocked {
-                PrivateLock().frame(width: chromeSize.width, height: chromeSize.height)
+            if locked {
+                PrivateLock(showTabs: showTabs).frame(width: chromeSize.width, height: chromeSize.height)
             } else if tab.url == nil {
                 NewTabView(tab: tab, controlsEdge: addressEdge, controlsHeight: addressInset)
                     .frame(width: chromeSize.width, height: chromeSize.height)
