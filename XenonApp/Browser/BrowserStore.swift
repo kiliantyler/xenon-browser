@@ -313,6 +313,9 @@ final class BrowserStore: ObservableObject {
         !privateUnlocked && UserDefaults.standard.bool(forKey: Self.privateLockKey)
     }
 
+    /// Whether `tab` is a private tab whose page and title stay out of sight until the owner is confirmed.
+    func isLocked(_ tab: BrowserTab) -> Bool { tab.isPrivate && privateIsLocked }
+
     func unlockPrivate() async {
         if await confirmOwner("Show your private tabs") { privateUnlocked = true }
     }

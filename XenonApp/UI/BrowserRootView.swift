@@ -89,8 +89,8 @@ struct BrowserRootView: View {
                     let window = CGRect(origin: .zero, size: proxy.size)
                     let address = address(over: window, in: proxy)
                     // A page shrinks into its card when it filled the screen and there is a picture of it.
-                    let locked = tab.isPrivate && browser.privateIsLocked
-                    let flies = splitTab == nil && !locked && (tab.url == nil || pageShot?.tab == tab.id)
+                    let flies = splitTab == nil && !browser.isLocked(tab)
+                        && (tab.url == nil || pageShot?.tab == tab.id)
                     TabOverview(supportsSplit: layout.supportsSplit, band: addressLane(above: window, in: proxy),
                                 addressEdge: address.atTop ? .top : .bottom, addressRoom: address.room,
                                 shot: pageShot, close: {
@@ -163,6 +163,8 @@ struct BrowserRootView: View {
         let bleed = EdgeInsets(top: page.minY == 0 ? proxy.safeAreaInsets.top : 0, leading: 0,
                                bottom: page.maxY == proxy.size.height ? proxy.safeAreaInsets.bottom : 0, trailing: 0)
         let showOverview = {
+            // The overview stands over the browser, so a field left in focus would keep its keyboard up over it.
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             browser.splitTab?.capturePagePreview()
             guard let selected = browser.selectedTab else { return }
             selected.capturePagePreview { image in
@@ -206,7 +208,7 @@ private struct BrowserPage<Chrome: View>: View {
             .overlay(alignment: .topLeading) { if !locked { chrome() } }
     }
 
-    private var locked: Bool { tab.isPrivate && browser.privateIsLocked }
+    private var locked: Bool { browser.isLocked(tab) }
 
     private var pageContent: some View {
         ZStack {

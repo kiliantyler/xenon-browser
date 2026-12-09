@@ -72,7 +72,8 @@ struct TabOverview: View {
             .blur(radius: 12 * zoom)
             .overlay(alignment: .topLeading) {
                 ZStack {
-                    if let flying {
+                    // Private Browsing can lock while the overview is up, as the app comes back from the background.
+                    if let flying, !browser.isLocked(flying) {
                         TabPreview(tab: flying, shot: shot?.tab == flying.id ? shot?.image : nil, shape: shape)
                             .transition(.identity)
                     }
@@ -131,7 +132,8 @@ struct TabOverview: View {
     /// where it is not.
     private func leave(for tab: BrowserTab?, _ shape: PageShape) {
         arriving = false
-        guard motion != nil, browser.splitTab == nil, let tab, tab.url == nil || tab.pagePreview != nil,
+        guard motion != nil, browser.splitTab == nil, let tab, !browser.isLocked(tab),
+              tab.url == nil || tab.pagePreview != nil,
               let frame = cards.frames[tab.id], frame.intersects(shape.screen) else { return close() }
         flying = tab
         card = frame
