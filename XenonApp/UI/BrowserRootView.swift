@@ -5,6 +5,8 @@ struct BrowserRootView: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserAnimation) private var motion
     @State private var showsTabOverview = false
+    /// Whether the tab overview has taken the screen from the page it opened over, whose controls are then gone.
+    @State private var overviewCovers = false
     /// A tab's page as it looked when the tab overview was asked for.
     @State private var pageShot: (tab: UUID, image: UIImage)?
     @State private var sheet: BrowserSheet?
@@ -56,6 +58,7 @@ struct BrowserRootView: View {
     private func open(_ url: URL) {
         leftAt = nil
         showsTabOverview = false
+        overviewCovers = false
         showsSettings = false
         sheet = nil
         browser.open(url)
@@ -69,36 +72,52 @@ struct BrowserRootView: View {
             // one usable region, and divide the website only for an explicit split.
             let primaryFrame = splitTab == nil ? CGRect(origin: .zero, size: proxy.size) : layout.primary
             let sideBySide = (layout.companion?.minX ?? 0) > 0
-            ZStack(alignment: .topLeading) {
-                if let tab = browser.selectedTab {
-                    pane(tab, page: primaryFrame, chrome: layout.primary, pinnedRight: sideBySide ? false : nil,
-                         supportsSplit: layout.supportsSplit, in: proxy)
-                    if let frame = layout.companion, let splitTab {
-                        pane(splitTab, page: frame, chrome: frame, pinnedRight: sideBySide ? true : nil,
-                             supportsSplit: layout.supportsSplit, in: proxy)
-                            .transition(.opacity)
+            // Each pane's page, and above it each pane's controls.
+            let panes = { (controls: Bool) in
+                ZStack(alignment: .topLeading) {
+                    if let tab = browser.selectedTab {
+                        pane(tab, page: primaryFrame, chrome: layout.primary, pinnedRight: sideBySide ? false : nil,
+                             supportsSplit: layout.supportsSplit, controls: controls, in: proxy)
+                        if let frame = layout.companion, let splitTab {
+                            pane(splitTab, page: frame, chrome: frame, pinnedRight: sideBySide ? true : nil,
+                                 supportsSplit: layout.supportsSplit, controls: controls, in: proxy)
+                                .transition(.opacity)
+                        }
+                    } else if !controls {
+                        ProgressView().task { browser.newTab() }
                     }
-                } else {
-                    ProgressView().task { browser.newTab() }
                 }
+                .animation(motion, value: splitTab != nil)
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
             }
-            .animation(motion, value: splitTab != nil)
-            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+            panes(false)
             .overlay {
                 if showsTabOverview, let tab = browser.selectedTab {
                     let window = CGRect(origin: .zero, size: proxy.size)
                     let address = address(over: window, in: proxy)
-                    // A page shrinks into its card when it filled the screen and there is a picture of it.
-                    let flies = splitTab == nil && !browser.isLocked(tab)
+                    // A page shrinks into its card when it filled the screen and there is a picture of it; a page
+                    // that failed to load shows its error, not that picture.
+                    let flies = splitTab == nil && !browser.isLocked(tab) && tab.lastError == nil
                         && (tab.url == nil || pageShot?.tab == tab.id)
                     TabOverview(supportsSplit: layout.supportsSplit, band: addressLane(above: window, in: proxy),
                                 addressEdge: address.atTop ? .top : .bottom, addressRoom: address.room,
-                                shot: pageShot, close: {
+                                shot: pageShot, covers: $overviewCovers, close: {
                                     withAnimation(motion) { showsTabOverview = false }
                                     pageShot = nil
                                 }, page: tab.set, flying: flies ? tab : nil)
+                        // Faded as one picture: faded layer by layer, the window's colour shows through the page
+                        // that has just landed and greys it.
+                        .compositingGroup()
                         .transition(.opacity)
                 }
+            }
+            // The controls stand over the tab overview, so they fade while a page shrinks into its card under
+            // them and come back while it grows, and nothing is covered or uncovered in a single frame.
+            .overlay {
+                panes(true)
+                    .opacity(showsTabOverview && overviewCovers ? 0 : 1)
+                    .allowsHitTesting(!showsTabOverview)
+                    .accessibilityHidden(showsTabOverview)
             }
             .sheet(item: $sheet) { destination in
                 switch destination {
@@ -157,8 +176,9 @@ struct BrowserRootView: View {
         return (atTop, lane, lane == nil ? BrowserLayout.addressHeight + 12 + stacked : 0)
     }
 
+    /// A pane's page, or with `controls` the controls that stand over it.
     private func pane(_ tab: BrowserTab, page: CGRect, chrome: CGRect, pinnedRight: Bool?, supportsSplit: Bool,
-                      in proxy: GeometryProxy) -> some View {
+                      controls: Bool, in proxy: GeometryProxy) -> some View {
         let (atTop, lane, room) = address(over: chrome, in: proxy)
         let bleed = EdgeInsets(top: page.minY == 0 ? proxy.safeAreaInsets.top : 0, leading: 0,
                                bottom: page.maxY == proxy.size.height ? proxy.safeAreaInsets.bottom : 0, trailing: 0)
@@ -169,24 +189,30 @@ struct BrowserRootView: View {
             guard let selected = browser.selectedTab else { return }
             selected.capturePagePreview { image in
                 pageShot = image.map { (selected.id, $0) }
+                overviewCovers = false
                 showsTabOverview = true
             }
         }
         // The Tabs button can open a plain list; a pinch always spreads the cards out.
         let showTabs = { if tabsOpen == ToolbarOptions.tabsOpen[1] { sheet = .tabs } else { showOverview() } }
-        return BrowserPage(tab: tab, addressEdge: atTop ? .top : .bottom, addressInset: room, bleed: bleed,
-                           chromeSize: chrome.size, defaultZoom: compactWindow ? foldedZoom : openZoom,
-                           folded: compactWindow, showTabs: showOverview) {
-            BrowserChrome(tab: tab, sheet: $sheet, size: chrome.size, lane: lane, addressAtTop: atTop,
-                          safeBottom: bleed.bottom, supportsSplit: supportsSplit, pinnedRight: pinnedRight,
-                          showTabs: showTabs) { showsSettings = true }
+        return ZStack(alignment: .topLeading) {
+            if !controls {
+                BrowserPage(tab: tab, addressEdge: atTop ? .top : .bottom, addressInset: room, bleed: bleed,
+                            chromeSize: chrome.size, defaultZoom: compactWindow ? foldedZoom : openZoom,
+                            folded: compactWindow, showTabs: showOverview)
+            } else if !browser.isLocked(tab) {
+                // The controls name the page and can share it, so a locked private tab goes without them.
+                BrowserChrome(tab: tab, sheet: $sheet, size: chrome.size, lane: lane, addressAtTop: atTop,
+                              safeBottom: bleed.bottom, supportsSplit: supportsSplit, pinnedRight: pinnedRight,
+                              showTabs: showTabs) { showsSettings = true }
+            }
         }
-        .frame(width: page.width, height: page.height)
+        .frame(width: page.width, height: page.height, alignment: .topLeading)
         .position(x: page.midX, y: page.midY)
     }
 }
 
-private struct BrowserPage<Chrome: View>: View {
+private struct BrowserPage: View {
     @ObservedObject var tab: BrowserTab
     let addressEdge: VerticalEdge
     /// The room Xenon's own pages leave for an address pill; none when it sits in the status band.
@@ -196,16 +222,12 @@ private struct BrowserPage<Chrome: View>: View {
     let defaultZoom: Double
     let folded: Bool
     let showTabs: () -> Void
-    @ViewBuilder let chrome: () -> Chrome
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserAnimation) private var motion
     @AppStorage(ToolbarOptions.clearCameraKey) private var clearsCamera = true
 
     var body: some View {
-        pageContent
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            // The controls name the page and can share it, so a locked private tab goes without them.
-            .overlay(alignment: .topLeading) { if !locked { chrome() } }
+        pageContent.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private var locked: Bool { browser.isLocked(tab) }

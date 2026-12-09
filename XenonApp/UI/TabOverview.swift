@@ -14,6 +14,8 @@ struct TabOverview: View {
     let addressRoom: CGFloat
     /// A tab's page as it looked when the overview was asked for.
     let shot: (tab: UUID, image: UIImage)?
+    /// Whether the overview has taken the screen from the page under it; that page's controls fade with it.
+    @Binding var covers: Bool
     let close: () -> Void
     @State var page: TabSet?
     /// The tab whose page is shrinking into its card or growing out of it.
@@ -27,6 +29,7 @@ struct TabOverview: View {
     @State private var selection: Set<UUID>?
     @State private var namesGroup = false
     @State private var groupName = ""
+    @State private var asksToCloseAll = false
 
     fileprivate static let space = "browser.tabOverview"
 
@@ -125,19 +128,25 @@ struct TabOverview: View {
         guard arriving else { return }
         arriving = false
         if let frame { card = frame } else { flying = nil }
-        withAnimation(motion) { zoom = 0 } completion: { if zoom == 0 { flying = nil } }
+        withAnimation(motion) {
+            zoom = 0
+            covers = true
+        } completion: { if zoom == 0 { flying = nil } }
     }
 
     /// Leave for `tab`: its card grows into the page where that card is on screen, and the overview fades
     /// where it is not.
     private func leave(for tab: BrowserTab?, _ shape: PageShape) {
         arriving = false
-        guard motion != nil, browser.splitTab == nil, let tab, !browser.isLocked(tab),
+        guard motion != nil, browser.splitTab == nil, let tab, !browser.isLocked(tab), tab.lastError == nil,
               tab.url == nil || tab.pagePreview != nil,
               let frame = cards.frames[tab.id], frame.intersects(shape.screen) else { return close() }
         flying = tab
         card = frame
-        withAnimation(motion) { zoom = 1 } completion: { close() }
+        withAnimation(motion) {
+            zoom = 1
+            covers = false
+        } completion: { close() }
     }
 
     private func panel(_ set: TabSet, _ shape: PageShape) -> some View {
@@ -240,12 +249,21 @@ struct TabOverview: View {
                 .floatingBrowserControl()
                 // A page with no tabs has nothing to go back to.
                 if !empty {
+                    let closeAll = closeAllTitle
                     BrowserControl(title: "Close tab overview", symbol: "checkmark") {
                         leave(for: browser.selectedTab, shape)
                     }
                     .frame(width: 52, height: 52)
                     .foregroundStyle(.white)
                     .background(.tint, in: Circle())
+                    .contentShape(.contextMenuPreview, Circle())
+                    // A long press offers to close every tab on the page that is up.
+                    .contextMenu {
+                        Button(closeAll, systemImage: "xmark", role: .destructive) { asksToCloseAll = true }
+                    }
+                    .confirmationDialog(closeAll + "?", isPresented: $asksToCloseAll, titleVisibility: .visible) {
+                        Button(closeAll, role: .destructive) { browser.close(Set(tabs(on: page).map(\.id))) }
+                    }
                     .transition(.scale.combined(with: .opacity))
                 }
             }
@@ -254,6 +272,12 @@ struct TabOverview: View {
         }
         .padding(.horizontal, 25)
         .padding(.bottom, 8)
+    }
+
+    private var closeAllTitle: String {
+        let count = tabs(on: page).count
+        let kind = showsPrivate ? "Private " : ""
+        return count == 1 ? "Close \(kind)Tab" : "Close All \(count) \(kind)Tabs"
     }
 
     private var options: some View {
@@ -443,8 +467,19 @@ private struct TabCard: View {
     /// Takes where the card's page is, in the overview's coordinates.
     let place: (CGRect) -> Void
     let select: () -> Void
+    @Environment(\.browserAnimation) private var motion
+    /// How far the card has been dragged towards closing its tab; never to the right.
+    @State private var swipe: CGFloat = 0
+    @State private var width: CGFloat = 1
 
     private var title: String { tab.title }
+
+    /// The card goes with the finger, and closes its tab once let go most of the way out or flicked.
+    private func swiped(to offset: CGFloat, speed: CGFloat, ended: Bool) {
+        guard ended else { return swipe = offset }
+        guard offset < -width * 0.4 || speed < -600 else { return withAnimation(motion) { swipe = 0 } }
+        withAnimation(motion) { swipe = -width * 1.5 } completion: { browser.close(tab) }
+    }
 
     var body: some View {
         Button(action: select) {
@@ -475,6 +510,8 @@ private struct TabCard: View {
         .accessibilityLabel(tab.isPrivate ? "Private tab, " + title : title)
         .accessibilityAddTraits(marked ?? (tab.id == browser.selectedTabID) ? .isSelected : [])
         .help(title)
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
+        .swipedAway(enabled: marked == nil, swiped)
         .overlay(alignment: .topTrailing) {
             if let marked {
                 Image(systemName: marked ? "checkmark.circle.fill" : "circle")
@@ -495,6 +532,8 @@ private struct TabCard: View {
             }
             Button("Close Tab", systemImage: "xmark") { browser.close(tab) }
         }
+        .offset(x: swipe)
+        .opacity(1 + Double(swipe / width))
     }
 
     /// A solid circle on the card's corner.
@@ -527,6 +566,55 @@ private struct TabCard: View {
         } else {
             Image(systemName: tab.url == nil ? "square.on.square" : "globe")
                 .foregroundStyle(.secondary)
+        }
+    }
+}
+
+private extension View {
+    /// Reports a drag to the left across the view: how far it has gone, how fast, and whether it has ended.
+    @ViewBuilder func swipedAway(enabled: Bool, _ action: @escaping (CGFloat, CGFloat, Bool) -> Void) -> some View {
+        // ponytail: iOS 17 has no way to make the scroll views wait on a gesture, so it closes with the button alone.
+        if #available(iOS 18.0, *) { gesture(SwipeAway(enabled: enabled, action: action)) } else { self }
+    }
+}
+
+/// A pan to the left that the scroll views around it wait on: the grid still scrolls up and down, and the pages
+/// still turn from a pan to the right or one that starts off a card.
+@available(iOS 18.0, *)
+private struct SwipeAway: UIGestureRecognizerRepresentable {
+    let enabled: Bool
+    let action: (CGFloat, CGFloat, Bool) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) { pan.isEnabled = enabled }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        let offset = min(0, pan.translation(in: pan.view).x)
+        switch pan.state {
+        case .changed: action(offset, 0, false)
+        case .ended: action(offset, pan.velocity(in: pan.view).x, true)
+        case .cancelled, .failed: action(0, 0, true)
+        default: break
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
+            let velocity = pan.velocity(in: pan.view)
+            return velocity.x < 0 && abs(velocity.x) > abs(velocity.y)
+        }
+
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other.view is UIScrollView
         }
     }
 }

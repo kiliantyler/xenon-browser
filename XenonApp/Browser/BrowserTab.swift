@@ -139,11 +139,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         configuration.afterScreenUpdates = false
         let request = UUID()
         previewRequest = request
-        webView.takeSnapshot(with: configuration) { [weak self] image, _ in
-            guard let self, previewRequest == request, self.url == url, let image else {
+        // Nothing of the web view is in the band above it, where the page on screen shows this colour.
+        let backdrop = webView.underPageBackgroundColor ?? .systemBackground
+        webView.takeSnapshot(with: configuration) { [weak self] snapshot, _ in
+            guard let self, previewRequest == request, self.url == url, let snapshot else {
                 shown?(nil)
                 return
             }
+            let image = snapshot.filling(top: band / pane.height, with: backdrop)
             let card = CGSize(width: small, height: small * pane.height / pane.width)
             pagePreview = shown == nil ? image : image.preparingThumbnail(of: card) ?? image
             shown?(image)
@@ -694,4 +697,19 @@ extension BrowserTab: WKUIDelegate {
 
 private extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }
+}
+
+private extension UIImage {
+    /// The image with its top `share` of the height painted `colour`.
+    func filling(top share: CGFloat, with colour: UIColor) -> UIImage {
+        guard share > 0 else { return self }
+        let format = UIGraphicsImageRendererFormat.preferred()
+        format.scale = scale
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            draw(at: .zero)
+            colour.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: size.width, height: size.height * share))
+        }
+    }
 }
