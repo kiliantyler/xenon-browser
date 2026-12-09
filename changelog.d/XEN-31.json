@@ -1,0 +1,8 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A page whose top ad is blocked no longer loads with an empty gap above it."
+    }
+  ]
+}

@@ -159,6 +159,11 @@ public enum ContentBlockerRuleGenerator {
             result.append(cssHidingRule(
                 selector: "#onetrust-banner-sdk, #onetrust-consent-sdk, .qc-cmp2-container, .fc-consent-root, .didomi-popup-container, .truste_overlay, .cookie-consent-banner"
             ))
+            // A blocked ad leaves the room its page kept for it, which reads as a page that loaded scrolled down.
+            // ponytail: the common slot names only; a maintained filter list is the upgrade.
+            result.append(cssHidingRule(
+                selector: #".ad-wrapper, .ad-container, .ad-slot, .ad-banner, .adsbygoogle, [id^="div-gpt-ad"], [id^="google_ads_iframe"]"#
+            ))
         }
 
         if settings.blockTrackers {
