@@ -8,10 +8,17 @@ node site/build.mjs
 node --test site/build.test.mjs
 ```
 
-`src/icon.png` is the app icon (`XenonApp/Resources/AppIcon.icon`), rendered at 360 px.
+Everything in `src/` that is not a page is served as it is:
+
+- `icon.png` is the app icon (`XenonApp/Resources/AppIcon.icon`), rendered at 360 px, and `field.svg` is its field of
+  flow lines, redrawn light enough to sit behind text.
+- `shots/` holds captures of the app on an iPhone Duo simulator, as WebP. Retake them when the app's look changes. They
+  show Wikipedia articles, which the footer credits; keep the credit in step with what the captures show.
+- `fonts/Unbounded.woff2` is the heading face, Unbounded under the SIL Open Font License (`fonts/Unbounded-LICENSE.txt`),
+  cut down to the Latin characters the pages use.
 
 `vercel.json` deploys `site/` as its own Vercel project, with `site` as the project's root directory: it runs the
 build, serves `dist/` with clean URLs and adds the security headers, including a content security policy that allows
-only this site's own styles and images. It skips a build when a push does not change `site/`.
+only this site's own styles, images and fonts. It skips a build when a push does not change `site/`.
 
 Update the privacy policy, and its date, in the same change as any app change to what leaves the device.

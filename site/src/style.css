@@ -1,20 +1,34 @@
-/* The app's look: the icon's navy field and pale blue loop, and the app's accent (AccentColor). */
+/* The app icon's world: a navy field crossed by flow lines, a pale blue loop, and the glow of a xenon tube.
+   Headings are Unbounded, whose wide round letters echo the loop. Text is the system face, as in the app. */
+@font-face {
+  font-family: Unbounded;
+  src: url("/fonts/Unbounded.woff2") format("woff2");
+  font-weight: 200 900;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light dark;
-  --background: #f6f8fc;
+  /* The band under the header is the same in both schemes. */
+  --field: #0b1629;
+  --ice: #eef4fc;
+  --haze: #a3b3cf;
+  --loop: #b9d3f0;
+  --discharge: #b7a6ff;
+  /* The page below it follows the device. */
+  --paper: #f3f6fb;
   --ink: #0b1629;
   --muted: #4a5873;
-  --line: #d6dde9;
-  --accent-text: #3450d1;
+  --link: #3450d1;
+  --display: Unbounded, system-ui, sans-serif;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0b1629;
-    --ink: #eef3fb;
-    --muted: #9aa9c2;
-    --line: #1f2e48;
-    --accent-text: #8aadff;
+    --paper: #070f1d;
+    --ink: #eef4fc;
+    --muted: #a3b3cf;
+    --link: #8aadff;
   }
 }
 
@@ -25,54 +39,129 @@ body {
   min-height: 100dvh;
   display: grid;
   grid-template-rows: auto 1fr auto;
-  background: var(--background);
+  background: var(--paper);
   color: var(--ink);
-  font: 1rem/1.55 system-ui, -apple-system, sans-serif;
+  font: 1.0625rem/1.6 system-ui, -apple-system, sans-serif;
   -webkit-text-size-adjust: 100%;
 }
 
-header, main, footer {
+img { display: block; max-width: 100%; height: auto; }
+a { color: var(--link); text-underline-offset: 0.18em; }
+a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 2px; }
+p { margin: 0 0 1rem; max-width: 62ch; }
+code { font-size: 0.9375em; }
+
+.wrap {
   width: 100%;
-  max-width: 44rem;
-  margin: 0 auto;
-  padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right));
+  max-width: 68rem;
+  margin-inline: auto;
+  padding-inline: max(1.25rem, env(safe-area-inset-left)) max(1.25rem, env(safe-area-inset-right));
 }
+
+/* The field: header and each page's opening, on the icon's navy. */
+.field {
+  /* The lines fade out behind the text and stay visible to its right. */
+  background:
+    linear-gradient(100deg, rgb(11 22 41 / 0.94) 0%, rgb(11 22 41 / 0.72) 42%, rgb(11 22 41 / 0.15) 100%),
+    var(--field) url("/field.svg") center top / cover no-repeat;
+  color: var(--ice);
+  overflow: hidden;
+}
+.field a { color: var(--loop); }
 
 header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem 1rem;
-  padding-block: 0.875rem;
-  border-bottom: 2px solid transparent;
-  border-image: linear-gradient(90deg, #628abd, #b9d3f0, #628abd) 1;
+  gap: 0.5rem 1.5rem;
+  padding-block: 1.25rem;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  font: 500 1.0625rem/1 var(--display);
+  text-decoration: none;
+}
+.field .brand { color: var(--ice); }
+.brand img { border-radius: 22.5%; box-shadow: 0 0 0 1px rgb(185 211 240 / 0.28); }
+nav { display: flex; gap: 1.5rem; }
+.field nav a { color: var(--haze); text-decoration: none; padding-block: 0.5rem; }
+.field nav a:hover, .field nav a[aria-current="page"] { color: var(--ice); }
+
+h1, h2 { font-family: var(--display); margin: 0; text-wrap: balance; }
+h1 { font-weight: 300; font-size: clamp(2rem, 6.2vw, 4.25rem); line-height: 1.08; letter-spacing: -0.035em; }
+h2 { font-weight: 500; font-size: 1.25rem; line-height: 1.3; letter-spacing: -0.02em; margin-bottom: 0.75rem; }
+
+.hero { padding-block: clamp(2.5rem, 8vw, 6rem) clamp(2.5rem, 6vw, 4.5rem); }
+.hero h1 { max-width: 17ch; }
+.hero .lead { margin-top: 1.5rem; font-size: 1.1875rem; line-height: 1.55; color: var(--haze); max-width: 56ch; }
+.hero .availability { color: var(--ice); font-weight: 600; }
+.hero.plain h1 { font-size: clamp(2rem, 5vw, 3.25rem); }
+
+/* App screens. A device is a whole display in a bezel; a sheet is one panel cut from it. */
+.device, .sheet { overflow: hidden; background: #000; }
+.device { border: 0.5rem solid #04070d; border-radius: 2.25rem; box-shadow: 0 0 0 1px #2a3d5e, 0 1.5rem 4rem rgb(2 6 14 / 0.45); }
+.device.wide { border-radius: clamp(1rem, 3vw, 2.25rem); border-width: clamp(0.25rem, 0.8vw, 0.5rem); }
+.sheet { border-radius: 2rem; box-shadow: 0 1.5rem 4rem rgb(2 6 14 / 0.35); }
+
+.stage { margin: clamp(2.5rem, 6vw, 4.5rem) 0 0; position: relative; }
+/* The one moving thing: a xenon tube's glow coming up behind the device. */
+.stage::before {
+  content: "";
+  position: absolute;
+  inset: -14% -6% 6%;
+  background: radial-gradient(closest-side, rgb(183 166 255 / 0.62), rgb(110 150 255 / 0.26) 55%, transparent);
+  filter: blur(2.5rem);
+  animation: ignite 2.4s ease-out both;
+}
+.stage .device { position: relative; }
+.stage figcaption { margin-top: 1.25rem; color: var(--haze); font-size: 0.9375rem; }
+@keyframes ignite { from { opacity: 0; } 12% { opacity: 0.55; } 20% { opacity: 0.2; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .stage::before { animation: none; } }
+
+main { padding-block: clamp(3rem, 8vw, 6rem) 0; }
+main p { color: var(--muted); }
+
+.show {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 20rem);
+  gap: 2rem clamp(2rem, 8vw, 7rem);
+  align-items: center;
+  margin-bottom: clamp(4rem, 10vw, 7rem);
+}
+.show h2 { font-weight: 400; font-size: clamp(1.5rem, 3.4vw, 2.25rem); line-height: 1.15; letter-spacing: -0.03em; margin-bottom: 1.25rem; }
+.show p { font-size: 1.125rem; }
+.show .sheet { align-self: center; }
+
+.more {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2.5rem clamp(2rem, 5vw, 4rem);
+  padding-block: 0;
+  margin-block: 0 clamp(4rem, 10vw, 7rem);
 }
 
-nav { display: flex; gap: 1rem; }
+.pledge { background: linear-gradient(100deg, rgb(11 22 41 / 0.94) 0%, rgb(11 22 41 / 0.72) 42%, rgb(11 22 41 / 0.15) 100%), var(--field) url("/field.svg") center / cover no-repeat; color: var(--ice); padding-block: clamp(4rem, 10vw, 7rem); }
+.pledge h2 { font-weight: 300; font-size: clamp(1.75rem, 4.6vw, 3rem); line-height: 1.12; letter-spacing: -0.035em; max-width: 18ch; margin-bottom: 1.5rem; }
+.pledge p { color: var(--haze); font-size: 1.125rem; }
+.pledge a { color: var(--loop); }
 
-a { color: var(--accent-text); }
-a:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
-.brand { display: inline-flex; align-items: center; gap: 0.5rem; color: var(--ink); font-weight: 650; text-decoration: none; }
-.brand img { border-radius: 22.5%; }
-nav a { color: var(--muted); text-decoration: none; padding-block: 0.5rem; }
-nav a[aria-current="page"] { color: var(--ink); font-weight: 600; }
+/* Privacy and support. */
+.prose { padding-bottom: clamp(3rem, 8vw, 5rem); }
+.prose section + section { margin-top: 3rem; }
+.prose ul { padding-left: 1.25rem; margin: 0 0 1rem; color: var(--muted); }
+.prose li { margin-bottom: 0.75rem; max-width: 62ch; }
+.prose strong { color: var(--ink); }
 
-main { padding-block: 1.5rem 2.5rem; }
-h1 { font-size: 1.875rem; line-height: 1.2; margin: 0 0 0.75rem; letter-spacing: -0.02em; }
-h2 { font-size: 1.25rem; margin: 2.25rem 0 0.5rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
-p, li { margin: 0 0 0.75rem; }
-ul { padding-left: 1.25rem; }
-.lead { color: var(--muted); font-size: 1.0625rem; }
-code { font-size: 0.9375em; }
+footer { padding-block: 2rem 2.5rem; color: var(--muted); font-size: 0.875rem; }
+footer p { margin-bottom: 0.375rem; max-width: none; }
 
-.hero { padding-block: 1.5rem 0.5rem; }
-.hero img { display: block; border-radius: 22.5%; margin-bottom: 1.25rem; }
-.hero h1 { font-size: 2.5rem; }
-.availability { font-weight: 600; }
-
-.features { list-style: none; padding: 0; margin: 0; }
-.features h2 { font-size: 1.125rem; margin-top: 1.5rem; }
-
-footer { padding-block: 1.25rem 2rem; color: var(--muted); font-size: 0.875rem; border-top: 1px solid var(--line); }
-footer p { margin: 0; }
+@media (max-width: 46rem) {
+  .show { grid-template-columns: minmax(0, 1fr); }
+  .show .device, .show .sheet { max-width: 18rem; }
+  .more { grid-template-columns: minmax(0, 1fr); }
+  nav { gap: 1.125rem; }
+}

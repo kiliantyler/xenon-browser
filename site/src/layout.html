@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1629">
   <title>{{title}}</title>
   <meta name="description" content="{{description}}">
   <meta property="og:title" content="{{title}}">
@@ -10,21 +11,27 @@
   <meta property="og:image" content="https://xenonbrowser.com/icon.png">
   <link rel="icon" href="/icon.png">
   <link rel="apple-touch-icon" href="/icon.png">
+  <link rel="preload" href="/fonts/Unbounded.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <header>
-    <a class="brand" href="/"><img src="/icon.png" alt="" width="28" height="28">Xenon Browser</a>
-    <nav aria-label="Site">
-      <a href="/privacy">Privacy</a>
-      <a href="/support">Support</a>
-    </nav>
-  </header>
+  <div class="field">
+    <header class="wrap">
+      <a class="brand" href="/"><img src="/icon.png" alt="" width="32" height="32">Xenon</a>
+      <nav aria-label="Site">
+        <a href="/privacy">Privacy</a>
+        <a href="/support">Support</a>
+        <a href="https://github.com/kiliantyler/xenon-browser">Source</a>
+      </nav>
+    </header>
+{{hero}}
+  </div>
   <main>
 {{content}}
   </main>
-  <footer>
-    <p>Xenon Browser is free software under the <a href="https://github.com/kiliantyler/xenon-browser/blob/main/LICENSE">GPL-3.0</a>. <a href="https://github.com/kiliantyler/xenon-browser">Source code</a></p>
+  <footer class="wrap">
+    <p>Xenon Browser is free software under the <a href="https://github.com/kiliantyler/xenon-browser/blob/main/LICENSE">GPL-3.0</a>.</p>
+    <p>Screenshots show the Wikipedia articles <a href="https://en.wikipedia.org/wiki/Xenon">Xenon</a> and <a href="https://en.wikipedia.org/wiki/Noble_gas">Noble gas</a> (CC BY-SA 4.0), with <a href="https://commons.wikimedia.org/wiki/File:Xenon_discharge_tube.jpg">a photo by Alchemist-hp</a> (Free Art License).</p>
   </footer>
 </body>
 </html>
