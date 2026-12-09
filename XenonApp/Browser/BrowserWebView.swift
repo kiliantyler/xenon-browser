@@ -61,9 +61,10 @@ struct BrowserWebView: UIViewRepresentable {
         let room = !keepsBarsBelowTop ? 0 : tab.pinsItsTop ? band : context.coordinator.shownTop
         if host.band != room {
             // What the page shows stays where it is on the screen: it scrolls by as much as its web view
-            // moves. A page at its top stays at its top.
+            // moves. A page at its top stays at its top, and a tab coming back to the screen is where it was
+            // left: its web view has not moved, only joined a new host.
             let from = scroll.contentOffset.y
-            let offset = from <= 0 ? from : max(0, from + room - host.band)
+            let offset = from <= 0 || host.window == nil ? from : max(0, from + room - host.band)
             host.band = room
             // That scroll is the web view's, not the finger's, and is not to hide or show the controls.
             context.coordinator.anchor += offset - from
