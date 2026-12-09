@@ -3,116 +3,76 @@ import XCTest
 
 final class XenonUITests: XCTestCase {
     private var app: XCUIApplication!
+    private var listener: NWListener?
 
     override func setUpWithError() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .landscapeLeft
         app = XCUIApplication()
+        // The scrolling test reads the default hiding mode, whatever an earlier session chose.
+        app.launchArguments += ["-xenon.toolbars.hide", "When scrolling down", "-xenon.toolbars.hide.open", "When scrolling down"]
         app.launch()
     }
 
-    func testAddressFloatsOverWebContent() throws {
-        let (listener, url) = try readingFixture()
-        defer { listener.cancel() }
-        app.buttons["Xenon menu"].tap()
-        app.buttons["New Private Tab"].tap()
-        let address = app.textFields.firstMatch
-        address.tap()
-        address.typeText(url.absoluteString + "\n")
-
-        let page = app.webViews.firstMatch
-        XCTAssertTrue(page.waitForExistence(timeout: 5))
-        XCTAssertEqual(page.frame.height, app.frame.height, accuracy: 1)
-        let expectedViewport = "Viewport \(Int(page.frame.height.rounded()))"
-        XCTAssertTrue(page.staticTexts[expectedViewport].waitForExistence(timeout: 5))
-        let move = app.buttons["browser.moveControls"]
-        let coverSized = min(app.frame.width, app.frame.height) < 500
-        func waitForPlacement(atTop: Bool) {
-            let placement = NSPredicate { _, _ in
-                guard address.exists, address.isHittable, move.isHittable else { return false }
-                let frame = address.frame
-                return page.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
-                    && (frame.midY < page.frame.midY) == atTop
-            }
-            let settled = XCTNSPredicateExpectation(predicate: placement, object: nil)
-            XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 5), .completed)
-        }
-        if move.label == "Restore browser controls" {
-            move.tap()
-        }
-        waitForPlacement(atTop: !coverSized)
-        let movingOutOfRail = app.toolbars.buttons["browser.moveControls"].exists
-        move.tap()
-        waitForPlacement(atTop: !movingOutOfRail && coverSized)
-        XCTAssertEqual(move.label, "Restore browser controls")
-        move.tap()
-        waitForPlacement(atTop: !coverSized)
+    override func tearDown() {
+        listener?.cancel()
     }
 
-    func testScrollingCollapsesAndRestoresTheAddressField() throws {
-        let (listener, url) = try readingFixture()
-        defer { listener.cancel() }
-        app.buttons["Xenon menu"].tap()
-        app.buttons["New Private Tab"].tap()
+    func testAddressFloatsOverWebContent() throws {
+        let page = try openReadingFixture()
         let address = app.textFields.firstMatch
-        address.tap()
-        address.typeText(url.absoluteString + "\n")
-        let page = app.webViews.firstMatch
-        XCTAssertTrue(page.staticTexts["Long article"].waitForExistence(timeout: 5))
-        let expanded = address.frame
-        let menu = app.buttons["Xenon menu"]
-        let controls = [menu, app.buttons["browser.moveControls"], app.buttons["Tabs"].firstMatch,
-                        app.scrollViews["Tab bar"]]
-        let originalFrames = controls.map { $0.frame }
-        page.swipeUp()
-        let shrank = NSPredicate { _, _ in address.exists && address.frame.width < expanded.width - 8 }
-        let compact = XCTNSPredicateExpectation(predicate: shrank, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [compact], timeout: 5), .completed)
-        XCTAssertEqual(address.value as? String, "127.0.0.1")
-        XCTAssertTrue(address.isHittable)
-        XCTAssertTrue(app.buttons["Reload"].isHittable)
-        for (control, original) in zip(controls, originalFrames) {
-            XCTAssertTrue(control.isHittable)
-            XCTAssertEqual(control.frame.midX, original.midX, accuracy: 2)
-            XCTAssertEqual(control.frame.midY, original.midY, accuracy: 2)
+        XCTAssertEqual(page.frame.height, app.frame.height, accuracy: 1)
+        XCTAssertTrue(page.frame.contains(CGPoint(x: address.frame.midX, y: address.frame.midY)))
+        // A page that made room for the address would end at the field's far edge.
+        let taken = address.frame.midY < page.frame.midY
+            ? address.frame.maxY - page.frame.minY : page.frame.maxY - address.frame.minY
+        let measured = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Viewport '")).firstMatch
+        let runsUnderTheAddress = NSPredicate { _, _ in
+            guard measured.exists, let viewport = Double(measured.label.dropFirst("Viewport ".count)) else { return false }
+            return viewport > page.frame.height - taken
         }
-        menu.tap()
-        app.buttons["Privacy shields"].tap()
-        app.buttons["Close"].tap()
+        let settled = XCTNSPredicateExpectation(predicate: runsUnderTheAddress, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 5), .completed)
+    }
+
+    func testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem() throws {
+        let page = try openReadingFixture()
+        let tabs = app.buttons["Tabs"].firstMatch
+        page.swipeUp()
+        XCTAssertTrue(app.buttons["Show toolbars"].waitForExistence(timeout: 5))
+        XCTAssertTrue(tabs.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.textFields.firstMatch.exists)
         page.swipeDown()
-        let grew = NSPredicate { _, _ in abs(address.frame.width - expanded.width) < 2 }
-        let restored = XCTNSPredicateExpectation(predicate: grew, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed)
+        XCTAssertTrue(tabs.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields.firstMatch.isHittable)
+    }
+
+    func testDraggingTheButtonPillMovesItToTheOtherEdge() {
+        let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
+        XCTAssertTrue(handle.waitForExistence(timeout: 5))
+        // The pill keeps its place between launches, so the test moves it from whichever edge it is on.
+        let startedOnRight = handle.frame.midX > app.frame.midX
+        let target = app.coordinate(withNormalizedOffset: CGVector(dx: startedOnRight ? 0.1 : 0.9, dy: 0.5))
+        handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1, thenDragTo: target)
+        let crossed = NSPredicate { _, _ in handle.exists && (handle.frame.midX > self.app.frame.midX) != startedOnRight }
+        let moved = XCTNSPredicateExpectation(predicate: crossed, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: 5), .completed)
+        XCTAssertTrue(app.buttons["Tabs"].firstMatch.isHittable)
     }
 
     func testSwipingAcrossTheAddressFieldSelectsThePreviousTab() throws {
-        let (listener, url) = try readingFixture()
-        defer { listener.cancel() }
-        let menu = app.buttons["Xenon menu"]
-        menu.tap()
-        app.buttons["New Private Tab"].tap()
-        let address = app.textFields.firstMatch
-        address.tap()
-        address.typeText(url.absoluteString + "\n")
-        let article = app.webViews.firstMatch.staticTexts["Long article"]
-        XCTAssertTrue(article.waitForExistence(timeout: 5))
-        menu.tap()
-        app.buttons["New Private Tab"].tap()
+        let article = try openReadingFixture().staticTexts["Long article"]
+        openPrivateTab()
         XCTAssertTrue(app.staticTexts["Private Browsing"].waitForExistence(timeout: 5))
-        address.swipeRight()
+        // A new tab starts with its address being typed; the swipe belongs to the address at rest.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        app.textFields.firstMatch.swipeRight()
         XCTAssertTrue(article.waitForExistence(timeout: 5))
     }
 
     func testTabOverviewSelectsAndClosesAPrivateTab() throws {
-        let (listener, url) = try readingFixture()
-        defer { listener.cancel() }
-        app.buttons["Xenon menu"].tap()
-        app.buttons["New Private Tab"].tap()
-        let address = app.textFields.firstMatch
-        address.tap()
-        address.typeText(url.absoluteString + "\n")
-        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].waitForExistence(timeout: 5))
-        let pageWidth = app.webViews.firstMatch.frame.width
+        let page = try openReadingFixture()
+        let pageWidth = page.frame.width
         let tabs = app.buttons["Tabs"].firstMatch
         tabs.tap()
         let overview = app.buttons["Close tab overview"]
@@ -122,7 +82,7 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(privateTab.images["browser.pagePreview"].waitForExistence(timeout: 5))
         privateTab.tap()
         XCTAssertFalse(overview.exists)
-        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].exists)
+        XCTAssertTrue(page.staticTexts["Long article"].exists)
         tabs.tap()
         app.buttons["Close private tab, Reading fixture"].firstMatch.tap()
         XCTAssertTrue(overview.exists)
@@ -138,10 +98,10 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 3))
         settings.tap()
 
-        XCTAssertTrue(app.staticTexts["Settings"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.searchFields.firstMatch.exists)
-        app.buttons["Search engine"].tap()
-        XCTAssertTrue(app.buttons["DuckDuckGo"].exists || app.staticTexts["DuckDuckGo"].exists)
+        // Settings is a sheet over the page, closed with its checkmark.
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 3))
+        app.buttons["Search"].tap()
+        XCTAssertTrue(app.buttons["DuckDuckGo"].waitForExistence(timeout: 3))
 
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "Xenon iPad settings"
@@ -149,23 +109,42 @@ final class XenonUITests: XCTestCase {
         add(screenshot)
     }
 
-    func testShieldsPanel() {
+    func testWebsiteSettingsPanel() throws {
+        _ = try openReadingFixture()
         app.buttons["Xenon menu"].tap()
-        let shields = app.buttons["Privacy shields"]
-        XCTAssertTrue(shields.waitForExistence(timeout: 5))
-        shields.tap()
+        let settings = app.buttons["Website Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
 
-        XCTAssertTrue(app.staticTexts["Blocked on this page"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["Domains connected"].exists)
+        // The site's own switches, and the way into the filter lists.
+        XCTAssertTrue(app.switches["Content Blockers"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.switches["Request Desktop Website"].exists)
         XCTAssertTrue(app.buttons["Show protection details"].exists)
 
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        screenshot.name = "Xenon iPad shields"
+        screenshot.name = "Xenon iPad website settings"
         screenshot.lifetime = .keepAlways
         add(screenshot)
     }
 
-    private func readingFixture() throws -> (NWListener, URL) {
+    /// Loads the scrollable fixture in a new private tab and returns its web view.
+    private func openReadingFixture() throws -> XCUIElement {
+        let url = try readingFixture()
+        openPrivateTab()
+        // A new tab starts with its address focused.
+        app.textFields.firstMatch.typeText(url.absoluteString + "\n")
+        let page = app.webViews.firstMatch
+        XCTAssertTrue(page.staticTexts["Long article"].waitForExistence(timeout: 5))
+        return page
+    }
+
+    private func openPrivateTab() {
+        app.buttons["Xenon menu"].tap()
+        app.buttons["Tab Actions"].tap()
+        app.buttons["New Private Tab"].tap()
+    }
+
+    private func readingFixture() throws -> URL {
         // A real, scrollable document exercises WebKit's pan gesture and viewport.
         // Bind to loopback so the test owns its page on every simulator.
         let parameters = NWParameters.tcp
@@ -188,9 +167,10 @@ final class XenonUITests: XCTestCase {
                 connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
             }
         }
+        self.listener = listener
         listener.start(queue: queue)
         wait(for: [ready], timeout: 5)
         let port = try XCTUnwrap(listener.port)
-        return (listener, try XCTUnwrap(URL(string: "http://127.0.0.1:\(port.rawValue)/")))
+        return try XCTUnwrap(URL(string: "http://127.0.0.1:\(port.rawValue)/"))
     }
 }

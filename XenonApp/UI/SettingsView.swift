@@ -1,267 +1,611 @@
 import SwiftUI
+import Translation
+import UniformTypeIdentifiers
+import WebKit
 import XenonCore
 
+/// Xenon's settings, a sheet over the page.
 struct SettingsView: View {
     @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
 
-    @State private var searchText = ""
-    @State private var showingClearConfirmation = false
-    @State private var showingResetConfirmation = false
-    @State private var isClearing = false
-
-    @AppStorage("xenon.appearance.theme") private var theme = "System"
-    @AppStorage("xenon.appearance.centerAddressBar") private var centerAddressBar = false
-    @AppStorage("xenon.appearance.minimalAddressBar") private var minimalAddressBar = false
-    @AppStorage("xenon.appearance.framelessMode") private var framelessMode = false
-    @AppStorage("xenon.appearance.roundedWebContent") private var roundedWebContent = true
-    @AppStorage("xenon.appearance.showHomeButton") private var showHomeButton = false
-    @AppStorage("xenon.appearance.bookmarksBar") private var bookmarksBar = "Only show on New Tab page"
-    @AppStorage("xenon.appearance.showBookmarkGroups") private var showBookmarkGroups = false
-    @AppStorage("xenon.appearance.sidePanel") private var sidePanel = "Right"
-    @AppStorage(BrowserTab.previewSettingKey) private var showTabPreviews = true
-    @AppStorage("xenon.performance.memorySaver") private var memorySaver = true
-    @AppStorage("xenon.performance.preloadPages") private var preloadPages = false
-    @AppStorage("xenon.startup.behavior") private var startupBehavior = "Continue where you left off"
-    @AppStorage("xenon.accessibility.fullKeyboardAccess") private var fullKeyboardAccess = true
-    @AppStorage("xenon.system.backgroundActivity") private var backgroundActivity = true
+    static let appearanceKey = "xenon.appearance.theme"
+    static let appearances = ["Automatic", "Light", "Dark"]
 
     var body: some View {
-        List(filteredCategories) { category in
-            NavigationLink(value: category) {
-                Label(category.rawValue, systemImage: category.symbol)
+        NavigationStack {
+            List {
+                Section {
+                    page("Search", "magnifyingglass") {
+                        SearchSettings { url in
+                            browser.newTab(url: url)
+                            dismiss()
+                        }
+                    }
+                    page("Privacy & Security", "hand.raised") { PrivacySettings() }
+                    page("Private Browsing", "hand.raised.fill") { PrivateBrowsingSettings() }
+                }
+                Section {
+                    library("Bookmarks", "book", .bookmarks)
+                    library("Reading List", "eyeglasses", .reading)
+                    library("History", "clock", .history)
+                    page("Downloads", "arrow.down.circle") { DownloadsList() }
+                    page("Tab Groups", "square.on.square") { TabGroupSettings() }
+                    page("Import & Export", "arrow.up.arrow.down") { ImportExportSettings() }
+                }
+                Section {
+                    Picker(selection: $appearance) {
+                        ForEach(Self.appearances, id: \.self) { Text($0).tag($0) }
+                    } label: {
+                        Label("Appearance", systemImage: "circle.lefthalf.filled")
+                    }
+                    page("Toolbars", "dock.rectangle") { ToolbarSettings() }
+                    page("Website Settings", "globe") { WebsiteSettings() }
+                    page("Open Links in Apps", "arrow.up.forward.app") { OpenLinksSettings() }
+                    page("Features", "sparkles") { FeatureSettings() }
+                }
+                Section {
+                    page("About", "info.circle") { AboutSettings() }
+                }
             }
-            .listRowSeparator(.hidden)
-        }
-        .navigationTitle("Settings")
-        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always),
-                    prompt: "Search settings")
-        .navigationDestination(for: SettingsCategory.self) { category in
-            Form {
-                detail(for: category)
-                    .listRowSeparator(.hidden)
-                    .listSectionSeparator(.hidden)
-            }
-            .navigationTitle(category.rawValue)
-            .navigationBarTitleDisplayMode(.inline)
-        }
-        .onChange(of: showTabPreviews) { _, enabled in
-            if !enabled { browser.tabs.forEach { $0.clearPagePreview() } }
-        }
-        .confirmationDialog(
-            "Clear history, cookies, caches, and website storage?",
-            isPresented: $showingClearConfirmation,
-            titleVisibility: .visible
-        ) {
-            Button("Clear Browsing Data", role: .destructive, action: clearBrowsingData)
-        }
-        .confirmationDialog(
-            "Restore Xenon appearance settings to their defaults?",
-            isPresented: $showingResetConfirmation,
-            titleVisibility: .visible
-        ) {
-            Button("Restore Defaults", role: .destructive, action: restoreAppearanceDefaults)
-        }
-    }
-
-    @ViewBuilder
-    private func detail(for category: SettingsCategory) -> some View {
-        switch category {
-        case .profiles:
-            informationalSection(
-                rows: [
-                    ("Personal profile", "Bookmarks, history, and preferences are stored on this device."),
-                    ("Private browsing", "Private tabs use a non-persistent WebKit data store.")
-                ]
-            )
-        case .appearance:
-            appearanceSection
-        case .privacy:
-            PrivacyControls()
-        case .performance:
-            performanceSection
-        case .searchEngine:
-            searchEngineSection
-        case .defaultBrowser:
-            informationalSection(
-                rows: [("Make Xenon your default", "This preview does not have the default-browser entitlement.")]
-            )
-        case .onStartup:
-            startupSection
-        case .languages:
-            informationalSection(
-                rows: [("App language", "Xenon currently follows your system language and region settings.")]
-            )
-        case .downloads:
-            informationalSection(
-                rows: [("Download location", "Downloads are managed through the iOS share and Files interfaces.")]
-            )
-        case .accessibility:
-            accessibilitySection
-        case .system:
-            systemSection
-        case .reset:
-            resetSection
-        case .extensions:
-            informationalSection(
-                rows: [("Browser extensions", "Xenon Shields is built in.")]
-            )
-        case .about:
-            aboutSection
-        }
-    }
-
-    private var appearanceSection: some View {
-        Group {
-            Section("Appearance") {
-                picker("Theme", $theme, ["System", "Light", "Dark"])
-                Toggle("Center the address bar", isOn: $centerAddressBar)
-                Toggle("Minimal address bar", isOn: $minimalAddressBar)
-                Toggle("Frameless mode", isOn: $framelessMode)
-                Toggle("Round web content", isOn: $roundedWebContent)
-                Toggle("Show home button", isOn: $showHomeButton)
-            }
-            Section("Bookmarks and panels") {
-                picker("Bookmarks bar", $bookmarksBar, ["Always", "Only show on New Tab page", "Never"])
-                Toggle("Show tab groups in bookmarks bar", isOn: $showBookmarkGroups)
-                picker("Panel position", $sidePanel, ["Right", "Left"])
-                Toggle("Show tab previews", isOn: $showTabPreviews)
-            }
-        }
-    }
-
-    private func picker(_ title: String, _ selection: Binding<String>, _ options: [String]) -> some View {
-        Picker(title, selection: selection) {
-            ForEach(options, id: \.self) { Text($0).tag($0) }
-        }
-    }
-
-    private var performanceSection: some View {
-        Section {
-            Toggle("Memory Saver", isOn: $memorySaver)
-            Toggle("Preload pages", isOn: $preloadPages)
-        }
-    }
-
-    private var searchEngineSection: some View {
-        Picker("Search engine", selection: $browser.preferences.searchEngine) {
-            ForEach(SearchEngine.allCases) { Text($0.displayName).tag($0) }
-        }
-        .pickerStyle(.inline)
-    }
-
-    private var startupSection: some View {
-        picker("When Xenon starts", $startupBehavior, ["Open the New Tab page", "Continue where you left off"])
-    }
-
-    private var accessibilitySection: some View {
-        Section {
-            Toggle("Full keyboard access", isOn: $fullKeyboardAccess)
-            LabeledContent("Text size", value: "Managed by iOS")
-        }
-    }
-
-    private var systemSection: some View {
-        Section {
-            Toggle("Allow background activity", isOn: $backgroundActivity)
-            LabeledContent("Browser engine", value: "Apple WebKit")
-        }
-    }
-
-    private var resetSection: some View {
-        Section {
-            Button("Restore appearance settings") { showingResetConfirmation = true }
-            Button("Clear browsing data", role: .destructive) { showingClearConfirmation = true }
-                .disabled(isClearing)
-        }
-    }
-
-    private var aboutSection: some View {
-        Section {
-            LabeledContent("Engine", value: "Apple WebKit")
-            if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
-                LabeledContent("Version", value: version)
-            }
-            Link("Xenon Browser source code", destination: URL(string: "https://github.com/kiliantyler/xenon-browser")!)
-        }
-    }
-
-    private func informationalSection(rows: [(title: String, detail: String)]) -> some View {
-        Section {
-            ForEach(rows, id: \.title) { row in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(row.title)
-                    Text(row.detail).font(.subheadline).foregroundStyle(.secondary)
+            .settingsPage("Settings")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    BrowserControl(title: "Done", symbol: "checkmark") { dismiss() }
                 }
             }
         }
     }
 
-    private var filteredCategories: [SettingsCategory] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return SettingsCategory.allCases }
-        return SettingsCategory.allCases.filter {
-            $0.rawValue.localizedCaseInsensitiveContains(query)
+    private func page(_ title: String, _ symbol: String, @ViewBuilder to destination: () -> some View) -> some View {
+        NavigationLink {
+            destination().settingsPage(title)
+        } label: {
+            Label(title, systemImage: symbol)
         }
     }
 
-    private func clearBrowsingData() {
-        isClearing = true
-        Task {
-            browser.clearHistory()
-            await browser.clearWebsiteData()
-            isClearing = false
+    private func library(_ title: String, _ symbol: String, _ kind: BrowserSheet) -> some View {
+        page(title, symbol) {
+            LibraryList(kind: kind) { url in
+                if let tab = browser.selectedTab { browser.navigate(url.absoluteString, in: tab) }
+                dismiss()
+            }
         }
     }
-
-    private func restoreAppearanceDefaults() {
-        theme = "System"
-        centerAddressBar = false
-        minimalAddressBar = false
-        framelessMode = false
-        roundedWebContent = true
-        showHomeButton = false
-        bookmarksBar = "Only show on New Tab page"
-        showBookmarkGroups = false
-        sidePanel = "Right"
-        showTabPreviews = true
-    }
-
 }
 
-private enum SettingsCategory: String, CaseIterable, Identifiable {
-    case profiles = "Profiles"
-    case appearance = "Appearance and behavior"
-    case privacy = "Privacy and security"
-    case performance = "Performance"
-    case searchEngine = "Search engine"
-    case defaultBrowser = "Default browser"
-    case onStartup = "On startup"
-    case languages = "Languages"
-    case downloads = "Downloads"
-    case accessibility = "Accessibility"
-    case system = "System"
-    case reset = "Reset settings"
-    case extensions = "Extensions"
-    case about = "About Xenon Browser"
+extension View {
+    /// Every settings page: a small title, and the whole sheet's width beside the status cluster.
+    func settingsPage(_ title: String) -> some View {
+        navigationTitle(title).navigationBarTitleDisplayMode(.inline).statusClusterInCorner()
+    }
+}
 
-    var id: String { rawValue }
+/// A row of fixed choices, shared by the settings pages.
+private func choice(_ title: String, _ selection: Binding<String>, _ options: [String]) -> some View {
+    Picker(title, selection: selection) {
+        ForEach(options, id: \.self) { Text($0).tag($0) }
+    }
+}
 
-    var symbol: String {
-        switch self {
-        case .profiles: "person.crop.circle"
-        case .appearance: "paintbrush"
-        case .privacy: "shield.lefthalf.filled"
-        case .performance: "speedometer"
-        case .searchEngine: "magnifyingglass"
-        case .defaultBrowser: "app.badge.checkmark"
-        case .onStartup: "power"
-        case .languages: "character.book.closed"
-        case .downloads: "arrow.down.circle"
-        case .accessibility: "figure.arms.open"
-        case .system: "laptopcomputer"
-        case .reset: "arrow.counterclockwise"
-        case .extensions: "puzzlepiece.extension"
-        case .about: "info.circle"
+private struct SearchSettings: View {
+    @EnvironmentObject private var browser: BrowserStore
+    @AppStorage(ToolbarOptions.suggestionsKey) private var suggestions = true
+    @AppStorage(ToolbarOptions.pastSearchesKey) private var pastSearches = true
+    @AppStorage(ToolbarOptions.openTabsKey) private var openTabs = true
+    @AppStorage(ToolbarOptions.fillInKey) private var fillIn = true
+    @AppStorage(ToolbarOptions.startPageKey) private var startPage = false
+    @AppStorage(ToolbarOptions.standardKeyboardKey) private var standardKeyboard = false
+    @State private var sessionLink = ""
+    @State private var linkRejected = false
+    /// Opens one of Kagi's own pages in a new tab and closes settings.
+    let open: (URL) -> Void
+
+    var body: some View {
+        Form {
+            Picker("Search Engine", selection: $browser.preferences.searchEngine) {
+                // A badge keeps each row the button it is for VoiceOver.
+                ForEach(SearchEngine.allCases) { engine in
+                    Text(engine.displayName).badge(engine == .recommended ? Text("Recommended") : nil).tag(engine)
+                }
+            }
+            .pickerStyle(.inline)
+            if browser.preferences.searchEngine == .kagi { kagi }
+            Section {
+                Toggle("Search Suggestions", isOn: $suggestions)
+            } footer: {
+                Text("What you type in the address field is sent to \(browser.preferences.searchEngine.displayName) "
+                     + "as you type. Private tabs never send it.")
+            }
+            Section("Address Field") {
+                Toggle("Past Searches", isOn: $pastSearches)
+                Toggle("Open Tabs", isOn: $openTabs)
+                Toggle("Fill In Addresses", isOn: $fillIn)
+                Toggle("Show Start Page When Tapped", isOn: $startPage)
+                Toggle("Standard Keyboard", isOn: $standardKeyboard)
+            }
+        }
+    }
+}
+
+private extension SearchSettings {
+    /// Kagi's account pages and the Session Link that signs private tabs in.
+    @ViewBuilder var kagi: some View {
+        Section {
+            if browser.kagiToken == nil {
+                HStack {
+                    SecureField("Paste Your Session Link", text: $sessionLink)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onSubmit { save(sessionLink) }
+                        .accessibilityLabel("Session Link")
+                    PasteButton(payloadType: String.self) { save($0.first ?? "") }
+                        .labelStyle(.iconOnly)
+                        .buttonBorderShape(.capsule)
+                        .accessibilityLabel("Paste Session Link")
+                }
+                Button("Copy Session Link from Kagi", systemImage: "link") { open(Kagi.account) }
+            } else {
+                LabeledContent {
+                    BrowserControl(title: "Remove Session Link", symbol: "trash") { browser.setKagiSession(nil) }
+                } label: {
+                    Label("Session Link Saved", systemImage: "checkmark.seal")
+                }
+            }
+        } header: {
+            Text("Kagi in Private Tabs")
+        } footer: {
+            if linkRejected {
+                Text("That is not a Kagi Session Link. Copy it from Kagi's account settings.").foregroundStyle(.red)
+            } else {
+                Text("A Session Link signs private tabs in to Kagi. It opens your account, so Xenon keeps it in "
+                     + "the keychain on this device and never shows it. Signing out on Kagi ends the link.")
+            }
+        }
+        Section {
+            Button("Sign In to Kagi", systemImage: "person.crop.circle") { open(Kagi.signIn) }
+            Button("Kagi Settings", systemImage: "slider.horizontal.3") { open(Kagi.settings) }
+        } footer: {
+            Text("Regular tabs stay signed in once you sign in. Bangs go to Kagi, your own included, and the page "
+                 + "menu gains Summarize with Kagi and Translate with Kagi.")
+        }
+    }
+
+    func save(_ pasted: String) {
+        linkRejected = !browser.setKagiSession(pasted)
+        sessionLink = ""
+    }
+}
+
+private struct PrivacySettings: View {
+    @EnvironmentObject private var browser: BrowserStore
+    @State private var confirmsClear = false
+    @State private var isClearing = false
+    @AppStorage(BrowserTab.cookiePopupsKey) private var cookiePopups = false
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Block Ads and Trackers", isOn: Binding {
+                    browser.preferences.privacy.shieldLevel != .off
+                } set: { browser.preferences.privacy.shieldLevel = $0 ? .standard : .off })
+                Toggle("Global Privacy Control", isOn: $browser.preferences.privacy.sendGlobalPrivacyControl)
+                Toggle("Answer Cookie Popups", isOn: $cookiePopups)
+                NavigationLink("Filter Lists") {
+                    Form {
+                        PrivacyControls()
+                        if let error = browser.privacyError { Text(error).foregroundStyle(.red) }
+                    }
+                    .settingsPage("Filter Lists")
+                }
+            } footer: {
+                Text("Answering a cookie popup declines its cookies where the popup offers that.")
+            }
+            Section {
+                NavigationLink("Website Data") { WebsiteDataSettings().settingsPage("Website Data") }
+                Button("Clear History and Website Data", role: .destructive) { confirmsClear = true }
+                    .disabled(isClearing)
+            }
+        }
+        .confirmationDialog("Clear history, cookies, caches, and website storage?", isPresented: $confirmsClear,
+                            titleVisibility: .visible) {
+            Button("Clear History and Website Data", role: .destructive) {
+                isClearing = true
+                Task {
+                    browser.clearHistory()
+                    await browser.clearWebsiteData()
+                    isClearing = false
+                }
+            }
+        }
+    }
+}
+
+private struct PrivateBrowsingSettings: View {
+    @EnvironmentObject private var browser: BrowserStore
+    @AppStorage(BrowserStore.privateBlockingKey) private var blocks = true
+    @AppStorage(BrowserTab.privateDarkPagesKey) private var darkPages = false
+    @AppStorage(BrowserStore.privateLockKey) private var locks = false
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Block Ads and Trackers", isOn: $blocks)
+                Toggle("Dark Pages", isOn: $darkPages)
+            }
+            Section {
+                Toggle("Lock with " + PrivateLock.method.name, isOn: $locks)
+            } footer: {
+                Text("Private tabs stay hidden until you unlock them, each time Xenon comes back to the screen.")
+            }
+        }
+        .onChange(of: blocks) { browser.refreshPrivacy() }
+        // Turning the lock on leaves the tabs open for now; turning it off needs no unlocking later.
+        .onChange(of: locks) { browser.privateUnlocked = true }
+    }
+}
+
+/// What sites have stored on this device, removable site by site.
+private struct WebsiteDataSettings: View {
+    @State private var records: [WKWebsiteDataRecord] = []
+    @State private var loaded = false
+    private let types = WKWebsiteDataStore.allWebsiteDataTypes()
+
+    var body: some View {
+        List {
+            ForEach(records, id: \.displayName) { record in
+                LabeledContent(record.displayName, value: record.dataTypes.count == 1 ? "1 kind" : "\(record.dataTypes.count) kinds")
+            }
+            .onDelete { offsets in
+                let removed = offsets.map { records[$0] }
+                records.remove(atOffsets: offsets)
+                Task { await WKWebsiteDataStore.default().removeData(ofTypes: types, for: removed) }
+            }
+        }
+        .overlay {
+            if loaded, records.isEmpty {
+                ContentUnavailableView("No website data", systemImage: "externaldrive",
+                                       description: Text("Sites have stored nothing on this device."))
+            }
+        }
+        .task {
+            records = await WKWebsiteDataStore.default().dataRecords(ofTypes: types)
+                .sorted { $0.displayName < $1.displayName }
+            loaded = true
+        }
+    }
+}
+
+private struct ImportExportSettings: View {
+    @EnvironmentObject private var browser: BrowserStore
+    @State private var importing = false
+    @State private var exporting = false
+    @State private var result: String?
+
+    var body: some View {
+        Form {
+            Section {
+                Button("Import Bookmarks") { importing = true }
+                Button("Export Bookmarks") { exporting = true }.disabled(browser.bookmarks.isEmpty)
+            } footer: {
+                Text(result ?? "Bookmarks travel as the HTML file other browsers import and export.")
+            }
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.html]) { picked in
+            guard case .success(let file) = picked else { return }
+            let scoped = file.startAccessingSecurityScopedResource()
+            defer { if scoped { file.stopAccessingSecurityScopedResource() } }
+            guard let html = try? String(contentsOf: file, encoding: .utf8) else {
+                result = "That file could not be read."
+                return
+            }
+            let found = BookmarkFile.bookmarks(fromHTML: html)
+            let added = browser.importBookmarks(found)
+            result = "Added \(added) of \(found.count) bookmarks; the rest were already saved."
+        }
+        .fileExporter(isPresented: $exporting, document: BookmarksDocument(html: BookmarkFile.html(for: browser.bookmarks)),
+                      contentType: .html, defaultFilename: "Xenon Bookmarks") { saved in
+            if case .success = saved { result = "Exported \(browser.bookmarks.count) bookmarks." }
+        }
+    }
+}
+
+private struct BookmarksDocument: FileDocument {
+    static let readableContentTypes = [UTType.html]
+    let html: String
+
+    init(html: String) { self.html = html }
+
+    init(configuration: ReadConfiguration) throws {
+        html = String(decoding: configuration.file.regularFileContents ?? Data(), as: UTF8.self)
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: Data(html.utf8))
+    }
+}
+
+private struct TabGroupSettings: View {
+    @EnvironmentObject private var browser: BrowserStore
+
+    var body: some View {
+        List {
+            ForEach(browser.groups) { group in
+                let count = browser.tabs(inGroup: group.id).count
+                LabeledContent(group.name, value: count == 1 ? "1 Tab" : "\(count) Tabs")
+            }
+            .onDelete { offsets in offsets.map { browser.groups[$0].id }.forEach(browser.deleteGroup) }
+        }
+        .overlay {
+            if browser.groups.isEmpty {
+                ContentUnavailableView("No tab groups", systemImage: "square.on.square",
+                                       description: Text("Make one from the menu in the tab overview."))
+            }
+        }
+    }
+}
+
+private struct ToolbarSettings: View {
+    @AppStorage(ToolbarOptions.rightKey) private var onRight = true
+    @AppStorage(ToolbarOptions.bottomKey) private var atBottom = false
+    @AppStorage(ToolbarOptions.besideKey) private var beside = true
+    @AppStorage(ToolbarOptions.clearCameraKey) private var clearsCamera = true
+    @AppStorage(ToolbarOptions.tabsOpenKey) private var tabsOpen = ToolbarOptions.tabsOpen[0]
+    @AppStorage(AddressPosition.foldedKey) private var foldedAddress = AddressPosition.foldedDefault
+    @AppStorage(AddressPosition.openKey) private var openAddress = AddressPosition.openDefault
+    @AppStorage(ToolbarHiding.key) private var hideFolded = ToolbarHiding.onScroll.rawValue
+    @AppStorage(ToolbarHiding.openKey) private var hideOpen = ToolbarHiding.onScroll.rawValue
+    @State private var folded = true
+
+    private var position: Binding<String> {
+        Binding { atBottom ? "Bottom" : onRight ? "Right" : "Left" } set: { choice in
+            atBottom = choice == "Bottom"
+            if !atBottom { onRight = choice == "Right" }
+        }
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                NavigationLink("Toolbar Buttons") {
+                    ToolbarButtonSettings().settingsPage("Toolbar Buttons")
+                }
+                choice("Toolbar Position", position, ["Left", "Right", "Bottom"])
+                NavigationLink("Page Menu") {
+                    PageMenuSettings().settingsPage("Page Menu")
+                }
+            }
+            Section("Layout") {
+                Picker("Layout", selection: $folded) {
+                    Text("Folded").tag(true)
+                    Text("Unfolded").tag(false)
+                }
+                .pickerStyle(.segmented)
+                choice("Address", folded ? $foldedAddress : $openAddress, AddressPosition.choices)
+                choice("Hide Toolbars", folded ? $hideFolded : $hideOpen, ToolbarHiding.allCases.map(\.rawValue))
+                if !folded {
+                    Toggle("Address Beside Buttons", isOn: $beside).disabled(!atBottom)
+                }
+            }
+            Section {
+                choice("Show Tabs Opens", $tabsOpen, ToolbarOptions.tabsOpen)
+            }
+            Section {
+                Toggle("Move Buttons Clear of Camera", isOn: $clearsCamera)
+            } footer: {
+                Text("A site's own bar and its buttons stay below the camera and the status icons instead of "
+                     + "sliding under them. Website Settings can change this for one site.")
+            }
+        }
+    }
+}
+
+private struct ToolbarButtonSettings: View {
+    @AppStorage(ToolbarButton.key) private var stored = ToolbarButton.standard
+
+    private var shown: [ToolbarButton] { ToolbarButton.stored(stored) }
+    private var used: Int { shown.reduce(0) { $0 + $1.weight } }
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(shown) { button in
+                    row(button).deleteDisabled(button == .handle)
+                }
+                .onMove { from, to in
+                    var buttons = shown
+                    buttons.move(fromOffsets: from, toOffset: to)
+                    stored = ToolbarButton.store(buttons)
+                }
+                .onDelete { offsets in
+                    var buttons = shown
+                    buttons.remove(atOffsets: offsets)
+                    stored = ToolbarButton.store(buttons)
+                }
+            } header: {
+                Text("Shown, top to bottom")
+            } footer: {
+                Text("\(used) of \(ToolbarButton.limit), Back and Forward counting as two.")
+            }
+            Section("More Buttons") {
+                ForEach(ToolbarButton.allCases.filter { !shown.contains($0) }) { button in
+                    HStack {
+                        row(button)
+                        Spacer()
+                        BrowserControl(title: "Show " + button.title, symbol: "plus.circle.fill") {
+                            stored = ToolbarButton.store(shown + [button])
+                        }
+                        .foregroundStyle(.green)
+                        .disabled(used + button.weight > ToolbarButton.limit)
+                    }
+                }
+            }
+            Section {
+                Button("Reset Toolbar Buttons") { stored = ToolbarButton.standard }
+                    .disabled(stored == ToolbarButton.standard)
+            }
+        }
+        .environment(\.editMode, .constant(.active))
+        // A row added to an always-editing list comes without its remove and reorder controls, so the
+        // list is made again whenever the number of shown buttons changes.
+        .id(shown.count)
+    }
+
+    private func row(_ button: ToolbarButton) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(button.title)
+                if let detail = button.detail {
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        } icon: {
+            Image(systemName: button.symbol)
+        }
+    }
+}
+
+private struct PageMenuSettings: View {
+    @AppStorage(PageMenuItem.key) private var stored = ""
+
+    var body: some View {
+        Form {
+            ForEach(PageMenuItem.sections, id: \.self) { section in
+                Section {
+                    ForEach(section) { item in
+                        Toggle(isOn: Binding {
+                            !PageMenuItem.hidden(stored).contains(item)
+                        } set: { isOn in
+                            var hidden = PageMenuItem.hidden(stored)
+                            if isOn { hidden.remove(item) } else { hidden.insert(item) }
+                            stored = hidden.map(\.rawValue).sorted().joined(separator: ",")
+                        }) {
+                            Label(item.title, systemImage: item.symbol)
+                        }
+                    }
+                }
+            }
+            Section {
+                Button("Show All") { stored = "" }.disabled(stored.isEmpty)
+            } footer: {
+                Text("Settings always shows.")
+            }
+        }
+    }
+}
+
+private struct WebsiteSettings: View {
+    @EnvironmentObject private var browser: BrowserStore
+    @AppStorage(BrowserTab.darkPagesKey) private var darkPages = BrowserTab.darkPagesChoices[0]
+    @AppStorage(BrowserTab.zoomFoldedKey) private var foldedZoom = 1.0
+    @AppStorage(BrowserTab.zoomOpenKey) private var openZoom = 1.0
+    @AppStorage(BrowserWebView.bounceKey) private var bounces = true
+
+    var body: some View {
+        Form {
+            Section {
+                choice("Dark Pages", $darkPages, BrowserTab.darkPagesChoices)
+            } footer: {
+                Text("Turns bright pages dark as they load.")
+            }
+            Section("Page Zoom") {
+                zoom("Folded", $foldedZoom)
+                zoom("Unfolded", $openZoom)
+            }
+            Section {
+                Toggle("Scroll Bounce", isOn: $bounces)
+            }
+            if !browser.siteSettings.isEmpty {
+                Section {
+                    ForEach(browser.siteSettings.keys.sorted(), id: \.self) { host in
+                        LabeledContent(host, value: Self.summary(of: browser.siteSettings[host]))
+                    }
+                    .onDelete { offsets in
+                        offsets.map { browser.siteSettings.keys.sorted()[$0] }.forEach(browser.forgetSite)
+                    }
+                } header: {
+                    Text("Websites")
+                } footer: {
+                    Text("Change a site's settings from the page menu while you are on it.")
+                }
+            }
+        }
+    }
+
+    private static func summary(of site: SiteSettings?) -> String {
+        [site?.zoom.map { $0.formatted(.percent) }, site?.darkPage.map { $0 ? "Dark" : "Not dark" },
+         site?.desktop == true ? "Desktop" : nil].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    private func zoom(_ title: String, _ selection: Binding<Double>) -> some View {
+        Picker(title, selection: selection) {
+            ForEach(BrowserTab.zoomSteps, id: \.self) { Text($0.formatted(.percent)).tag($0) }
+        }
+    }
+}
+
+private struct FeatureSettings: View {
+    @EnvironmentObject private var browser: BrowserStore
+    @AppStorage(BrowserWebView.linkPreviewsKey) private var linkPreviews = true
+    @AppStorage(BrowserTab.previewSettingKey) private var tabPreviews = true
+    @AppStorage(BrowserRootView.startPageAfterKey) private var startPageAfter = 0
+    @AppStorage(BrowserTab.translateIntoKey) private var translateInto = ""
+    @State private var languages: [String] = []
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Link Previews", isOn: $linkPreviews)
+                Toggle("Tab Previews", isOn: $tabPreviews)
+            }
+            Section {
+                Picker("Open Start Page After", selection: $startPageAfter) {
+                    Text("Never").tag(0)
+                    ForEach([5, 10, 15, 30], id: \.self) { Text("\($0) Minutes").tag($0) }
+                }
+            } footer: {
+                Text("Away for that long, Xenon comes back on a start page.")
+            }
+            Section {
+                Picker("Translate Pages Into", selection: $translateInto) {
+                    Text("Device Language").tag("")
+                    ForEach(languages, id: \.self) {
+                        Text(Locale.current.localizedString(forIdentifier: $0) ?? $0).tag($0)
+                    }
+                }
+            }
+        }
+        .onChange(of: tabPreviews) { _, enabled in
+            if !enabled { browser.tabs.forEach { $0.clearPagePreview() } }
+        }
+        .task {
+            if #available(iOS 18.0, *) {
+                let supported = await Self.translationLanguages()
+                // A stored choice stays in the list even where the system no longer offers it.
+                languages = Set(supported + (translateInto.isEmpty ? [] : [translateInto])).sorted()
+            }
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+extension FeatureSettings {
+    /// Off the main actor, where the system's language list is made.
+    nonisolated fileprivate static func translationLanguages() async -> [String] {
+        await LanguageAvailability().supportedLanguages.map(\.minimalIdentifier)
+    }
+}
+
+private struct AboutSettings: View {
+    var body: some View {
+        Form {
+            LabeledContent("Engine", value: "Apple WebKit")
+            if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                LabeledContent("Version", value: version)
+            }
+            Link("Xenon Browser source code", destination: URL(string: "https://github.com/kiliantyler/xenon-browser")!)
         }
     }
 }

@@ -1,0 +1,143 @@
+import Foundation
+
+/// An app that Open Links in Apps can hand a link to.
+public struct LinkApp: Codable, Equatable, Identifiable, Sendable {
+    public var name: String
+    /// The sites whose links the app opens, subdomains included; "host/path" covers only that path.
+    public var sites: [String]
+    /// The app's own link schemes, without "://".
+    public var schemes: [String]
+    /// Whether iOS can be asked if the app is installed, by its first scheme.
+    public var detect: Bool?
+    /// For an app that claims no site: the address it opens a link with, "{rest}" being the link
+    /// after "https://".
+    public var rewrite: String?
+    /// Whether iOS itself ties the app to its sites, as it does Apple's own, and takes their links as plain ones.
+    public var direct: Bool?
+    public var icon: URL?
+    public var id: String { name }
+
+    public init(name: String, sites: [String] = [], schemes: [String] = [], detect: Bool? = nil,
+                rewrite: String? = nil, icon: URL? = nil) {
+        self.name = name
+        self.sites = sites
+        self.schemes = schemes
+        self.detect = detect
+        self.rewrite = rewrite
+        self.icon = icon
+    }
+
+    /// What to open so that `url` shows in this app.
+    public func address(for url: URL) -> URL {
+        guard let rewrite, let scheme = url.scheme else { return url }
+        let rest = String(url.absoluteString.dropFirst(scheme.count + 3))
+        return URL(string: rewrite.replacingOccurrences(of: "{rest}", with: rest)) ?? url
+    }
+
+    func site(covering url: URL) -> String? { sites.first { LinkRules.covers($0, url) } }
+}
+
+public enum LinkChoice: String, Codable, CaseIterable, Identifiable, Sendable {
+    case ask, allow, deny
+    public var id: Self { self }
+    public var title: String { rawValue.capitalized }
+}
+
+/// What was answered for a site: whether its links leave Xenon, and for which app.
+public struct LinkRule: Codable, Equatable, Sendable {
+    public var opens: Bool
+    public var app: String?
+
+    public init(opens: Bool, app: String? = nil) {
+        self.opens = opens
+        self.app = app
+    }
+}
+
+/// The question a link raises: whether it, and the links like it, open in another app.
+public struct LinkPrompt: Equatable, Identifiable, Sendable {
+    public let url: URL
+    /// What an answer is remembered for: a site ("amazon.com") or a scheme ("itms-apps").
+    public let key: String
+    public let isScheme: Bool
+    /// The apps that can take the link; none when Xenon does not know the scheme's app.
+    public let apps: [LinkApp]
+    public var id: URL { url }
+
+    /// Whether the question still belongs over a page: a site's does while the page is that site's.
+    public func concerns(_ page: URL?) -> Bool {
+        !isScheme && page.map { LinkRules.covers(key, $0) } == true
+    }
+}
+
+public enum LinkVerdict: Equatable, Sendable {
+    /// Xenon keeps the link.
+    case stay
+    /// The link goes to the app, or to whichever app iOS picks.
+    case open(LinkApp?)
+    case ask(LinkPrompt)
+}
+
+/// The answers behind Open Links in Apps.
+public struct LinkRules: Codable, Equatable, Sendable {
+    /// By site, written as `LinkApp.sites` are.
+    public var sites: [String: LinkRule] = [:]
+    /// By scheme: whether its links open.
+    public var schemes: [String: Bool] = [:]
+    public var otherSites = LinkChoice.ask
+    public var otherSchemes = LinkChoice.ask
+    /// Apps switched on or off by hand; the rest are offered when iOS reports them installed.
+    public var offered: [String: Bool] = [:]
+
+    public init() {}
+
+    public func offers(_ app: LinkApp, installed: Set<String>) -> Bool {
+        offered[app.name] ?? installed.contains(app.name)
+    }
+
+    /// Where a link the user followed goes.
+    public func verdict(for url: URL, catalog: [LinkApp], installed: Set<String>) -> LinkVerdict {
+        guard let scheme = url.scheme?.lowercased() else { return .stay }
+        guard ["http", "https"].contains(scheme) else {
+            switch schemes[scheme].map({ $0 ? LinkChoice.allow : .deny }) ?? otherSchemes {
+            case .allow: return .open(nil)
+            case .deny: return .stay
+            case .ask:
+                let apps = catalog.filter { $0.schemes.contains(scheme) }
+                return .ask(LinkPrompt(url: url, key: scheme, isScheme: true, apps: apps))
+            }
+        }
+        if let key = sites.keys.filter({ Self.covers($0, url) }).max(by: { $0.count < $1.count }),
+           let rule = sites[key] {
+            return rule.opens ? .open(catalog.first { $0.name == rule.app }) : .stay
+        }
+        // An app that claims no site was added on purpose, so it comes before the site's own app.
+        let claiming = catalog.filter { offers($0, installed: installed) && $0.site(covering: url) != nil }
+        let apps = claiming.filter { $0.rewrite != nil } + claiming.filter { $0.rewrite == nil }
+        switch otherSites {
+        case .deny: return .stay
+        case .allow: return .open(apps.first)
+        case .ask:
+            guard let key = apps.first?.site(covering: url) else { return .stay }
+            return .ask(LinkPrompt(url: url, key: key, isScheme: false, apps: apps))
+        }
+    }
+
+    /// Keeps an answer for the prompt's site or scheme.
+    public mutating func remember(opens: Bool, in app: LinkApp?, for prompt: LinkPrompt) {
+        if prompt.isScheme {
+            schemes[prompt.key] = opens
+        } else {
+            sites[prompt.key] = LinkRule(opens: opens, app: app?.name)
+        }
+    }
+
+    static func covers(_ site: String, _ url: URL) -> Bool {
+        let parts = site.split(separator: "/", maxSplits: 1)
+        guard let host = url.host?.lowercased(), let claimed = parts.first,
+              host == claimed || host.hasSuffix(".\(claimed)") else { return false }
+        guard parts.count > 1 else { return true }
+        let path = "/\(parts[1])"
+        return url.path == path || url.path.hasPrefix(path + "/")
+    }
+}

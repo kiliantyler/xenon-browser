@@ -1,0 +1,258 @@
+# The apps "Open Links in Apps" can offer. `node scripts/link-apps.cjs` checks each against Apple and
+# writes XenonApp/Resources/LinkApps.json.
+#
+#   Name | sites | schemes | rewrite | bundle
+#
+# sites    hosts the app claims, subdomains included; "host/path" narrows one to a path. The first is looked up.
+# schemes  the app's own URL schemes. The first also tells Xenon the app is installed; mark it with "!" to put it
+#          in the 50 schemes iOS lets an app ask about.
+# rewrite  for an app that claims no site: the address it is opened with, "{rest}" being the link after "https://".
+# bundle   the app's bundle identifier, where the site's file names the wrong app first or, for Apple's own
+#          apps, where there is no file. It is kept without the lookup.
+9GAG | 9gag.com
+ABC News | abcnews.go.com
+Airbnb | airbnb.com | airbnb!
+Airtable | airtable.com
+AliExpress | aliexpress.com, aliexpress.us | aliexpress
+AllTrails | alltrails.com
+Amazon | amazon.com, amazon.co.uk, amazon.de, amazon.ca, amazon.fr, amazon.it, amazon.es, amazon.co.jp, amazon.com.au, amazon.in, amazon.com.mx, amazon.nl, amazon.se, a.co | com.amazon.mobile.shopping! |  | com.amazon.Amazon
+Amazon Music | music.amazon.com
+American Airlines | aa.com
+AP News | apnews.com
+Apollo | reddit.com, redd.it | apollo! | apollo://{rest}
+App Store | apps.apple.com | itms-apps!, itms-appss | itms-apps://{rest} | com.apple.AppStore
+Apple Books | books.apple.com | ibooks |  | com.apple.iBooks
+Apple Maps | maps.apple.com | maps |  | com.apple.Maps
+Apple Music | music.apple.com | music | music://{rest} | com.apple.Music
+Apple News | apple.news | applenews
+Apple Podcasts | podcasts.apple.com | podcasts |  | com.apple.podcasts
+Apple Store | apple.com/shop
+Apple TV | tv.apple.com | videos |  | com.apple.tv
+Asana | app.asana.com
+ASICS Runkeeper | runkeeper.com
+ASOS | asos.com
+Audible | audible.com, audible.co.uk, audible.de
+B&H Photo | bhphotovideo.com
+Bandcamp | bandcamp.com
+BBC News | bbc.com/news, bbc.co.uk/news |  |  | uk.co.bbc.news
+Behance | behance.net
+BeReal | bere.al
+Best Buy | bestbuy.com
+bilibili | bilibili.com, b23.tv | bilibili
+Binance | binance.com
+Bloomberg | bloomberg.com
+Bluesky | bsky.app | bluesky!
+Booking.com | booking.com | booking
+Box | app.box.com |  |  | net.box.BoxNet
+Bumble | bumble.com
+BuzzFeed | buzzfeed.com
+Calendly | calendly.com
+Canva | canva.com
+Cash App | cash.app
+ChatGPT | chatgpt.com | chatgpt
+Chess.com | chess.com
+Citymapper | citymapper.com
+Claude | claude.ai | claude
+CNN | cnn.com
+Coinbase | coinbase.com
+Costco | costco.com
+Coursera | coursera.org
+Craigslist | craigslist.org
+Crunchyroll | crunchyroll.com |  |  | com.crunchyroll.iphone
+Dailymotion | dailymotion.com
+Deezer | deezer.com | deezer
+Deliveroo | deliveroo.co.uk, deliveroo.fr, deliveroo.it
+Delta | delta.com
+Depop | depop.com
+Der Spiegel | spiegel.de
+DER STANDARD | derstandard.at, derstandard.de
+Die Zeit | zeit.de
+Discord | discord.com, discord.gg | discord!
+Disney+ | disneyplus.com | disneyplus
+DoorDash | doordash.com | doordash
+Dropbox | dropbox.com
+Duolingo | duolingo.com | duolingo
+easyJet | easyjet.com
+eBay | ebay.com, ebay.co.uk, ebay.de, ebay.ca, ebay.com.au, ebay.fr, ebay.it | ebay!
+El País | elpais.com
+ESPN | espn.com | sportscenter
+Etsy | etsy.com | etsy!
+Eventbrite | eventbrite.com, eventbrite.co.uk
+Evernote | evernote.com | evernote
+Expedia | expedia.com
+Facebook | facebook.com, fb.com, fb.watch | fb!
+FaceTime |  | facetime, facetime-audio |  | com.apple.facetime
+Fandango | fandango.com
+Feedly | feedly.com
+Figma | figma.com
+Financial Times | ft.com
+Flickr | flickr.com, flic.kr | flickr
+Flipboard | flipboard.com
+Garmin Connect | connect.garmin.com
+Genius | genius.com
+GIPHY | giphy.com
+GitHub | github.com | github!
+Glassdoor | glassdoor.com
+Gmail | mail.google.com | googlegmail! |  | com.google.Gmail
+Goodreads | goodreads.com
+Google Calendar | calendar.google.com | googlecalendar
+Google Docs | docs.google.com/document | googledocs
+Google Drive | drive.google.com | googledrive |  | com.google.Drive
+Google Maps | google.com/maps, maps.google.com, maps.app.goo.gl, goo.gl/maps | comgooglemaps!
+Google Meet | meet.google.com
+Google Photos | photos.google.com, photos.app.goo.gl | googlephotos
+Google Sheets | docs.google.com/spreadsheets | googlesheets
+Google Slides | docs.google.com/presentation | googleslides
+Grubhub | grubhub.com
+HBO Max | max.com, hbomax.com
+Home Assistant | my.home-assistant.io | homeassistant!
+Home Depot | homedepot.com
+Hotels.com | hotels.com
+Houzz | houzz.com
+Hulu | hulu.com | hulu
+IFTTT | ifttt.com
+iHeart | iheart.com
+IKEA | ikea.com
+IMDb | imdb.com | imdb!
+Imgur | imgur.com | imgur
+Indeed | indeed.com
+Instacart | instacart.com
+Instagram | instagram.com | instagram!
+iTunes Store | itunes.apple.com | itms, itms-itunes | itms://{rest} | com.apple.MobileStore
+JustWatch | justwatch.com
+Kahoot! | kahoot.it
+KAYAK | kayak.com
+Khan Academy | khanacademy.org
+Kick | kick.com
+Kickstarter | kickstarter.com
+Komoot | komoot.com
+Le Figaro | lefigaro.fr
+Le Monde | lemonde.fr
+Letterboxd | letterboxd.com
+Lichess | lichess.org
+LINE | line.me | line
+Linear | linear.app
+LinkedIn | linkedin.com, lnkd.in | linkedin! |  | com.linkedin.LinkedIn
+Loom | loom.com
+Lowe's | lowes.com
+Lyft | lyft.com | lyft
+Mail |  | mailto |  | com.apple.mobilemail
+Mastodon | mastodon.social | mastodon
+Medium | medium.com | medium
+Meetup | meetup.com
+Mercado Libre | mercadolibre.com, mercadolibre.com.ar, mercadolibre.com.mx, mercadolivre.com.br
+Mercari | mercari.com
+Messages |  | sms |  | com.apple.MobileSMS
+Messenger | messenger.com, m.me | fb-messenger!
+Microsoft Teams | teams.microsoft.com, teams.live.com | msteams!
+Miro | miro.com
+Mixcloud | mixcloud.com
+Monzo | monzo.me, monzo.com
+MyFitnessPal | myfitnesspal.com
+Netflix | netflix.com | nflx!
+Nextdoor | nextdoor.com
+Nike | nike.com |  |  | com.nike.omega
+Notion | notion.so, notion.com | notion! |  | notion.id
+NPR | npr.org
+NYT Cooking | cooking.nytimes.com
+NYTimes | nytimes.com | nytimes
+Obsidian |  | obsidian! |  | md.obsidian
+OfferUp | offerup.com
+OneDrive | 1drv.ms, onedrive.live.com | ms-onedrive
+OpenTable | opentable.com
+Outlook | outlook.live.com, outlook.office.com | ms-outlook!
+Overcast | overcast.fm | overcast!
+Pandora | pandora.com | pandora
+Paramount+ | paramountplus.com
+Patreon | patreon.com
+PayPal | paypal.com, paypal.me | paypal!
+Peacock | peacocktv.com
+Phone |  | tel, telprompt |  | com.apple.mobilephone
+Pinterest | pinterest.com, pin.it | pinterest!
+PlayStation | playstation.com |  |  | com.playstation.eu.playstationadhoc
+Pocket Casts | pca.st, pocketcasts.com | pktc!
+Poshmark | poshmark.com
+Prime Video | primevideo.com | aiv
+Quizlet | quizlet.com
+Quora | quora.com
+Readwise Reader | readwise.io |  |  | io.readwise.read
+Realtor.com | realtor.com
+Reddit | reddit.com, redd.it | reddit!
+Redfin | redfin.com
+Reuters | reuters.com
+Revolut | revolut.com, revolut.me | revolut
+Rightmove | rightmove.co.uk
+Robinhood | robinhood.com
+Roblox | roblox.com | roblox
+Rotten Tomatoes | rottentomatoes.com
+Rumble | rumble.com
+Shazam | shazam.com | shazam
+SHEIN | shein.com
+Shortcuts | icloud.com/shortcuts | shortcuts |  | com.apple.shortcuts
+Signal | signal.me, signal.group | sgnl!
+Skyscanner | skyscanner.com, skyscanner.net
+Slack | slack.com | slack!
+Snapchat | snapchat.com | snapchat!
+SoundCloud | soundcloud.com | soundcloud!
+Spotify | open.spotify.com, spotify.link | spotify!
+Starbucks | starbucks.com
+Steam Mobile | store.steampowered.com, steamcommunity.com
+Strava | strava.com | strava!
+StreetEasy | streeteasy.com |  |  | com.StreetEasyInc.Streeteasy
+StubHub | stubhub.com
+Substack | substack.com
+Swarm | swarmapp.com
+Target | target.com
+Telegram | t.me, telegram.me | tg!
+Temu | temu.com
+TestFlight | testflight.apple.com | itms-beta!
+The Atlantic | theatlantic.com
+The Economist | economist.com
+The Guardian | theguardian.com
+The Wall Street Journal | wsj.com
+The Washington Post | washingtonpost.com
+theScore | thescore.com
+Threads | threads.net, threads.com | barcelona!
+Ticketmaster | ticketmaster.com
+TIDAL | tidal.com | tidal
+TikTok | tiktok.com | snssdk1233!
+Tinder | tinder.com
+Todoist | todoist.com, app.todoist.com | todoist
+Trainline | thetrainline.com
+Trello | trello.com | trello
+Tripadvisor | tripadvisor.com, tripadvisor.co.uk | tripadvisor
+Trulia | trulia.com
+Tumblr | tumblr.com | tumblr!
+TuneIn Radio | tunein.com
+Twitch | twitch.tv | twitch!
+Uber | uber.com, m.uber.com | uber!
+Uber Eats | ubereats.com | ubereats
+Udemy | udemy.com
+United Airlines | united.com
+Untappd | untappd.com
+Venmo | venmo.com | venmo!
+Vimeo | vimeo.com | vimeo
+Vinted | vinted.com, vinted.co.uk, vinted.fr, vinted.de
+Vrbo | vrbo.com
+Walmart | walmart.com
+Wattpad | wattpad.com
+Wayfair | wayfair.com
+Waze | waze.com, ul.waze.com | waze!
+Webex | webex.com
+Weibo | weibo.com, weibo.cn | sinaweibo
+WhatsApp | wa.me, whatsapp.com, chat.whatsapp.com | whatsapp!
+Wikipedia | wikipedia.org | wikipedia!
+Wise | wise.com
+Working Copy |  | working-copy! |  | com.appliedphasor.working-copy
+X | x.com, twitter.com | twitter!
+Xbox | xbox.com
+Yelp | yelp.com | yelp!
+YouTube | youtube.com, youtu.be | youtube! |  | com.google.ios.youtube
+YouTube Music | music.youtube.com | youtubemusic!
+Zara | zara.com
+Zillow | zillow.com
+Zocdoc | zocdoc.com
+Zomato | zomato.com
+Zoom | zoom.us, zoom.com | zoomus!
+知乎 | zhihu.com | zhihu
+食べログ | tabelog.com

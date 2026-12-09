@@ -2,6 +2,7 @@ import Foundation
 
 /// Search services supported by Xenon without requiring a remote suggestion service.
 public enum SearchEngine: String, Codable, CaseIterable, Identifiable, Sendable {
+    case kagi
     case google
     case duckDuckGo
     case brave
@@ -10,8 +11,17 @@ public enum SearchEngine: String, Codable, CaseIterable, Identifiable, Sendable 
 
     public var id: String { rawValue }
 
+    /// What a new install searches with: free, and it needs no account.
+    public static let standard = SearchEngine.duckDuckGo
+    /// The engine Xenon suggests in settings. It is paid, so it is never chosen for the user.
+    public static let recommended = SearchEngine.kagi
+
+    /// Kagi resolves bangs itself, the user's own among them, so Xenon's table stays out of its way.
+    public var resolvesBangs: Bool { self == .kagi }
+
     public var displayName: String {
         switch self {
+        case .kagi: "Kagi"
         case .google: "Google"
         case .duckDuckGo: "DuckDuckGo"
         case .brave: "Brave Search"
@@ -25,6 +35,8 @@ public enum SearchEngine: String, Codable, CaseIterable, Identifiable, Sendable 
     public func searchURL(for query: String) -> URL? {
         var components: URLComponents
         switch self {
+        case .kagi:
+            components = URLComponents(string: "https://kagi.com/search")!
         case .google:
             components = URLComponents(string: "https://www.google.com/search")!
         case .duckDuckGo:
@@ -38,6 +50,137 @@ public enum SearchEngine: String, Codable, CaseIterable, Identifiable, Sendable 
         }
         components.queryItems = [URLQueryItem(name: "q", value: query)]
         return components.url
+    }
+}
+
+extension SearchEngine {
+    /// The provider's suggestion service for what has been typed so far. Each answers in the OpenSearch
+    /// shape, `["typed", ["suggestion", ...]]`.
+    public func suggestionsURL(for typed: String) -> URL? {
+        var components: URLComponents
+        var name = "q"
+        var extra: [URLQueryItem] = []
+        switch self {
+        case .kagi:
+            components = URLComponents(string: "https://kagi.com/api/autosuggest")!
+        case .google:
+            components = URLComponents(string: "https://suggestqueries.google.com/complete/search")!
+            extra = [URLQueryItem(name: "client", value: "firefox")]
+        case .duckDuckGo:
+            components = URLComponents(string: "https://duckduckgo.com/ac/")!
+            extra = [URLQueryItem(name: "type", value: "list")]
+        case .brave:
+            components = URLComponents(string: "https://search.brave.com/api/suggest")!
+        case .bing:
+            components = URLComponents(string: "https://api.bing.com/osjson.aspx")!
+            name = "query"
+        case .ecosia:
+            components = URLComponents(string: "https://ac.ecosia.org/autocomplete")!
+            extra = [URLQueryItem(name: "type", value: "list")]
+        }
+        components.queryItems = [URLQueryItem(name: name, value: typed)] + extra
+        return components.url
+    }
+
+    public static func suggestions(fromOpenSearch data: Data) -> [String] {
+        let answer = try? JSONSerialization.jsonObject(with: data) as? [Any]
+        return (answer?.dropFirst().first as? [Any])?.compactMap { $0 as? String } ?? []
+    }
+}
+
+/// Kagi's own addresses, as its help pages document them. Kagi signs a browser in from a Session Link:
+/// a search address that carries a login token.
+public enum Kagi {
+    /// Where an account's Session Link is copied from.
+    public static let account = URL(string: "https://kagi.com/settings/user_details")!
+    public static let signIn = URL(string: "https://kagi.com/signin")!
+    public static let settings = URL(string: "https://kagi.com/settings")!
+
+    private static func isKagi(_ url: URL) -> Bool {
+        guard url.scheme == "https", let host = url.host?.lowercased() else { return false }
+        return host == "kagi.com" || host.hasSuffix(".kagi.com")
+    }
+
+    /// The login token in a pasted Session Link, or the paste itself when it is only the token.
+    public static func token(from pasted: String) -> String? {
+        let text = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let url = URL(string: text), isKagi(url) {
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+            return items?.first { $0.name == "token" }?.value.flatMap { $0.isEmpty ? nil : $0 }
+        }
+        let plain = !text.isEmpty && text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "._-".contains($0)) }
+        return plain ? text : nil
+    }
+
+    /// A Kagi search or summary with the login token added, so that loading it signs the tab in.
+    /// Every other address, and one that already carries a token, passes unchanged.
+    public static func signedIn(_ url: URL, token: String?) -> URL {
+        guard let token, url.host?.lowercased() == "kagi.com", url.scheme == "https",
+              url.path == "/search" || url.path.hasPrefix("/summarizer"),
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              components.queryItems?.contains(where: { $0.name == "token" }) != true else { return url }
+        components.queryItems = [URLQueryItem(name: "token", value: token)] + (components.queryItems ?? [])
+        return components.url ?? url
+    }
+
+    /// The address without its login token, for everything Xenon shows, shares or stores.
+    public static func withoutToken(_ url: URL) -> URL {
+        guard isKagi(url), var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let items = components.queryItems, items.contains(where: { $0.name == "token" }) else { return url }
+        let kept = items.filter { $0.name != "token" }
+        components.queryItems = kept.isEmpty ? nil : kept
+        return components.url ?? url
+    }
+
+    private static func tool(_ base: String, page: URL) -> URL? {
+        guard ["http", "https"].contains(page.scheme?.lowercased() ?? "") else { return nil }
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-_.~")
+        return page.absoluteString.addingPercentEncoding(withAllowedCharacters: allowed).flatMap { URL(string: base + $0) }
+    }
+
+    /// Kagi's Universal Summarizer for a page.
+    public static func summary(of page: URL) -> URL? {
+        tool("https://kagi.com/summarizer/index.html?url=", page: page)
+    }
+
+    /// Kagi Translate for a whole page, into the language Kagi picks for the browser.
+    public static func translation(of page: URL) -> URL? {
+        tool("https://translate.kagi.com/", page: page)
+    }
+}
+
+/// What the address field offers while it is typed in.
+public enum AddressSuggestions {
+    /// The items every typed word appears in, best first: a text that starts with what was typed, then
+    /// the rest in their given order. `texts` names an item's searchable texts, most telling first.
+    public static func matches<Item>(_ typed: String, in items: [Item], limit: Int,
+                                     texts: (Item) -> [String]) -> [Item] {
+        let words = typed.lowercased().split(whereSeparator: \.isWhitespace)
+        guard !words.isEmpty else { return [] }
+        let whole = words.joined(separator: " ")
+        var leading: [Item] = [], others: [Item] = []
+        for item in items {
+            let candidates = texts(item).map { $0.lowercased() }
+            guard words.allSatisfy({ word in candidates.contains { $0.contains(word) } }) else { continue }
+            if candidates.contains(where: { $0.hasPrefix(whole) }) { leading.append(item) } else { others.append(item) }
+        }
+        return Array((leading + others).prefix(limit))
+    }
+
+    /// The rest of an address the user has started: the first of `hosts` that begins with what was typed,
+    /// with or without its "www.", written the way it was typed. `nil` when nothing does.
+    public static func completion(for typed: String, hosts: [String]) -> String? {
+        let start = typed.lowercased()
+        guard start.count >= 2, !start.contains(where: { $0.isWhitespace || $0 == "/" }) else { return nil }
+        for host in hosts {
+            let host = host.lowercased()
+            for candidate in [host, host.hasPrefix("www.") ? String(host.dropFirst(4)) : host]
+            where candidate.hasPrefix(start) && candidate.count > start.count {
+                return typed + candidate.dropFirst(start.count)
+            }
+        }
+        return nil
     }
 }
 
@@ -75,6 +218,12 @@ public struct BangShortcut: Codable, Hashable, Identifiable, Sendable {
     }
 
     public static let defaults: [BangShortcut] = [
+        BangShortcut(
+            key: "kagi",
+            name: "Kagi",
+            destinationTemplate: "https://kagi.com/search?q={query}",
+            homepage: URL(string: "https://kagi.com/")!
+        ),
         BangShortcut(
             key: "g",
             name: "Google",
@@ -179,14 +328,14 @@ public struct BrowserAddressResolver: Sendable {
     public let bangResolver: BangResolver
 
     public init(
-        searchEngine: SearchEngine = .google,
+        searchEngine: SearchEngine = .standard,
         shortcuts: [BangShortcut] = BangShortcut.defaults
     ) {
         self.searchEngine = searchEngine
         self.bangResolver = BangResolver(shortcuts: shortcuts)
     }
 
-    public init(searchEngine: SearchEngine = .google, bangResolver: BangResolver) {
+    public init(searchEngine: SearchEngine = .standard, bangResolver: BangResolver) {
         self.searchEngine = searchEngine
         self.bangResolver = bangResolver
     }
@@ -206,7 +355,7 @@ public struct BrowserAddressResolver: Sendable {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
-        if let bang = bangResolver.resolve(trimmed) {
+        if !searchEngine.resolvesBangs, let bang = bangResolver.resolve(trimmed) {
             return ResolvedAddress(
                 url: bang.url,
                 kind: .bang(key: bang.shortcut.key, query: bang.query)

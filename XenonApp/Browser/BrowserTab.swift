@@ -1,12 +1,16 @@
 import Combine
 import Foundation
+import Translation
 import UIKit
 import WebKit
+import XenonCore
 
 @MainActor
 final class BrowserTab: NSObject, ObservableObject, Identifiable {
     let id: UUID
     let isPrivate: Bool
+    /// The tab group a regular tab belongs to; `nil` is the ungrouped set.
+    var group: UUID?
     let webView: WKWebView
 
     @Published var title: String
@@ -14,16 +18,42 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var canGoBack = false
     @Published var canGoForward = false
     @Published var estimatedProgress = 0.0
-    @Published var isReading = false
+    @Published var controls = ControlsVisibility.shown
     @Published var isLoading = false
     @Published var lastError: String?
     @Published var faviconURL: URL?
+    /// Set when the user opens a fresh tab, so its address takes the keyboard.
+    @Published var wantsAddressFocus = false
+    @Published private(set) var isReader = false
+    @Published private(set) var isDarkPage = false
+    @Published private(set) var isDesktopSite = false
+    /// This tab's own zoom; `nil` follows the Website Settings default for the display.
+    @Published var zoom: Double? { didSet { applyZoom() } }
+    var defaultZoom = 1.0 { didSet { if zoom == nil, defaultZoom != oldValue { applyZoom() } } }
+    /// Bumped by the page menu; the chrome owns the translation session that answers it.
+    @Published private(set) var translationRequests = 0
     nonisolated static let previewSettingKey = "xenon.appearance.showTabPreviews"
     @Published private(set) var pagePreview: UIImage?
     private var previewRequest: UUID?
 
     var onNavigation: ((BrowserTab, URL, String) -> Void)?
-    var onOpenWindow: ((URL) -> Void)?
+    /// A link asked for a tab of its own; the question it raised, if any, goes along.
+    var onOpenWindow: ((URL, LinkPrompt?) -> Void)?
+    /// Where a followed link goes; the store answers from Open Links in Apps.
+    var linkVerdict: (URL) -> LinkVerdict = { _ in .stay }
+    /// A site with no known app was taken by one.
+    var onAppFound: ((URL) -> Void)?
+    /// The question shown over the page: whether a link opens in another app.
+    @Published var linkPrompt: LinkPrompt?
+    /// A tapped link is still on its way, through redirects, to the page it ends on.
+    private var followsTap = false
+    /// The link this tab loaded again as its own, which iOS hands to no app.
+    private var ownLoad: URL?
+    /// The stored choices for a page's site; the store answers.
+    var siteSettings: (URL?) -> SiteSettings = { _ in SiteSettings() }
+    weak var downloads: DownloadStore?
+    /// The saved Kagi login token, if there is one; the store answers.
+    var kagiToken: () -> String? = { nil }
 
     private var observations: [NSKeyValueObservation] = []
     private var privacyConfigured = false
@@ -32,10 +62,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     init(
         id: UUID = UUID(),
         url: URL? = nil,
-        title: String = "New Tab",
-        isPrivate: Bool = false
+        title: String = BrowserTab.startTitle,
+        isPrivate: Bool = false,
+        group: UUID? = nil
     ) {
         self.id = id
+        self.group = isPrivate ? nil : group
         self.url = url
         self.title = title
         self.isPrivate = isPrivate
@@ -52,6 +84,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsLinkPreview = true
+        webView.isFindInteractionEnabled = true
         observeWebView()
 
         pendingURL = url
@@ -62,9 +95,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func load(_ url: URL) {
+        followsTap = false
         clearPagePreview()
-        isReading = false
-        self.url = url
+        controls = .shown
+        self.url = Kagi.withoutToken(url)
         faviconURL = nil
         lastError = nil
         guard privacyConfigured else {
@@ -72,7 +106,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             return
         }
         pendingURL = nil
+        // A private tab has no Kagi cookie of its own; the Session Link's token signs its searches in.
+        let url = isPrivate ? Kagi.signedIn(url, token: kagiToken()) : url
         webView.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy))
+    }
+
+    /// The host as the address pill shows it.
+    var displayHost: String? {
+        guard let host = url?.host(percentEncoded: false) else { return nil }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 
     /// Keep a small image of the visible viewport with this tab, in memory only.
@@ -82,8 +124,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         guard let url = webView.url, url == self.url, webView.window != nil,
               !webView.isLoading, bounds.width > 1, bounds.height > 1 else { return }
         let configuration = WKSnapshotConfiguration()
-        configuration.rect = CGRect(origin: bounds.origin,
-                                    size: CGSize(width: bounds.width, height: min(bounds.height, bounds.width * 0.7)))
+        configuration.rect = bounds
         let scale = max(1, webView.traitCollection.displayScale)
         configuration.snapshotWidth = NSNumber(value: Double(min(540 / scale, bounds.width)))
         configuration.afterScreenUpdates = false
@@ -108,6 +149,138 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         } else if let url = url {
             load(url)
         }
+    }
+
+    nonisolated static let startTitle = "Start Page"
+    nonisolated static let zoomSteps = [0.5, 0.75, 0.85, 1, 1.15, 1.25, 1.5, 1.75, 2, 3]
+    nonisolated static let zoomFoldedKey = "xenon.site.zoom.folded"
+    nonisolated static let zoomOpenKey = "xenon.site.zoom.open"
+    nonisolated static let darkPagesKey = "xenon.site.darkPages"
+    nonisolated static let darkPagesChoices = ["Off", "On", "Match System"]
+    nonisolated static let translateIntoKey = "xenon.features.translateInto"
+    nonisolated static let privateDarkPagesKey = "xenon.private.darkPages"
+    nonisolated static let cookiePopupsKey = "xenon.privacy.cookiePopups"
+
+    /// A site's stored choice changed while this tab shows it.
+    func siteSettingsChanged(from old: SiteSettings) {
+        let new = siteSettings(url)
+        if new.desktop != old.desktop { webView.reload() }
+        if new.zoom != old.zoom { applyZoom() }
+        if new.darkPage != old.darkPage, (new.darkPage ?? isDarkPage) != isDarkPage { toggleDarkPage() }
+    }
+
+    /// The language pages are translated into: the stored choice, or the device's own.
+    nonisolated static func translationTarget(_ stored: String) -> Locale.Language {
+        stored.isEmpty ? Locale.current.language : Locale.Language(identifier: stored)
+    }
+
+    func toggleDesktopSite() {
+        isDesktopSite.toggle()
+        webView.reload()
+    }
+
+    func findOnPage() {
+        webView.findInteraction?.presentFindNavigator(showingReplace: false)
+    }
+
+    func requestTranslation() { translationRequests += 1 }
+
+    func toggleReader() {
+        Task {
+            isReader = await run(Self.readerScript) as? Bool ?? false
+            // The reader swaps the page's style sheets, the zoom among them.
+            applyZoom()
+        }
+    }
+
+    /// Zooms the page with CSS, which lays it out again at the new size. `WKWebView.pageZoom` only
+    /// magnifies, and leaves a phone page scrolling sideways.
+    private func applyZoom() {
+        let zoom = zoom ?? siteSettings(url).zoom ?? defaultZoom
+        Task {
+            _ = await run("""
+            (() => {
+              const sheets = document.adoptedStyleSheets.filter(sheet => !sheet.__xenonZoom);
+              if (\(zoom) !== 1) {
+                const sheet = new CSSStyleSheet();
+                sheet.replaceSync(':root { zoom: \(zoom) }');
+                sheet.__xenonZoom = true;
+                sheets.push(sheet);
+              }
+              document.adoptedStyleSheets = sheets;
+            })()
+            """)
+        }
+    }
+
+    func toggleDarkPage() {
+        Task { isDarkPage = await run(Self.darkPageScript(onlyIfBright: false)) as? Bool ?? false }
+    }
+
+    /// Bright pages turn dark as they load where the site, private browsing or Website Settings says so.
+    private func applyDarkPagesSetting() {
+        let defaults = UserDefaults.standard
+        let choice = defaults.string(forKey: Self.darkPagesKey) ?? Self.darkPagesChoices[0]
+        let systemIsDark = webView.traitCollection.userInterfaceStyle == .dark
+        let wanted = siteSettings(url).darkPage
+            ?? (isPrivate && defaults.bool(forKey: Self.privateDarkPagesKey)
+                || choice == Self.darkPagesChoices[1] || (choice == Self.darkPagesChoices[2] && systemIsDark))
+        guard wanted, !isDarkPage else { return }
+        Task { isDarkPage = await run(Self.darkPageScript(onlyIfBright: true)) as? Bool ?? false }
+    }
+
+    // ponytail: cookie popups are answered by pressing a button whose words decline, inside something
+    // that names cookies or consent, for the first ten seconds of a page. Popups in a frame or with
+    // other wording stay; a rule list per consent platform is the upgrade.
+    private static let cookiePopupScript = """
+    (() => {
+      if (globalThis.__xenonCookies) return;
+      globalThis.__xenonCookies = true;
+      const decline = /^(reject|decline|deny|refuse|disagree|only (necessary|essential|required)|(necessary|essential|required)( cookies)? only|use (necessary|essential) cookies only|continue without (accepting|agreeing)|alle ablehnen|ablehnen|nur notwendige|tout refuser|refuser|continuer sans accepter|rechazar|rechazar todo|rifiuta|rifiuta tutto|weigeren|alles weigeren)( all| all cookies| cookies| optional cookies| non-essential cookies)?$/i;
+      const banner = /cookie|consent|gdpr|privacy|cmp|onetrust|didomi|trustarc|usercentrics/i;
+      const answer = () => {
+        for (const button of document.querySelectorAll('button, [role=button], a, input[type=button]')) {
+          const words = (button.innerText || button.value || '').trim();
+          if (!words || words.length > 60 || !decline.test(words) || !button.getClientRects().length) continue;
+          for (let box = button.parentElement; box && box !== document.body; box = box.parentElement) {
+            if (banner.test(box.id + ' ' + box.className + ' ' + (box.getAttribute('aria-label') || ''))) {
+              button.click();
+              return true;
+            }
+          }
+        }
+        return false;
+      };
+      if (answer()) return;
+      const watch = new MutationObserver(() => { if (answer()) watch.disconnect(); });
+      watch.observe(document.documentElement, { childList: true, subtree: true });
+      setTimeout(() => watch.disconnect(), 10000);
+    })()
+    """
+
+    /// Replace the page's text with its translation, node by node, as the answers arrive.
+    @available(iOS 18.0, *)
+    func translate(with session: TranslationSession) async {
+        guard let texts = await run(Self.collectTextScript) as? [String], !texts.isEmpty else { return }
+        let requests = texts.enumerated().map {
+            TranslationSession.Request(sourceText: $1, clientIdentifier: String($0))
+        }
+        do {
+            for try await answer in session.translate(batch: requests) {
+                guard let index = answer.clientIdentifier.flatMap(Int.init) else { continue }
+                _ = try? await webView.callAsyncJavaScript(
+                    "const n = globalThis.__xenonTexts[i], v = n.nodeValue;"
+                        + "n.nodeValue = v.match(/^\\s*/)[0] + t + v.match(/\\s*$/)[0]",
+                    arguments: ["i": index, "t": answer.targetText], contentWorld: .defaultClient)
+            }
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    /// Xenon's page tools run apart from the page's own scripts.
+    private func run(_ script: String) async -> Any? {
+        try? await webView.evaluateJavaScript(script, contentWorld: .defaultClient)
     }
 
     func goBack() {
@@ -160,13 +333,18 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                     guard let self else { return }
                     self.title = webView.title?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
                         ?? webView.url?.host
-                        ?? "New Tab"
+                        ?? BrowserTab.startTitle
                 }
             },
             webView.observe(\.url, options: [.new]) { [weak self] webView, _ in
                 Task { @MainActor in
-                    self?.url = webView.url
+                    // A login token never reaches the address field, the share sheet or a saved session.
+                    self?.url = webView.url.map(Kagi.withoutToken)
                 }
+            },
+            // The band above a page at rest takes the colour the page names for browser chrome.
+            webView.observe(\.themeColor, options: [.new]) { webView, _ in
+                Task { @MainActor in webView.underPageBackgroundColor = webView.themeColor }
             },
             webView.observe(\.canGoBack, options: [.new]) { [weak self] webView, _ in
                 Task { @MainActor in self?.canGoBack = webView.canGoBack }
@@ -182,6 +360,94 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             }
         ]
     }
+
+    // ponytail: the reader takes the element whose paragraphs hold the most text and swaps it in for the
+    // body. A page that redraws its own body undoes it; move to a separate reader view if that bites.
+    private static let readerScript = """
+    (() => {
+      const shown = globalThis.__xenonReader;
+      if (shown) {
+        document.body.replaceWith(shown.body);
+        document.adoptedStyleSheets = shown.adopted;
+        shown.disabled.forEach(sheet => sheet.disabled = false);
+        globalThis.__xenonReader = null;
+        return false;
+      }
+      const scores = new Map();
+      for (const p of document.querySelectorAll('p')) {
+        const length = p.textContent.trim().length;
+        if (length > 40 && p.parentElement) scores.set(p.parentElement, (scores.get(p.parentElement) || 0) + length);
+      }
+      let best = null, top = 0;
+      for (const [element, score] of scores) if (score > top) { best = element; top = score; }
+      if (!best) return false;
+      const copy = (best.closest('article') || best).cloneNode(true);
+      copy.querySelectorAll('script,style,noscript,nav,aside,form,iframe,button,input,select,svg,footer')
+        .forEach(element => element.remove());
+      copy.querySelectorAll('*').forEach(element =>
+        ['style', 'class', 'id', 'width', 'height'].forEach(name => element.removeAttribute(name)));
+      const body = document.createElement('body');
+      if (!copy.querySelector('h1')) {
+        const heading = document.createElement('h1');
+        heading.textContent = document.title;
+        body.append(heading);
+      }
+      body.append(...copy.childNodes);
+      const disabled = Array.from(document.styleSheets).filter(sheet => !sheet.disabled);
+      disabled.forEach(sheet => sheet.disabled = true);
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(`html{background:Canvas;color:CanvasText;color-scheme:light dark}
+        body{font:19px/1.6 ui-serif,Georgia,serif;max-width:42em;margin:0 auto;padding:24px 22px 140px}
+        img,video,figure{max-width:100%;height:auto;margin-inline:0}h1{font-size:1.6em;line-height:1.2}
+        a{color:LinkText}pre{overflow:auto}`);
+      globalThis.__xenonReader = { body: document.body, adopted: [...document.adoptedStyleSheets], disabled };
+      document.adoptedStyleSheets = [sheet];
+      document.body.replaceWith(body);
+      scrollTo(0, 0);
+      return true;
+    })()
+    """
+
+    // ponytail: a dark page is the page inverted, with its pictures inverted back. It lasts until the
+    // next navigation; remember it per site if that is wanted.
+    private static func darkPageScript(onlyIfBright: Bool) -> String { """
+    (() => {
+      const shown = globalThis.__xenonDark;
+      if (shown) {
+        document.adoptedStyleSheets = document.adoptedStyleSheets.filter(sheet => sheet !== shown);
+        globalThis.__xenonDark = null;
+        return false;
+      }
+      if (\(onlyIfBright)) {
+        // A page with a dark background of its own is left alone; no background at all reads as white.
+        const paint = [document.body, document.documentElement].map(e => getComputedStyle(e).backgroundColor)
+          .map(c => c.match(/[\\d.]+/g).map(Number)).find(c => c.length < 4 || c[3] > 0) || [255, 255, 255];
+        if (0.299 * paint[0] + 0.587 * paint[1] + 0.114 * paint[2] < 128) return false;
+      }
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(`html{filter:invert(1) hue-rotate(180deg);background:#fff}
+        img,video,picture,canvas,iframe{filter:invert(1) hue-rotate(180deg)}`);
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      globalThis.__xenonDark = sheet;
+      return true;
+    })()
+    """ }
+
+    // ponytail: translation covers the first 1,500 text nodes of the page as loaded; text a page adds
+    // later stays untranslated until Translate is chosen again.
+    private static let collectTextScript = """
+    (() => {
+      const nodes = [];
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode() && nodes.length < 1500) {
+        const node = walker.currentNode, parent = node.parentElement;
+        if (!parent || /^(SCRIPT|STYLE|NOSCRIPT|CODE|PRE|TEXTAREA)$/.test(parent.tagName)) continue;
+        if (node.nodeValue.trim().length > 1) nodes.push(node);
+      }
+      globalThis.__xenonTexts = nodes;
+      return nodes.map(node => node.nodeValue);
+    })()
+    """
 
     private static func privacyScript(
         fingerprintProtection: Bool,
@@ -229,7 +495,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 extension BrowserTab: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         clearPagePreview()
-        isReading = false
+        followsTap = false
+        if linkPrompt?.concerns(webView.url) == false { linkPrompt = nil }
+        controls = .shown
+        isReader = false
+        isDarkPage = false
+        applyZoom()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -237,6 +508,8 @@ extension BrowserTab: WKNavigationDelegate {
         guard let url = webView.url else { return }
         let resolvedTitle = webView.title?.nilIfEmpty ?? url.host ?? url.absoluteString
         onNavigation?(self, url, resolvedTitle)
+        applyDarkPagesSetting()
+        if UserDefaults.standard.bool(forKey: Self.cookiePopupsKey) { Task { _ = await run(Self.cookiePopupScript) } }
         capturePagePreview()
         Task {
             let script = "Array.from(document.querySelectorAll('link[rel~=icon]')).map(link => link.href).filter(Boolean).pop() || ''"
@@ -254,7 +527,10 @@ extension BrowserTab: WKNavigationDelegate {
         didFailProvisionalNavigation navigation: WKNavigation!,
         withError error: any Error
     ) {
-        guard (error as NSError).code != NSURLErrorCancelled else { return }
+        // A link that became a download interrupts its page load (WebKit error 102); the page stays.
+        let error = error as NSError
+        guard error.code != NSURLErrorCancelled, !(error.domain == "WebKitErrorDomain" && error.code == 102)
+        else { return }
         lastError = error.localizedDescription
     }
 
@@ -269,17 +545,76 @@ extension BrowserTab: WKNavigationDelegate {
 
     func webView(
         _ webView: WKWebView,
-        decidePolicyFor navigationAction: WKNavigationAction
-    ) async -> WKNavigationActionPolicy {
+        decidePolicyFor navigationAction: WKNavigationAction,
+        preferences: WKWebpagePreferences
+    ) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
+        let page = navigationAction.targetFrame?.isMainFrame == false ? webView.url : navigationAction.request.url
+        let desktop = isDesktopSite || siteSettings(page).desktop == true
+        preferences.preferredContentMode = desktop ? .desktop : .recommended
         guard let url = navigationAction.request.url else {
-            return .cancel
+            return (.cancel, preferences)
         }
-        if ["http", "https", "about", "data", "blob"].contains(url.scheme?.lowercased() ?? "") {
-            return .allow
-        } else {
-            await UIApplication.shared.open(url)
-            return .cancel
+        let scheme = url.scheme?.lowercased() ?? ""
+        guard ["http", "https", "about", "data", "blob"].contains(scheme) else {
+            linkPrompt = await route(url).prompt
+            return (.cancel, preferences)
         }
+        if navigationAction.targetFrame?.isMainFrame == true, scheme.hasPrefix("http") {
+            switch navigationAction.navigationType {
+            case .linkActivated: followsTap = true
+            case .other: break // a redirect of the tap, or a load Xenon started
+            default: followsTap = false
+            }
+            // iOS hands a tapped link to another site's app when one claims it, without asking. A load
+            // Xenon starts itself is never handed over, so a link that stays is loaded again as one.
+            // ponytail: the second load drops the tap's user-gesture state, and a script that follows a
+            // tap on its own is not seen as a link; WebKit's switch for both is private API.
+            if url == ownLoad {
+                ownLoad = nil
+            } else if followsTap, !navigationAction.shouldPerformDownload, url.host != webView.url?.host {
+                let (handed, prompt) = await route(url)
+                if !handed {
+                    linkPrompt = prompt
+                    ownLoad = url
+                    webView.load(navigationAction.request)
+                }
+                return (.cancel, preferences)
+            }
+        }
+        return (navigationAction.shouldPerformDownload ? .download : .allow, preferences)
+    }
+
+    /// Sends a followed link to another app when Open Links in Apps says so. One that stays may
+    /// come back with the question to show over its page.
+    private func route(_ url: URL) async -> (handed: Bool, prompt: LinkPrompt?) {
+        switch linkVerdict(url) {
+        case .stay:
+            return (false, nil)
+        case .ask(let prompt):
+            return (false, prompt)
+        case .open(let app):
+            guard await LinkApp.hand(url, to: app) else { return (false, nil) }
+            if app == nil { onAppFound?(url) }
+            return (true, nil)
+        }
+    }
+}
+
+extension BrowserTab {
+    /// What WebKit cannot show, and what a server marks as an attachment, is downloaded.
+    func webView(_ webView: WKWebView,
+                 decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        let disposition = (navigationResponse.response as? HTTPURLResponse)?
+            .value(forHTTPHeaderField: "Content-Disposition")?.lowercased() ?? ""
+        return !navigationResponse.canShowMIMEType || disposition.hasPrefix("attachment") ? .download : .allow
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        downloads?.track(download)
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        downloads?.track(download)
     }
 }
 
@@ -291,7 +626,11 @@ extension BrowserTab: WKUIDelegate {
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
         if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
-            onOpenWindow?(url)
+            let sameSite = url.host == webView.url?.host
+            Task {
+                let (handed, prompt) = sameSite ? (false, nil) : await route(url)
+                if !handed { onOpenWindow?(url, prompt) }
+            }
         }
         return nil
     }

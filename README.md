@@ -5,14 +5,21 @@ Xenon Browser is a SwiftUI and WebKit browser for iPhone and iPad. Its iOS bundl
 ## What works
 
 - Scrollable horizontal tabs on wide windows and a full-screen overview with in-memory page previews for switching, closing, or splitting tabs
-- A bottom address bar on the Duo cover in either orientation and a top toolbar with horizontal tabs on the open display
-- An editable address bar that shrinks in place while reading, light and dark appearances, saved shortcuts, and native settings
+- A bottom address bar on both Duo displays, movable to the top per layout, with the buttons in a pill on either side or in a bar along the bottom
+- An editable address bar that shrinks in place while reading, with suggestions from open tabs, bookmarks, history, past searches and the search engine
+- Light and dark appearances, saved shortcuts, and native settings for the toolbars, the page menu and each layout
 - Multiple persistent tabs and non-persistent private tabs
 - Two live pages on an unfolded Duo or wide iPad, with panes arranged around an active fold
 - Address/search field with HTTPS-first navigation and common local `!bangs`
+- DuckDuckGo on a new install, with Kagi recommended: Kagi's suggestions and bangs, a Session Link kept in the keychain that signs private tabs in, and Summarize and Translate with Kagi in the page menu
 - WebKit content-rule blocker for ads, trackers, cookie banners, and tracking cookies
-- Per-site Shields override, standard/aggressive modes, script blocking, and fingerprint hardening
-- Bookmarks, local history, search-engine choice, share sheet, and find/reload/back/forward basics
+- Website Settings for each site (content blockers, dark page, zoom, desktop site), standard/aggressive modes, script blocking, and fingerprint hardening
+- Bookmarks with HTML import and export, favorites, a reading list, local history, tab groups, downloads, search-engine choice, share sheet, and find/reload/back/forward basics
+- Private tabs that can lock behind Face ID, Touch ID or the passcode
+- A site's own bars kept below the camera on the outer display
+- Open Links in Apps: a tapped link stays in Xenon unless you let it leave. Xenon asks once per site (Open Once, Always
+  Open, Never) for an app it offers, remembers the answer per site and per link scheme, and lists them in Settings.
+  `scripts/link-apps.cjs` builds the list of apps on offer from `scripts/link-apps.txt`
 - No analytics, accounts, first-party ads, or Google service dependency
 - Privacy manifest, core tests, and routed GitHub Actions CI
 
@@ -55,7 +62,7 @@ Run the platform-independent tests with:
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun swift test
 ```
 
-The checked-in `XenonUITests` target checks the web viewport, scrolling address bar, tab overview, settings route, and Shields panel on an iPad simulator. Run it together with `XenonTests` through the `Xenon` scheme, naming any installed iPad simulator:
+The checked-in `XenonUITests` target checks the web viewport, the toolbars that hide while scrolling, the movable button pill, tab overview, settings route, and Website Settings panel on an iPad simulator. Run it together with `XenonTests` through the `Xenon` scheme, naming any installed iPad simulator:
 
 ```sh
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
@@ -105,7 +112,20 @@ WebKit and the system provide. Review that value before adding any other cryptog
 
 ## Default-browser entitlement
 
-Apple separately approves the `com.apple.developer.web-browser` entitlement. After Apple grants it for your App ID, copy the keys from `Config/DefaultBrowser.entitlements.example` into a real entitlements file, add it to the target's code-signing settings, and register the required HTTP/HTTPS URL schemes. Do not add the entitlement to an unapproved signing profile.
+Apple separately approves the `com.apple.developer.web-browser` entitlement. After Apple grants it for your App ID, copy the keys from `Config/DefaultBrowser.entitlements.example` into a real entitlements file and add it to the target's code-signing settings. Do not add the entitlement to an unapproved signing profile.
+
+Xenon is built to the requirements on Apple's request form, and a change must keep each of them true:
+
+| Apple requires | How Xenon meets it |
+|---|---|
+| The `http` and `https` schemes in `Info.plist` | `CFBundleURLTypes` in `Config/Info.plist` declares both |
+| No `UIWebView` | Every page is a `WKWebView` |
+| A URL field, search tools or curated bookmarks on launch | The address field is on screen at launch, over the start page or the restored tab |
+| No Universal Links claimed for specific domains | The app has no associated-domains entitlement |
+| None of the restricted usage keys (photo library, always-on location, HomeKit, always-on Bluetooth, Health) | `Config/Info.plist` holds only `NSFaceIDUsageDescription`, for the private-tab lock |
+| A link opens its destination directly and renders what the site sent | `BrowserRootView` hands an incoming link to `BrowserStore.open`, which loads that URL unchanged in a tab. The rule that rewrote every `http://` request to HTTPS is off unless the user turns it on, and dark pages, cookie-popup answering, reader and zoom are off by default |
+
+Until Apple grants the entitlement, iOS sends links to Safari, so the incoming-link path cannot be exercised on a device or simulator.
 
 ## Privacy model
 

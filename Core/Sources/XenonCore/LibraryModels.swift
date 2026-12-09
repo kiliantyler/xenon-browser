@@ -48,3 +48,37 @@ public struct HistoryEntry: Codable, Hashable, Identifiable, Sendable {
         }
     }
 }
+
+/// Bookmarks as the HTML file every browser imports and exports.
+public enum BookmarkFile {
+    public static func html(for bookmarks: [Bookmark]) -> String {
+        let rows = bookmarks.map { "    <DT><A HREF=\"\(escape($0.url.absoluteString))\">\(escape($0.title))</A>" }
+        return (["<!DOCTYPE NETSCAPE-Bookmark-file-1>",
+                 "<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">",
+                 "<TITLE>Bookmarks</TITLE>", "<H1>Bookmarks</H1>", "<DL><p>"] + rows + ["</DL><p>"])
+            .joined(separator: "\n") + "\n"
+    }
+
+    /// Every web link in a bookmarks file, folders flattened, in the file's order.
+    public static func bookmarks(fromHTML html: String) -> [Bookmark] {
+        let link = /(?i)<A\s[^>]*?HREF="([^"]*)"[^>]*>(.*?)<\/A>/.dotMatchesNewlines()
+        return html.matches(of: link).compactMap { match in
+            guard let url = URL(string: unescape(String(match.1))),
+                  ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
+            let title = unescape(String(match.2)).trimmingCharacters(in: .whitespacesAndNewlines)
+            return Bookmark(title: title.isEmpty ? url.host ?? url.absoluteString : title, url: url)
+        }
+    }
+
+    private static let entities = [("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"), ("\"", "&quot;")]
+
+    private static func escape(_ text: String) -> String {
+        entities.reduce(text) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
+    }
+
+    private static func unescape(_ text: String) -> String {
+        entities.reversed().reduce(text.replacingOccurrences(of: "&#39;", with: "'")) {
+            $0.replacingOccurrences(of: $1.1, with: $1.0)
+        }
+    }
+}

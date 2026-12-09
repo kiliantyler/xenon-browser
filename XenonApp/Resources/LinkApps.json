@@ -1,0 +1,2301 @@
+[
+ {
+  "name": "9GAG",
+  "sites": [
+   "9gag.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/1b/86/42/1b8642d6-07ac-82fa-6d30-1ea32d3d1491/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "ABC News",
+  "sites": [
+   "abcnews.go.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/c3/f0/0c/c3f00c3c-f7d2-164c-5c47-6fc1d6549b4b/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Airbnb",
+  "sites": [
+   "airbnb.com"
+  ],
+  "schemes": [
+   "airbnb"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/80/99/b4/8099b43f-63f9-6fcd-1759-3b7a873d8fcb/AppIcon-0-0-1x_U007epad-0-1-0-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Airtable",
+  "sites": [
+   "airtable.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/44/fd/c4/44fdc4e6-e80c-d9ff-36b6-4e951447f149/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "AliExpress",
+  "sites": [
+   "aliexpress.com",
+   "aliexpress.us"
+  ],
+  "schemes": [
+   "aliexpress"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/12/65/29/12652962-2f1a-da11-ba21-16bd9802840e/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "AllTrails",
+  "sites": [
+   "alltrails.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/55/00/d5/5500d59c-5ebc-583e-3602-b9b05faa7eaf/AppIcon-0-0-1x_U007ephone-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Amazon",
+  "sites": [
+   "amazon.com",
+   "amazon.co.uk",
+   "amazon.de",
+   "amazon.ca",
+   "amazon.fr",
+   "amazon.it",
+   "amazon.es",
+   "amazon.co.jp",
+   "amazon.com.au",
+   "amazon.in",
+   "amazon.com.mx",
+   "amazon.nl",
+   "amazon.se",
+   "a.co"
+  ],
+  "schemes": [
+   "com.amazon.mobile.shopping"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/13/8d/03/138d03ef-29a4-12f2-8ecb-02b84466b6cf/AppIcon-0-0-1x_U007epad-0-1-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Amazon Music",
+  "sites": [
+   "music.amazon.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/ce/a3/c6/cea3c6f6-a0ba-6204-7bf1-a9eeb8f78b86/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "American Airlines",
+  "sites": [
+   "aa.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/0a/01/c3/0a01c3cf-548e-c8d4-ca66-deb3fdef3ace/AppIconGlass-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "AP News",
+  "sites": [
+   "apnews.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/37/5c/3f/375c3f94-cba4-007e-6e8c-2d224e6fc0e4/APNewsIcons-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Apollo",
+  "sites": [
+   "reddit.com",
+   "redd.it"
+  ],
+  "schemes": [
+   "apollo"
+  ],
+  "detect": true,
+  "rewrite": "apollo://{rest}"
+ },
+ {
+  "name": "App Store",
+  "sites": [
+   "apps.apple.com"
+  ],
+  "schemes": [
+   "itms-apps",
+   "itms-appss"
+  ],
+  "detect": true,
+  "rewrite": "itms-apps://{rest}"
+ },
+ {
+  "name": "Apple Books",
+  "sites": [
+   "books.apple.com"
+  ],
+  "schemes": [
+   "ibooks"
+  ],
+  "direct": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/58/33/db/5833dbdb-b7fd-4638-f028-dec268a4ab8b/booksCalistoga-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Apple Maps",
+  "sites": [
+   "maps.apple.com"
+  ],
+  "schemes": [
+   "maps"
+  ],
+  "direct": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/98/53/2e/98532ed4-879d-02f7-5021-84082f28593e/mapsCalistoga-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Apple Music",
+  "sites": [
+   "music.apple.com"
+  ],
+  "schemes": [
+   "music"
+  ],
+  "rewrite": "music://{rest}",
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/ef/cf/1e/efcf1ef2-c20a-0363-c9eb-4f1de6bad7ec/musicValkyrie-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Apple News",
+  "sites": [
+   "apple.news"
+  ],
+  "schemes": [
+   "applenews"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/69/d7/ed/69d7ed5e-45ca-d921-a7ad-cda01b48f55d/newsCalistoga-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Apple Podcasts",
+  "sites": [
+   "podcasts.apple.com"
+  ],
+  "schemes": [
+   "podcasts"
+  ],
+  "direct": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/e8/0a/f3/e80af3fc-6a6b-35c6-1931-272745ed02e7/podcastsCalistoga-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Apple Store",
+  "sites": [
+   "apple.com/shop"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/60/3f/08/603f0813-d8d8-4478-3373-5a63288415e6/AppIcon-0-1x_U007epad-0-0-0-1-0-0-P3-85-220-0.png/100x100bb.jpg"
+ },
+ {
+  "name": "Apple TV",
+  "sites": [
+   "tv.apple.com"
+  ],
+  "schemes": [
+   "videos"
+  ],
+  "direct": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a2/74/61/a274610a-1537-0429-df1b-afacfad5a478/tvCalistoga-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Asana",
+  "sites": [
+   "app.asana.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a2/20/bb/a220bbe8-1bfc-2d41-0990-28cc00e58a3f/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "ASICS Runkeeper",
+  "sites": [
+   "runkeeper.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/aa/17/6f/aa176ff3-422d-f870-119a-9b44193c4073/AppIcon-0-0-1x_U007ephone-0-1-0-0-sRGB-GLES2_U002c0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "ASOS",
+  "sites": [
+   "asos.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/71/a7/5f/71a75f7c-67fa-ad46-a522-a9756b3fba65/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Audible",
+  "sites": [
+   "audible.com",
+   "audible.co.uk",
+   "audible.de"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/5c/f0/a8/5cf0a863-67ea-0ce1-acf9-18e6c23e4b1a/AppIcon-0-0-1x_U007emarketing-0-0-0-8-0-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "B&H Photo",
+  "sites": [
+   "bhphotovideo.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/39/3e/25/393e2539-ace0-4190-5434-6da0a53dd002/AppIcon-0-0-1x_U007emarketing-0-8-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Bandcamp",
+  "sites": [
+   "bandcamp.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/84/d4/d6/84d4d655-65e6-c295-ef04-c885507baa1b/AppIcon-0-0-1x_U007emarketing-0-7-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "BBC News",
+  "sites": [
+   "bbc.com/news",
+   "bbc.co.uk/news"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/6f/8f/f6/6f8ff6a8-d35c-20d3-cd32-d27ec4043ba2/AppIcon-0-0-1x_U007emarketing-0-11-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Behance",
+  "sites": [
+   "behance.net"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/e1/8c/95/e18c9558-bfb7-5b48-ab46-c12ca74f9a93/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "BeReal",
+  "sites": [
+   "bere.al"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/41/4c/2b/414c2b04-7911-ad24-2368-f2439fcb7c07/AppIcon-0-0-1x_U007emarketing-0-6-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Best Buy",
+  "sites": [
+   "bestbuy.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/f3/47/82/f3478227-7706-b889-e2ed-e35c61085981/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "bilibili",
+  "sites": [
+   "bilibili.com",
+   "b23.tv"
+  ],
+  "schemes": [
+   "bilibili"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/0e/24/4f/0e244f2d-60e2-3359-4720-f7777617cb83/appicon-inter-0-0-1x_U007ephone-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Binance",
+  "sites": [
+   "binance.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/18/d1/6a/18d16a4c-5fa0-9b2d-bc91-99e4a00ce1d2/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Bloomberg",
+  "sites": [
+   "bloomberg.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/df/7f/79/df7f796a-391c-8749-e34d-90a618c9b566/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Bluesky",
+  "sites": [
+   "bsky.app"
+  ],
+  "schemes": [
+   "bluesky"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/16/bd/16/16bd163d-228b-780b-b7e6-3f9ed6803a44/ios_icon_default-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Booking.com",
+  "sites": [
+   "booking.com"
+  ],
+  "schemes": [
+   "booking"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/6e/95/fe/6e95fed8-088a-f3b0-1261-683f30b080d3/AppIcon-0-0-1x_U007epad-0-9-0-85-220.jpeg/100x100bb.jpg"
+ },
+ {
+  "name": "Box",
+  "sites": [
+   "app.box.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/e6/a4/ff/e6a4ff9a-e9e3-dcdc-39ea-24f64bb87fab/AppIconAppStore-0-0-1x_U007emarketing-0-11-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Bumble",
+  "sites": [
+   "bumble.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/fc/26/2b/fc262b71-055a-62a1-d0a8-3f2e92cf3872/AppIcon-0-0-1x_U007ephone-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "BuzzFeed",
+  "sites": [
+   "buzzfeed.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/12/2d/92/122d925b-27d4-5f87-9bbd-a21b0ac9929b/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Calendly",
+  "sites": [
+   "calendly.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/f9/74/41/f9744134-8772-8145-03c4-d97445d57d24/AppIcon-0-0-1x_U007ephone-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Canva",
+  "sites": [
+   "canva.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/11/10/eb/1110eba1-5934-7de3-fb88-0ac5157a4884/AppIcon-0-0-1x_U007epad-0-11-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Cash App",
+  "sites": [
+   "cash.app"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/27/bc/e1/27bce137-9944-927d-3cc8-bb487c9fdafb/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "ChatGPT",
+  "sites": [
+   "chatgpt.com"
+  ],
+  "schemes": [
+   "chatgpt"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/d1/e5/17/d1e517d9-869a-532a-a907-c8e70b0c19fd/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Chess.com",
+  "sites": [
+   "chess.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/75/e5/96/75e596b3-e8fd-ce9f-4fd9-47319b7cd63c/AppIcon-0-0-1x_U007epad-0-1-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Citymapper",
+  "sites": [
+   "citymapper.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/c2/45/29/c245294e-7a69-03f8-b28d-7478cb15a11e/AppIcon-Release-0-0-1x_U007ephone-0-1-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Claude",
+  "sites": [
+   "claude.ai"
+  ],
+  "schemes": [
+   "claude"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/5c/a4/76/5ca47689-14f9-c321-16c7-551078cd7e68/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "CNN",
+  "sites": [
+   "cnn.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/4c/3e/07/4c3e0752-ce99-cfba-a39d-20c4dfeeae1f/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Coinbase",
+  "sites": [
+   "coinbase.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/26/0c/19/260c190a-20d6-fe18-9545-ed39fba63575/AppIcon-0-0-1x_U007ephone-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Costco",
+  "sites": [
+   "costco.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/46/4e/73/464e73a5-b90e-8de7-3f7b-c76e35f2f605/AppIcon-0-0-1x_U007emarketing-0-8-0-sRGB-85-220-0.png/100x100bb.jpg"
+ },
+ {
+  "name": "Coursera",
+  "sites": [
+   "coursera.org"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/6e/12/a2/6e12a270-bbf6-c86b-a268-6fc9e3a0e068/AppIcon-0-0-1x_U007epad-0-1-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Craigslist",
+  "sites": [
+   "craigslist.org"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/22/a5/4b/22a54ba2-6d7c-2670-23c4-feeb175ca8de/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Crunchyroll",
+  "sites": [
+   "crunchyroll.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/46/ca/2f/46ca2f65-a321-6c8b-fadf-ee1c2fe2ae1f/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Dailymotion",
+  "sites": [
+   "dailymotion.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/c3/31/5d/c3315d0f-04f2-54b1-ee46-8deb45a5ddd3/AppIcon-0-0-1x_U007epad-0-1-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Deezer",
+  "sites": [
+   "deezer.com"
+  ],
+  "schemes": [
+   "deezer"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/45/b5/6f/45b56f9d-ef6b-d4a3-1fcb-fa5e87e84c1a/AppIcon-0-0-1x_U007epad-0-11-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Deliveroo",
+  "sites": [
+   "deliveroo.co.uk",
+   "deliveroo.fr",
+   "deliveroo.it"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/d7/5f/de/d75fde5f-a3e0-6cad-5f52-671c7cdcee1a/DeliverooDefault-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Delta",
+  "sites": [
+   "delta.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/35/62/97/35629767-9d23-7f74-3af1-28d234ad9145/Icon-0-0-1x_U007emarketing-0-0-0-8-0-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Depop",
+  "sites": [
+   "depop.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/11/01/cd/1101cd42-5922-441c-3bab-d4b784a22de8/AppIcon-0-0-1x_U007ephone-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Der Spiegel",
+  "sites": [
+   "spiegel.de"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/23/11/e0/2311e0ec-c814-6995-d774-15451e97e201/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "DER STANDARD",
+  "sites": [
+   "derstandard.at",
+   "derstandard.de"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/51/1e/fd/511efd66-6894-4c48-092f-7934fe3ff237/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Die Zeit",
+  "sites": [
+   "zeit.de"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/eb/e3/26/ebe32612-b70e-6c71-217c-5a3c3fd7db21/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Discord",
+  "sites": [
+   "discord.com",
+   "discord.gg"
+  ],
+  "schemes": [
+   "discord"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/ba/3e/be/ba3ebe50-eeef-1d18-4e11-4bf28f57cdf6/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Disney+",
+  "sites": [
+   "disneyplus.com"
+  ],
+  "schemes": [
+   "disneyplus"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/13/dc/aa/13dcaa23-7e06-6e7c-072e-710a2a31b88b/AppIcon-0-0-1x_U007emarketing-0-8-0-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "DoorDash",
+  "sites": [
+   "doordash.com"
+  ],
+  "schemes": [
+   "doordash"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/e1/a5/53/e1a55396-b5dc-e677-be49-d64fca2ac7c7/AppIcon-0-0-1x_U007ephone-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Dropbox",
+  "sites": [
+   "dropbox.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/e1/9d/6d/e19d6d33-1136-9099-83b5-671a270a9bf2/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Duolingo",
+  "sites": [
+   "duolingo.com"
+  ],
+  "schemes": [
+   "duolingo"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/af/06/41/af06418d-cf1f-f8df-b7c9-a4be01124b42/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "easyJet",
+  "sites": [
+   "easyjet.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/5e/ce/57/5ece574d-5e6d-88e0-2610-587bc4fbf0f5/AppIcon-0-0-1x_U007ephone-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "eBay",
+  "sites": [
+   "ebay.com",
+   "ebay.co.uk",
+   "ebay.de",
+   "ebay.ca",
+   "ebay.com.au",
+   "ebay.fr",
+   "ebay.it"
+  ],
+  "schemes": [
+   "ebay"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/76/8c/c3/768cc3aa-fa3e-4b24-2bc9-b4d1ae9e9085/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "El País",
+  "sites": [
+   "elpais.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/9e/f2/ac/9ef2ac90-6d07-840d-bb93-0a69dc460d57/AppIcon-0-0-1x_U007epad-0-9-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "ESPN",
+  "sites": [
+   "espn.com"
+  ],
+  "schemes": [
+   "sportscenter"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/ca/1a/5c/ca1a5c98-b623-caff-fa32-2dcd58eaac6d/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Etsy",
+  "sites": [
+   "etsy.com"
+  ],
+  "schemes": [
+   "etsy"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/ef/ab/b8/efabb80b-0d5e-67bf-3e89-d752a2fa278f/BOEAppIcon-0-0-1x_U007epad-0-1-0-0-0-0-GLES2_U002c0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Eventbrite",
+  "sites": [
+   "eventbrite.com",
+   "eventbrite.co.uk"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/de/93/18/de9318b5-c0e6-c351-39ca-d16c2e0886ec/AppIcon-0-0-1x_U007ephone-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Evernote",
+  "sites": [
+   "evernote.com"
+  ],
+  "schemes": [
+   "evernote"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/53/35/de/5335de93-4d12-4737-42f6-fbdf54256e07/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Expedia",
+  "sites": [
+   "expedia.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/6d/f0/80/6df08066-af03-60a6-1752-9debfbc7b617/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Facebook",
+  "sites": [
+   "facebook.com",
+   "fb.com",
+   "fb.watch"
+  ],
+  "schemes": [
+   "fb"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/07/92/43/0792432c-3d10-31d5-74cb-ca08d49b001f/Icon-Production-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "FaceTime",
+  "sites": [],
+  "schemes": [
+   "facetime",
+   "facetime-audio"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/b1/05/6a/b1056a9b-6401-b268-31db-89e724d65054/facetimeCalistoga-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Fandango",
+  "sites": [
+   "fandango.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/43/f3/a9/43f3a972-17f4-6dac-1fda-3534ceeb2475/app_icon_fandango-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Feedly",
+  "sites": [
+   "feedly.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/05/8b/a7/058ba714-0832-732a-1c9f-30d76a63d23f/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Figma",
+  "sites": [
+   "figma.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/6f/b6/e3/6fb6e396-a8f0-0c4e-950f-866e59aa645d/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Financial Times",
+  "sites": [
+   "ft.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/6d/bc/61/6dbc6141-8f95-02a7-bc1d-8280690ec74e/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Flickr",
+  "sites": [
+   "flickr.com",
+   "flic.kr"
+  ],
+  "schemes": [
+   "flickr"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/d1/31/55/d1315591-704d-c7cb-ad43-ca1da1c66e3b/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Flipboard",
+  "sites": [
+   "flipboard.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/1e/c5/fe/1ec5feff-5a8d-c5eb-5ef3-d771424f5c1c/AppIcon-0-0-1x_U007emarketing-0-0-0-8-0-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Garmin Connect",
+  "sites": [
+   "connect.garmin.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/f3/0a/7c/f30a7c88-0601-b61b-49c4-ed49d7e3898e/AppIcon-0-0-1x_U007ephone-0-1-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Genius",
+  "sites": [
+   "genius.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/24/59/c6/2459c6cb-15a0-da11-5666-3cf19de0ac77/AppStore-0-0-1x_U007emarketing-0-8-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "GIPHY",
+  "sites": [
+   "giphy.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/2f/ad/27/2fad2755-e18d-5d3a-da78-b9e8751bdcba/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "GitHub",
+  "sites": [
+   "github.com"
+  ],
+  "schemes": [
+   "github"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/16/f2/72/16f272fc-409b-b52b-f788-a85bb36869b4/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Glassdoor",
+  "sites": [
+   "glassdoor.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/56/14/15/561415c7-493d-19b9-92f9-d2280c5a3261/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Gmail",
+  "sites": [
+   "mail.google.com"
+  ],
+  "schemes": [
+   "googlegmail"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/45/d4/e9/45d4e97b-63f4-944f-b523-477e218b633e/gmail_2026_ios-0-0-1x_U007epad-0-0-0-1-0-0-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Goodreads",
+  "sites": [
+   "goodreads.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/82/2f/6d/822f6d51-e431-9dc1-067b-3dbdbd7fa718/PolarisAppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Google Calendar",
+  "sites": [
+   "calendar.google.com"
+  ],
+  "schemes": [
+   "googlecalendar"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/4d/ae/3d/4dae3d91-789c-be99-cedb-b8d10a1fb2ee/calendar_2026_ios-0-0-1x_U007epad-0-0-0-1-0-0-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Google Docs",
+  "sites": [
+   "docs.google.com/document"
+  ],
+  "schemes": [
+   "googledocs"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/8c/93/ee/8c93eeb0-7663-a16d-bb3d-e768e11ab469/docs_2026_ios-0-0-1x_U007epad-0-0-0-1-0-0-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Google Drive",
+  "sites": [
+   "drive.google.com"
+  ],
+  "schemes": [
+   "googledrive"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/80/6d/cd/806dcd40-c7e4-2484-ec6f-928e3ee98522/drive_2026_ios-0-0-1x_U007epad-0-0-0-1-0-0-sRGB-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Google Maps",
+  "sites": [
+   "google.com/maps",
+   "maps.google.com",
+   "maps.app.goo.gl",
+   "goo.gl/maps"
+  ],
+  "schemes": [
+   "comgooglemaps"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/21/8f/d1/218fd144-77c9-b26d-fe24-5bc172909c65/maps_2025-0-0-1x_U007epad-0-0-0-1-0-0-sRGB-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Google Meet",
+  "sites": [
+   "meet.google.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/5b/14/f5/5b14f552-a66b-6617-303c-c165b44e6a8d/meet_2026_ios-0-0-1x_U007epad-0-0-0-1-0-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Google Photos",
+  "sites": [
+   "photos.google.com",
+   "photos.app.goo.gl"
+  ],
+  "schemes": [
+   "googlephotos"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/36/30/b0/3630b0cb-60f7-3283-a487-7780240e7fa3/Photos-0-0-1x_U007epad-0-0-0-1-0-0-sRGB-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Google Sheets",
+  "sites": [
+   "docs.google.com/spreadsheets"
+  ],
+  "schemes": [
+   "googlesheets"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/90/e0/86/90e08613-ce51-ba0a-f479-b6b20e137ca6/sheets_2026q3_ios-0-0-1x_U007epad-0-0-0-1-0-0-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Google Slides",
+  "sites": [
+   "docs.google.com/presentation"
+  ],
+  "schemes": [
+   "googleslides"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/d0/e6/a2/d0e6a23e-35af-0f6b-584c-906c3fb736f4/slides_2026_ios-0-0-1x_U007epad-0-0-0-1-0-0-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Grubhub",
+  "sites": [
+   "grubhub.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/13/5b/b0/135bb0cb-d1b9-47a3-b31a-0ad751aabb75/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "HBO Max",
+  "sites": [
+   "max.com",
+   "hbomax.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/29/34/d1/2934d18a-6c09-e0ca-e38b-2e243c90fa8c/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Home Assistant",
+  "sites": [
+   "my.home-assistant.io"
+  ],
+  "schemes": [
+   "homeassistant"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/19/4a/f0/194af056-1a16-b082-8309-f9654eb4aed8/AppIcon-0-0-1x_U007epad-0-0-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Home Depot",
+  "sites": [
+   "homedepot.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/93/9d/88/939d8825-5d8e-eea0-f124-bc2abb2c39f9/AppIcon-0-0-1x_U007emarketing-0-10-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Hotels.com",
+  "sites": [
+   "hotels.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/fa/17/ca/fa17ca69-6d46-c159-0f5e-6da6004ea227/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Houzz",
+  "sites": [
+   "houzz.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/8e/b2/99/8eb29999-fdd2-ef09-4d80-21b8eb077d23/ReleaseIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Hulu",
+  "sites": [
+   "hulu.com"
+  ],
+  "schemes": [
+   "hulu"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a8/77/99/a87799ae-08bd-7e07-5fa8-9d85ee57a436/HuluAppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "IFTTT",
+  "sites": [
+   "ifttt.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/0f/4f/52/0f4f52e9-3745-8e99-2ad6-acb8d17a42a8/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "iHeart",
+  "sites": [
+   "iheart.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/e9/68/22/e9682248-a887-474d-034e-95d9d2c64e87/AppIcon-0-0-1x_U007emarketing-0-7-0-sRGB-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "IKEA",
+  "sites": [
+   "ikea.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/72/dc/a9/72dca9aa-c1ce-b577-da32-d13059cd8b44/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "IMDb",
+  "sites": [
+   "imdb.com"
+  ],
+  "schemes": [
+   "imdb"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/6a/42/d5/6a42d57b-d9ac-f744-27a2-bdc479f22a48/IMDbAppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Imgur",
+  "sites": [
+   "imgur.com"
+  ],
+  "schemes": [
+   "imgur"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/42/09/f6/4209f60d-369c-6286-b6c0-881dfdf62fc5/AppIcon-0-1x_U007epad-0-1-0-85-220-0.png/100x100bb.jpg"
+ },
+ {
+  "name": "Indeed",
+  "sites": [
+   "indeed.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/10/19/5f/10195f77-2d2e-d0f0-a86d-c59962888d89/AppIcon-0-0-1x_U007emarketing-0-11-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Instacart",
+  "sites": [
+   "instacart.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/6b/9c/58/6b9c588a-3fcf-4318-26b5-6cbf2f5550b8/LiquidGlassAppIcon-0-0-1x_U007epad-0-1-0-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Instagram",
+  "sites": [
+   "instagram.com"
+  ],
+  "schemes": [
+   "instagram"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/74/e2/c2/74e2c225-72f6-7f03-8348-7170809c3e88/Prod-0-0-1x_U007epad-0-0-0-1-0-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "iTunes Store",
+  "sites": [
+   "itunes.apple.com"
+  ],
+  "schemes": [
+   "itms",
+   "itms-itunes"
+  ],
+  "rewrite": "itms://{rest}",
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/1e/64/e2/1e64e26f-f163-2000-19dc-4882225a1f6f/itunesstoreCalistoga-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "JustWatch",
+  "sites": [
+   "justwatch.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/e7/bd/d0/e7bdd0ab-7143-4233-933d-57d1d6560df1/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Kahoot!",
+  "sites": [
+   "kahoot.it"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/b5/cc/6a/b5cc6ac3-14cd-3c5a-a558-7829c31c5fc3/AppIcon-0-0-1x_U007epad-0-1-0-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "KAYAK",
+  "sites": [
+   "kayak.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/cf/0e/65/cf0e65e5-0045-4c50-dc54-2b9dbb50d149/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Khan Academy",
+  "sites": [
+   "khanacademy.org"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/13/b3/37/13b337e2-3351-9147-ecee-b6b48674ed31/AppIconDefault-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Kick",
+  "sites": [
+   "kick.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/64/d5/4e/64d54e4c-46b0-99b2-c299-ad0d5baf1a55/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Kickstarter",
+  "sites": [
+   "kickstarter.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/fe/be/ff/febeffa3-578b-9e6a-f05f-f1b43bfefd26/app-icon-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Komoot",
+  "sites": [
+   "komoot.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/e1/4f/90/e14f9049-6768-c731-d2fb-45df51436482/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Le Figaro",
+  "sites": [
+   "lefigaro.fr"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/72/a8/cf/72a8cf9b-0113-eac3-2fcb-b9aaaf03246d/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-0-85-220.jpeg/100x100bb.jpg"
+ },
+ {
+  "name": "Le Monde",
+  "sites": [
+   "lemonde.fr"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/86/ae/11/86ae118e-20e2-cad2-0cf7-e0732d155362/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Letterboxd",
+  "sites": [
+   "letterboxd.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/70/eb/16/70eb16c5-7ad7-c062-be25-bd25a0c5415c/AppIcon-0-0-1x_U007emarketing-0-8-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Lichess",
+  "sites": [
+   "lichess.org"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/2f/54/6c/2f546c5c-f672-6d1b-fc61-1d44bd5b3693/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "LINE",
+  "sites": [
+   "line.me"
+  ],
+  "schemes": [
+   "line"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/7e/fe/2c/7efe2c9d-841e-9e63-49e5-b345660a397f/basic_default-0-0-1x_U007epad-0-6-0-0-sRGB-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Linear",
+  "sites": [
+   "linear.app"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/05/b8/3d/05b83dee-b725-7334-249f-3e81ed88ddf5/Linear-0-0-1x_U007epad-0-0-0-1-0-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "LinkedIn",
+  "sites": [
+   "linkedin.com",
+   "lnkd.in"
+  ],
+  "schemes": [
+   "linkedin"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/16/86/41/16864192-a7fa-f0fa-10d7-c07bb6259375/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Loom",
+  "sites": [
+   "loom.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/71/51/cf/7151cf9b-5562-f7c5-07ec-2f0f04894f08/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Lowe's",
+  "sites": [
+   "lowes.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/3d/2a/a3/3d2aa346-df03-8378-6e6a-c41f4e457a1b/Lowes_Logo_App-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Lyft",
+  "sites": [
+   "lyft.com"
+  ],
+  "schemes": [
+   "lyft"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/4a/8c/83/4a8c839f-c507-28ab-7f97-a75141cd9e9a/PassengerRelease-0-0-1x_U007ephone-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Mail",
+  "sites": [],
+  "schemes": [
+   "mailto"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/6e/20/b2/6e20b217-8f80-9b20-136f-50ee09e2937c/mailCalistoga-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Mastodon",
+  "sites": [
+   "mastodon.social"
+  ],
+  "schemes": [
+   "mastodon"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/7c/ea/31/7cea3129-863a-065b-4187-485425f1f024/AppIcon-0-0-1x_U007epad-0-1-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Medium",
+  "sites": [
+   "medium.com"
+  ],
+  "schemes": [
+   "medium"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/05/60/3d/05603dc0-f2be-8b2b-1ba6-33a5863505e0/MediumWordmarkBlack-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Meetup",
+  "sites": [
+   "meetup.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/0c/bd/3d/0cbd3d91-62d9-66ac-58f8-5299059e270e/appIconRedesigned-0-0-1x_U007ephone-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Mercado Libre",
+  "sites": [
+   "mercadolibre.com",
+   "mercadolibre.com.ar",
+   "mercadolibre.com.mx",
+   "mercadolivre.com.br"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/97/ec/3c/97ec3c05-9dee-e6c2-1f99-90693a5ec0df/AppIcon_FechasDobles12_12-0-0-1x_U007emarketing-0-6-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Mercari",
+  "sites": [
+   "mercari.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/4a/4a/9c/4a4a9c64-e24d-0d52-e08f-365ecbbb9f4d/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Messages",
+  "sites": [],
+  "schemes": [
+   "sms"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/fc/8d/32/fc8d32a0-86a7-83d8-7045-57b4b3e71a0b/messagesCalistoga-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Messenger",
+  "sites": [
+   "messenger.com",
+   "m.me"
+  ],
+  "schemes": [
+   "fb-messenger"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/80/fd/0f/80fd0f47-2376-1fd9-696e-ddde88dbf3e8/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Microsoft Teams",
+  "sites": [
+   "teams.microsoft.com",
+   "teams.live.com"
+  ],
+  "schemes": [
+   "msteams"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/eb/d0/ed/ebd0ed22-43d7-a281-005f-5b762c1cdb82/AppIcon-0-0-1x_U007epad-0-1-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Miro",
+  "sites": [
+   "miro.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/62/d4/7f/62d47f66-8d24-35f6-6b90-6d75ab22e945/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Mixcloud",
+  "sites": [
+   "mixcloud.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/34/ae/0e/34ae0e4b-5854-ad2e-ab21-1d888c27f551/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Monzo",
+  "sites": [
+   "monzo.me",
+   "monzo.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/4c/9b/c7/4c9bc768-00b0-25e0-ff9e-cfdd35718428/AppIconProd-0-0-1x_U007ephone-0-1-0-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "MyFitnessPal",
+  "sites": [
+   "myfitnesspal.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/84/54/67/845467d7-3242-658f-0f20-18668d89858f/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Netflix",
+  "sites": [
+   "netflix.com"
+  ],
+  "schemes": [
+   "nflx"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/fa/55/b4/fa55b423-2631-0d22-b5b1-786f735e57c6/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Nextdoor",
+  "sites": [
+   "nextdoor.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/24/35/49/24354937-fe61-a81a-6e78-d90fb83e74bf/AppIcon-0-0-1x_U007epad-0-11-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Nike",
+  "sites": [
+   "nike.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/2c/ad/70/2cad70bc-4b40-dc1d-1055-d266bc4224c7/AppIcon-0-0-1x_U007ephone-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Notion",
+  "sites": [
+   "notion.so",
+   "notion.com"
+  ],
+  "schemes": [
+   "notion"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/8d/ec/27/8dec27c9-db42-d7f2-f028-6e8b4f856964/AppIconProd-0-0-1x_U007epad-0-0-0-1-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "NPR",
+  "sites": [
+   "npr.org"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/3c/63/b6/3c63b6d7-9712-4d95-42e8-d8a798328475/AppIcon-0-0-1x_U007epad-0-1-0-85-220.jpeg/100x100bb.jpg"
+ },
+ {
+  "name": "NYT Cooking",
+  "sites": [
+   "cooking.nytimes.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a9/b9/10/a9b91074-cb58-3427-13a6-85bec3666474/Release-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "NYTimes",
+  "sites": [
+   "nytimes.com"
+  ],
+  "schemes": [
+   "nytimes"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/9c/13/56/9c1356d8-190b-bf5f-3bb5-8fd7e1e02f19/Release-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Obsidian",
+  "sites": [],
+  "schemes": [
+   "obsidian"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/9f/6e/41/9f6e419e-d85c-d3b6-550b-40c51bf9ff26/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "OfferUp",
+  "sites": [
+   "offerup.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/1d/c7/cd/1dc7cd31-4341-1d7a-b54a-a9fe8ad1f301/AppIcon-Live-Appstore-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "OneDrive",
+  "sites": [
+   "1drv.ms",
+   "onedrive.live.com"
+  ],
+  "schemes": [
+   "ms-onedrive"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/fc/38/4a/fc384a3a-582e-e581-7693-2b22b89daddf/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "OpenTable",
+  "sites": [
+   "opentable.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/45/80/74/45807494-2288-d973-bf42-41daf918d331/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Outlook",
+  "sites": [
+   "outlook.live.com",
+   "outlook.office.com"
+  ],
+  "schemes": [
+   "ms-outlook"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/21/e1/8b/21e18b81-fb95-d644-136f-2e7eb13c70d4/AppIcon-outlook.prod-0-0-1x_U007epad-0-1-0-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Overcast",
+  "sites": [
+   "overcast.fm"
+  ],
+  "schemes": [
+   "overcast"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/a6/f8/ab/a6f8ab8c-1672-2744-a713-96eaf743f86d/AppIcon-0-0-1x_U007epad-0-1-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Pandora",
+  "sites": [
+   "pandora.com"
+  ],
+  "schemes": [
+   "pandora"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/07/85/24/078524eb-e0aa-86b8-f926-bdefe678a668/AppIcon-0-0-1x_U007epad-0-1-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Paramount+",
+  "sites": [
+   "paramountplus.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/89/b3/e1/89b3e125-37c6-6ce8-6d9f-83ff00aa6cb6/P_U002bAppIcon-0-0-1x_U007emarketing-0-8-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Patreon",
+  "sites": [
+   "patreon.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/0e/05/49/0e054983-edc7-0345-3fc0-b4f254a00976/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "PayPal",
+  "sites": [
+   "paypal.com",
+   "paypal.me"
+  ],
+  "schemes": [
+   "paypal"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/2e/29/14/2e2914a1-2f28-a62d-4583-09cfc55feaf7/AppIcon-0-0-1x_U007ephone-0-1-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Peacock",
+  "sites": [
+   "peacocktv.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/7a/7c/3c/7a7c3c3d-727c-0dd7-0701-0aa63e59c280/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Phone",
+  "sites": [],
+  "schemes": [
+   "tel",
+   "telprompt"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a3/68/84/a36884f9-3c1d-7424-aa64-eb9523b99c33/phoneCalistoga-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Pinterest",
+  "sites": [
+   "pinterest.com",
+   "pin.it"
+  ],
+  "schemes": [
+   "pinterest"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/6c/5c/d6/6c5cd609-a292-8ab6-9f4a-14264e7cc171/AppIcon-0-0-1x_U007epad-0-1-0-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "PlayStation",
+  "sites": [
+   "playstation.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/7e/c5/4a/7ec54aa3-af88-c255-4e5e-7d056e0b91e4/PlayStation-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Pocket Casts",
+  "sites": [
+   "pca.st",
+   "pocketcasts.com"
+  ],
+  "schemes": [
+   "pktc"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/75/36/70/75367060-28c5-3180-49bb-22ad710debfb/AppIcon-0-0-1x_U007epad-0-1-0-0-sRGB-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Poshmark",
+  "sites": [
+   "poshmark.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/6c/c0/ec/6cc0ecc4-ebee-6e03-b290-27a26f0baf8f/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Prime Video",
+  "sites": [
+   "primevideo.com"
+  ],
+  "schemes": [
+   "aiv"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/0c/ed/f9/0cedf99c-1027-712a-004c-144de99133b1/AppIcon-0-0-1x_U007epad-0-1-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Quizlet",
+  "sites": [
+   "quizlet.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/47/7c/6f/477c6f8b-2e68-31d8-680f-e8e5e2311322/AppIcon-production-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Quora",
+  "sites": [
+   "quora.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/98/32/77/983277aa-05f8-cd22-749b-f75e8735f4d5/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Readwise Reader",
+  "sites": [
+   "readwise.io"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/46/13/23/46132358-1c63-63ba-60c8-0400ed4d926d/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Realtor.com",
+  "sites": [
+   "realtor.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/ce/7e/cc/ce7ecce5-cfcd-a4d5-c6a1-55d945492334/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Reddit",
+  "sites": [
+   "reddit.com",
+   "redd.it"
+  ],
+  "schemes": [
+   "reddit"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/22/3e/c1/223ec158-2483-0a50-503b-f51f0f49bc9a/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Redfin",
+  "sites": [
+   "redfin.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/8b/96/4c/8b964cad-ea62-a8a3-b0eb-629bcdbcde27/Redfin-Icon-0-0-1x_U007epad-0-0-0-1-0-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Reuters",
+  "sites": [
+   "reuters.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/9f/7d/da/9f7dda0a-e2f2-f065-3c81-1a975883b275/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Revolut",
+  "sites": [
+   "revolut.com",
+   "revolut.me"
+  ],
+  "schemes": [
+   "revolut"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/f3/4a/8b/f34a8b33-934e-54da-0632-b5dc51fdb231/AppIcon-Production-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Rightmove",
+  "sites": [
+   "rightmove.co.uk"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/c7/41/b9/c741b932-40eb-0d74-e546-6bb1fa6cffbc/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Robinhood",
+  "sites": [
+   "robinhood.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/4a/34/da/4a34da87-8665-40d3-c1eb-27ca89538695/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Roblox",
+  "sites": [
+   "roblox.com"
+  ],
+  "schemes": [
+   "roblox"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/36/65/16/366516c7-79b5-50bd-0507-c20b4bc20bf2/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Rotten Tomatoes",
+  "sites": [
+   "rottentomatoes.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/59/fb/df/59fbdffb-eb8f-cc63-91c1-5727a8e244b5/AppIcon-0-0-1x_U007emarketing-0-11-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Rumble",
+  "sites": [
+   "rumble.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/3b/36/7f/3b367f4d-3d80-af0f-5c91-2f1b6f005650/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Shazam",
+  "sites": [
+   "shazam.com"
+  ],
+  "schemes": [
+   "shazam"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/34/ec/0e/34ec0e1f-5393-e2da-b488-b5ad48d46204/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "SHEIN",
+  "sites": [
+   "shein.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/58/d6/2f/58d62f71-f9a2-b856-575b-4a4d25019fce/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Shortcuts",
+  "sites": [
+   "icloud.com/shortcuts"
+  ],
+  "schemes": [
+   "shortcuts"
+  ],
+  "direct": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/f6/5b/c6/f65bc62e-7203-4812-a481-3d6204e10896/shortcutsCalistoga-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Signal",
+  "sites": [
+   "signal.me",
+   "signal.group"
+  ],
+  "schemes": [
+   "sgnl"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/f1/ef/bd/f1efbdad-d24b-c242-5cd9-970a15de8904/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-sRGB-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Skyscanner",
+  "sites": [
+   "skyscanner.com",
+   "skyscanner.net"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/a6/53/49/a65349ef-aaa7-7b91-f097-f5656d4a97bf/LiquidGlassUniversalAppIcon-0-0-1x_U007epad-0-1-0-sRGB-0-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Slack",
+  "sites": [
+   "slack.com"
+  ],
+  "schemes": [
+   "slack"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/ad/0f/54/ad0f54f9-c1fe-8e2e-62f6-d38f9644a95d/slack_icon_prod-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Snapchat",
+  "sites": [
+   "snapchat.com"
+  ],
+  "schemes": [
+   "snapchat"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/09/47/55/0947558f-8384-67f1-9d92-0a6544dc7a43/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "SoundCloud",
+  "sites": [
+   "soundcloud.com"
+  ],
+  "schemes": [
+   "soundcloud"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/e5/4f/8d/e54f8dcb-452d-6085-d8de-ae7e13fa5b02/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Spotify",
+  "sites": [
+   "open.spotify.com",
+   "spotify.link"
+  ],
+  "schemes": [
+   "spotify"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/64/cd/17/64cd17f1-38e2-34d0-4c84-2237462a742c/AppIcon-0-0-1x_U007epad-0-1-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Starbucks",
+  "sites": [
+   "starbucks.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/de/51/8f/de518f37-1ede-e760-37f8-8d9108d487ba/AppIcon-0-0-1x_U007ephone-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Steam Mobile",
+  "sites": [
+   "store.steampowered.com",
+   "steamcommunity.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/4a/ce/ad/4acead91-1501-5579-85c8-b68fdc6e5616/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Strava",
+  "sites": [
+   "strava.com"
+  ],
+  "schemes": [
+   "strava"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/2a/20/e4/2a20e460-3a85-e284-6894-74bbf8a22c12/AppIcon-Primary-0-0-1x_U007ephone-0-1-0-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "StreetEasy",
+  "sites": [
+   "streeteasy.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/0f/bb/1a/0fbb1a4b-a09e-ebc0-1fe2-921a10d3c8ae/AppIcon-0-0-1x_U007emarketing-0-8-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "StubHub",
+  "sites": [
+   "stubhub.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/1e/eb/20/1eeb2092-2707-857f-5e72-3710bbdee914/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Substack",
+  "sites": [
+   "substack.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/ab/e8/2f/abe82f26-aa64-2746-7ed2-6a6bd0c5e9de/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-P3-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Swarm",
+  "sites": [
+   "swarmapp.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/c0/bd/a2/c0bda27f-96b1-f317-ca70-87b2f7e2447f/AppIcon-0-0-1x_U007emarketing-0-6-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Target",
+  "sites": [
+   "target.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/0e/36/51/0e365168-537a-6c36-29fc-f5faed8b810b/2026_Holiday_AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Telegram",
+  "sites": [
+   "t.me",
+   "telegram.me"
+  ],
+  "schemes": [
+   "tg"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/56/ac/ad/56acad2f-4fe5-20f6-3ef3-e6a4f7de6a30/Telegram-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Temu",
+  "sites": [
+   "temu.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/5b/61/ab/5b61abad-d17d-4a0c-63fe-2f3f962d9b9f/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "TestFlight",
+  "sites": [
+   "testflight.apple.com"
+  ],
+  "schemes": [
+   "itms-beta"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/b3/ed/fb/b3edfb91-3ac2-080e-f4a1-49b5f93c7f31/AppIcon-0-1x_U007epad-0-1-0-P3-85-220-0.png/100x100bb.jpg"
+ },
+ {
+  "name": "The Atlantic",
+  "sites": [
+   "theatlantic.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/ca/47/fe/ca47fe93-c8c0-890d-bb78-e8728a69157f/AppIcon-0-0-1x_U007epad-0-1-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "The Economist",
+  "sites": [
+   "economist.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/db/02/50/db02509c-c8de-786e-5ead-69aa26b98889/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "The Guardian",
+  "sites": [
+   "theguardian.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/87/5e/cf/875ecff8-bc44-bf18-b95a-1ffc0f425c57/AppIcon-0-0-1x_U007epad-0-1-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "The Wall Street Journal",
+  "sites": [
+   "wsj.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/da/9f/b0/da9fb042-f682-3f91-2086-b4b739055711/AppIconWSJ-0-0-1x_U007epad-0-9-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "The Washington Post",
+  "sites": [
+   "washingtonpost.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/3a/b4/7a/3ab47af0-4044-982c-ca24-b0a19ee159af/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "theScore",
+  "sites": [
+   "thescore.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/9d/64/18/9d6418c4-443e-8bfe-ac3d-f5f282db5c50/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Threads",
+  "sites": [
+   "threads.net",
+   "threads.com"
+  ],
+  "schemes": [
+   "barcelona"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/d1/5d/5f/d15d5fd2-d1a8-80f1-d19f-19cc11e2435b/Prod-0-0-1x_U007epad-0-0-0-1-0-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Ticketmaster",
+  "sites": [
+   "ticketmaster.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/b6/1c/09/b61c097d-c719-f0a7-9062-d602b89e8161/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "TIDAL",
+  "sites": [
+   "tidal.com"
+  ],
+  "schemes": [
+   "tidal"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/54/4c/54/544c5406-a939-3dc4-62d4-bf97fe0e873f/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "TikTok",
+  "sites": [
+   "tiktok.com"
+  ],
+  "schemes": [
+   "snssdk1233"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/7e/8b/cb/7e8bcba5-8ac4-49f1-9935-652ef16899e1/TikTok_AppIcon26-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Tinder",
+  "sites": [
+   "tinder.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/da/a5/23/daa52316-4122-2ec4-9abc-bc3c43fe2d90/AppIcon-BrandFlame-0-0-1x_U007ephone-0-1-0-0-sRGB-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Todoist",
+  "sites": [
+   "todoist.com",
+   "app.todoist.com"
+  ],
+  "schemes": [
+   "todoist"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/64/a3/0e/64a30e5b-6e32-4a74-a2d7-4b9f398dec43/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Trainline",
+  "sites": [
+   "thetrainline.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/4a/38/e5/4a38e50f-c0df-a9f9-6ab1-132a5eb7e75a/app-icon-classic-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Trello",
+  "sites": [
+   "trello.com"
+  ],
+  "schemes": [
+   "trello"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/94/11/46/941146d8-d3f0-3984-bf8b-93d5888da36c/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Tripadvisor",
+  "sites": [
+   "tripadvisor.com",
+   "tripadvisor.co.uk"
+  ],
+  "schemes": [
+   "tripadvisor"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/20/af/ec/20afec12-4218-2ed0-389a-23f7b313524b/AppIcon-0-0-1x_U007epad-0-1-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Trulia",
+  "sites": [
+   "trulia.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/12/a3/c9/12a3c93c-224b-ff29-fdbe-262a9b009aca/app-icon-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Tumblr",
+  "sites": [
+   "tumblr.com"
+  ],
+  "schemes": [
+   "tumblr"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/89/58/bb/8958bbad-9919-8d0b-b2da-1948aa6c8b50/TumblrIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "TuneIn Radio",
+  "sites": [
+   "tunein.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/f1/47/2a/f1472a2a-2091-6280-b9f8-15396d679cb3/AppIconPro-0-0-1x_U007epad-0-1-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Twitch",
+  "sites": [
+   "twitch.tv"
+  ],
+  "schemes": [
+   "twitch"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/2f/18/30/2f1830a3-850d-2348-ac3e-be27bfb7efcc/TwitchAppIcon-0-0-1x_U007epad-0-1-0-0-sRGB-0-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Uber",
+  "sites": [
+   "uber.com",
+   "m.uber.com"
+  ],
+  "schemes": [
+   "uber"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/94/20/78/94207816-60a2-d250-48bc-2343508b4ff0/AppIcon-0-0-1x_U007emarketing-0-8-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Uber Eats",
+  "sites": [
+   "ubereats.com"
+  ],
+  "schemes": [
+   "ubereats"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/98/97/31/989731ad-f864-77cb-59fb-6f1c61d106a3/AppIcon-0-0-1x_U007emarketing-0-8-0-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Udemy",
+  "sites": [
+   "udemy.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/65/4f/8d/654f8db9-116e-b1d1-79e1-07fac9d3ed3f/MainApp-0-0-1x_U007emarketing-0-0-0-8-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "United Airlines",
+  "sites": [
+   "united.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/58/5f/65/585f659e-075c-1971-c1a3-8e0ebbedb5fc/AppIcon-0-0-1x_U007epad-0-10-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Untappd",
+  "sites": [
+   "untappd.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/1e/73/0c/1e730c34-9dbe-2277-8f6e-bc27d684a6b6/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Venmo",
+  "sites": [
+   "venmo.com"
+  ],
+  "schemes": [
+   "venmo"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/d4/f1/8d/d4f18dd9-c6eb-6851-6ae2-12eaaff39ead/AppIcon-0-0-1x_U007emarketing-0-8-0-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Vimeo",
+  "sites": [
+   "vimeo.com"
+  ],
+  "schemes": [
+   "vimeo"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/8f/8a/9b/8f8a9b41-5910-013d-5053-4c3c2e985d85/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Vinted",
+  "sites": [
+   "vinted.com",
+   "vinted.co.uk",
+   "vinted.fr",
+   "vinted.de"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/3b/d7/b5/3bd7b589-4f76-6951-19ad-20903f16d022/VintedAppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Vrbo",
+  "sites": [
+   "vrbo.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/f0/aa/20/f0aa2046-73b2-3cdd-339c-a9c333951911/Vrbo-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Walmart",
+  "sites": [
+   "walmart.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/7a/77/ab/7a77ab3e-828c-2f89-eb69-b03012015553/AppIconHolidays-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Wattpad",
+  "sites": [
+   "wattpad.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/20/3c/c4/203cc41b-b8b1-ab71-388a-64e480ed3716/WattpadAppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Wayfair",
+  "sites": [
+   "wayfair.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/85/56/60/85566041-bfab-946e-900d-9e6a959ed7f0/AppIcon-Wayfair-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Waze",
+  "sites": [
+   "waze.com",
+   "ul.waze.com"
+  ],
+  "schemes": [
+   "waze"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/de/b0/7a/deb07aad-7487-c72d-ba34-17128ea4edff/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Webex",
+  "sites": [
+   "webex.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/57/57/ab/5757abbf-3bf0-1587-f356-03c300cabe44/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Weibo",
+  "sites": [
+   "weibo.com",
+   "weibo.cn"
+  ],
+  "schemes": [
+   "sinaweibo"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/b1/cc/87/b1cc8729-e21e-773f-f3b1-18697972c3b0/WeiboAppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "WhatsApp",
+  "sites": [
+   "wa.me",
+   "whatsapp.com",
+   "chat.whatsapp.com"
+  ],
+  "schemes": [
+   "whatsapp"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/23/c1/a9/23c1a9a9-5980-dc41-9a9b-95db89558dc2/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-sRGB-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Wikipedia",
+  "sites": [
+   "wikipedia.org"
+  ],
+  "schemes": [
+   "wikipedia"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/2f/51/f4/2f51f446-37f8-efc2-3f44-bb5fbc2b3bed/wikipedia-app-icon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Wise",
+  "sites": [
+   "wise.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a4/53/4d/a4534d98-61cd-f45a-fc1a-3823fb75a086/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Working Copy",
+  "sites": [],
+  "schemes": [
+   "working-copy"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/02/7a/b9/027ab974-b327-9453-51bd-bbe1a143b8f1/Regular-Icon-0-0-1x_U007epad-0-0-0-1-0-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "X",
+  "sites": [
+   "x.com",
+   "twitter.com"
+  ],
+  "schemes": [
+   "twitter"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/06/e5/4c/06e54cd2-4f98-85df-1e79-e54ca31380ad/ProductionAppIcon-0-0-1x_U007emarketing-0-8-0-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Xbox",
+  "sites": [
+   "xbox.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/57/ec/c3/57ecc381-d729-e437-9e06-48e7766d35de/AppIcon-1x_U007epad-0-1-85-220-0.png/100x100bb.jpg"
+ },
+ {
+  "name": "Yelp",
+  "sites": [
+   "yelp.com"
+  ],
+  "schemes": [
+   "yelp"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/4c/0c/8c/4c0c8cc3-289c-9ddd-f489-262585bac5a7/AppIcon-0-0-1x_U007epad-0-11-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "YouTube",
+  "sites": [
+   "youtube.com",
+   "youtu.be"
+  ],
+  "schemes": [
+   "youtube"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/6c/4b/03/6c4b03a5-e5ed-bc74-e71f-e9f2bb3ec97b/logo_youtube_2024_q4_color-0-0-1x_U007emarketing-0-0-0-7-0-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "YouTube Music",
+  "sites": [
+   "music.youtube.com"
+  ],
+  "schemes": [
+   "youtubemusic"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/c7/64/d3/c764d335-d622-11f4-da72-2838f643f1c9/logo_youtube_music_2024_q4_color-0-0-1x_U007emarketing-0-0-0-7-0-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Zara",
+  "sites": [
+   "zara.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/2e/24/e7/2e24e7c8-4d14-2a25-04ef-7dcdaafbf67f/AppIcon-0-0-1x_U007emarketing-0-0-0-8-0-0-sRGB-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Zillow",
+  "sites": [
+   "zillow.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/db/d1/d0/dbd1d06d-669a-405f-0694-f658da6be137/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Zocdoc",
+  "sites": [
+   "zocdoc.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/5d/55/bf/5d55bf2e-26e6-a035-4bcb-745c96f54eb0/Z-App-Icon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Zomato",
+  "sites": [
+   "zomato.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/6e/08/6e/6e086eeb-7f0b-8216-d3c9-22cc9f58f50f/AppIcon-0-0-1x_U007ephone-0-1-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "Zoom",
+  "sites": [
+   "zoom.us",
+   "zoom.com"
+  ],
+  "schemes": [
+   "zoomus"
+  ],
+  "detect": true,
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/8e/8d/83/8e8d8334-d896-6873-9823-8a7ac6d41b3d/AppIcon-0-0-1x_U007epad-0-1-0-0-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "知乎",
+  "sites": [
+   "zhihu.com"
+  ],
+  "schemes": [
+   "zhihu"
+  ],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/02/7f/62/027f6233-5aa2-5cfa-38ca-8a7b7ad892d5/AppIcon-0-0-1x_U007emarketing-0-7-0-sRGB-85-220.png/100x100bb.jpg"
+ },
+ {
+  "name": "食べログ",
+  "sites": [
+   "tabelog.com"
+  ],
+  "schemes": [],
+  "icon": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/e4/b6/d2/e4b6d297-2732-02a6-46fb-8765c9dd9f6b/AppIcon-0-0-1x_U007ephone-0-1-sRGB-85-220.png/100x100bb.jpg"
+ }
+]

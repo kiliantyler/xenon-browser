@@ -3,30 +3,60 @@ import XenonCore
 
 struct BrowserRootView: View {
     @EnvironmentObject private var browser: BrowserStore
-    @Environment(\.hasVerticalBrowserBar) private var railAvailable
     @Environment(\.browserAnimation) private var motion
     @State private var showsTabOverview = false
     @State private var sheet: BrowserSheet?
-    @State private var isShowingSettings = false
-
+    @State private var showsSettings = false
     @State private var compactWindow = true
-    @AppStorage("browser.controls.placement") private var placement: BrowserControlsPlacement =
-        UserDefaults.standard.bool(forKey: "browser.controls.relocated") ? .bottom : .automatic
+    @State private var leftAt: Date?
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(BrowserRootView.startPageAfterKey) private var startPageAfter = 0
+    @AppStorage(BrowserTab.zoomFoldedKey) private var foldedZoom = 1.0
+    @AppStorage(BrowserTab.zoomOpenKey) private var openZoom = 1.0
+    @AppStorage(ToolbarOptions.bottomKey) private var buttonsAtBottom = false
+    @AppStorage(ToolbarOptions.tabsOpenKey) private var tabsOpen = ToolbarOptions.tabsOpen[0]
+    @AppStorage(AddressPosition.foldedKey) private var foldedAddress = AddressPosition.foldedDefault
+    @AppStorage(AddressPosition.openKey) private var openAddress = AddressPosition.openDefault
+
+    /// Minutes away after which Xenon comes back on a start page; 0 never does.
+    static let startPageAfterKey = "xenon.features.startPageAfter"
 
     var body: some View {
-        NavigationStack {
-            if #available(iOS 27.1, *) {
-                workspace.toolbarVerticalBehavior(compactWindow && placement == .automatic ? .automatic : .disabled)
-            } else {
-                workspace
+        NavigationStack { workspace.statusClusterInCorner() }
+        // The system hands a default browser its links here, and a page handed over from another device.
+        .onOpenURL(perform: open)
+        .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+            if let url = activity.webpageURL { open(url) }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background {
+                leftAt = .now
+                browser.privateUnlocked = false
+            } else if phase == .active {
+                browser.findInstalledApps()
+                if let left = leftAt, startPageAfter > 0, Date.now.timeIntervalSince(left) >= Double(startPageAfter) * 60,
+                   browser.selectedTab?.url != nil {
+                    browser.newTab()
+                }
+                leftAt = nil
             }
         }
+        .task { browser.findInstalledApps() }
         .background {
             Color.clear
                 .onGeometryChange(for: Bool.self) { BrowserLayout.usesCompactToolbar(in: $0.size) }
                     action: { compactWindow = $0 }
                 .ignoresSafeArea()
         }
+    }
+
+    /// Show a link the system sent, in front of whatever Xenon had up.
+    private func open(_ url: URL) {
+        leftAt = nil
+        showsTabOverview = false
+        showsSettings = false
+        sheet = nil
+        browser.open(url)
     }
 
     private var workspace: some View {
@@ -36,32 +66,15 @@ struct BrowserRootView: View {
             // A single website can span the fold. Keep its interactive chrome in
             // one usable region, and divide the website only for an explicit split.
             let primaryFrame = splitTab == nil ? CGRect(origin: .zero, size: proxy.size) : layout.primary
+            let sideBySide = (layout.companion?.minX ?? 0) > 0
             ZStack(alignment: .topLeading) {
                 if let tab = browser.selectedTab {
-                    primaryPane(tab, layout: layout, bleed: verticalBleed(for: primaryFrame, in: proxy),
-                                topLane: topToolbarLane(in: proxy, layout: layout),
-                                railCenterOffset: (proxy.safeAreaInsets.trailing - proxy.safeAreaInsets.leading) / 2)
-                        .frame(width: primaryFrame.width, height: primaryFrame.height)
-                        .position(x: primaryFrame.midX, y: primaryFrame.midY)
+                    pane(tab, page: primaryFrame, chrome: layout.primary, pinnedRight: sideBySide ? false : nil,
+                         supportsSplit: layout.supportsSplit, in: proxy)
                     if let frame = layout.companion, let splitTab {
-                        BrowserPage(tab: splitTab, sheet: $sheet, controlsEdge: controlsEdge(normallyAtBottom: false),
-                                    bleed: verticalBleed(for: frame, in: proxy), controlsSize: frame.size) {
-                            HStack(spacing: 6) {
-                                AddressField(tab: splitTab) {
-                                    Image(systemName: splitTab.isPrivate ? "hand.raised" : "globe")
-                                        .foregroundStyle(.secondary)
-                                }
-                                .id(splitTab.id)
-                                BrowserControl(title: "Close split view", symbol: "xmark") {
-                                    browser.splitTabID = nil
-                                }
-                                .floatingBrowserControl()
-                            }
-                            .padding(8)
-                        }
-                        .frame(width: frame.width, height: frame.height)
-                        .position(x: frame.midX, y: frame.midY)
-                        .transition(.opacity)
+                        pane(splitTab, page: frame, chrome: frame, pinnedRight: sideBySide ? true : nil,
+                             supportsSplit: layout.supportsSplit, in: proxy)
+                            .transition(.opacity)
                     }
                 } else {
                     ProgressView().task { browser.newTab() }
@@ -70,40 +83,39 @@ struct BrowserRootView: View {
             .animation(motion, value: splitTab != nil)
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
             .fullScreenCover(isPresented: $showsTabOverview) {
-                TabStrip(isShowingSettings: $isShowingSettings, supportsSplit: layout.supportsSplit,
-                         onSelect: { showsTabOverview = false }, onClose: { showsTabOverview = false })
+                TabOverview(supportsSplit: layout.supportsSplit, close: { showsTabOverview = false },
+                            showsPrivate: browser.selectedTab?.isPrivate == true)
+                    .statusClusterInCorner()
             }
             .sheet(item: $sheet) { destination in
                 switch destination {
                 case .shields:
                     if let tab = browser.selectedTab {
-                        ShieldsPanel(tab: tab)
+                        SiteSettingsPanel(tab: tab)
                             .presentationDetents([.medium, .large])
                             .presentationDragIndicator(.visible)
                     }
-                case .bookmarks, .history:
-                    LibraryView(selection: destination) { isShowingSettings = false }
-                case .extensions, .profile:
+                case .bookmarks, .history, .reading, .favorites:
+                    LibraryView(selection: destination)
+                case .downloads:
                     NavigationStack {
-                        List {
-                            if destination == .extensions {
-                                Label("Xenon Shields", systemImage: "shield.lefthalf.filled")
-                            } else {
-                                Label("Bookmarks and preferences stay on this device.", systemImage: "iphone")
+                        DownloadsList()
+                            .navigationTitle("Downloads")
+                            .navigationBarTitleDisplayMode(.inline)
+                            .toolbar {
+                                ToolbarItem(placement: .confirmationAction) {
+                                    BrowserControl(title: "Close", symbol: "xmark") { sheet = nil }
+                                }
                             }
-                        }
-                        .navigationTitle(destination == .extensions ? "Extensions" : "On this device")
-                        .toolbar {
-                            BrowserControl(title: "Close", symbol: "xmark") { sheet = nil }
-                        }
                     }
-                    .presentationDetents([.medium])
+                case .tabs:
+                    TabList(showsPrivate: browser.selectedTab?.isPrivate == true) { sheet = nil }
                 }
             }
+            .sheet(isPresented: $showsSettings) { SettingsView() }
         }
         .background(XenonTheme.window.ignoresSafeArea())
-        .toolbar(isShowingSettings || (compactWindow && railAvailable && placement == .automatic) ? .visible : .hidden, for: .navigationBar)
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)
     }
 
     private func division(in proxy: GeometryProxy) -> CGRect? {
@@ -113,85 +125,82 @@ struct BrowserRootView: View {
         return nil
     }
 
-    private func verticalBleed(for frame: CGRect, in proxy: GeometryProxy) -> EdgeInsets {
-        EdgeInsets(top: frame.minY == 0 ? proxy.safeAreaInsets.top : 0, leading: 0,
-                   bottom: frame.maxY == proxy.size.height ? proxy.safeAreaInsets.bottom : 0, trailing: 0)
-    }
-
-    private func topToolbarLane(in proxy: GeometryProxy, layout: BrowserLayout) -> CGRect? {
-        guard #available(iOS 27.1, *), !compactWindow, !isShowingSettings,
-              placement != .bottom, layout.companion == nil else { return nil }
+    /// The free status band above a pane that touches the top of the window, in the pane's coordinates.
+    private func addressLane(above chrome: CGRect, in proxy: GeometryProxy) -> CGRect? {
+        guard #available(iOS 27.1, *), chrome.minY == 0 else { return nil }
         let exclusions = proxy.reservedRegions(kind: .occlusion)
-        return BrowserLayout.topToolbarLane(width: proxy.size.width, safeTop: proxy.safeAreaInsets.top,
-                                            exclusions: exclusions.map(\.frame))
+        return BrowserLayout.topToolbarLane(span: chrome.minX...chrome.maxX, width: proxy.size.width,
+                                            safeTop: proxy.safeAreaInsets.top, exclusions: exclusions.map(\.frame))?
+            .offsetBy(dx: -chrome.minX, dy: 0)
     }
 
-    private func primaryPane(_ tab: BrowserTab, layout: BrowserLayout, bleed: EdgeInsets,
-                             topLane: CGRect?, railCenterOffset: CGFloat) -> some View {
-        let compact = compactWindow || layout.primary.width < 550
-        let edge = controlsEdge(normallyAtBottom: compact)
-        return BrowserPage(tab: tab, sheet: $sheet, controlsEdge: edge, bleed: bleed,
-                           controlsSize: layout.primary.size, extraTop: topLane?.height ?? 0,
-                           showsSettings: isShowingSettings) {
-            BrowserChrome(tab: tab, isShowingSettings: $isShowingSettings, sheet: $sheet,
-                          compact: compact, supportsSplit: layout.supportsSplit, controlsEdge: edge,
-                          placement: $placement, compactWindow: compactWindow, topLane: topLane,
-                          railCenterOffset: layout.companion == nil ? railCenterOffset : 0) {
-                tab.capturePagePreview()
-                browser.splitTab?.capturePagePreview()
-                showsTabOverview = true
-            }
+    private func pane(_ tab: BrowserTab, page: CGRect, chrome: CGRect, pinnedRight: Bool?, supportsSplit: Bool,
+                      in proxy: GeometryProxy) -> some View {
+        let atTop = (compactWindow ? foldedAddress : openAddress) == AddressPosition.choices[0]
+        let lane = atTop ? addressLane(above: chrome, in: proxy) : nil
+        let bleed = EdgeInsets(top: page.minY == 0 ? proxy.safeAreaInsets.top : 0, leading: 0,
+                               bottom: page.maxY == proxy.size.height ? proxy.safeAreaInsets.bottom : 0, trailing: 0)
+        let showOverview = {
+            browser.selectedTab?.capturePagePreview()
+            browser.splitTab?.capturePagePreview()
+            showsTabOverview = true
         }
-    }
-
-    private func controlsEdge(normallyAtBottom: Bool) -> VerticalEdge {
-        switch placement {
-        case .automatic: normallyAtBottom ? .bottom : .top
-        case .top: .top
-        case .bottom: .bottom
+        // The Tabs button can open a plain list; a pinch always spreads the cards out.
+        let showTabs = { if tabsOpen == ToolbarOptions.tabsOpen[1] { sheet = .tabs } else { showOverview() } }
+        // An address above a bottom button bar stands one row higher.
+        let stacked = buttonsAtBottom && !atTop ? BrowserLayout.addressHeight + 8 : 0
+        return BrowserPage(tab: tab, addressEdge: atTop ? .top : .bottom,
+                           addressInset: lane == nil ? BrowserLayout.addressHeight + 12 + stacked : 0, bleed: bleed,
+                           chromeSize: chrome.size, defaultZoom: compactWindow ? foldedZoom : openZoom,
+                           folded: compactWindow, showTabs: showOverview) {
+            BrowserChrome(tab: tab, sheet: $sheet, size: chrome.size, lane: lane, addressAtTop: atTop,
+                          safeBottom: bleed.bottom, supportsSplit: supportsSplit, pinnedRight: pinnedRight,
+                          showTabs: showTabs) { showsSettings = true }
         }
+        .frame(width: page.width, height: page.height)
+        .position(x: page.midX, y: page.midY)
     }
 }
 
-private struct BrowserPage<Controls: View>: View {
+private struct BrowserPage<Chrome: View>: View {
     @ObservedObject var tab: BrowserTab
-    @Binding var sheet: BrowserSheet?
-    let controlsEdge: VerticalEdge
+    let addressEdge: VerticalEdge
+    /// The room Xenon's own pages leave for an address pill; none when it sits in the status band.
+    let addressInset: CGFloat
     let bleed: EdgeInsets
-    let controlsSize: CGSize
-    var extraTop: CGFloat = 0
-    var showsSettings = false
-    @ViewBuilder let controls: () -> Controls
-    @State private var controlsHeight: CGFloat = 60
+    let chromeSize: CGSize
+    let defaultZoom: Double
+    let folded: Bool
+    let showTabs: () -> Void
+    @ViewBuilder let chrome: () -> Chrome
+    @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.browserAnimation) private var motion
+    @AppStorage(ToolbarOptions.clearCameraKey) private var clearsCamera = true
 
     var body: some View {
         pageContent
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .overlay(alignment: .topLeading) {
-                controls()
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
-                    .frame(width: controlsSize.width, height: controlsSize.height + extraTop,
-                           alignment: controlsEdge == .top ? .top : .bottom)
-                    .offset(y: -extraTop)
-            }
+            .overlay(alignment: .topLeading, content: chrome)
     }
 
     private var pageContent: some View {
         ZStack {
-            if showsSettings {
-                SettingsView()
-                    .safeAreaInset(edge: controlsEdge, spacing: 0) { Color.clear.frame(height: controlsHeight) }
-                    .frame(width: controlsSize.width, height: controlsSize.height)
+            if tab.isPrivate, browser.privateIsLocked {
+                PrivateLock().frame(width: chromeSize.width, height: chromeSize.height)
             } else if tab.url == nil {
-                NewTabView(tab: tab, sheet: $sheet, controlsEdge: controlsEdge, controlsHeight: controlsHeight)
-                    .frame(width: controlsSize.width, height: controlsSize.height)
+                NewTabView(tab: tab, controlsEdge: addressEdge, controlsHeight: addressInset)
+                    .frame(width: chromeSize.width, height: chromeSize.height)
+                    // Pinching Xenon's own page closed spreads the tabs out, as it does on a website.
+                    .simultaneousGesture(MagnifyGesture().onEnded { if $0.magnification < 0.8 { showTabs() } })
             } else {
-                BrowserWebView(tab: tab, controlsEdge: controlsEdge, controlsHeight: controlsHeight, bleed: bleed)
+                BrowserWebView(tab: tab, top: bleed.top,
+                               keepsBarsBelowTop: browser.site(for: tab.url).clearCamera ?? clearsCamera,
+                               defaultZoom: defaultZoom, folded: folded, onPinchClosed: showTabs)
                     .id(tab.id)
                     .padding(.top, -bleed.top)
                     .padding(.bottom, -bleed.bottom)
             }
-            if !showsSettings, let error = tab.lastError {
+            if let error = tab.lastError {
                 ContentUnavailableView {
                     Label("Couldn’t Open Page", systemImage: "wifi.exclamationmark")
                 } description: {
@@ -202,6 +211,15 @@ private struct BrowserPage<Controls: View>: View {
                 .background(.background)
             }
         }
+        // The question stands at the edge the address pill is not on.
+        .overlay(alignment: addressEdge == .top ? .bottom : .top) {
+            if let prompt = tab.linkPrompt {
+                LinkPromptCard(tab: tab, prompt: prompt)
+                    .id(prompt.id)
+                    .transition(.move(edge: addressEdge == .top ? .bottom : .top).combined(with: .opacity))
+            }
+        }
+        .animation(motion, value: tab.linkPrompt)
         .overlay(alignment: .topLeading) {
             if tab.isLoading {
                 ProgressView(value: tab.estimatedProgress)
@@ -213,6 +231,6 @@ private struct BrowserPage<Controls: View>: View {
 }
 
 enum BrowserSheet: String, Identifiable {
-    case shields, bookmarks, history, extensions, profile
+    case shields, bookmarks, history, reading, favorites, downloads, tabs
     var id: Self { self }
 }

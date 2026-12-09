@@ -29,7 +29,9 @@ public struct PrivacySettings: Codable, Equatable, Sendable {
         blockThirdPartyCookies: Bool = true,
         blockFingerprinting: Bool = true,
         blockScripts: Bool = false,
-        upgradeConnections: Bool = true,
+        // Off by default: the rule turns every http link into https, and a site without https then fails
+        // to load. WebKit still upgrades the hosts it knows support https.
+        upgradeConnections: Bool = false,
         sendGlobalPrivacyControl: Bool = true,
         sendDoNotTrack: Bool = true
     ) {
@@ -66,7 +68,7 @@ public struct PrivacySettings: Codable, Equatable, Sendable {
         blockThirdPartyCookies = try values.decodeIfPresent(Bool.self, forKey: .blockThirdPartyCookies) ?? true
         blockFingerprinting = try values.decodeIfPresent(Bool.self, forKey: .blockFingerprinting) ?? true
         blockScripts = try values.decodeIfPresent(Bool.self, forKey: .blockScripts) ?? false
-        upgradeConnections = try values.decodeIfPresent(Bool.self, forKey: .upgradeConnections) ?? true
+        upgradeConnections = try values.decodeIfPresent(Bool.self, forKey: .upgradeConnections) ?? false
         sendGlobalPrivacyControl = try values.decodeIfPresent(Bool.self, forKey: .sendGlobalPrivacyControl) ?? true
         sendDoNotTrack = try values.decodeIfPresent(Bool.self, forKey: .sendDoNotTrack) ?? true
     }
@@ -77,7 +79,7 @@ public struct BrowserPreferences: Codable, Equatable, Sendable {
     public var privacy: PrivacySettings
 
     public init(
-        searchEngine: SearchEngine = .google,
+        searchEngine: SearchEngine = .standard,
         privacy: PrivacySettings = PrivacySettings()
     ) {
         self.searchEngine = searchEngine
@@ -91,7 +93,7 @@ public struct BrowserPreferences: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        searchEngine = try values.decodeIfPresent(SearchEngine.self, forKey: .searchEngine) ?? .google
+        searchEngine = try values.decodeIfPresent(SearchEngine.self, forKey: .searchEngine) ?? .standard
         privacy = try values.decodeIfPresent(PrivacySettings.self, forKey: .privacy) ?? PrivacySettings()
     }
 }

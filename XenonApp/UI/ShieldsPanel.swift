@@ -1,27 +1,54 @@
 import SwiftUI
 import XenonCore
 
-struct ShieldsPanel: View {
+/// What one site is shown with: its content blockers, dark page, zoom and layout.
+struct SiteSettingsPanel: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var tab: BrowserTab
     @State private var showsDetails = false
 
+    private var site: SiteSettings { browser.site(for: tab.url) }
+
+    private func binding<Value>(_ key: WritableKeyPath<SiteSettings, Value>) -> Binding<Value> {
+        Binding { site[keyPath: key] } set: { value in browser.updateSite(for: tab.url) { $0[keyPath: key] = value } }
+    }
+
     var body: some View {
         NavigationStack {
             List {
-                Section {
+                Section(tab.displayHost ?? "") {
                     Toggle(isOn: Binding(get: { browser.shieldsAreEnabled(for: tab.url) },
                                          set: { _ in browser.toggleShields(for: tab) })) {
-                        Label(tab.url?.host ?? "New Tab", systemImage: "shield.lefthalf.filled")
+                        Label("Content Blockers", systemImage: "shield.lefthalf.filled")
                     }
-                    .disabled(tab.url?.host == nil || browser.preferences.privacy.shieldLevel == .off)
-                    LabeledContent("Blocked on this page", value: "—")
-                    LabeledContent("Domains connected", value: "—")
-                    LabeledContent("Blocked since install", value: "—")
+                    .disabled(browser.preferences.privacy.shieldLevel == .off)
+                    Picker(selection: binding(\.darkPage)) {
+                        Text("Default").tag(Bool?.none)
+                        Text("On").tag(Bool?.some(true))
+                        Text("Off").tag(Bool?.some(false))
+                    } label: {
+                        Label("Dark Page", systemImage: "moon")
+                    }
+                    Picker(selection: binding(\.zoom)) {
+                        Text("Default").tag(Double?.none)
+                        ForEach(BrowserTab.zoomSteps, id: \.self) { Text($0.formatted(.percent)).tag(Double?.some($0)) }
+                    } label: {
+                        Label("Page Zoom", systemImage: "plus.magnifyingglass")
+                    }
+                    Picker(selection: binding(\.clearCamera)) {
+                        Text("Default").tag(Bool?.none)
+                        Text("On").tag(Bool?.some(true))
+                        Text("Off").tag(Bool?.some(false))
+                    } label: {
+                        Label("Move Buttons Clear of Camera", systemImage: "camera.metering.none")
+                    }
+                    Toggle(isOn: Binding { site.desktop == true } set: { on in
+                        browser.updateSite(for: tab.url) { $0.desktop = on ? true : nil }
+                    }) {
+                        Label("Request Desktop Website", systemImage: "desktopcomputer")
+                    }
                 }
-                .listRowSeparator(.hidden)
-                .listSectionSeparator(.hidden)
                 Section {
                     DisclosureGroup(isExpanded: $showsDetails) {
                         PrivacyControls()
@@ -31,11 +58,10 @@ struct ShieldsPanel: View {
                             .accessibilityLabel("Show protection details")
                     }
                 }
-                .listRowSeparator(.hidden)
-                .listSectionSeparator(.hidden)
             }
-            .navigationTitle("Shields")
+            .navigationTitle("Website Settings")
             .navigationBarTitleDisplayMode(.inline)
+            .statusClusterInCorner()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     BrowserControl(title: "Close", symbol: "xmark") { dismiss() }
@@ -45,7 +71,7 @@ struct ShieldsPanel: View {
     }
 }
 
-// The settings form and the per-site sheet edit the same global protections.
+/// The protections every site gets. Settings shows them as Filter Lists; a site's sheet repeats them.
 struct PrivacyControls: View {
     @EnvironmentObject private var browser: BrowserStore
 

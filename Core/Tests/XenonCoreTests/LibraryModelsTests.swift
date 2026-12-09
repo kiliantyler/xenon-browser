@@ -60,4 +60,33 @@ struct LibraryModelsTests {
         )
         #expect(decoded == history)
     }
+
+    @Test func bookmarkFileKeepsTitlesAndLinksBothWays() {
+        let saved = [Bookmark(title: "Tom & \"Jerry\" <3", url: URL(string: "https://example.com/?a=1&b=2")!),
+                     Bookmark(title: "Swift", url: URL(string: "https://swift.org/")!)]
+        let read = BookmarkFile.bookmarks(fromHTML: BookmarkFile.html(for: saved))
+        #expect(read.map(\.title) == saved.map(\.title))
+        #expect(read.map(\.url) == saved.map(\.url))
+        // Another browser's file: folders are flattened, and links that are not web pages are left out.
+        let foreign = """
+        <DL><p><DT><H3>Folder</H3><DL><p>
+        <DT><A HREF="https://a.test/" ADD_DATE="1700000000" ICON="data:x">A</A>
+        <DT><a href="javascript:void(0)">Bookmarklet</a>
+        </DL><p><DT><A HREF="http://b.test/"></A></DL>
+        """
+        #expect(BookmarkFile.bookmarks(fromHTML: foreign).map(\.title) == ["A", "b.test"])
+    }
+
+    @Test func closingATabHandsOverInsideItsOwnSet() {
+        let group = UUID()
+        let regular = TabSet(isPrivate: false, group: nil)
+        let grouped = TabSet(isPrivate: false, group: group)
+        let secret = TabSet(isPrivate: true, group: group)
+        let sets = [regular, grouped, secret, regular, grouped]
+        #expect(TabSet.successor(closing: 0, in: sets) == 3)
+        #expect(TabSet.successor(closing: 4, in: sets) == 1)
+        // The last tab of a set has no successor, and a private tab belongs to no group.
+        #expect(TabSet.successor(closing: 2, in: sets) == nil)
+        #expect(secret == TabSet(isPrivate: true, group: nil))
+    }
 }
