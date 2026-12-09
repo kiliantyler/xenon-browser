@@ -141,7 +141,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         previewRequest = request
         // The picture holds what a scrolled page would draw above the web view, which the screen never shows:
         // the band there is this colour.
-        let backdrop = webView.underPageBackgroundColor ?? .systemBackground
+        let backdrop = bandColour
         webView.takeSnapshot(with: configuration) { [weak self] snapshot, _ in
             guard let self, previewRequest == request, self.url == url, let snapshot else {
                 shown?(nil)
@@ -152,6 +152,19 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             pagePreview = shown == nil ? image : image.preparingThumbnail(of: card) ?? image
             shown?(image)
         }
+    }
+
+    /// The colour of the status band above the page, which the tab's preview shows too.
+    var bandColour: UIColor {
+        func page(_ colour: UIColor) -> PageColour {
+            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+            colour.resolvedColor(with: webView.traitCollection).getRed(&red, green: &green, blue: &blue, alpha: nil)
+            return PageColour(red: red, green: green, blue: blue)
+        }
+        // Left alone, WebKit reports the page's own background here.
+        let band = PageColour.band(named: webView.themeColor.map(page),
+                                   own: page(webView.underPageBackgroundColor ?? .systemBackground), dark: isDarkPage)
+        return UIColor(red: band.red, green: band.green, blue: band.blue, alpha: 1)
     }
 
     func clearPagePreview() {
@@ -400,9 +413,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                     self?.url = webView.url.map(Kagi.withoutToken)
                 }
             },
-            // The band above a page at rest takes the colour the page names for browser chrome.
-            webView.observe(\.themeColor, options: [.new]) { webView, _ in
-                Task { @MainActor in webView.underPageBackgroundColor = webView.themeColor }
+            // The band above the page is redrawn when the colour the page names for browser chrome changes.
+            webView.observe(\.themeColor) { [weak self] _, _ in
+                Task { @MainActor in self?.objectWillChange.send() }
             },
             webView.observe(\.underPageBackgroundColor) { [weak self] _, _ in
                 Task { @MainActor in self?.objectWillChange.send() }

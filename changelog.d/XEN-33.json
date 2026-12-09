@@ -1,0 +1,8 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "The band behind the status bar now matches a page that is dark, and no longer stays white above it."
+    }
+  ]
+}
