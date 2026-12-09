@@ -125,6 +125,15 @@ re-running or re-dispatching the same version from the same commit reuses the up
 build. While a release runs, the `release-freeze` status holds pull requests that change a workflow file; the last job
 lifts it however the release ended.
 
+A released build reaches internal testers automatically. Sending a shipped version to public testers is a separate
+dispatch: run the TestFlight Public workflow with its tag, or press "Make public" for that version on GitHub Scheduler's
+Releases page. It adds the build to the external `Public` TestFlight group and submits it for Beta App Review; public
+testers get it once Apple approves. Dispatching it again for the same version sends nothing twice.
+
+```sh
+gh workflow run testflight-public.yml --repo kiliantyler/xenon-browser --ref main -f tag=v0.1.0
+```
+
 `Config/Info.plist` declares `ITSAppUsesNonExemptEncryption` as `false`: the app's only encryption is the HTTPS that
 WebKit and the system provide. Review that value before adding any other cryptography.
 
