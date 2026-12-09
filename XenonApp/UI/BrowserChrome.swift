@@ -226,6 +226,8 @@ struct BrowserChrome: View {
     @State private var isEditing = false
     /// What has been typed into the address since it took the keyboard.
     @State private var typed = ""
+    /// A suggestion to put in the address field, to be typed on to.
+    @State private var refill: String?
 
     private var onRight: Bool { pinnedRight ?? storedRight }
     private var buttons: [ToolbarButton] { ToolbarButton.stored(storedButtons) }
@@ -247,11 +249,19 @@ struct BrowserChrome: View {
         // Frames are in pane coordinates. An address in the status band sits above the pane.
         let band = max(0, -rest.minY)
         let hidden = tab.controls != .shown && !isEditing
+        // A page behind the address while it is typed in keeps clear of the field.
+        let controlsEdge = addressAtTop ? VerticalEdge.top : .bottom
+        let controlsHeight = lane == nil || !addressAtTop ? BrowserLayout.addressHeight + 12 : 0
         ZStack {
-            if isEditing, startPageWhenTapped, typed.isEmpty, tab.url != nil {
+            if isEditing, !typed.isEmpty {
+                AddressSuggestionsPage(tab: tab, typed: typed, controlsEdge: controlsEdge,
+                                       controlsHeight: controlsHeight, fill: { refill = $0 }) { isEditing = false }
+                    .frame(width: size.width, height: size.height)
+                    .offset(y: band / 2)
+                    .transition(.opacity)
+            } else if isEditing, startPageWhenTapped, tab.url != nil {
                 // The start page stands in for the page until something is typed.
-                NewTabView(tab: tab, controlsEdge: addressAtTop ? .top : .bottom,
-                           controlsHeight: lane == nil || !addressAtTop ? BrowserLayout.addressHeight + 12 : 0)
+                NewTabView(tab: tab, controlsEdge: controlsEdge, controlsHeight: controlsHeight)
                     .frame(width: size.width, height: size.height)
                     .offset(y: band / 2)
                     .transition(.opacity)
@@ -315,7 +325,7 @@ struct BrowserChrome: View {
     }
 
     private var addressPill: some View {
-        AddressField(tab: tab, isEditing: $isEditing, typed: $typed, listsBelow: addressAtTop) { pageMenu }
+        AddressField(tab: tab, isEditing: $isEditing, typed: $typed, refill: $refill) { pageMenu }
             .id(tab.id)
             // Pulling the address toward the middle of the screen spreads the tabs out.
             .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { drag in
@@ -557,13 +567,6 @@ struct BrowserChrome: View {
     }
 }
 
-/// One connection for every suggestion request, so an answer does not wait on a new one. It keeps no cookies.
-private let suggestionSession: URLSession = {
-    let configuration = URLSessionConfiguration.ephemeral
-    configuration.httpCookieStorage = nil
-    return URLSession(configuration: configuration)
-}()
-
 struct AddressField<Leading: View>: View {
     @Environment(\.layoutDirection) private var direction
     @EnvironmentObject private var browser: BrowserStore
@@ -571,17 +574,13 @@ struct AddressField<Leading: View>: View {
     @Binding var isEditing: Bool
     /// What the user typed, without an ending Xenon filled in.
     @Binding var typed: String
-    /// The suggestions hang below an address at the top and stand above one at the bottom.
-    let listsBelow: Bool
+    /// A suggestion to show in place of what was typed; taken, then cleared.
+    @Binding var refill: String?
     @ViewBuilder let leading: () -> Leading
     @FocusState private var isFocused: Bool
     @State private var text = ""
     /// The text as Xenon last set it, so its own changes are not read as typing.
     @State private var filled: String?
-    @State private var remote: [String] = []
-    @AppStorage(ToolbarOptions.suggestionsKey) private var searchSuggestions = true
-    @AppStorage(ToolbarOptions.pastSearchesKey) private var pastSearches = true
-    @AppStorage(ToolbarOptions.openTabsKey) private var openTabs = true
     @AppStorage(ToolbarOptions.fillInKey) private var fillIn = true
     @AppStorage(ToolbarOptions.standardKeyboardKey) private var standardKeyboard = false
 
@@ -629,27 +628,6 @@ struct AddressField<Leading: View>: View {
                 browser.newTab(isPrivate: tab.isPrivate)
             }
         })
-        // A line on the field's free edge carries the list, which grows away from the keyboard.
-        .overlay(alignment: listsBelow ? .bottom : .top) {
-            Color.clear.frame(height: 0).overlay(alignment: listsBelow ? .top : .bottom) {
-              if isFocused, !suggestions.isEmpty {
-                VStack(spacing: 0) {
-                    ForEach(suggestions) { suggestion in
-                        LibraryRow(title: suggestion.title, url: suggestion.url, detail: suggestion.detail,
-                                   symbol: suggestion.symbol) { _ in choose(suggestion) }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 9)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .padding(.vertical, 6)
-                .labelStyle(.titleAndIcon)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(listsBelow ? .top : .bottom, 8)
-              }
-            }
-        }
         .onChange(of: displayedAddress, initial: true) { _, value in
             if !isFocused { text = value }
         }
@@ -660,19 +638,15 @@ struct AddressField<Leading: View>: View {
             filled = nil
             // Typing the start of a known address fills in the rest, selected so the next key replaces it.
             if typedForward, fillIn, #available(iOS 18.0, *),
-               let whole = AddressSuggestions.completion(for: new, hosts: knownHosts) {
+               let whole = AddressSuggestions.completion(for: new, hosts: browser.sites(for: new, limit: 3).map(\.host)) {
                 filled = whole
                 text = whole
             }
         }
-        // One request per key, to the chosen search engine, never from a private tab; the next key cancels it.
-        // The last answer stays up until the next one lands, so the list changes in place.
-        // ponytail: no cache; add one if the engine starts refusing.
-        .task(id: typed) {
-            guard isFocused, searchSuggestions, !tab.isPrivate, typed.count >= 2,
-                  let url = browser.preferences.searchEngine.suggestionsURL(for: typed) else { return remote = [] }
-            let answer = try? await suggestionSession.data(from: url).0
-            if !Task.isCancelled { remote = answer.map(SearchEngine.suggestions(fromOpenSearch:)) ?? [] }
+        .onChange(of: refill) { _, wanted in
+            guard let wanted else { return }
+            refill = nil
+            text = wanted
         }
         // A tab the user just opened starts with the keyboard up.
         .onChange(of: tab.wantsAddressFocus, initial: true) { _, wanted in
@@ -697,68 +671,6 @@ struct AddressField<Leading: View>: View {
                     UIApplication.shared.sendAction(#selector(UITextField.selectAll(_:)), to: nil, from: nil, for: nil)
                 }
             }
-        }
-    }
-
-    /// Hosts the user has been to or saved, most recent first.
-    private var knownHosts: [String] {
-        browser.history.prefix(300).compactMap(\.url.host) + browser.bookmarks.compactMap(\.url.host)
-            + browser.shortcuts.compactMap { URL(string: $0.address)?.host }
-    }
-
-    private struct Suggestion: Identifiable {
-        let id: String
-        let title: String
-        let url: URL
-        let detail: String
-        let symbol: String
-        var tab: BrowserTab?
-    }
-
-    /// Open tabs, then visited and saved pages, then searches: past ones and the search engine's.
-    private var suggestions: [Suggestion] {
-        guard !typed.isEmpty else { return [] }
-        var found: [Suggestion] = []
-        if openTabs {
-            let others = browser.tabs.filter { $0.id != tab.id && $0.isPrivate == tab.isPrivate && $0.url != nil }
-            found += AddressSuggestions.matches(typed, in: others, limit: 2) {
-                [$0.title, $0.displayHost ?? "", $0.url?.absoluteString ?? ""]
-            }.map {
-                Suggestion(id: "tab " + $0.id.uuidString, title: $0.title, url: $0.url!, detail: "Switch to Tab",
-                           symbol: "square.on.square", tab: $0)
-            }
-        }
-        let pages = browser.bookmarks.map { ($0.title, $0.url, "bookmark") }
-            + browser.history.prefix(300).map { ($0.title, $0.url, "clock") }
-        var seen = Set(found.map(\.url))
-        found += AddressSuggestions.matches(typed, in: pages.filter { seen.insert($0.1).inserted }, limit: 2) {
-            [$0.0, $0.1.host ?? "", $0.1.absoluteString]
-        }.map {
-            Suggestion(id: "page " + $0.1.absoluteString, title: $0.0, url: $0.1,
-                       detail: $0.1.host ?? $0.1.absoluteString, symbol: $0.2)
-        }
-        let recalled = pastSearches && !tab.isPrivate
-            ? AddressSuggestions.matches(typed, in: browser.pastSearches, limit: 2) { [$0] } : []
-        var queries = recalled
-        for query in remote.prefix(4) where !queries.contains(query) { queries.append(query) }
-        found += queries.compactMap { query in
-            browser.preferences.searchEngine.searchURL(for: query).map {
-                Suggestion(id: "search " + query, title: query, url: $0, detail: "Search",
-                           symbol: recalled.contains(query) ? "clock.arrow.circlepath" : "magnifyingglass")
-            }
-        }
-        // Five rows stay clear of the status cluster above a raised keyboard.
-        return Array(found.prefix(5))
-    }
-
-    private func choose(_ suggestion: Suggestion) {
-        isFocused = false
-        if let other = suggestion.tab {
-            browser.select(other)
-        } else if suggestion.detail == "Search" {
-            browser.navigate(suggestion.title, in: tab)
-        } else {
-            tab.load(suggestion.url)
         }
     }
 

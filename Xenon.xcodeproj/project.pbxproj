@@ -34,12 +34,14 @@
 		9F4B375C88B743EEE911B5CB /* LibraryModelsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E713B73D2A2D950872D9F01 /* LibraryModelsTests.swift */; };
 		A77BCE7DB5033A31C16FA633 /* XenonCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 171C47177ECD124EF560C3B3 /* XenonCore.framework */; };
 		AC876BC82C6FD022F922AD13 /* XenonCore.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 171C47177ECD124EF560C3B3 /* XenonCore.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		B1BC051B4F384FFA486AA1C9 /* AddressSuggestionsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85FA082F813731383653A0BD /* AddressSuggestionsPage.swift */; };
 		BF2E1BE9EE573620861633EE /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F163D68972F3A29FA3502265 /* SettingsView.swift */; };
 		BF6DCB5D0FD0890E793B9D34 /* AddressResolution.swift in Sources */ = {isa = PBXBuildFile; fileRef = 143727A45A7A8E9F83749838 /* AddressResolution.swift */; };
 		C5C7A1EB201ECCF736212F6B /* XenonCore.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 171C47177ECD124EF560C3B3 /* XenonCore.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		CBD75485141DBFE38A3A0517 /* AddressResolutionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A2F07DDD5F88A1D74A04A6D /* AddressResolutionTests.swift */; };
 		D3A5ED9980B48EF03CFB4491 /* KagiSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ABBB23A9A11AA337785B5BF /* KagiSession.swift */; };
 		D5A92F0ACE0146792340A841 /* AppLinksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0439BC97A5B31677CA15672 /* AppLinksTests.swift */; };
+		D9F12E2E48C10EE40E69753A /* WellKnownSites.swift in Sources */ = {isa = PBXBuildFile; fileRef = 507A9D92BD18343986A06A85 /* WellKnownSites.swift */; };
 		DAA67CE470207D22278D2E06 /* AppIcons.json in Resources */ = {isa = PBXBuildFile; fileRef = 1BF5E83EEC9DCA0AF1BBA989 /* AppIcons.json */; };
 		DAEB6C21238E65869367C70A /* AppIconDev.icon in Resources */ = {isa = PBXBuildFile; fileRef = F2ECEF0FF4193429D92E418D /* AppIconDev.icon */; };
 		DDE0A2874BD5AB5D5D6D3A77 /* ShieldsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB1ED1F036DD6367A5E7A591 /* ShieldsPanel.swift */; };
@@ -116,6 +118,7 @@
 		439F11B1D0D45F807C560E93 /* PrivateLock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivateLock.swift; sourceTree = "<group>"; };
 		43E0D2850669A437CAA4DAAF /* PrivacyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivacyTests.swift; sourceTree = "<group>"; };
 		44D2D0B242662A16D81BDC69 /* TabSets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabSets.swift; sourceTree = "<group>"; };
+		507A9D92BD18343986A06A85 /* WellKnownSites.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WellKnownSites.swift; sourceTree = "<group>"; };
 		548B2A33D76CBF5E6BE59182 /* Privacy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Privacy.swift; sourceTree = "<group>"; };
 		67FBA4DE4E769263BCA3E150 /* BrowserTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserTab.swift; sourceTree = "<group>"; };
 		6E713B73D2A2D950872D9F01 /* LibraryModelsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryModelsTests.swift; sourceTree = "<group>"; };
@@ -124,6 +127,7 @@
 		78E34B494B2F7CDD6B8B2A08 /* AppIcons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIcons.swift; sourceTree = "<group>"; };
 		7A2F07DDD5F88A1D74A04A6D /* AddressResolutionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddressResolutionTests.swift; sourceTree = "<group>"; };
 		7B1886E63925BDB812154EDC /* XenonApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XenonApp.swift; sourceTree = "<group>"; };
+		85FA082F813731383653A0BD /* AddressSuggestionsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddressSuggestionsPage.swift; sourceTree = "<group>"; };
 		8871C7A16E8EDF6676420485 /* Xenon.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Xenon.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		8ABBB23A9A11AA337785B5BF /* KagiSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KagiSession.swift; sourceTree = "<group>"; };
 		94EA557B997C2BD9022181AB /* LinkApps.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = LinkApps.json; sourceTree = "<group>"; };
@@ -207,6 +211,7 @@
 		6B12177277480F4B02E30DED /* UI */ = {
 			isa = PBXGroup;
 			children = (
+				85FA082F813731383653A0BD /* AddressSuggestionsPage.swift */,
 				CD83C8B006DA242DB8F87650 /* BrowserChrome.swift */,
 				25FCD085985EA18B3A45C380 /* BrowserRootView.swift */,
 				F008B07C800BDC1088D6D4C2 /* LibraryView.swift */,
@@ -261,6 +266,7 @@
 				1052AC5307DA4E970F7CD990 /* LibraryModels.swift */,
 				548B2A33D76CBF5E6BE59182 /* Privacy.swift */,
 				44D2D0B242662A16D81BDC69 /* TabSets.swift */,
+				507A9D92BD18343986A06A85 /* WellKnownSites.swift */,
 			);
 			name = XenonCore;
 			path = Core/Sources/XenonCore;
@@ -440,6 +446,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B1BC051B4F384FFA486AA1C9 /* AddressSuggestionsPage.swift in Sources */,
 				331D197E37592474DA76FC52 /* AppLinks.swift in Sources */,
 				20430B7CFF449D17CC585E8B /* BrowserChrome.swift in Sources */,
 				EF0CF296A9BCB23848123BAD /* BrowserRootView.swift in Sources */,
@@ -471,6 +478,7 @@
 				E3F4E4C26ABD24E9C06EE48D /* LibraryModels.swift in Sources */,
 				6759626BE674C65840341210 /* Privacy.swift in Sources */,
 				E522EFB6D3D6313AEDDC24A1 /* TabSets.swift in Sources */,
+				D9F12E2E48C10EE40E69753A /* WellKnownSites.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -40,6 +40,12 @@ public struct HistoryEntry: Codable, Hashable, Identifiable, Sendable {
         self.visitCount = max(1, visitCount)
     }
 
+    /// How much the page counts when suggestions are ranked: its visits, worth less the longer ago the last
+    /// one was. A visit a week old counts half.
+    public func weight(at now: Date = Date()) -> Double {
+        Double(visitCount) / (1 + max(0, now.timeIntervalSince(lastVisitedAt)) / 604_800)
+    }
+
     public mutating func recordVisit(at date: Date = Date(), title: String? = nil) {
         visitCount += 1
         lastVisitedAt = date

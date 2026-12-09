@@ -235,6 +235,13 @@ final class BrowserStore: ObservableObject {
         persist(shortcuts, key: Keys.shortcuts)
     }
 
+    /// The sites a typed start points at: the user's own, then well-known ones. The address field fills in the
+    /// first, and its suggestions list them.
+    func sites(for typed: String, limit: Int) -> [SiteSuggestion] {
+        let saved = bookmarks.map(\.url) + shortcuts.compactMap { AddressResolver.resolve($0.address) }
+        return AddressSuggestions.sites(typed, visited: history, saved: saved, limit: limit)
+    }
+
     func navigate(_ input: String, in tab: BrowserTab) {
         let resolver = BrowserAddressResolver(searchEngine: preferences.searchEngine)
         guard let resolved = resolver.resolveDetailed(input) else { return }

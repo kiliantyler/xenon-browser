@@ -116,6 +116,44 @@ struct AddressResolutionTests {
         #expect(AddressSuggestions.matches("  ", in: pages, limit: 5) { [$0.0, $0.1] }.isEmpty)
     }
 
+    @Test func aTypedWordMatchesTheStartOfAWordNotItsMiddle() {
+        let pages = [("Renewables", "energy.example"), ("What's new", "example.com/news")]
+        #expect(AddressSuggestions.matches("new", in: pages, limit: 5) { [$0.0, $0.1] }.map(\.0) == ["What's new"])
+        // A script written without spaces has no word starts to hold out for.
+        #expect(AddressSuggestions.matches("京", in: [("東京", "tokyo.example")], limit: 5) { [$0.0, $0.1] }.count == 1)
+    }
+
+    @Test func sitesTheUserVisitsLeadWellKnownOnesAndFrequentOnesLeadRareOnes() {
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        func visit(_ address: String, count: Int, daysAgo: Double) -> HistoryEntry {
+            HistoryEntry(title: address, url: URL(string: address)!,
+                         lastVisitedAt: now.addingTimeInterval(-daysAgo * 86_400), visitCount: count)
+        }
+        let visited = [visit("https://wiki.example/page", count: 1, daysAgo: 0),
+                       visit("https://www.wikihow.test/a", count: 9, daysAgo: 1),
+                       visit("https://www.wikihow.test/b", count: 9, daysAgo: 1),
+                       visit("https://old.wikis.test/", count: 50, daysAgo: 400)]
+        let sites = AddressSuggestions.sites("wiki", visited: visited, saved: [], limit: 5, now: now)
+        // The user's own by visits and recency, then well-known ones, then sites where a later part matches.
+        // A site is listed once, at its front page.
+        #expect(sites.map(\.host) == ["wikihow.test", "wiki.example", "wikipedia.org", "commons.wikimedia.org",
+                                      "old.wikis.test"])
+        #expect(sites.first?.url == URL(string: "https://www.wikihow.test/"))
+        #expect(sites[2].name == "Wikipedia")
+        #expect(sites.map(\.isOwn) == [true, true, false, false, true])
+        // A saved site outweighs one visited once, and a name finds a site its host does not spell.
+        let saved = AddressSuggestions.sites("wiki", visited: [visited[0]], saved: [URL(string: "https://wikis.test/a")!],
+                                             limit: 2, now: now)
+        #expect(saved.map(\.host) == ["wikis.test", "wiki.example"])
+        #expect(AddressSuggestions.sites("hacker n", visited: [], saved: [], limit: 3, now: now).map(\.host)
+                == ["news.ycombinator.com"])
+        // A well-known site kept under a subdomain is found by its name, not by the subdomain.
+        #expect(AddressSuggestions.sites("store", visited: [], saved: [], limit: 3, now: now).isEmpty)
+        // One letter offers only the user's own sites; nothing typed offers none.
+        #expect(AddressSuggestions.sites("w", visited: [], saved: [], limit: 3, now: now).isEmpty)
+        #expect(AddressSuggestions.sites(" ", visited: visited, saved: [], limit: 3, now: now).isEmpty)
+    }
+
     @Test func aStartedAddressIsCompletedFromKnownHosts() {
         let hosts = ["www.example.com", "exchange.test"]
         #expect(AddressSuggestions.completion(for: "Exa", hosts: hosts) == "Example.com")

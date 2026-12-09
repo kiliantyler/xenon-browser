@@ -36,6 +36,11 @@ struct IconTile: View {
     let initial: String
     let size: CGFloat
 
+    /// Where a site keeps the icon it offers for a home screen. Asking for it tells the site it was asked.
+    static func siteIcon(host: String?) -> URL? {
+        host.flatMap { URL(string: "https://\($0)/apple-touch-icon.png") }
+    }
+
     var body: some View {
         AsyncImage(url: url) { image in
             image.resizable().scaledToFill()
