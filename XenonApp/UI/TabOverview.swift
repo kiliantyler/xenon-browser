@@ -261,6 +261,7 @@ struct TabOverview: View {
                     .contextMenu {
                         Button(closeAll, systemImage: "xmark", role: .destructive) { asksToCloseAll = true }
                     }
+                    .accessibilityAction(named: closeAll) { asksToCloseAll = true }
                     .confirmationDialog(closeAll + "?", isPresented: $asksToCloseAll, titleVisibility: .visible) {
                         Button(closeAll, role: .destructive) { browser.close(Set(tabs(on: page).map(\.id))) }
                     }

@@ -139,14 +139,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         configuration.afterScreenUpdates = false
         let request = UUID()
         previewRequest = request
-        // Nothing of the web view is in the band above it, where the page on screen shows this colour.
+        // Until the page scrolls, nothing of it is in the band above the web view, and the page on screen shows
+        // this colour there.
         let backdrop = webView.underPageBackgroundColor ?? .systemBackground
         webView.takeSnapshot(with: configuration) { [weak self] snapshot, _ in
             guard let self, previewRequest == request, self.url == url, let snapshot else {
                 shown?(nil)
                 return
             }
-            let image = snapshot.filling(top: band / pane.height, with: backdrop)
+            let image = snapshot.over(backdrop)
             let card = CGSize(width: small, height: small * pane.height / pane.width)
             pagePreview = shown == nil ? image : image.preparingThumbnail(of: card) ?? image
             shown?(image)
@@ -700,16 +701,15 @@ private extension String {
 }
 
 private extension UIImage {
-    /// The image with its top `share` of the height painted `colour`.
-    func filling(top share: CGFloat, with colour: UIColor) -> UIImage {
-        guard share > 0 else { return self }
+    /// The image drawn over `colour`, which shows wherever the image is clear.
+    func over(_ colour: UIColor) -> UIImage {
         let format = UIGraphicsImageRendererFormat.preferred()
         format.scale = scale
         format.opaque = true
         return UIGraphicsImageRenderer(size: size, format: format).image { context in
-            draw(at: .zero)
             colour.setFill()
-            context.fill(CGRect(x: 0, y: 0, width: size.width, height: size.height * share))
+            context.fill(CGRect(origin: .zero, size: size))
+            draw(at: .zero)
         }
     }
 }
