@@ -158,8 +158,8 @@ public struct SiteSuggestion: Hashable, Identifiable, Sendable {
     public let isOwn: Bool
 
     public var id: URL { url }
-    /// The site's host as it is shown and completed, without a leading "www.".
-    public var host: String { AddressSuggestions.bare(url.host ?? "") }
+    /// The site's host as it is shown and completed, without a leading "www." and with a port of its own.
+    public var host: String { AddressSuggestions.site(of: url) ?? "" }
 }
 
 /// What the address field offers while it is typed in.
@@ -198,6 +198,12 @@ public enum AddressSuggestions {
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 
+    /// What tells one site from another: the bare host, and its port where the address names one, since
+    /// two ports on a host are two services.
+    static func site(of url: URL) -> String? {
+        url.host.map { bare($0) + (url.port.map { ":\($0)" } ?? "") }
+    }
+
     /// The sites a typed start points at, best first. A site matches when its host or its name starts with
     /// what was typed, or less well when a later part of either does. The user's own sites, `visited` and
     /// `saved`, lead by how often and how lately they were visited; well-known sites follow once two
@@ -209,9 +215,11 @@ public enum AddressSuggestions {
         var weights: [String: Double] = [:], fronts: [String: URL] = [:]
         func count(_ url: URL, _ weight: Double) {
             guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
-                  let host = url.host, let front = URL(string: scheme + "://" + host + "/") else { return }
-            weights[bare(host), default: 0] += weight
-            if fronts[bare(host)] == nil { fronts[bare(host)] = front }
+                  let host = url.host, let site = site(of: url),
+                  let front = URL(string: scheme + "://" + host + (url.port.map { ":\($0)" } ?? "") + "/")
+            else { return }
+            weights[site, default: 0] += weight
+            if fronts[site] == nil { fronts[site] = front }
         }
         // A saved site counts as five fresh visits.
         saved.forEach { count($0, 5) }

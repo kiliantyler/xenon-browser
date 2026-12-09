@@ -147,6 +147,12 @@ struct AddressResolutionTests {
         #expect(saved.map(\.host) == ["wikis.test", "wiki.example"])
         #expect(AddressSuggestions.sites("hacker n", visited: [], saved: [], limit: 3, now: now).map(\.host)
                 == ["news.ycombinator.com"])
+        // Two ports on a host are two sites, each opened at its own port.
+        let ported = AddressSuggestions.sites("local", visited: [visit("http://localhost:8080/admin", count: 2, daysAgo: 0),
+                                                                 visit("http://localhost:3000/", count: 1, daysAgo: 0)],
+                                              saved: [], limit: 3, now: now)
+        #expect(ported.map(\.url) == [URL(string: "http://localhost:8080/")!, URL(string: "http://localhost:3000/")!])
+        #expect(ported.map(\.host) == ["localhost:8080", "localhost:3000"])
         // A well-known site kept under a subdomain is found by its name, not by the subdomain.
         #expect(AddressSuggestions.sites("store", visited: [], saved: [], limit: 3, now: now).isEmpty)
         // One letter offers only the user's own sites; nothing typed offers none.
