@@ -5,6 +5,8 @@ struct BrowserRootView: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserAnimation) private var motion
     @State private var showsTabOverview = false
+    /// A tab's page as it looked when the tab overview was asked for.
+    @State private var pageShot: (tab: UUID, image: UIImage)?
     @State private var sheet: BrowserSheet?
     @State private var showsSettings = false
     @State private var compactWindow = true
@@ -82,10 +84,21 @@ struct BrowserRootView: View {
             }
             .animation(motion, value: splitTab != nil)
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
-            .fullScreenCover(isPresented: $showsTabOverview) {
-                TabOverview(supportsSplit: layout.supportsSplit, close: { showsTabOverview = false },
-                            showsPrivate: browser.selectedTab?.isPrivate == true)
-                    .statusClusterInCorner()
+            .overlay {
+                if showsTabOverview, let tab = browser.selectedTab {
+                    let window = CGRect(origin: .zero, size: proxy.size)
+                    let address = address(over: window, in: proxy)
+                    // A page shrinks into its card when it filled the screen and there is a picture of it.
+                    let locked = tab.isPrivate && browser.privateIsLocked
+                    let flies = splitTab == nil && !locked && (tab.url == nil || pageShot?.tab == tab.id)
+                    TabOverview(supportsSplit: layout.supportsSplit, band: addressLane(above: window, in: proxy),
+                                addressEdge: address.atTop ? .top : .bottom, addressRoom: address.room,
+                                shot: pageShot, close: {
+                                    withAnimation(motion) { showsTabOverview = false }
+                                    pageShot = nil
+                                }, page: tab.set, flying: flies ? tab : nil)
+                        .transition(.opacity)
+                }
             }
             .sheet(item: $sheet) { destination in
                 switch destination {
@@ -134,23 +147,32 @@ struct BrowserRootView: View {
             .offsetBy(dx: -chrome.minX, dy: 0)
     }
 
-    private func pane(_ tab: BrowserTab, page: CGRect, chrome: CGRect, pinnedRight: Bool?, supportsSplit: Bool,
-                      in proxy: GeometryProxy) -> some View {
+    /// Where the address stands over a pane: its edge, the free status band it sits in, and the room Xenon's
+    /// own pages leave for it where there is no such band.
+    private func address(over chrome: CGRect, in proxy: GeometryProxy) -> (atTop: Bool, lane: CGRect?, room: CGFloat) {
         let atTop = (compactWindow ? foldedAddress : openAddress) == AddressPosition.choices[0]
         let lane = atTop ? addressLane(above: chrome, in: proxy) : nil
+        // An address above a bottom button bar stands one row higher.
+        let stacked = buttonsAtBottom && !atTop ? BrowserLayout.addressHeight + 8 : 0
+        return (atTop, lane, lane == nil ? BrowserLayout.addressHeight + 12 + stacked : 0)
+    }
+
+    private func pane(_ tab: BrowserTab, page: CGRect, chrome: CGRect, pinnedRight: Bool?, supportsSplit: Bool,
+                      in proxy: GeometryProxy) -> some View {
+        let (atTop, lane, room) = address(over: chrome, in: proxy)
         let bleed = EdgeInsets(top: page.minY == 0 ? proxy.safeAreaInsets.top : 0, leading: 0,
                                bottom: page.maxY == proxy.size.height ? proxy.safeAreaInsets.bottom : 0, trailing: 0)
         let showOverview = {
-            browser.selectedTab?.capturePagePreview()
             browser.splitTab?.capturePagePreview()
-            showsTabOverview = true
+            guard let selected = browser.selectedTab else { return }
+            selected.capturePagePreview { image in
+                pageShot = image.map { (selected.id, $0) }
+                showsTabOverview = true
+            }
         }
         // The Tabs button can open a plain list; a pinch always spreads the cards out.
         let showTabs = { if tabsOpen == ToolbarOptions.tabsOpen[1] { sheet = .tabs } else { showOverview() } }
-        // An address above a bottom button bar stands one row higher.
-        let stacked = buttonsAtBottom && !atTop ? BrowserLayout.addressHeight + 8 : 0
-        return BrowserPage(tab: tab, addressEdge: atTop ? .top : .bottom,
-                           addressInset: lane == nil ? BrowserLayout.addressHeight + 12 + stacked : 0, bleed: bleed,
+        return BrowserPage(tab: tab, addressEdge: atTop ? .top : .bottom, addressInset: room, bleed: bleed,
                            chromeSize: chrome.size, defaultZoom: compactWindow ? foldedZoom : openZoom,
                            folded: compactWindow, showTabs: showOverview) {
             BrowserChrome(tab: tab, sheet: $sheet, size: chrome.size, lane: lane, addressAtTop: atTop,

@@ -96,6 +96,12 @@ final class BrowserStore: ObservableObject {
         return tab
     }
 
+    /// A new tab on `set`'s page of the tab overview, whichever page the selected tab is on.
+    func newTab(in set: TabSet) {
+        if !set.isPrivate { currentGroup = set.group }
+        newTab(isPrivate: set.isPrivate)
+    }
+
     func select(_ tab: BrowserTab) {
         guard tabs.contains(where: { $0.id == tab.id }) else { return }
         if splitTabID == tab.id { splitTabID = selectedTabID }
