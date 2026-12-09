@@ -701,11 +701,42 @@ private struct AppIconSettings: View {
 private struct AboutSettings: View {
     var body: some View {
         Form {
-            LabeledContent("Engine", value: "Apple WebKit")
-            if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
-                LabeledContent("Version", value: version)
+            Section {
+                LabeledContent("Engine", value: "Apple WebKit")
+                if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                    LabeledContent("Version", value: version)
+                }
+                Link("Xenon Browser source code", destination: URL(string: "https://github.com/kiliantyler/xenon-browser")!)
+                NavigationLink("License") { LicenseText().settingsPage("License") }
+            } footer: {
+                // The notices the licence asks an app to show: who holds the copyright, that there is no warranty,
+                // that it may be passed on, and where the licence is (the row above).
+                Text("© 2026 Xenon Browser contributors. Based on helium-ios by exlon360. Free software you may share and change under the GNU General Public License v3, with no warranty.")
             }
-            Link("Xenon Browser source code", destination: URL(string: "https://github.com/kiliantyler/xenon-browser")!)
+        }
+    }
+}
+
+/// The repository's own `LICENSE`, bundled as it is and shown a paragraph at a time.
+private struct LicenseText: View {
+    /// The file wraps its lines for a terminal; each paragraph is joined so it wraps to the screen instead.
+    private let paragraphs = (Bundle.main.url(forResource: "LICENSE", withExtension: nil)
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
+        .components(separatedBy: "\n\n")
+        .map { $0.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ") }
+        .filter { !$0.isEmpty }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12) {
+                ForEach(paragraphs.indices, id: \.self) { index in
+                    Text(paragraphs[index])
+                }
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .textSelection(.enabled)
+            .padding()
         }
     }
 }

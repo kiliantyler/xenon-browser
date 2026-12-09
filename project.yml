@@ -33,6 +33,9 @@ targets:
     platform: iOS
     sources:
       - path: XenonApp
+      # Settings > About shows the repository's own licence file.
+      - path: LICENSE
+        buildPhase: resources
     dependencies:
       - target: XenonCore
     settings:
