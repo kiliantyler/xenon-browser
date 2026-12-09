@@ -3,6 +3,7 @@
   "private": true,
   "packageManager": "pnpm@12.16.1",
   "scripts": {
+    "app-icons": "node scripts/app-icons.cjs",
     "xcodegen": "node scripts/xcodegen.cjs",
     "tool-updates": "node scripts/tool-updates.cjs"
   },
