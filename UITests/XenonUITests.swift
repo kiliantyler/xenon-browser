@@ -53,13 +53,23 @@ final class XenonUITests: XCTestCase {
     func testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem() throws {
         let page = try openReadingFixture()
         let tabs = app.buttons["Tabs"].firstMatch
+        // The page starts below the status band, takes it while the toolbars are away, and gives it back.
+        let band = page.frame.minY
+        XCTAssertGreaterThan(band, app.frame.minY)
+        func pageSettles(at top: CGFloat) -> Bool {
+            let there = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in abs(page.frame.minY - top) < 1 },
+                                                  object: nil)
+            return XCTWaiter.wait(for: [there], timeout: 5) == .completed
+        }
         page.swipeUp()
         XCTAssertTrue(app.buttons["Show toolbars"].waitForExistence(timeout: 5))
         XCTAssertTrue(tabs.waitForNonExistence(timeout: 5))
         XCTAssertFalse(app.textFields.firstMatch.exists)
+        XCTAssertTrue(pageSettles(at: app.frame.minY))
         page.swipeDown()
         XCTAssertTrue(tabs.waitForExistence(timeout: 5))
         XCTAssertTrue(app.textFields.firstMatch.isHittable)
+        XCTAssertTrue(pageSettles(at: band))
     }
 
     func testDraggingTheButtonPillMovesItToTheOtherEdge() {

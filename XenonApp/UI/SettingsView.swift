@@ -406,8 +406,9 @@ private struct ToolbarSettings: View {
             Section {
                 Toggle("Move Buttons Clear of Camera", isOn: $clearsCamera)
             } footer: {
-                Text("A site's own bar and its buttons stay below the camera and the status icons instead of "
-                     + "sliding under them. Website Settings can change this for one site.")
+                Text("A site's own bar and its buttons stay below the status icons while they show instead of "
+                     + "sliding under them. When the toolbars hide, the page takes the whole screen. "
+                     + "Website Settings can change this for one site.")
             }
         }
     }

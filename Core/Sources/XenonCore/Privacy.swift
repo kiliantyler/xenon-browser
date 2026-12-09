@@ -162,7 +162,7 @@ public enum ContentBlockerRuleGenerator {
             // A blocked ad leaves the room its page kept for it, which reads as a page that loaded scrolled down.
             // ponytail: the common slot names only; a maintained filter list is the upgrade.
             result.append(cssHidingRule(
-                selector: #".ad-wrapper, .ad-container, .ad-slot, .ad-banner, .adsbygoogle, [id^="div-gpt-ad"], [id^="google_ads_iframe"]"#
+                selector: #".ad-wrapper, .ad-container, .ad-slot, .ad-banner, .adsbygoogle, [id^="div-gpt-ad"], [id^="google_ads_iframe"], [data-component="ad-slot"]"#
             ))
         }
 
