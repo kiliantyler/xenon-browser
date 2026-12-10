@@ -4,7 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
 import { tmpdir } from "node:os";
 
-import { build, parseReleaseBody } from "./build.mjs";
+import { build, parseReleaseBody, wantsBuild } from "./build.mjs";
 
 function collectHtml(root, dir = root) {
   const files = [];
@@ -98,4 +98,12 @@ test("parseReleaseBody keeps only user-facing app changes, supports both PR form
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
+});
+
+test("a build is wanted when the site changed or a release is missing from the published changelog", () => {
+  const releases = [{ tag_name: "v1.0.0" }, { tag_name: "v0.2.0" }, { tag_name: "v1.1.0", draft: true }];
+  assert.equal(wantsBuild({ changed: false, releases, published: ["1.0.0", "0.2.0"] }), false);
+  // The release workflow's deploy hook builds a commit that left site/ alone.
+  assert.equal(wantsBuild({ changed: false, releases, published: ["0.2.0"] }), true);
+  assert.equal(wantsBuild({ changed: true, releases: [], published: [] }), true);
 });

@@ -1,6 +1,7 @@
 // Builds xenonbrowser.com into dist/: each page in src/ wrapped in src/layout.html,
 // static changelog pages (/changelog, /changelog/<version>, /changelog/latest, /changelog/index.json),
 // beside the other files in src/.
+import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -320,6 +321,14 @@ export async function fetchReleases() {
   return response.json();
 }
 
+/**
+ * Whether a build is wanted: the site's files changed, or GitHub has a release that the changelog the site
+ * serves, whose versions are `published`, does not list.
+ */
+export function wantsBuild({ changed, releases, published }) {
+  return changed || normalizeReleases(releases).some((release) => !published.includes(release.version));
+}
+
 export function loadFallbackReleases() {
   return JSON.parse(readFileSync(source("releases.json"), "utf8"));
 }
@@ -373,6 +382,23 @@ export function build(output, options = {}) {
 
 // Run as a command, not when tests import it.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  // `--ignore` is Vercel's Ignored Build Step: exit 0 skips the build, 1 runs it. A push that leaves site/ alone
+  // needs none. The release workflow's deploy hook does: it builds main's head, whatever that commit touched, to
+  // publish a release's notes, and Vercel does not say which of the two started a build. Not knowing builds.
+  if (process.argv[2] === "--ignore") {
+    let wanted = true;
+    try {
+      const changed = spawnSync("git", ["diff", "--quiet", "HEAD^", "HEAD", "--", "."]).status !== 0;
+      if (!changed) {
+        const served = await (await fetch(`${SITE_ORIGIN}/changelog/index.json`)).json();
+        const published = served.releases.map((release) => release.version);
+        wanted = wantsBuild({ changed, releases: await fetchReleases(), published });
+      }
+    } catch (err) {
+      console.warn(`[site/build] Building, as what is published could not be read: ${err.message}`);
+    }
+    process.exit(wanted ? 1 : 0);
+  }
   let releases = loadFallbackReleases();
   if (process.env.VERCEL || process.env.FETCH_RELEASES === "1") {
     try {

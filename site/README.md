@@ -22,7 +22,10 @@ Everything in `src/` that is not a page is served as it is:
 
 `vercel.json` deploys `site/` as its own Vercel project, with `site` as the project's root directory: it runs the
 build, serves `dist/` with clean URLs and adds the security headers, including a content security policy that allows
-only this site's own scripts, styles, images, media and fonts. It skips a build when a push does not change `site/`.
+only this site's own scripts, styles, images, media and fonts. It skips a build
+(`node build.mjs --ignore`) when a push does not change `site/` and the changelog it serves already lists every
+release, so that the release workflow's deploy hook, which builds whatever commit leads `main`, still publishes a
+new release's notes.
 
 On Vercel (`VERCEL=1`) or with `FETCH_RELEASES=1`, `build.mjs` fetches published GitHub Releases for
 `kiliantyler/xenon-browser` (falling back to `src/releases.json` offline) and generates static changelog pages at
