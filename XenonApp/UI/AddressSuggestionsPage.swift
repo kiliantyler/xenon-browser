@@ -8,13 +8,16 @@ private let suggestionSession: URLSession = {
     return URLSession(configuration: configuration)
 }()
 
-/// What the address field offers for what has been typed, on a page behind the field: the best site, more sites,
-/// then searches, open tabs, and saved and visited pages. It stands where `NewTabView` stands before anything is
-/// typed, over the page, which shows through blurred.
+/// What the address field offers for what has been typed: the sites it points at, then searches, open tabs, and
+/// saved and visited pages. It is laid out as `NewTabView` is and takes that page's place while something is typed,
+/// on the same ground, so a start page is seen to narrow to the matches. Over a website with no start page behind
+/// the field, the website shows through blurred.
 struct AddressSuggestionsPage: View {
     @EnvironmentObject private var browser: BrowserStore
     @ObservedObject var tab: BrowserTab
     let typed: String
+    /// Whether a start page stands behind the field.
+    let onStartPage: Bool
     let controlsEdge: VerticalEdge
     let controlsHeight: CGFloat
     /// Puts a search in the address field to be typed on to.
@@ -38,78 +41,69 @@ struct AddressSuggestionsPage: View {
         let pages = matchingPages(besides: Set(sites.map(\.url) + tabs.compactMap(\.url) + [address].compactMap { $0 }))
         let searches = searches(leadingWithTyped: address == nil)
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                // What stands first is the likeliest place to go: the address as typed, or the best site.
+            VStack(alignment: .leading, spacing: 10) {
+                // An address typed in full stands first: it is where Return goes.
                 if let address {
-                    group {
-                        SuggestionRow(title: Text(start), detail: "Open Address", label: start + ", Open Address",
-                                      large: true, icon: { SymbolChip(symbol: "arrow.up.forward", size: 40) }) {
-                            choose { tab.load(address) }
-                        }
+                    LibraryRow(title: Text(start), detail: "Open Address", symbol: "arrow.up.forward") {
+                        choose { tab.load(address) }
                     }
+                    .padding(.top, 12)
                 }
-                if let best = sites.first, address == nil {
-                    group { siteRow(best) }
-                }
-                let others = address == nil ? Array(sites.dropFirst()) : sites
-                if !others.isEmpty {
+                if !sites.isEmpty {
+                    StartHeading("Sites")
                     ScrollView(.horizontal) {
-                        HStack(spacing: 8) { ForEach(others) { siteChip($0) } }
+                        HStack(alignment: .top, spacing: 14) { ForEach(sites) { siteTile($0) } }
                     }
                     .scrollIndicators(.hidden)
                     .scrollClipDisabled()
                 }
                 if !searches.isEmpty {
-                    group(engine.displayName + " Search") {
-                        ForEach(searches, id: \.query) { search in
-                            HStack(spacing: 0) {
-                                SuggestionRow(title: emphasised(search.query), label: search.query + ", Search", icon: {
-                                    SymbolChip(symbol: search.past ? "clock.arrow.circlepath" : "magnifyingglass")
-                                }) {
-                                    choose { browser.navigate(search.query, in: tab) }
+                    StartHeading(engine.displayName + " Search")
+                    ForEach(searches, id: \.query) { search in
+                        HStack(spacing: 0) {
+                            LibraryRow(title: emphasised(search.query),
+                                       symbol: search.past ? "clock.arrow.circlepath" : "magnifyingglass") {
+                                choose { browser.navigate(search.query, in: tab) }
+                            }
+                            .accessibilityLabel(search.query + ", Search")
+                            if search.query != start {
+                                BrowserControl(title: "Fill in " + search.query, symbol: "arrow.up.left") {
+                                    fill(search.query)
                                 }
-                                if search.query != start {
-                                    BrowserControl(title: "Fill in " + search.query, symbol: "arrow.up.left") {
-                                        fill(search.query)
-                                    }
-                                    .foregroundStyle(.secondary)
-                                }
+                                .foregroundStyle(.secondary)
                             }
                         }
+                        // The control beside a search is 44 points tall, and a search without one keeps its step.
+                        .frame(height: 34)
                     }
                 }
                 if !tabs.isEmpty {
-                    group("Tabs") {
-                        ForEach(tabs) { other in
-                            SuggestionRow(title: Text(other.title), detail: "Switch to Tab",
-                                          label: other.title + ", Switch to Tab",
-                                          icon: { SymbolChip(symbol: "square.on.square") }) {
-                                choose { browser.select(other) }
-                            }
+                    StartHeading("Tabs")
+                    ForEach(tabs) { other in
+                        LibraryRow(title: Text(other.title), detail: "Switch to Tab", symbol: "square.on.square") {
+                            choose { browser.select(other) }
                         }
                     }
                 }
                 if !pages.isEmpty {
-                    group("Bookmarks and History") {
-                        ForEach(pages, id: \.url) { page in
-                            let host = page.url.host ?? page.url.absoluteString
-                            SuggestionRow(title: Text(page.title), detail: host, label: page.title + ", " + host,
-                                          icon: { SymbolChip(symbol: page.symbol) }) {
-                                choose { tab.load(page.url) }
-                            }
+                    StartHeading("Bookmarks and History")
+                    ForEach(pages, id: \.url) { page in
+                        LibraryRow(title: page.title, url: page.url, symbol: page.symbol) { url in
+                            choose { tab.load(url) }
                         }
                     }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .frame(maxWidth: 700)
+            .buttonStyle(.plain)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 16)
+            .frame(maxWidth: 700, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
         // The keyboard belongs to the address field, which closes this page when it lets go of it.
         .scrollDismissesKeyboard(.never)
         .safeAreaInset(edge: controlsEdge, spacing: 0) { Color.clear.frame(height: controlsHeight) }
-        .background(.regularMaterial)
+        .background(onStartPage ? AnyShapeStyle(XenonTheme.window) : AnyShapeStyle(.regularMaterial))
         // One request per key, to the chosen search engine, never from a private tab; the next key cancels it.
         // The last answer stays up until the next one lands, so the list changes in place.
         // ponytail: no cache; add one if the engine starts refusing.
@@ -126,19 +120,6 @@ struct AddressSuggestionsPage: View {
         open()
     }
 
-    /// A titled block of rows on one rounded ground.
-    private func group(_ title: String? = nil, @ViewBuilder rows: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let title {
-                Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).padding(.leading, 14)
-            }
-            VStack(spacing: 0) { rows() }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 3)
-                .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        }
-    }
-
     /// A site's own icon is asked for only when the user has been there, and never from a private tab: asking a
     /// site they have not visited would tell it that its name was typed.
     private func icon(for site: SiteSuggestion, size: CGFloat) -> some View {
@@ -146,25 +127,11 @@ struct AddressSuggestionsPage: View {
                  site: AddressSuggestions.site(of: site.url), initial: site.name.prefix(1).uppercased(), size: size)
     }
 
-    private func siteRow(_ site: SiteSuggestion) -> some View {
-        SuggestionRow(title: Text(site.name), detail: site.host, label: site.name + ", " + site.host, large: true,
-                      icon: { icon(for: site, size: 40) }) {
-            choose { tab.load(site.url) }
-        }
-    }
-
-    private func siteChip(_ site: SiteSuggestion) -> some View {
+    /// A site as Favorites shows one.
+    private func siteTile(_ site: SiteSuggestion) -> some View {
         Button { choose { tab.load(site.url) } } label: {
-            HStack(spacing: 8) {
-                icon(for: site, size: 24)
-                Text(site.name).font(.subheadline.weight(.medium)).lineLimit(1)
-            }
-            .padding(.leading, 8)
-            .padding(.trailing, 14)
-            .frame(height: 40)
-            .background(.fill.tertiary, in: Capsule())
+            StartTile(title: site.name) { icon(for: site, size: 60) }.frame(width: 76)
         }
-        .buttonStyle(.plain)
         .accessibilityLabel(site.name + ", " + site.host)
         .help(site.host)
     }
@@ -204,50 +171,5 @@ struct AddressSuggestionsPage: View {
         return AddressSuggestions.matches(typed, in: pages.filter { seen.insert($0.url).inserted }, limit: 6) {
             [$0.title, $0.url.host ?? "", $0.url.absoluteString]
         }
-    }
-}
-
-/// A symbol on a round ground, the size of a site's icon beside it.
-private struct SymbolChip: View {
-    let symbol: String
-    var size: CGFloat = 30
-
-    var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: size * 0.45, weight: .semibold))
-            .foregroundStyle(.secondary)
-            .frame(width: size, height: size)
-            .background(.fill.secondary, in: Circle())
-            .accessibilityHidden(true)
-    }
-}
-
-/// One suggestion: an icon, a line of text and a quieter line under it. `LibraryRow` shows a plain title with a
-/// symbol in a list; this row carries a site's icon, a title with part of it quieter, and a control beside it.
-private struct SuggestionRow<Icon: View>: View {
-    let title: Text
-    var detail: String?
-    let label: String
-    var large = false
-    @ViewBuilder let icon: () -> Icon
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                icon()
-                VStack(alignment: .leading, spacing: 2) {
-                    title.font(large ? .headline : .body).lineLimit(1)
-                    if let detail {
-                        Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.vertical, large ? 10 : 8)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
     }
 }

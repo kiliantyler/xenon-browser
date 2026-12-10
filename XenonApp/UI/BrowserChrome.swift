@@ -258,23 +258,26 @@ struct BrowserChrome: View {
         let controlsEdge = addressAtTop ? VerticalEdge.top : .bottom
         let controlsHeight = lane == nil || !addressAtTop ? BrowserLayout.addressHeight + 12 : 0
         ZStack {
-            if isEditing, !typed.isEmpty {
-                AddressSuggestionsPage(tab: tab, typed: typed, controlsEdge: controlsEdge,
-                                       controlsHeight: controlsHeight, fill: { refill = $0 }) { isEditing = false }
-                    .frame(width: size.width, height: size.height)
-                    .offset(y: band / 2)
-                    .transition(.opacity)
-            } else if isEditing, startPageWhenTapped, tab.url != nil {
-                // The start page stands in for the page until something is typed.
+            // A start page behind the field is left as it is, to be used or to show what is typed.
+            let onStartPage = tab.url == nil || startPageWhenTapped
+            if isEditing, onStartPage, tab.url != nil {
+                // The start page stands in for the page while the address is typed in.
                 NewTabView(tab: tab, controlsEdge: controlsEdge, controlsHeight: controlsHeight)
                     .frame(width: size.width, height: size.height)
                     .offset(y: band / 2)
                     .transition(.opacity)
-            } else if isEditing {
+            } else if isEditing, !onStartPage, typed.isEmpty {
                 Color.black.opacity(0.4)
                     .ignoresSafeArea()
                     .onTapGesture { isEditing = false }
                     .accessibilityHidden(true)
+                    .transition(.opacity)
+            }
+            if isEditing, !typed.isEmpty {
+                AddressSuggestionsPage(tab: tab, typed: typed, onStartPage: onStartPage, controlsEdge: controlsEdge,
+                                       controlsHeight: controlsHeight, fill: { refill = $0 }) { isEditing = false }
+                    .frame(width: size.width, height: size.height)
+                    .offset(y: band / 2)
                     .transition(.opacity)
             }
             if hidden {
@@ -319,6 +322,8 @@ struct BrowserChrome: View {
         .offset(y: -band)
         .animation(motion, value: hidden)
         .animation(motion, value: isEditing)
+        // What is typed takes the start page's place, and gives it back, without a jump.
+        .animation(.easeOut(duration: 0.15), value: typed.isEmpty)
         // The keyboard moves the address after the typing ends, and the icons in it are to go along.
         .animation(motion, value: address)
         .animation(motion, value: buttonSlots)

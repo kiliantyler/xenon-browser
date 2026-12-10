@@ -156,24 +156,38 @@ struct DownloadsList: View {
     }
 }
 
+/// A row that opens something: a symbol, a title and a quieter line under it. The library's lists, the start page
+/// and the address suggestions all show it.
 struct LibraryRow: View {
-    let title: String
-    let url: URL
+    let title: Text
     var detail: String?
     var symbol = "globe"
-    let open: (URL) -> Void
+    let action: () -> Void
+
+    init(title: Text, detail: String? = nil, symbol: String, action: @escaping () -> Void) {
+        self.title = title
+        self.detail = detail
+        self.symbol = symbol
+        self.action = action
+    }
+
+    /// A page, with its host under the title unless another line is given.
+    init(title: String, url: URL, detail: String? = nil, symbol: String = "globe", open: @escaping (URL) -> Void) {
+        self.init(title: Text(title), detail: detail ?? url.host ?? url.absoluteString, symbol: symbol) { open(url) }
+    }
 
     var body: some View {
-        Button { open(url) } label: {
+        Button(action: action) {
             Label {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).lineLimit(1)
-                    Text(detail ?? url.host ?? url.absoluteString)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    title.lineLimit(1)
+                    if let detail {
+                        Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
                 }
             } icon: { Image(systemName: symbol) }
+            // The browser's controls are icons alone; a row among them still shows its words.
+            .labelStyle(.titleAndIcon)
             // The whole row opens the page, not only its words.
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())

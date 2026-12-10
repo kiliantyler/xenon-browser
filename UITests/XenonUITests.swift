@@ -212,6 +212,14 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Wikipedia, wikipedia.org"].waitForExistence(timeout: 5))
     }
 
+    func testTheStartPageStaysInUseWhileTheAddressHasTheKeyboard() {
+        // A new tab opens with the keyboard up, and nothing lies over its start page.
+        openPrivateTab()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Add favorite"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["URL"].waitForExistence(timeout: 5))
+    }
+
     func testSettingsSurface() {
         let menu = app.buttons["Xenon menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 5))

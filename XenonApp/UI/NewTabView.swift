@@ -69,13 +69,12 @@ struct NewTabView: View {
     private var home: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                heading("Favorites")
+                StartHeading("Favorites")
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 76, maximum: 104))], alignment: .leading, spacing: 14) {
                     ForEach(browser.shortcuts) { favorite in
                         Button { browser.navigate(favorite.address, in: tab) } label: {
-                            VStack(spacing: 6) {
+                            StartTile(title: favorite.title) {
                                 FavoriteIcon(favorite: favorite, fetches: !tab.isPrivate)
-                                Text(favorite.title).font(.caption).lineLimit(1)
                             }
                         }
                         .help(favorite.title)
@@ -91,7 +90,7 @@ struct NewTabView: View {
                         .frame(maxHeight: .infinity, alignment: .top)
                 }
                 if !tab.isPrivate, !browser.history.isEmpty {
-                    heading("Recent")
+                    StartHeading("Recent")
                     ForEach(browser.history.prefix(5)) { visit in
                         let time = visit.lastVisitedAt.formatted(date: .omitted, time: .shortened)
                         LibraryRow(title: visit.title, url: visit.url,
@@ -100,7 +99,7 @@ struct NewTabView: View {
                     }
                 }
                 if !browser.recentlyClosed.isEmpty {
-                    heading("Recently Closed")
+                    StartHeading("Recently Closed")
                     ForEach(browser.recentlyClosed.prefix(5)) { closed in
                         LibraryRow(title: closed.title, url: closed.url,
                                    detail: ["Closed Tab", closed.url.host].compactMap { $0 }.joined(separator: " · "),
@@ -114,6 +113,8 @@ struct NewTabView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollBounceBehavior(.basedOnSize)
+        // The address field's keyboard can be up over this page; pulling the page down puts it away.
+        .scrollDismissesKeyboard(.immediately)
     }
 
     private var addFavorite: some View {
@@ -144,10 +145,6 @@ struct NewTabView: View {
         .presentationDetents([.medium, .large])
     }
 
-    private func heading(_ title: String) -> some View {
-        Text(title).font(.title3.bold()).padding(.top, 12)
-    }
-
     private func open(_ url: URL) {
         browser.navigate(url.absoluteString, in: tab)
     }
@@ -156,6 +153,30 @@ struct NewTabView: View {
         shortcutName = ""
         shortcutAddress = ""
         isAddingShortcut = true
+    }
+}
+
+/// The title over a section of the start page, and of the address suggestions shown on it.
+struct StartHeading: View {
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title).font(.title3.bold()).padding(.top, 12)
+    }
+}
+
+/// A site as the start page shows one: its icon over its name.
+struct StartTile<Icon: View>: View {
+    let title: String
+    @ViewBuilder let icon: () -> Icon
+
+    var body: some View {
+        VStack(spacing: 6) {
+            icon()
+            Text(title).font(.caption).lineLimit(1)
+        }
     }
 }
 
