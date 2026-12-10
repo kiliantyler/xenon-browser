@@ -49,6 +49,43 @@ struct PageToolsTests {
         for gone in ["Share this story", "Another story to read", "Home", "Save"] { #expect(!shown.contains(gone)) }
     }
 
+    @Test func aDarkPageTurnsEachPictureBackOnceHoweverItStands() async throws {
+        let red = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='60'%3E"
+            + "%3Crect width='90' height='60' fill='red'/%3E%3C/svg%3E"
+        let view = await page("""
+        <style>div{width:90px;height:60px} .photo{background-image:url("\(red)")} #plain{filter:grayscale(1)}</style>
+        <p id="text">Words</p>
+        <img id="plain" src="\(red)">
+        <picture><img id="pictured" src="\(red)"></picture>
+        <div id="inline" style="background-image:url(&quot;\(red)&quot;)"></div>
+        <div id="sheet" class="photo"><img id="within" src="\(red)"></div>
+        <div id="icon" class="photo" style="width:16px;height:16px"></div>
+        <div id="ground" class="photo" style="width:auto;height:auto">\(String(repeating: "Words of a page. ", count: 12))</div>
+        """)
+        // How often each is turned: by itself and by everything it stands in. Twice is the right way round.
+        let turns = """
+        Object.fromEntries([...document.querySelectorAll('[id]')].map(e => {
+          let turned = 0;
+          for (let box = e; box; box = box.parentElement) if (getComputedStyle(box).filter !== 'none') turned++;
+          return [e.id, turned];
+        }))
+        """
+        #expect(try await run(PageTools.darkPage(onlyIfBright: true), in: view) as? Bool == true)
+        #expect(try await run(turns, in: view) as? [String: Int] == [
+            "text": 1, "plain": 2, "pictured": 2, "inline": 2, "sheet": 2, "within": 2, "icon": 1, "ground": 1,
+        ])
+        // A picture the page adds later is turned back as well.
+        try await run("document.body.insertAdjacentHTML('beforeend', '<div id=late class=photo></div>')", in: view)
+        #expect(try await run(turns, in: view) as? [String: Int] == [
+            "text": 1, "plain": 2, "pictured": 2, "inline": 2, "sheet": 2, "within": 2, "icon": 1, "ground": 1, "late": 2,
+        ])
+        // Turned off, the page is as it was, with the filter it gave its own picture.
+        #expect(try await run(PageTools.darkPage(onlyIfBright: false), in: view) as? Bool == false)
+        #expect(try await run(turns, in: view) as? [String: Int] == [
+            "text": 0, "plain": 1, "pictured": 0, "inline": 0, "sheet": 0, "within": 0, "icon": 0, "ground": 0, "late": 0,
+        ])
+    }
+
     @Test func translationCoversAllOfAPageAndWhatItAddsUntilItEnds() async throws {
         let view = await page("<p>first</p>" + String(repeating: "<p>middle</p>", count: 1600) + "<p>last</p>")
         // Stands in for the translator: the text in capitals.
