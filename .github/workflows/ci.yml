@@ -101,10 +101,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-ci
-      - name: Test the suite routing
+      - name: Test the tooling scripts
         run: |
           node --test --test-reporter=spec --test-reporter-destination=stdout \
-            --test-reporter=junit --test-reporter-destination="$RUNNER_TEMP/routing.xml" scripts/ci-routing.test.cjs
+            --test-reporter=junit --test-reporter-destination="$RUNNER_TEMP/routing.xml" \
+            scripts/ci-routing.test.cjs scripts/release-notes.test.mjs
           pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP/routing.xml"
 
   site:

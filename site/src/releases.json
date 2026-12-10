@@ -1,0 +1,20 @@
+[
+  {
+    "tag_name": "v0.2.0",
+    "name": "v0.2.0",
+    "published_at": "2026-12-09T19:54:47Z",
+    "prerelease": false,
+    "draft": false,
+    "html_url": "https://github.com/kiliantyler/xenon-browser/releases/tag/v0.2.0",
+    "body": "## What's New\n* Add sculpted X app icon, Cosmic Nebula alternate, and categorized icon picker ([#12](https://github.com/kiliantyler/xenon-browser/pull/12))\n* Shrink the page into its card to open the tab overview, and swipe between Private and each tab group ([#10](https://github.com/kiliantyler/xenon-browser/pull/10))\n\n## Fixes\n* Keep a page that fits the screen still at any zoom, and run the keyboard's bar to the edge on iPhone Duo ([#8](https://github.com/kiliantyler/xenon-browser/pull/8))\n\n**Full Changelog**: https://github.com/kiliantyler/xenon-browser/compare/v0.1.0...v0.2.0"
+  },
+  {
+    "tag_name": "v0.1.0",
+    "name": "v0.1.0",
+    "published_at": "2026-12-09T14:57:55Z",
+    "prerelease": false,
+    "draft": false,
+    "html_url": "https://github.com/kiliantyler/xenon-browser/releases/tag/v0.1.0",
+    "body": "## What's New\n* Rebuild browsing on floating pills, add Kagi search and ask before opening links in apps ([#7](https://github.com/kiliantyler/xenon-browser/pull/7))\n* Float browser controls over pages and adapt tabs to Duo folds ([#6](https://github.com/kiliantyler/xenon-browser/pull/6))\n* Use the blue loop and textured field as the default app icon ([#4](https://github.com/kiliantyler/xenon-browser/pull/4))\n\n**Full Changelog**: https://github.com/kiliantyler/xenon-browser/commits/v0.1.0"
+  }
+]

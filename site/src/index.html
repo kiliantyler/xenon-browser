@@ -1,72 +1,309 @@
     <section class="wrap hero">
-      <h1>A quiet browser for iPhone, iPad, and Duo</h1>
-      <p class="lead">Xenon blocks ads, trackers and cookie banners on your device, and keeps its own controls out of the page’s way. It collects no analytics and shows no ads of its own.</p>
-      <p class="availability">Coming soon to the App Store. Requires iOS 17 or later.</p>
-      <figure class="stage">
-        <div class="set">
-          <div class="device ipad"><img src="/shots/ipad.webp" width="1800" height="1241" alt="Xenon on an iPad in landscape showing a Wikipedia article, with the address bar in a pill at the bottom and the buttons in a pill at the right edge."></div>
-          <div class="device duo"><img src="/shots/duo-page.webp" width="840" height="1222" alt="The same article in Xenon on the outer display of an iPhone Duo, with the same two pills."></div>
-          <div class="device phone"><img src="/shots/phone.webp" width="720" height="1565" alt="The same article in Xenon on an iPhone, with the same two pills."></div>
+      <h1>A cleaner web on iPhone, iPad, and Duo</h1>
+      <p class="lead">Xenon is a native WebKit browser with built-in ad and tracker blocking, floating controls that tuck away as you scroll, and side-by-side browsing on iPad and Duo.</p>
+      <div class="hero-actions">
+        <a class="cta-pill" href="https://testflight.apple.com/join/JKPsp9T6">
+          <svg class="ic tf-prop" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M12 10.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6Zm0-8.2c1.15 0 2.05 1.15 1.85 2.45l-.95 5.1a2.6 2.6 0 0 0-1.8 0l-.95-5.1C9.95 3.15 10.85 2 12 2Zm8.66 15c-.58 1-2.02 1.2-3.04.38l-3.95-3.38a2.6 2.6 0 0 0 .9-1.56l4.9 1.72c1.22.43 1.77 1.84 1.19 2.84Zm-17.32 0c-.58-1-.03-2.41 1.19-2.84l4.9-1.72a2.6 2.6 0 0 0 .9 1.56l-3.95 3.38c-1.02.82-2.46.62-3.04-.38Z"/></svg>
+          <span>Join TestFlight beta</span>
+          <svg class="arrow" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M4.5 11.5 11.5 4.5M6 4.5h5.5V10"/></svg>
+        </a>
+        <span class="req">Coming soon to the App Store</span>
+      </div>
+      <div class="stage">
+        <div class="warp-field" aria-hidden="true">
+          <span class="warp-ring warp-a"></span>
+          <span class="warp-ring warp-b"></span>
+          <span class="warp-ring warp-c"></span>
+          <span class="warp-glow"></span>
         </div>
-        <figcaption>Xenon on an iPhone Duo, an iPad and an iPhone 18 Pro.</figcaption>
-      </figure>
+        <div class="set">
+          <div class="device ipad"><div class="screen"><picture><source srcset="/shots/ipad-dark.webp" media="(prefers-color-scheme: dark)"><img src="/shots/ipad-light.webp" width="1800" height="1241" alt="Xenon on an iPad in landscape showing the Wikipedia article for Xenon edge to edge, with the address bar collapsed to a single floating domain pill."></picture></div></div>
+          <div class="device duo"><div class="screen"><picture><source srcset="/shots/duo-page-dark.webp" media="(prefers-color-scheme: dark)"><img src="/shots/duo-page-light.webp" width="840" height="1222" alt="Xenon on the outer display of an iPhone Duo showing Callanish Stones on Atlas Obscura edge to edge, with only a floating domain pill."></picture></div></div>
+          <div class="device phone"><div class="screen"><picture><source srcset="/shots/reading-dark.webp" media="(prefers-color-scheme: dark)"><img src="/shots/reading-light.webp" width="720" height="1565" alt="Xenon on an iPhone showing Lonely Planet edge to edge, with controls tucked down to a single floating domain pill."></picture></div></div>
+        </div>
+      </div>
     </section>
 <!--main-->
     <section class="wrap show">
-      <div>
-        <h2>Controls that float</h2>
-        <p>The address bar and buttons sit in small pills over the page, at the top or the bottom and on either side. While you read, the buttons leave and the address bar shrinks to the site’s name. Both come back when you scroll up.</p>
+      <div class="copy">
+        <h2>Every pixel for the page</h2>
+        <p>Float the address bar at the top, bottom, or beside the buttons, and choose which buttons live on the side pill. Scroll to tuck controls down to just the site's name, or tap the handle on the side pill to hide them on demand.</p>
       </div>
-      <div class="device phone"><img src="/shots/reading.webp" width="720" height="1565" loading="lazy" alt="A long web page filling an iPhone screen in Xenon, with only the site’s name in a small pill at the bottom."></div>
+      <div class="media">
+        <div class="device phone video-demo">
+          <div class="screen">
+            <video class="demo-video demo-light" autoplay loop muted playsinline preload="auto" poster="/shots/reading-light.webp" width="480" height="1044" aria-label="Lonely Planet scrolling in Xenon on iPhone: the floating address bar and side pill glide away as you scroll down, then return when you scroll back up.">
+              <source src="/shots/reading-light.mp4" type="video/mp4">
+            </video>
+            <video class="demo-video demo-dark" autoplay loop muted playsinline preload="auto" poster="/shots/reading-dark.webp" width="480" height="1044" aria-label="Lonely Planet scrolling in Xenon on iPhone in dark mode: the floating address bar and side pill glide away as you scroll down, then return when you scroll back up.">
+              <source src="/shots/reading-dark.mp4" type="video/mp4">
+            </video>
+            <picture class="demo-still">
+              <source srcset="/shots/reading-dark.webp" media="(prefers-color-scheme: dark)">
+              <img src="/shots/reading-light.webp" width="720" height="1565" loading="lazy" alt="Lonely Planet in Xenon on iPhone with the controls tucked down to a single floating domain pill.">
+            </picture>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap show flip">
+      <div class="copy">
+        <h2 data-zapper-trigger>Native blocking, per-site control</h2>
+        <p>WebKit content rules strip ads and trackers on your device, collapse the blank gaps blocked ads leave behind, send Global Privacy Control, and automatically decline cookie popups where a site offers a choice.</p>
+        <p>Fine-tune blocking, dark pages, page zoom, camera clearance, and desktop mode individually for any site.</p>
+      </div>
+      <div class="media">
+        <div class="device duo">
+          <div class="screen">
+            <picture>
+              <source srcset="/shots/duo-settings-dark.webp" media="(prefers-color-scheme: dark)">
+              <img src="/shots/duo-settings-light.webp" width="840" height="1222" loading="lazy" alt="Website Settings floating in translucent glass over Callanish Stones on Atlas Obscura on iPhone Duo: Content Blockers, Dark Page, Page Zoom, and Move Buttons Clear of Camera.">
+            </picture>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap duo-showcase">
+      <div class="duo-head">
+        <h2>Built for iPhone Duo</h2>
+        <p>Xenon treats the outer and inner displays as two distinct postures instead of stretching a phone layout across a hinge.</p>
+      </div>
+      <div class="duo-stage">
+        <div class="duo3d-viewport">
+          <canvas class="duo3d-canvas" width="1280" height="860" role="img" aria-label="Interactive 3D iPhone Duo running Xenon Browser. Tap or switch between Open and Closed to view the inner split-view and outer cover layouts."></canvas>
+          <div class="device duo open duo3d-fallback">
+            <div class="screen">
+              <picture>
+                <source srcset="/shots/duo-split-dark.webp" media="(prefers-color-scheme: dark)">
+                <img src="/shots/duo-split-light.webp" width="1900" height="1337" loading="lazy" alt="Xenon on an unfolded iPhone Duo showing Atlas Obscura and Lonely Planet side by side in edge-to-edge mode.">
+              </picture>
+            </div>
+          </div>
+        </div>
+        <div class="duo3d-bar">
+          <div class="seg-controls" role="group" aria-label="iPhone Duo posture">
+            <span class="seg-thumb duo3d-thumb" aria-hidden="true"></span>
+            <button type="button" class="seg-opt" data-duo-pose="open" aria-pressed="true">Open</button>
+            <button type="button" class="seg-opt" data-duo-pose="closed" aria-pressed="false">Closed</button>
+          </div>
+        </div>
+        <script src="/duo3d.js" defer></script>
+      </div>
+      <ul class="duo-points">
+        <li>
+          <span class="feat-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20"><rect x="3" y="4.5" width="18" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path fill="none" stroke="currentColor" stroke-width="1.8" d="M12 4.5v15"/></svg>
+          </span>
+          <h3>Fold-aligned split view</h3>
+          <p>Browse two live tabs on either side of the crease, each with its own floating address bar and controls. Works side by side on iPad too.</p>
+        </li>
+        <li>
+          <span class="feat-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 7h10M4 17h16M18 7h2M10 12h10M4 12h2"/><circle cx="16" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8" cy="12" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+          </span>
+          <h3>Separate Folded &amp; Unfolded settings</h3>
+          <p>Outer and inner screens each keep their own default page zoom, address bar position, and toolbar auto-hide preference.</p>
+        </li>
+        <li>
+          <span class="feat-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20"><rect x="3.5" y="5" width="17" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="15.5" cy="9.5" r="1.6" fill="currentColor"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M6.5 14.5h11"/></svg>
+          </span>
+          <h3>Clear of the camera</h3>
+          <p>Keeps a site's own top bars and buttons below the lens cutout, globally or per site, so nothing gets trapped behind it.</p>
+        </li>
+      </ul>
+    </section>
+
+    <section class="wrap show flip">
+      <div class="copy">
+        <h2>Tabs that feel tactile</h2>
+        <p>Opening the tab overview shrinks the live page straight into its card. Swipe across between Private and each tab group, flick a tab away from wherever your finger holds it, or press and hold Done to clear open tabs.</p>
+      </div>
+      <div class="media">
+        <div class="device phone video-demo">
+          <div class="screen">
+            <video class="demo-video demo-light" autoplay loop muted playsinline preload="auto" poster="/shots/tabs-light.webp" width="480" height="1044" aria-label="Xenon tab overview on iPhone in light mode: the live Lonely Planet page shrinks straight into its card, swipes across to Private Browsing and back to the 4-tab grid, then expands back to the live page.">
+              <source src="/shots/tabs-light.mp4" type="video/mp4">
+            </video>
+            <video class="demo-video demo-dark" autoplay loop muted playsinline preload="auto" poster="/shots/tabs-dark.webp" width="480" height="1044" aria-label="Xenon tab overview on iPhone in dark mode: the live Lonely Planet page shrinks straight into its card, swipes across to Private Browsing and back to the 4-tab grid, then expands back to the live page.">
+              <source src="/shots/tabs-dark.mp4" type="video/mp4">
+            </video>
+            <picture class="demo-still">
+              <source srcset="/shots/tabs-dark.webp" media="(prefers-color-scheme: dark)">
+              <img src="/shots/tabs-light.webp" width="720" height="1565" loading="lazy" alt="Xenon tab overview on iPhone showing four live tab cards and the Private and tab group switcher.">
+            </picture>
+          </div>
+        </div>
+      </div>
     </section>
 
     <section class="wrap show">
-      <div>
-        <h2>Blocking on your device</h2>
-        <p>Ads, trackers, cookie banners and tracking cookies are blocked by WebKit content rules compiled on your device, so no list of what you load is sent anywhere to be checked.</p>
-        <p>Each site keeps its own settings for blocking, dark pages, zoom and the desktop site.</p>
+      <div class="copy">
+        <h2>Dark mode for every site</h2>
+        <p>Turn bright, light-only websites dark automatically when your system is in dark mode, or toggle Dark Page per site from the page menu. Backgrounds and text go dark while photos keep their true colors.</p>
       </div>
-      <div class="sheet"><img src="/shots/duo-settings.webp" width="840" height="927" loading="lazy" alt="The Website Settings panel for one site on an iPhone Duo: Content Blockers, Dark Page, Page Zoom, Move Buttons Clear of Camera and Request Desktop Website."></div>
+      <div class="media">
+        <div class="dp-demo">
+          <input type="radio" name="dp-mode" id="dp-off" class="xe-radio">
+          <input type="radio" name="dp-mode" id="dp-on" class="xe-radio" checked>
+          <div class="device phone dp-phone">
+            <div class="screen">
+              <img class="dp-img dp-img-off" src="/shots/darkpage-off.webp" width="720" height="1565" loading="lazy" alt="Callanish Stones on Atlas Obscura in Xenon with Dark Page turned off, showing the original white page.">
+              <img class="dp-img dp-img-on" src="/shots/darkpage-on.webp" width="720" height="1565" loading="lazy" alt="Callanish Stones on Atlas Obscura in Xenon with Dark Page turned on: black background and light text while the photograph keeps its natural colors.">
+              <label for="dp-on" class="dp-hit dp-hit-on" aria-label="Turn Dark Page on"></label>
+              <label for="dp-off" class="dp-hit dp-hit-off" aria-label="Turn Dark Page off"></label>
+            </div>
+          </div>
+          <div class="seg-controls dp-controls" role="group" aria-label="Dark Page preview">
+            <span class="seg-thumb dp-thumb" aria-hidden="true"></span>
+            <label for="dp-off" class="seg-opt dp-opt-off">Off</label>
+            <label for="dp-on" class="seg-opt dp-opt-on">Dark Page</label>
+          </div>
+        </div>
+      </div>
     </section>
 
-    <section class="wrap show wide">
-      <div>
-        <h2>Private tabs that lock</h2>
-        <p>Private tabs keep no history, cookies or site data after you close them, and can lock behind Face ID, Touch ID or your passcode.</p>
+    <section class="wrap show flip">
+      <div class="copy">
+        <h2>Links stay in your browser</h2>
+        <p>Stop getting yanked out of the web by a tapped link. Xenon asks once per site before handing a link to another app, then remembers whether to open once, always, or never.</p>
       </div>
-      <div class="pair">
-        <div class="device phone"><img src="/shots/phone-tabs.webp" width="720" height="1565" loading="lazy" alt="The tab overview on an iPhone with two open tabs and a switch between Private and regular tabs."></div>
-        <div class="device duo"><img src="/shots/duo-tabs.webp" width="840" height="1222" loading="lazy" alt="The same tab overview on the outer display of an iPhone Duo."></div>
+      <div class="media">
+        <div class="link-prompt" role="region" aria-label="Interactive link handoff prompt preview">
+          <div class="lp-main">
+            <div class="lp-head">
+              <span class="lp-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M21.6 7.2a2.7 2.7 0 0 0-1.9-1.9C18 4.8 12 4.8 12 4.8s-6 0-7.7.5a2.7 2.7 0 0 0-1.9 1.9C2 8.9 2 12 2 12s0 3.1.4 4.8a2.7 2.7 0 0 0 1.9 1.9c1.7.5 7.7.5 7.7.5s6 0 7.7-.5a2.7 2.7 0 0 0 1.9-1.9c.4-1.7.4-4.8.4-4.8s0-3.1-.4-4.8ZM10 15.2V8.8l5.3 3.2-5.3 3.2Z"/></svg>
+              </span>
+              <p class="lp-question">Open links to <strong>youtube.com</strong> in YouTube?</p>
+              <button type="button" class="lp-close" data-lp-action="close" aria-label="Dismiss prompt">&times;</button>
+            </div>
+            <div class="lp-actions">
+              <button type="button" class="lp-btn lp-primary" data-lp-action="once">Open Once</button>
+              <button type="button" class="lp-btn" data-lp-action="always">Always Open</button>
+              <button type="button" class="lp-btn" data-lp-action="never">Never</button>
+            </div>
+          </div>
+          <div class="lp-reply" aria-live="polite">
+            <p class="lp-reply-text"></p>
+            <button type="button" class="lp-btn lp-reset">Ask again</button>
+          </div>
+        </div>
       </div>
     </section>
 
-    <section class="wrap show wide">
-      <div>
-        <h2>Two pages side by side</h2>
-        <p>On an iPad or an unfolded iPhone Duo, a second page opens beside the first. Each side keeps its own address bar and buttons.</p>
-      </div>
-      <div class="device duo open"><img src="/shots/duo-split.webp" width="1900" height="1337" loading="lazy" alt="Xenon on an unfolded iPhone Duo with two Wikipedia articles open side by side, each with its own floating address bar."></div>
+    <section class="wrap more-section" aria-label="More features">
+      <ul class="more">
+        <li>
+          <div class="kagi-bar">
+            <button type="button" class="kagi-pill" aria-label="Cycle example Kagi bang">
+              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="m16 16 4.5 4.5"/></svg>
+              <span class="kagi-bang">!k</span>
+              <span class="kagi-query">summarize page</span>
+            </button>
+            <span class="kagi-chip" aria-live="polite">Translate with Kagi</span>
+          </div>
+          <h2>Search your way, with native Kagi</h2>
+          <p>Choose DuckDuckGo, Kagi, Brave, Google, Bing, or Ecosia, with local <code>!bangs</code> and your own custom Kagi bangs. Search suggestions stay off until you opt in, and a Keychain-stored Kagi Session Link keeps private tabs signed in while unlocking Summarize and Translate in the page menu.</p>
+        </li>
+        <li>
+          <span class="feat-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="m12 3 9 4.5-9 4.5-9-4.5L12 3Zm-9 9 9 4.5 9-4.5M3 16.5 12 21l9-4.5"/></svg>
+          </span>
+          <h2>Built for how you browse</h2>
+          <p>Reader Mode, Face ID-locked private tabs, per-site website data clearing, HTML bookmark import and export, a standard keyboard option, scroll bounce control, downloads, and find on page, all written in native SwiftUI and WebKit.</p>
+        </li>
+      </ul>
     </section>
-
-    <ul class="wrap more">
-      <li>
-        <h2>Your search engine</h2>
-        <p>DuckDuckGo, Kagi, Brave, Google, Bing or Ecosia, with <code>!bangs</code>. With Kagi, private tabs can stay signed in, and the page menu summarizes or translates the page.</p>
-      </li>
-      <li>
-        <h2>Links stay in the browser</h2>
-        <p>A link opens in another app only when you allow it. Xenon asks once per site and remembers your answer.</p>
-      </li>
-      <li>
-        <h2>The rest of a browser</h2>
-        <p>Bookmarks with import and export, favorites, a reading list, history, tab groups, downloads, find on page and sharing.</p>
-      </li>
-    </ul>
 
     <section class="pledge">
-      <div class="wrap">
-        <h2>No analytics</h2>
-        <p>Pages load straight from the sites you visit, and searches go to the search engine you chose.</p>
-        <p><a href="/privacy">Read the privacy policy</a></p>
+      <div class="wrap pledge-inner">
+        <div class="pledge-copy">
+          <h2>No analytics. No ads. Open source.</h2>
+          <p>Pages load directly from the sites you visit, and searches go straight to the engine you pick. Xenon collects zero usage telemetry, runs no ad network, and publishes its full source code on GitHub.</p>
+          <div class="pledge-actions">
+            <a class="cta-pill" href="https://testflight.apple.com/join/JKPsp9T6">
+              <svg class="ic tf-prop" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M12 10.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6Zm0-8.2c1.15 0 2.05 1.15 1.85 2.45l-.95 5.1a2.6 2.6 0 0 0-1.8 0l-.95-5.1C9.95 3.15 10.85 2 12 2Zm8.66 15c-.58 1-2.02 1.2-3.04.38l-3.95-3.38a2.6 2.6 0 0 0 .9-1.56l4.9 1.72c1.22.43 1.77 1.84 1.19 2.84Zm-17.32 0c-.58-1-.03-2.41 1.19-2.84l4.9-1.72a2.6 2.6 0 0 0 .9 1.56l-3.95 3.38c-1.02.82-2.46.62-3.04-.38Z"/></svg>
+              <span>Join TestFlight beta</span>
+              <svg class="arrow" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M4.5 11.5 11.5 4.5M6 4.5h5.5V10"/></svg>
+            </a>
+            <a class="ghost-link" href="/privacy">Privacy policy</a>
+            <a class="ghost-link" href="https://github.com/kiliantyler/xenon-browser">
+              <svg class="ic" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>
+              <span>GitHub</span>
+            </a>
+          </div>
+        </div>
+        <div class="pledge-emblem-wrap">
+          <input class="xe-radio" id="xe-0" name="xe-state" type="radio" checked aria-label="Xenon emblem idle">
+          <input class="xe-radio" id="xe-1" name="xe-state" type="radio" aria-label="Xenon fact 1 of 10">
+          <input class="xe-radio" id="xe-2" name="xe-state" type="radio" aria-label="Xenon fact 2 of 10">
+          <input class="xe-radio" id="xe-3" name="xe-state" type="radio" aria-label="Xenon fact 3 of 10">
+          <input class="xe-radio" id="xe-4" name="xe-state" type="radio" aria-label="Xenon fact 4 of 10">
+          <input class="xe-radio" id="xe-5" name="xe-state" type="radio" aria-label="Xenon fact 5 of 10">
+          <input class="xe-radio" id="xe-6" name="xe-state" type="radio" aria-label="Xenon fact 6 of 10">
+          <input class="xe-radio" id="xe-7" name="xe-state" type="radio" aria-label="Xenon fact 7 of 10">
+          <input class="xe-radio" id="xe-8" name="xe-state" type="radio" aria-label="Xenon fact 8 of 10">
+          <input class="xe-radio" id="xe-9" name="xe-state" type="radio" aria-label="Xenon fact 9 of 10">
+          <input class="xe-radio" id="xe-10" name="xe-state" type="radio" aria-label="Xenon fact 10 of 10">
+          <div class="pledge-emblem">
+            <span class="emblem-warp" aria-hidden="true"></span>
+            <span class="emblem-shockwave" aria-hidden="true"></span>
+            <span class="emblem-glow" aria-hidden="true"></span>
+            <span class="xe-tile" aria-hidden="true">
+              <span class="xe-top">
+                <span class="xe-num">54</span>
+                <span class="xe-mass">131.293</span>
+              </span>
+              <span class="xe-bottom">
+                <span class="xe-sym">Xe</span>
+                <span class="xe-name">Xenon</span>
+                <span class="xe-group">Noble gas</span>
+              </span>
+            </span>
+            <img src="/symbol.svg" alt="" width="240" height="240">
+            <label class="xe-hit hit-1" for="xe-1" title="Activate Xenon" aria-label="Activate Element 54 Xenon tile"></label>
+            <label class="xe-hit hit-2" for="xe-2" title="Next Xenon fact" aria-label="Show next Xenon fact"></label>
+            <label class="xe-hit hit-3" for="xe-3" title="Next Xenon fact" aria-label="Show next Xenon fact"></label>
+            <label class="xe-hit hit-4" for="xe-4" title="Next Xenon fact" aria-label="Show next Xenon fact"></label>
+            <label class="xe-hit hit-5" for="xe-5" title="Next Xenon fact" aria-label="Show next Xenon fact"></label>
+            <label class="xe-hit hit-6" for="xe-6" title="Next Xenon fact" aria-label="Show next Xenon fact"></label>
+            <label class="xe-hit hit-7" for="xe-7" title="Next Xenon fact" aria-label="Show next Xenon fact"></label>
+            <label class="xe-hit hit-8" for="xe-8" title="Next Xenon fact" aria-label="Show next Xenon fact"></label>
+            <label class="xe-hit hit-9" for="xe-9" title="Next Xenon fact" aria-label="Show next Xenon fact"></label>
+            <label class="xe-hit hit-10" for="xe-10" title="Next Xenon fact" aria-label="Show next Xenon fact"></label>
+            <label class="xe-hit hit-0" for="xe-0" title="Reset Xenon" aria-label="Close Element 54 Xenon tile"></label>
+          </div>
+          <div class="xe-fact" aria-live="polite">
+            <div class="xe-fact-inner">
+              <div class="xe-fact-stack">
+                <p class="xe-fact-item f-1">Xenon glows electric blue when energized and fuels ion thrusters across deep space.</p>
+                <p class="xe-fact-item f-2">Named from the Greek word <em>xenos</em>, meaning stranger, because it hid in liquid air until 1898.</p>
+                <p class="xe-fact-item f-3">High-pressure xenon arc lamps light up IMAX projectors and camera flashes with near-daylight color.</p>
+                <p class="xe-fact-item f-4">At less than one part in ten million of Earth's air, xenon is over four times denser than air itself.</p>
+                <p class="xe-fact-item f-5">Doctors use xenon as a fast-acting anesthetic, and chipmakers use xenon lasers to etch silicon.</p>
+                <p class="xe-fact-item f-6">Physicists fill underground tanks with tons of liquid xenon to listen for passing dark matter.</p>
+                <p class="xe-fact-item f-7">Because sound travels slower through heavy xenon than air, it deepens your voice like anti-helium.</p>
+                <p class="xe-fact-item f-8">Chemists thought xenon could never bond until 1962, when Neil Bartlett forced it into a yellow crystal.</p>
+                <p class="xe-fact-item f-9">Squeeze xenon past 1.4 million atmospheres of pressure and the clear gas turns into a sky-blue metal.</p>
+                <p class="xe-fact-item f-10">Earth's xenon was forged inside colliding neutron stars and exploding supernovas billions of years ago.</p>
+              </div>
+              <div class="xe-dots" aria-hidden="true">
+                <label class="xe-dot d-1" for="xe-1"></label>
+                <label class="xe-dot d-2" for="xe-2"></label>
+                <label class="xe-dot d-3" for="xe-3"></label>
+                <label class="xe-dot d-4" for="xe-4"></label>
+                <label class="xe-dot d-5" for="xe-5"></label>
+                <label class="xe-dot d-6" for="xe-6"></label>
+                <label class="xe-dot d-7" for="xe-7"></label>
+                <label class="xe-dot d-8" for="xe-8"></label>
+                <label class="xe-dot d-9" for="xe-9"></label>
+                <label class="xe-dot d-10" for="xe-10"></label>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>

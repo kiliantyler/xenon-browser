@@ -163,6 +163,12 @@ jobs:
     timeout-minutes: 5
     permissions: { contents: write }
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ needs.preflight.outputs.notes-markdown == '' }}
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
       - uses: MaudeCode/.github/actions/release-tag@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
         with:
           tag: ${{ needs.preflight.outputs.tag }}
@@ -171,14 +177,31 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.preflight.outputs.tag }}
+          SHA: ${{ needs.preflight.outputs.sha }}
           PRERELEASE: ${{ needs.preflight.outputs.prerelease }}
           NOTES: ${{ needs.preflight.outputs.notes-markdown }}
         run: |
-          # The written notes sit above GitHub's generated list of pull requests.
-          flags=(--verify-tag --generate-notes --notes "$NOTES")
+          # App releases publish written changelog.d notes (or app-only git notes as fallback)
+          # without --generate-notes so site/ and tooling PRs never appear in app changelogs.
+          if [[ -n "$NOTES" ]]; then
+            printf '%s\n' "$NOTES" > "$RUNNER_TEMP/release-notes.md"
+          else
+            node scripts/release-notes.mjs --tag "$TAG" --sha "$SHA" > "$RUNNER_TEMP/release-notes.md"
+          fi
+          flags=(--verify-tag --notes-file "$RUNNER_TEMP/release-notes.md")
           if [[ "$PRERELEASE" == true ]]; then flags+=(--prerelease); fi
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" "${flags[@]}"
+          fi
+      - name: Publish changelog to xenonbrowser.com
+        # Triggers Vercel to rebuild site/, which pulls the newly published GitHub release into /changelog/<version>.
+        env:
+          DEPLOY_HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        run: |
+          if [[ -n "$DEPLOY_HOOK" ]]; then
+            curl -fsS -X POST "$DEPLOY_HOOK" >/dev/null
+          else
+            echo "::notice::VERCEL_DEPLOY_HOOK_URL is not set; skipping automatic xenonbrowser.com changelog deploy."
           fi
 
   # Passes the release-freeze status again however the release ended, failures and cancellations included.

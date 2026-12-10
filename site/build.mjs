@@ -1,43 +1,386 @@
-// Builds xenonbrowser.com into dist/: each page in src/ wrapped in src/layout.html, beside the other files in src/.
-import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+// Builds xenonbrowser.com into dist/: each page in src/ wrapped in src/layout.html,
+// static changelog pages (/changelog, /changelog/<version>, /changelog/latest, /changelog/index.json),
+// beside the other files in src/.
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+const REPO = "kiliantyler/xenon-browser";
+const SITE_ORIGIN = "https://xenonbrowser.com";
 const source = (name) => fileURLToPath(new URL(`src/${name}`, import.meta.url));
 
 const pages = {
   "index.html": {
     title: "Xenon Browser",
-    description: "A private web browser for iPhone, iPad, and Duo that blocks ads and trackers on your device.",
+    description: "A native WebKit browser for iPhone, iPad, and iPhone Duo with built-in ad blocking, floating controls, and split-screen browsing.",
   },
   "privacy.html": {
     title: "Privacy policy · Xenon Browser",
-    description: "What Xenon Browser keeps on your device and what it sends, and to whom.",
+    description: "What Xenon Browser keeps on your device, what leaves it, and where it goes.",
     current: "privacy",
   },
   "support.html": {
     title: "Support · Xenon Browser",
-    description: "Help with Xenon Browser, and where to report a problem.",
+    description: "Get help with Xenon Browser, troubleshoot content blocking, or report a broken page.",
     current: "support",
   },
 };
 
-export function build(output) {
-  rmSync(output, { recursive: true, force: true });
-  // Everything in src/ but the pages and their layout is served as it is.
-  cpSync(source(""), output, { recursive: true, filter: (path) => !path.endsWith(".html") });
-  const layout = readFileSync(source("layout.html"), "utf8");
-  for (const [file, page] of Object.entries(pages)) {
-    // A page is what goes on the dark band under the header, then what follows it.
-    const [hero, content] = readFileSync(source(file), "utf8").split("<!--main-->\n").map((part) => part.trimEnd());
-    let html = layout
-      .replaceAll("{{title}}", page.title)
-      .replaceAll("{{description}}", page.description)
-      .replace("{{hero}}", () => hero)
-      .replace("{{content}}", () => content);
-    if (page.current) html = html.replace(`href="/${page.current}"`, `href="/${page.current}" aria-current="page"`);
-    writeFileSync(`${output}/${file}`, html);
-  }
+function esc(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
 }
 
-// Run as a command, not when the test imports it.
-if (process.argv[1] === fileURLToPath(import.meta.url)) build(fileURLToPath(new URL("dist", import.meta.url)));
+function renderInline(text) {
+  const escaped = esc(text);
+  return escaped
+    .replace(/`([^`]+)`/gu, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/gu, "<strong>$1</strong>");
+}
+
+export function normalizeVersion(tag) {
+  return String(tag ?? "").trim().replace(/^v/iu, "");
+}
+
+function formatDate(iso) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(date);
+}
+
+const COMMIT_GROUPS = [
+  { key: "new", title: "What's new", prefixes: ["feat"] },
+  { key: "fixes", title: "Fixes", prefixes: ["fix", "perf"] },
+];
+const IGNORED_COMMIT_PREFIXES = new Set(["refactor", "build", "ci", "docs", "chore", "style", "test"]);
+const IGNORED_SCOPES = new Set(["site", "web", "ci", "tooling", "docs", "release"]);
+
+export function parseReleaseBody(body) {
+  const lines = String(body ?? "").replaceAll("\r\n", "\n").split("\n");
+  const groups = new Map();
+  let currentHeading = null;
+  let skipSection = false;
+  let compareUrl = null;
+  const intro = [];
+
+  const addItem = (title, item) => {
+    if (!groups.has(title)) groups.set(title, []);
+    groups.get(title).push(item);
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    const compareMatch = line.match(/^\*\*Full Changelog\*\*:\s*(https:\/\/\S+)$/u);
+    if (compareMatch) {
+      compareUrl = compareMatch[1];
+      continue;
+    }
+
+    const headingMatch = line.match(/^#{2,3}\s+(.+)$/u);
+    if (headingMatch) {
+      const heading = headingMatch[1].trim();
+      skipSection = /^(?:new contributors|under the hood)$/iu.test(heading);
+      if (/^what'?s changed$/iu.test(heading)) currentHeading = null;
+      else if (/^what'?s new$/iu.test(heading)) currentHeading = "What's new";
+      else currentHeading = heading;
+      continue;
+    }
+    if (skipSection) continue;
+
+    const bulletMatch = line.match(/^[-*]\s+(.+)$/u);
+    if (bulletMatch) {
+      let text = bulletMatch[1].trim();
+      let pr = null;
+      let prUrl = null;
+
+      // Support both markdown links "([#12](https://github.com/.../pull/12))" and GitHub's "in https://github.com/.../pull/12".
+      const mdPrMatch = text.match(/\s*\(\[#(\d+)\]\((https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+)\)\)\s*$/u);
+      const rawPrMatch = !mdPrMatch && text.match(/\s+in\s+(https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/(\d+))\s*$/u);
+      if (mdPrMatch) {
+        pr = Number(mdPrMatch[1]);
+        prUrl = mdPrMatch[2];
+        text = text.slice(0, mdPrMatch.index).trim();
+      } else if (rawPrMatch) {
+        prUrl = rawPrMatch[1];
+        pr = Number(rawPrMatch[2]);
+        text = text.slice(0, rawPrMatch.index).trim();
+      }
+      text = text.replace(/\s+by\s+@[\w-]+\s*$/u, "").trim();
+      text = text.replace(/\s*\((?:[A-Z]+-\d+(?:,\s*)?)+\)\s*$/u, "").trim();
+
+      let groupTitle = currentHeading || "Highlights";
+      const convMatch = text.match(/^([a-z]+)(?:\(([^)]+)\))?(!)?:\s+(.+)$/u);
+      if (convMatch) {
+        const type = convMatch[1].toLowerCase();
+        const scope = (convMatch[2] || "").trim().toLowerCase();
+        if (IGNORED_COMMIT_PREFIXES.has(type) || (scope && IGNORED_SCOPES.has(scope))) continue;
+        const found = COMMIT_GROUPS.find((g) => g.prefixes.includes(type));
+        if (found && !currentHeading) groupTitle = found.title;
+        text = convMatch[4].trim();
+      }
+      if (text) text = text[0].toUpperCase() + text.slice(1);
+      addItem(groupTitle, { text, pr, prUrl });
+      continue;
+    }
+
+    if (!currentHeading && groups.size === 0) intro.push(line);
+  }
+
+  const preferredOrder = ["Added", "Changed", "Fixed", ...COMMIT_GROUPS.map((g) => g.title)];
+  const orderedTitles = [
+    ...preferredOrder,
+    ...[...groups.keys()].filter((k) => !preferredOrder.includes(k)),
+  ];
+  const sections = orderedTitles
+    .filter((title) => groups.has(title) && groups.get(title).length > 0)
+    .map((title) => ({ title, items: groups.get(title) }));
+
+  return { intro, sections, compareUrl };
+}
+
+function normalizeReleases(raw) {
+  return (Array.isArray(raw) ? raw : [])
+    .filter((r) => r && !r.draft && normalizeVersion(r.tag_name || r.tag))
+    .map((r) => {
+      const tag = String(r.tag_name || r.tag);
+      const version = normalizeVersion(tag);
+      const publishedAt = r.published_at || r.publishedAt || "";
+      const parsed = parseReleaseBody(r.body);
+      return {
+        tag,
+        version,
+        name: r.name || tag,
+        publishedAt,
+        dateLabel: formatDate(publishedAt),
+        prerelease: Boolean(r.prerelease),
+        githubUrl: r.html_url || `https://github.com/${REPO}/releases/tag/${encodeURIComponent(tag)}`,
+        url: `/changelog/${version}`,
+        ...parsed,
+      };
+    })
+    .sort((a, b) => String(b.publishedAt).localeCompare(String(a.publishedAt)));
+}
+
+function renderReleaseSections(release) {
+  const parts = [];
+  for (const para of release.intro) {
+    parts.push(`      <p class="cl-intro">${renderInline(para)}</p>`);
+  }
+  for (const sec of release.sections) {
+    const items = sec.items
+      .map((item) => {
+        const prTag = item.prUrl
+          ? ` <a class="cl-pr" href="${esc(item.prUrl)}">#${item.pr}</a>`
+          : "";
+        return `          <li>${renderInline(item.text)}${prTag}</li>`;
+      })
+      .join("\n");
+    parts.push(
+      `      <div class="cl-group">\n` +
+      `        <h3>${esc(sec.title)}</h3>\n` +
+      `        <ul class="cl-list">\n${items}\n        </ul>\n` +
+      `      </div>`
+    );
+  }
+  if (parts.length === 0) {
+    parts.push(`      <p class="cl-intro">Release notes are published on <a href="${esc(release.githubUrl)}">GitHub</a>.</p>`);
+  }
+  return parts.join("\n");
+}
+
+function renderChangelogIndex(releases) {
+  const hero =
+    `    <section class="wrap hero plain">\n` +
+    `      <h1>Changelog</h1>\n` +
+    `    </section>`;
+
+  const entries = releases.length
+    ? releases
+        .map((rel, idx) => {
+          const latestBadge = idx === 0 ? `<span class="cl-badge cl-latest">Latest</span>` : "";
+          const preBadge = rel.prerelease ? `<span class="cl-badge cl-pre">Pre-release</span>` : "";
+          const dateHtml = rel.dateLabel
+            ? `<time datetime="${esc(rel.publishedAt)}">${esc(rel.dateLabel)}</time>`
+            : "";
+          return (
+            `    <article class="cl-entry" id="v${esc(rel.version)}">\n` +
+            `      <div class="cl-aside">\n` +
+            `        <a class="cl-ver" href="${esc(rel.url)}">${esc(rel.version)}</a>\n` +
+            `        <div class="cl-meta">${latestBadge}${preBadge}${dateHtml}</div>\n` +
+            `      </div>\n` +
+            `      <div class="cl-body">\n` +
+            `${renderReleaseSections(rel)}\n` +
+            `        <div class="cl-links">\n` +
+            `          <a href="${esc(rel.url)}">Permalink</a>\n` +
+            `          <a href="${esc(rel.githubUrl)}">Release on GitHub</a>\n` +
+            `        </div>\n` +
+            `      </div>\n` +
+            `    </article>`
+          );
+        })
+        .join("\n")
+    : `    <p class="cl-empty">No releases published yet.</p>`;
+
+  const content = `    <div class="wrap cl-feed">\n${entries}\n    </div>`;
+  return {
+    title: "Changelog · Xenon Browser",
+    description: "Release notes and version history for Xenon Browser on iPhone, iPad, and iPhone Duo.",
+    hero,
+    content,
+  };
+}
+
+function renderReleasePage(release, index, releases) {
+  const newer = index > 0 ? releases[index - 1] : null;
+  const older = index < releases.length - 1 ? releases[index + 1] : null;
+  const latestBadge = index === 0 ? `<span class="cl-badge cl-latest">Latest</span>` : "";
+  const preBadge = release.prerelease ? `<span class="cl-badge cl-pre">Pre-release</span>` : "";
+  const dateHtml = release.dateLabel
+    ? `<time datetime="${esc(release.publishedAt)}">${esc(release.dateLabel)}</time>`
+    : "";
+
+  const hero =
+    `    <section class="wrap hero plain cl-hero">\n` +
+    `      <a class="cl-back" href="/changelog">&larr; All releases</a>\n` +
+    `      <div class="cl-hero-row">\n` +
+    `        <h1>Xenon ${esc(release.version)}</h1>\n` +
+    `        <div class="cl-meta">${latestBadge}${preBadge}${dateHtml}</div>\n` +
+    `      </div>\n` +
+    `    </section>`;
+
+  const compareLink = release.compareUrl
+    ? `<a href="${esc(release.compareUrl)}">Full diff on GitHub</a>`
+    : "";
+
+  const navLinks = [];
+  if (older) {
+    navLinks.push(`<a class="cl-pager-link" href="${esc(older.url)}"><span class="cl-pager-k">Previous</span><span class="cl-pager-v">Xenon ${esc(older.version)}</span></a>`);
+  }
+  if (newer) {
+    navLinks.push(`<a class="cl-pager-link cl-pager-next" href="${esc(newer.url)}"><span class="cl-pager-k">Next</span><span class="cl-pager-v">Xenon ${esc(newer.version)}</span></a>`);
+  }
+
+  const content =
+    `    <article class="wrap cl-single">\n` +
+    `${renderReleaseSections(release)}\n` +
+    `      <div class="cl-links">\n` +
+    `        <a href="${esc(release.githubUrl)}">Release on GitHub</a>\n` +
+    (compareLink ? `        ${compareLink}\n` : "") +
+    `        <a href="https://testflight.apple.com/join/JKPsp9T6">Join TestFlight beta</a>\n` +
+    `      </div>\n` +
+    (navLinks.length
+      ? `      <nav class="cl-pager" aria-label="Adjacent releases">\n        ${navLinks.join("\n        ")}\n      </nav>\n`
+      : "") +
+    `    </article>`;
+
+  return {
+    title: `Xenon ${release.version} · Changelog · Xenon Browser`,
+    description: `What's new in Xenon Browser ${release.version}${release.dateLabel ? ` (${release.dateLabel})` : ""}.`,
+    canonical: `${SITE_ORIGIN}${release.url}`,
+    hero,
+    content,
+  };
+}
+
+function wrapLayout(layout, { title, description, hero, content, current, canonical }) {
+  let html = layout
+    .replaceAll("{{title}}", esc(title))
+    .replaceAll("{{description}}", esc(description))
+    .replace("{{hero}}", () => hero)
+    .replace("{{content}}", () => content);
+  if (canonical) {
+    html = html.replace(
+      "  <link rel=\"stylesheet\" href=\"/style.css\">",
+      `  <link rel="canonical" href="${esc(canonical)}">\n  <link rel="stylesheet" href="/style.css">`
+    );
+  }
+  if (current) html = html.replace(`href="/${current}"`, `href="/${current}" aria-current="page"`);
+  return html;
+}
+
+export async function fetchReleases() {
+  const headers = {
+    Accept: "application/vnd.github+json",
+    "User-Agent": "xenonbrowser-site-build",
+  };
+  if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+  const response = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100`, { headers });
+  if (!response.ok) throw new Error(`GitHub releases API returned ${response.status}`);
+  return response.json();
+}
+
+export function loadFallbackReleases() {
+  return JSON.parse(readFileSync(source("releases.json"), "utf8"));
+}
+
+export function build(output, options = {}) {
+  rmSync(output, { recursive: true, force: true });
+  // Everything in src/ except HTML templates and raw releases.json is served as it is.
+  cpSync(source(""), output, {
+    recursive: true,
+    filter: (path) => !path.endsWith(".html") && !path.endsWith("/releases.json"),
+  });
+
+  const layout = readFileSync(source("layout.html"), "utf8");
+  for (const [file, page] of Object.entries(pages)) {
+    const [hero, content] = readFileSync(source(file), "utf8").split("<!--main-->\n").map((part) => part.trimEnd());
+    writeFileSync(join(output, file), wrapLayout(layout, { ...page, hero, content }));
+  }
+
+  const releases = normalizeReleases(options.releases ?? loadFallbackReleases());
+  const indexPage = renderChangelogIndex(releases);
+  writeFileSync(join(output, "changelog.html"), wrapLayout(layout, { ...indexPage, current: "changelog" }));
+
+  const changelogDir = join(output, "changelog");
+  mkdirSync(changelogDir, { recursive: true });
+  for (let i = 0; i < releases.length; i++) {
+    const rel = releases[i];
+    const page = renderReleasePage(rel, i, releases);
+    const versionDir = join(changelogDir, rel.version);
+    mkdirSync(versionDir, { recursive: true });
+    writeFileSync(join(versionDir, "index.html"), wrapLayout(layout, { ...page, current: "changelog" }));
+  }
+  if (releases.length > 0) {
+    const latestPage = renderReleasePage(releases[0], 0, releases);
+    const latestDir = join(changelogDir, "latest");
+    mkdirSync(latestDir, { recursive: true });
+    writeFileSync(join(latestDir, "index.html"), wrapLayout(layout, { ...latestPage, current: "changelog" }));
+  }
+  const manifest = {
+    latest: releases[0]?.version ?? null,
+    releases: releases.map((r) => ({
+      version: r.version,
+      tag: r.tag,
+      publishedAt: r.publishedAt,
+      prerelease: r.prerelease,
+      url: r.url,
+      githubUrl: r.githubUrl,
+    })),
+  };
+  writeFileSync(join(changelogDir, "index.json"), JSON.stringify(manifest, null, 2) + "\n");
+}
+
+// Run as a command, not when tests import it.
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  let releases = loadFallbackReleases();
+  if (process.env.VERCEL || process.env.FETCH_RELEASES === "1") {
+    try {
+      const live = await fetchReleases();
+      if (Array.isArray(live) && live.length > 0) releases = live;
+    } catch (err) {
+      console.warn(`[site/build] Falling back to src/releases.json: ${err.message}`);
+    }
+  }
+  build(fileURLToPath(new URL("dist", import.meta.url)), { releases });
+}
