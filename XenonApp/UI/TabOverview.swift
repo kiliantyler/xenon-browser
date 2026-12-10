@@ -256,6 +256,19 @@ struct TabOverview: View {
                     browser.newTab(in: page ?? regular)
                     leave(for: nil, shape)
                 }
+                // With no tab in front there is no page menu to carry the keyboard's New Tab and New Private Tab.
+                .keyboardShortcut(browser.selectedTab == nil ? KeyboardShortcut("t") : nil)
+                .background {
+                    if browser.selectedTab == nil {
+                        Button("New Private Tab") {
+                            browser.newTab(in: pages[0])
+                            leave(for: nil, shape)
+                        }
+                        .keyboardShortcut("n", modifiers: [.command, .shift])
+                        .opacity(0)
+                        .accessibilityHidden(true)
+                    }
+                }
                 .frame(width: 52, height: 52)
                 .floatingBrowserControl()
                 // A page with no tabs has nothing to go back to.
