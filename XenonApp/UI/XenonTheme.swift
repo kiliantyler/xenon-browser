@@ -122,20 +122,23 @@ struct IconTile: View {
 
 struct BrowserIconButtonStyle: ButtonStyle {
     var symbolSize: CGFloat = 17
+    /// The room the icon stands in, all of which takes the tap.
+    var size = CGSize(width: 44, height: 44)
 
     func makeBody(configuration: Configuration) -> some View {
-        Icon(configuration: configuration, symbolSize: symbolSize)
+        Icon(configuration: configuration, symbolSize: symbolSize, size: size)
     }
 
     private struct Icon: View {
         @Environment(\.isEnabled) private var isEnabled
         let configuration: Configuration
         let symbolSize: CGFloat
+        let size: CGSize
 
         var body: some View {
             configuration.label
                 .font(.system(size: symbolSize, weight: .medium))
-                .frame(width: 44, height: 44)
+                .frame(width: size.width, height: size.height)
                 .contentShape(Rectangle())
                 .opacity(!isEnabled ? 0.35 : configuration.isPressed ? 0.65 : 1)
         }
