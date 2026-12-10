@@ -115,3 +115,21 @@ test("a release note shows the punctuation it escapes for Markdown, without the 
   const page = readFileSync(join(dir, "changelog/9.9.9/index.html"), "utf8");
   assert.match(page, /Settings &gt; About shows the licence, as <code>a\\&gt;b<\/code> stays\./u);
 });
+
+test("parseReleaseBody orders new features first, then changed, then fixed", () => {
+  for (const [body, expected] of [
+    [
+      "### Fixed\n\n- Fix a bug.\n\n### Changed\n\n- Change a control.\n\n### New\n\n- Add a feature.\n\n### Security\n\n- Harden parsing.\n",
+      ["New", "Changed", "Fixed", "Security"],
+    ],
+    [
+      "## Fixed\n* Fix a bug.\n\n## Changed\n* Change a control.\n\n## What's New\n* Add a feature.\n",
+      ["What's new", "Changed", "Fixed"],
+    ],
+  ]) {
+    assert.deepEqual(
+      parseReleaseBody(body).sections.map((section) => section.title),
+      expected
+    );
+  }
+});
