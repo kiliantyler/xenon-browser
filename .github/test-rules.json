@@ -1,7 +1,24 @@
 {
   "extends": "@maudecode/ci/rules/test-rules.base.json",
   "root": "..",
-  "roots": ["Core/Tests", "UITests", "scripts", "site"],
+  "roots": [
+    "Core/Tests",
+    "UITests",
+    "scripts",
+    "site"
+  ],
   "filePattern": "(Tests[.]swift|[.]test[.][cm]js)$",
-  "baseline": ".github/test-rules-baseline.json"
+  "baseline": ".github/test-rules-baseline.json",
+  "rules": {
+    "host-empty-tap": {
+      "paths": [
+        "UITests"
+      ],
+      "multiline": true,
+      "patterns": [
+        "\\bapp\\.coordinate\\(withNormalizedOffset:[^\\n]*\\)\\)\\.tap\\("
+      ],
+      "message": "test-audit host: leave a mode through the control that ends it (its Cancel or Done), never a tap at a screen position assumed to hold nothing"
+    }
+  }
 }

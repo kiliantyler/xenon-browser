@@ -51,11 +51,10 @@ struct AddressSuggestionsPage: View {
                 }
                 if !sites.isEmpty {
                     StartHeading("Sites")
-                    ScrollView(.horizontal) {
-                        HStack(alignment: .top, spacing: 14) { ForEach(sites) { siteTile($0) } }
+                    // As many as stand side by side on a folded Duo, so that none is off the edge.
+                    HStack(alignment: .top, spacing: 0) {
+                        ForEach(sites.prefix(5)) { siteTile($0).frame(maxWidth: 104) }
                     }
-                    .scrollIndicators(.hidden)
-                    .scrollClipDisabled()
                 }
                 if !searches.isEmpty {
                     StartHeading(engine.displayName + " Search")
@@ -105,7 +104,9 @@ struct AddressSuggestionsPage: View {
         // The keyboard belongs to the address field, which closes this page when it lets go of it.
         .scrollDismissesKeyboard(.never)
         .safeAreaInset(edge: controlsEdge, spacing: 0) { Color.clear.frame(height: controlsHeight) }
-        .background(onStartPage ? AnyShapeStyle(XenonTheme.window) : AnyShapeStyle(.regularMaterial))
+        .background {
+            if onStartPage { StartGround() } else { Rectangle().fill(.regularMaterial).ignoresSafeArea() }
+        }
         // One request per key, to the chosen search engine, never from a private tab; the next key cancels it.
         // The last answer stays up until the next one lands, so the list changes in place.
         // ponytail: no cache; add one if the engine starts refusing.
@@ -132,7 +133,7 @@ struct AddressSuggestionsPage: View {
     /// A site as Favorites shows one.
     private func siteTile(_ site: SiteSuggestion) -> some View {
         Button { choose { tab.load(site.url) } } label: {
-            StartTile(title: site.name) { icon(for: site, size: 60) }.frame(width: 76)
+            StartTile(title: site.name) { icon(for: site, size: 60) }.frame(maxWidth: .infinity)
         }
         .accessibilityLabel(site.name + ", " + site.host)
         .help(site.host)

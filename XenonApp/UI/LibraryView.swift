@@ -6,6 +6,8 @@ struct LibraryView: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
     @State var selection: BrowserSheet
+    /// The tab a chosen page opens in; the one in front when none is named.
+    var tab: BrowserTab?
     @State private var confirmsClear = false
 
     var body: some View {
@@ -21,7 +23,7 @@ struct LibraryView: View {
                 .padding(.horizontal)
                 .padding(.bottom, 8)
                 LibraryList(kind: selection) { url in
-                    if let tab = browser.selectedTab { browser.navigate(url.absoluteString, in: tab) }
+                    if let tab = tab ?? browser.selectedTab { browser.navigate(url.absoluteString, in: tab) }
                     dismiss()
                 }
             }

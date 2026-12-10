@@ -112,7 +112,7 @@ final class XenonUITests: XCTestCase {
         openPrivateTab()
         XCTAssertTrue(app.staticTexts["Private Browsing"].waitForExistence(timeout: 5))
         // A new tab starts with its address being typed; the swipe belongs to the address at rest.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        app.buttons["Cancel"].tap()
         app.textFields.firstMatch.swipeRight()
         XCTAssertTrue(article.waitForExistence(timeout: 5))
     }
@@ -196,13 +196,19 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 5))
     }
 
-    func testTheStartPagesOptionsOpenFromTheEdgeOfTheirButton() {
-        let options = app.buttons["Start page options"].firstMatch
-        XCTAssertTrue(options.waitForExistence(timeout: 5))
-        // The button is the pill drawn around the dots, not the dots alone.
-        XCTAssertGreaterThanOrEqual(options.frame.width, 44)
-        options.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
-        XCTAssertTrue(app.buttons["Add Favorite"].waitForExistence(timeout: 5))
+    func testTheStartPageShowsTheSectionsChosenForIt() {
+        // The choice is given to this launch alone, so it is not left behind for the next test.
+        app.terminate()
+        app.launchArguments += ["-xenon.start.sections", "recentlyClosed"]
+        app.launch()
+        openPrivateTab()
+        let customize = app.buttons["Customize start page"]
+        XCTAssertTrue(customize.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Add favorite"].exists)
+        // Its own button opens the choice, where Favorites waits to be shown again.
+        customize.tap()
+        XCTAssertTrue(app.navigationBars["Start Page"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Show Favorites"].exists)
     }
 
     func testTypingAnAddressSuggestsASiteToOpen() {
