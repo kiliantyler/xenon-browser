@@ -194,4 +194,12 @@ struct BrowserLayoutTests {
         #expect(ToolbarButton.stored(nine, room: 0) == [.handle])
         #expect(ToolbarButton.store([.handle, .tabs]) == "handle,tabs")
     }
+
+    @Test func storedStartPageSectionsKeepTheirOrder() {
+        #expect(StartSection.named(StartSection.standard) == [.favorites, .recent, .recentlyClosed])
+        // A name twice and an unknown name are dropped, and no section is put back: none may be shown.
+        #expect(StartSection.named("bookmarks,gone,favorites,bookmarks") == [.bookmarks, .favorites])
+        #expect(StartSection.named("").isEmpty)
+        #expect(StartSection.store([.readingList, .recent]) == "readingList,recent")
+    }
 }

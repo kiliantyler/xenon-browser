@@ -41,6 +41,7 @@ struct SettingsView: View {
                         Label("Appearance", systemImage: "circle.lefthalf.filled")
                     }
                     page("App Icon", "app") { AppIconSettings() }
+                    page("Start Page", "house") { StartPageSettings() }
                     page("Toolbars", "dock.rectangle") { ToolbarSettings() }
                     page("Website Settings", "globe") { WebsiteSettings() }
                     page("Open Links in Apps", "arrow.up.forward.app") { OpenLinksSettings() }
@@ -414,67 +415,132 @@ private struct ToolbarSettings: View {
     }
 }
 
-private struct ToolbarButtonSettings: View {
-    @AppStorage(ToolbarButton.key) private var stored = ToolbarButton.standard
+/// An item of a setting that is a choice in an order: a toolbar button, a section of the start page.
+protocol ShownItem: StoredOrder, Identifiable {
+    var title: String { get }
+    var symbol: String { get }
+    var detail: String? { get }
+}
 
-    private var shown: [ToolbarButton] { ToolbarButton.stored(stored) }
-    private var used: Int { shown.reduce(0) { $0 + $1.weight } }
+extension ToolbarButton: ShownItem {}
+extension StartSection: ShownItem {
+    var detail: String? { nil }
+}
+
+/// The shown items of such a setting, to put in order and take away, over the rest, to add.
+private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View {
+    let shown: [Item]
+    /// The title over the items left to add.
+    let rest: String
+    /// An item that is always shown.
+    var fixed: Item?
+    var canAdd: (Item) -> Bool = { _ in true }
+    let save: ([Item]) -> Void
+    @ViewBuilder let footer: () -> Footer
+    /// The sections under the two lists.
+    @ViewBuilder let more: () -> More
 
     var body: some View {
+        let hidden = Item.allCases.filter { !shown.contains($0) }
         List {
             Section {
-                ForEach(shown) { button in
-                    row(button).deleteDisabled(button == .handle)
+                ForEach(shown) { item in
+                    row(item).deleteDisabled(item == fixed)
                 }
                 .onMove { from, to in
-                    var buttons = shown
-                    buttons.move(fromOffsets: from, toOffset: to)
-                    stored = ToolbarButton.store(buttons)
+                    var items = shown
+                    items.move(fromOffsets: from, toOffset: to)
+                    save(items)
                 }
                 .onDelete { offsets in
-                    var buttons = shown
-                    buttons.remove(atOffsets: offsets)
-                    stored = ToolbarButton.store(buttons)
+                    var items = shown
+                    items.remove(atOffsets: offsets)
+                    save(items)
                 }
             } header: {
                 Text("Shown, top to bottom")
             } footer: {
-                Text("\(used) of \(ToolbarButton.limit), Back and Forward counting as two. A screen too small for them all shows the first that fit.")
+                footer()
             }
-            Section("More Buttons") {
-                ForEach(ToolbarButton.allCases.filter { !shown.contains($0) }) { button in
-                    HStack {
-                        row(button)
-                        Spacer()
-                        BrowserControl(title: "Show " + button.title, symbol: "plus.circle.fill") {
-                            stored = ToolbarButton.store(shown + [button])
+            if !hidden.isEmpty {
+                Section(rest) {
+                    ForEach(hidden) { item in
+                        HStack {
+                            row(item)
+                            Spacer()
+                            BrowserControl(title: "Show " + item.title, symbol: "plus.circle.fill") {
+                                save(shown + [item])
+                            }
+                            .foregroundStyle(.green)
+                            .disabled(!canAdd(item))
                         }
-                        .foregroundStyle(.green)
-                        .disabled(used + button.weight > ToolbarButton.limit)
                     }
                 }
             }
+            more()
+        }
+        .environment(\.editMode, .constant(.active))
+        // A row added to an always-editing list comes without its remove and reorder controls, so the
+        // list is made again whenever the number of shown items changes.
+        .id(shown.count)
+    }
+
+    private func row(_ item: Item) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title)
+                if let detail = item.detail {
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        } icon: {
+            Image(systemName: item.symbol)
+        }
+    }
+}
+
+private struct ToolbarButtonSettings: View {
+    @AppStorage(ToolbarButton.key) private var stored = ToolbarButton.standard
+
+    var body: some View {
+        let shown = ToolbarButton.stored(stored)
+        let used = shown.reduce(0) { $0 + $1.weight }
+        ShownItemsEditor(shown: shown, rest: "More Buttons", fixed: .handle,
+                         canAdd: { used + $0.weight <= ToolbarButton.limit },
+                         save: { stored = ToolbarButton.store($0) }) {
+            Text("\(used) of \(ToolbarButton.limit), Back and Forward counting as two. A screen too small for them all shows the first that fit.")
+        } more: {
             Section {
                 Button("Reset Toolbar Buttons") { stored = ToolbarButton.standard }
                     .disabled(stored == ToolbarButton.standard)
             }
         }
-        .environment(\.editMode, .constant(.active))
-        // A row added to an always-editing list comes without its remove and reorder controls, so the
-        // list is made again whenever the number of shown buttons changes.
-        .id(shown.count)
     }
+}
 
-    private func row(_ button: ToolbarButton) -> some View {
-        Label {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(button.title)
-                if let detail = button.detail {
-                    Text(detail).font(.caption).foregroundStyle(.secondary)
-                }
+/// Which sections the start page shows, in what order, and whether its ground glows. Settings shows it, and so
+/// does the start page's own button.
+struct StartPageSettings: View {
+    @AppStorage(StartSection.key) private var stored = StartSection.standard
+    @AppStorage(StartSection.glowKey) private var glow = true
+
+    var body: some View {
+        ShownItemsEditor(shown: StartSection.named(stored), rest: "More Sections",
+                         save: { stored = StartSection.store($0) }) {
+            Text("A section with nothing in it yet is left off the start page.")
+        } more: {
+            Section {
+                Toggle("Glow", isOn: $glow)
+            } footer: {
+                Text("A soft light in the accent colour behind the start page.")
             }
-        } icon: {
-            Image(systemName: button.symbol)
+            Section {
+                Button("Reset Start Page") {
+                    stored = StartSection.standard
+                    glow = true
+                }
+                .disabled(stored == StartSection.standard && glow)
+            }
         }
     }
 }

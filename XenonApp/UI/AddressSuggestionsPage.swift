@@ -51,11 +51,7 @@ struct AddressSuggestionsPage: View {
                 }
                 if !sites.isEmpty {
                     StartHeading("Sites")
-                    ScrollView(.horizontal) {
-                        HStack(alignment: .top, spacing: 14) { ForEach(sites) { siteTile($0) } }
-                    }
-                    .scrollIndicators(.hidden)
-                    .scrollClipDisabled()
+                    StartShelf(spacing: 14) { ForEach(sites) { siteTile($0) } }
                 }
                 if !searches.isEmpty {
                     StartHeading(engine.displayName + " Search")
@@ -105,7 +101,9 @@ struct AddressSuggestionsPage: View {
         // The keyboard belongs to the address field, which closes this page when it lets go of it.
         .scrollDismissesKeyboard(.never)
         .safeAreaInset(edge: controlsEdge, spacing: 0) { Color.clear.frame(height: controlsHeight) }
-        .background(onStartPage ? AnyShapeStyle(XenonTheme.window) : AnyShapeStyle(.regularMaterial))
+        .background {
+            if onStartPage { StartGround() } else { Rectangle().fill(.regularMaterial).ignoresSafeArea() }
+        }
         // One request per key, to the chosen search engine, never from a private tab; the next key cancels it.
         // The last answer stays up until the next one lands, so the list changes in place.
         // ponytail: no cache; add one if the engine starts refusing.

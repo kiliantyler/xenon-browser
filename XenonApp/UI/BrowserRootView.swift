@@ -167,8 +167,19 @@ struct BrowserRootView: View {
                     }
                 case .tabs:
                     TabList(showsPrivate: browser.selectedTab?.isPrivate == true) { sheet = nil }
+                case .startPage:
+                    NavigationStack {
+                        StartPageSettings()
+                            .settingsPage("Start Page")
+                            .toolbar {
+                                ToolbarItem(placement: .confirmationAction) {
+                                    BrowserControl(title: "Done", symbol: "checkmark") { sheet = nil }
+                                }
+                            }
+                    }
                 }
             }
+            .environment(\.showSheet) { sheet = $0 }
             .sheet(isPresented: $showsSettings) { SettingsView() }
         }
         .background(XenonTheme.window.ignoresSafeArea())
@@ -318,6 +329,11 @@ private struct BrowserPage: View {
 }
 
 enum BrowserSheet: String, Identifiable {
-    case shields, bookmarks, history, reading, favorites, downloads, tabs
+    case shields, bookmarks, history, reading, favorites, downloads, tabs, startPage
     var id: Self { self }
+}
+
+extension EnvironmentValues {
+    /// Puts one of the browser's sheets up, for a view that does not hold them.
+    @Entry var showSheet: (BrowserSheet) -> Void = { _ in }
 }

@@ -190,8 +190,24 @@ public enum ToolbarHiding: String, CaseIterable, Sendable {
     }
 }
 
+/// A setting that is a choice of items in an order, stored as their names with commas between.
+public protocol StoredOrder: RawRepresentable, CaseIterable, Equatable where RawValue == String {}
+
+extension StoredOrder {
+    /// The stored items in their order: each once, unknown names dropped.
+    public static func named(_ raw: String) -> [Self] {
+        raw.split(separator: ",").reduce(into: []) { shown, name in
+            if let item = Self(rawValue: String(name)), !shown.contains(item) { shown.append(item) }
+        }
+    }
+
+    public static func store(_ shown: [Self]) -> String {
+        shown.map(\.rawValue).joined(separator: ",")
+    }
+}
+
 /// What the movable button pill can hold. The stored setting is the shown buttons, top to bottom.
-public enum ToolbarButton: String, CaseIterable, Identifiable, Sendable {
+public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
     case backForward, handle, share, tabs, search, bookmarks, newTab, reload, history, reader, find,
          addBookmark, addReadingList, newPrivateTab, closeTab, copyLink, translate, darkPage, desktopSite,
          contentBlockers, hideToolbars, settings, pageMenu, favorites, downloads, siteSettings
@@ -210,16 +226,22 @@ public enum ToolbarButton: String, CaseIterable, Identifiable, Sendable {
     /// them, and nothing past the limit or past the `room` a short or narrow pane has.
     public static func stored(_ raw: String, room: Int = limit) -> [ToolbarButton] {
         var shown: [ToolbarButton] = []
-        for name in raw.split(separator: ",") {
-            guard let button = ToolbarButton(rawValue: String(name)), !shown.contains(button),
-                  shown.reduce(0, { $0 + $1.weight }) + button.weight <= min(room, limit) else { continue }
+        for button in named(raw) where shown.reduce(0, { $0 + $1.weight }) + button.weight <= min(room, limit) {
             shown.append(button)
         }
         if !shown.contains(.handle) { shown.insert(.handle, at: min(1, shown.count)) }
         return shown
     }
+}
 
-    public static func store(_ shown: [ToolbarButton]) -> String {
-        shown.map(\.rawValue).joined(separator: ",")
-    }
+/// A section of the start page. The stored setting is the shown sections, top to bottom.
+public enum StartSection: String, StoredOrder, Identifiable, Sendable {
+    case favorites, recent, recentlyClosed, readingList, bookmarks
+
+    public static let key = "xenon.start.sections"
+    public static let standard = "favorites,recent,recentlyClosed"
+    /// Whether the start page's ground carries its glow.
+    public static let glowKey = "xenon.start.glow"
+
+    public var id: Self { self }
 }
