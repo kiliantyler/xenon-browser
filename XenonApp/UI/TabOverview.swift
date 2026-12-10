@@ -208,7 +208,9 @@ struct TabOverview: View {
         TabCard(tab: tab, shape: shape, supportsSplit: supportsSplit, marked: selection?.contains(tab.id),
                 flying: flying?.id == tab.id, finish: { leave(for: nil, shape) }) { frame in
             cards.frames[tab.id] = frame
-            if arriving, flying?.id == tab.id, frame.intersects(shape.screen) { arrive(at: frame) }
+            guard flying?.id == tab.id, frame.intersects(shape.screen) else { return }
+            // The grid scrolls to the card after it first says where it is, so a page shrinking into it follows.
+            if arriving { arrive(at: frame) } else if zoom == 0 { card = frame }
         } select: {
             if selection != nil {
                 selection?.formSymmetricDifference([tab.id])
@@ -228,7 +230,8 @@ struct TabOverview: View {
         return ZStack(alignment: .bottom) {
             options
                 .labelStyle(.iconOnly)
-                .frame(width: 52, height: 52)
+                .buttonStyle(BrowserIconButtonStyle(size: CGSize(width: 52, height: 52)))
+                .foregroundStyle(.tint)
                 .floatingBrowserControl()
                 .help("Tab options")
                 .frame(maxWidth: .infinity, alignment: .leading)

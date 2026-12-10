@@ -56,7 +56,9 @@ struct NewTabView: View {
                     }
                 }
                 .labelStyle(.iconOnly)
-                .frame(width: 52, height: 36)
+                // The style gives the menu the whole pill to be tapped on; a frame around it would not.
+                .buttonStyle(BrowserIconButtonStyle(size: CGSize(width: 52, height: 36)))
+                .foregroundStyle(.tint)
                 .floatingBrowserControl()
                 .help("Start page options")
             }

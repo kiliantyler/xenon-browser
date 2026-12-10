@@ -176,6 +176,15 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(done.waitForNonExistence(timeout: 5))
     }
 
+    func testTheStartPagesOptionsOpenFromTheEdgeOfTheirButton() {
+        let options = app.buttons["Start page options"].firstMatch
+        XCTAssertTrue(options.waitForExistence(timeout: 5))
+        // The button is the pill drawn around the dots, not the dots alone.
+        XCTAssertGreaterThanOrEqual(options.frame.width, 44)
+        options.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["Add Favorite"].waitForExistence(timeout: 5))
+    }
+
     func testTypingAnAddressSuggestsASiteToOpen() {
         // A private tab asks no search engine, so the site comes from the list Xenon ships.
         openPrivateTab()
