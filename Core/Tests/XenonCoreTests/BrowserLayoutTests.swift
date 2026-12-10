@@ -87,6 +87,9 @@ struct BrowserLayoutTests {
             }
             #expect(fits(room))
             #expect(!fits(room + 1))
+            // A pill without its handle has that slot for one more button, and is no taller for it.
+            #expect(BrowserLayout.pillRoom(pane: pane, address: address, handle: false) == room + 1)
+            #expect(BrowserLayout.pillSize(buttons: room + 1, handle: false) == BrowserLayout.pillSize(buttons: room))
         }
         #expect(BrowserLayout.barRoom(pane: CGSize(width: 466, height: 562)) == 9)
     }
@@ -180,11 +183,11 @@ struct BrowserLayoutTests {
         #expect(layout.primary.union(companion).size == CGSize(width: 669, height: 860))
     }
 
-    @Test func storedToolbarButtonsKeepTheirOrderAndAlwaysHoldTheHandle() {
+    @Test func storedToolbarButtonsKeepTheirOrderAndTheHandleWhereItWasPut() {
         #expect(ToolbarButton.stored(ToolbarButton.standard) == [.backForward, .handle, .share, .tabs])
-        // A name twice, an unknown name and a missing handle are all repaired.
-        #expect(ToolbarButton.stored("tabs,tabs,gone,reload") == [.tabs, .handle, .reload])
-        #expect(ToolbarButton.stored("") == [.handle])
+        // A name twice and an unknown name are repaired. A handle that was taken off stays off.
+        #expect(ToolbarButton.stored("tabs,tabs,gone,reload") == [.tabs, .reload])
+        #expect(ToolbarButton.stored("") == [])
         // Back and Forward count as two of the eight; the ninth is dropped.
         let nine = "backForward,handle,share,tabs,reload,find,search,history,reader"
         #expect(ToolbarButton.stored(nine) == [.backForward, .handle, .share, .tabs, .reload, .find, .search, .history])

@@ -432,8 +432,6 @@ private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View
     let shown: [Item]
     /// The title over the items left to add.
     let rest: String
-    /// An item that is always shown.
-    var fixed: Item?
     var canAdd: (Item) -> Bool = { _ in true }
     let save: ([Item]) -> Void
     @ViewBuilder let footer: () -> Footer
@@ -445,7 +443,7 @@ private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View
         List {
             Section {
                 ForEach(shown) { item in
-                    row(item).deleteDisabled(item == fixed)
+                    row(item)
                 }
                 .onMove { from, to in
                     var items = shown
@@ -505,7 +503,7 @@ private struct ToolbarButtonSettings: View {
     var body: some View {
         let shown = ToolbarButton.stored(stored)
         let used = shown.reduce(0) { $0 + $1.weight }
-        ShownItemsEditor(shown: shown, rest: "More Buttons", fixed: .handle,
+        ShownItemsEditor(shown: shown, rest: "More Buttons",
                          canAdd: { used + $0.weight <= ToolbarButton.limit },
                          save: { stored = ToolbarButton.store($0) }) {
             Text("\(used) of \(ToolbarButton.limit), Back and Forward counting as two. A screen too small for them all shows the first that fit.")

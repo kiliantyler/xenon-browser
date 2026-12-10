@@ -30,9 +30,9 @@ public struct BrowserLayout {
     }
 
     public static let addressHeight: CGFloat = 46
-    /// The button pill holds a grab handle and `buttons` buttons, one 44pt slot each.
-    public static func pillSize(buttons: Int = 3) -> CGSize {
-        CGSize(width: 46, height: CGFloat(buttons + 1) * 44 + 2)
+    /// The button pill holds `buttons` buttons, and a grab handle while it has one, one 44pt slot each.
+    public static func pillSize(buttons: Int = 3, handle: Bool = true) -> CGSize {
+        CGSize(width: 46, height: CGFloat(buttons + (handle ? 1 : 0)) * 44 + 2)
     }
 
     /// The address pill in a pane's safe content coordinates. `lane` is the pane's free status band.
@@ -59,10 +59,10 @@ public struct BrowserLayout {
         return address.midY > pane.height / 2 ? (8, address.minY - 10) : (address.maxY + 10, pane.height - 8)
     }
 
-    /// How many button slots a pill on a side edge has room for beside its handle.
-    public static func pillRoom(pane: CGSize, address: CGRect) -> Int {
+    /// How many button slots a pill on a side edge has room for, beside its handle while it has one.
+    public static func pillRoom(pane: CGSize, address: CGRect, handle: Bool = true) -> Int {
         let run = pillRun(pane: pane, address: address)
-        return max(0, Int((run.bottom - run.top - 2) / 44) - 1)
+        return max(0, Int((run.bottom - run.top - 2) / 44) - (handle ? 1 : 0))
     }
 
     /// How many button slots a bar along the bottom edge has room for.
@@ -71,8 +71,8 @@ public struct BrowserLayout {
     /// The button pill against a side edge. `fraction` runs from the top of its free travel to the
     /// bottom, and an address pill inside the pane keeps its own row.
     public static func pillFrame(onRight: Bool, fraction: CGFloat, pane: CGSize, address: CGRect,
-                                 buttons: Int = 3) -> CGRect {
-        let pillSize = pillSize(buttons: buttons)
+                                 buttons: Int = 3, handle: Bool = true) -> CGRect {
+        let pillSize = pillSize(buttons: buttons, handle: handle)
         let run = pillRun(pane: pane, address: address)
         let top = run.top, bottom = run.bottom - pillSize.height
         let y = top + min(max(fraction, 0), 1) * max(0, bottom - top)
@@ -81,10 +81,11 @@ public struct BrowserLayout {
 
     /// Where a pill dropped with its centre at `point` comes to rest: the nearer side, at that height.
     public static func pillRest(droppedAt point: CGPoint, pane: CGSize, address: CGRect,
-                                buttons: Int = 3) -> (onRight: Bool, fraction: CGFloat) {
+                                buttons: Int = 3, handle: Bool = true) -> (onRight: Bool, fraction: CGFloat) {
         let onRight = point.x > pane.width / 2
-        let top = pillFrame(onRight: onRight, fraction: 0, pane: pane, address: address, buttons: buttons).midY
-        let bottom = pillFrame(onRight: onRight, fraction: 1, pane: pane, address: address, buttons: buttons).midY
+        let frame = { pillFrame(onRight: onRight, fraction: $0, pane: pane, address: address, buttons: buttons,
+                                handle: handle) }
+        let top = frame(0).midY, bottom = frame(1).midY
         return (onRight, bottom > top ? min(max((point.y - top) / (bottom - top), 0), 1) : 1)
     }
 
@@ -219,17 +220,17 @@ public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
 
     public var id: Self { self }
 
-    /// The room a button takes against `limit`. The handle is always there and takes none.
+    /// The room a button takes against `limit`. The handle is no button and takes none.
     public var weight: Int { self == .backForward ? 2 : self == .handle ? 0 : 1 }
 
-    /// The shown buttons in their stored order: each once, unknown names dropped, the handle always among
-    /// them, and nothing past the limit or past the `room` a short or narrow pane has.
+    /// The shown buttons in their stored order: each once, unknown names dropped, and nothing past the limit
+    /// or past the `room` a short or narrow pane has. The handle is shown where it was put, or not at all: any
+    /// button moves the pill.
     public static func stored(_ raw: String, room: Int = limit) -> [ToolbarButton] {
         var shown: [ToolbarButton] = []
         for button in named(raw) where shown.reduce(0, { $0 + $1.weight }) + button.weight <= min(room, limit) {
             shown.append(button)
         }
-        if !shown.contains(.handle) { shown.insert(.handle, at: min(1, shown.count)) }
         return shown
     }
 }

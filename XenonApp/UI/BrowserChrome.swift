@@ -64,7 +64,7 @@ extension ToolbarButton {
     var detail: String? {
         switch self {
         case .backForward: "Forward shows only when there's a page ahead."
-        case .handle: "Drag it to move the buttons. Tap it to hide the toolbars."
+        case .handle: "Tap it to hide the toolbars. Dragging it moves the buttons, as dragging any of them does."
         case .search: "Starts typing an address."
         case .bookmarks: "Opens your bookmarks."
         case .reload: "Stops a page that's still loading."
@@ -234,8 +234,10 @@ struct BrowserChrome: View {
     private var buttons: [ToolbarButton] {
         let alone = BrowserLayout.addressFrame(pane: size, lane: lane, atTop: addressAtTop, safeBottom: safeBottom)
         return ToolbarButton.stored(storedButtons, room: atBottom ? BrowserLayout.barRoom(pane: size)
-            : BrowserLayout.pillRoom(pane: size, address: alone))
+            : BrowserLayout.pillRoom(pane: size, address: alone, handle: hasHandle))
     }
+    /// Whether the pill shows its grab handle. Without one it is a slot shorter, and its buttons move it.
+    private var hasHandle: Bool { ToolbarButton.named(storedButtons).contains(.handle) }
     /// The 44pt slots the pill's buttons take; Forward has one only while there is a page ahead.
     private var buttonSlots: Int {
         buttons.reduce(0) { $0 + ($1 == .backForward ? (tab.canGoForward ? 2 : 1) : $1.weight) }
@@ -250,7 +252,7 @@ struct BrowserChrome: View {
         let address = isEditing ? BrowserLayout.addressFrame(pane: size, lane: lane, atTop: addressAtTop,
                                                              editing: true, safeBottom: safeBottom) : rest
         let pill = bar?.bar ?? BrowserLayout.pillFrame(onRight: onRight, fraction: fraction, pane: size,
-                                                       address: rest, buttons: buttonSlots)
+                                                       address: rest, buttons: buttonSlots, handle: hasHandle)
         // Frames are in pane coordinates. An address in the status band sits above the pane.
         let band = max(0, -rest.minY)
         let hidden = tab.controls != .shown && !isEditing
@@ -348,7 +350,15 @@ struct BrowserChrome: View {
 
     private func buttonPill(resting pill: CGRect, address: CGRect) -> some View {
         VStack(spacing: 0) {
-            ForEach(buttons) { pillButton($0) }
+            Group { ForEach(buttons) { pillButton($0) } }
+                // Without a handle, each button offers VoiceOver what the handle would: the pill's moves.
+                .accessibilityActions {
+                    if !hasHandle {
+                        Button("Move to the other edge") { if pinnedRight == nil { storedRight.toggle() } }
+                        Button("Move up") { fraction = max(fraction - 0.1, 0) }
+                        Button("Move down") { fraction = min(fraction + 0.1, 1) }
+                    }
+                }
         }
         .buttonStyle(BrowserIconButtonStyle(symbolSize: 20))
         .frame(width: pill.width, height: pill.height)
@@ -366,7 +376,7 @@ struct BrowserChrome: View {
                 }
                 let rest = BrowserLayout.pillRest(
                     droppedAt: CGPoint(x: pill.midX + move.width, y: pill.midY + move.height),
-                    pane: size, address: address, buttons: buttonSlots)
+                    pane: size, address: address, buttons: buttonSlots, handle: hasHandle)
                 withAnimation(.smooth(duration: 0.3)) {
                     if pinnedRight == nil { storedRight = rest.onRight }
                     fraction = rest.fraction
