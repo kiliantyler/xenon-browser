@@ -143,7 +143,7 @@ struct AddressSuggestionsPage: View {
     /// site they have not visited would tell it that its name was typed.
     private func icon(for site: SiteSuggestion, size: CGFloat) -> some View {
         IconTile(url: site.isOwn && !tab.isPrivate ? IconTile.siteIcon(host: site.url.host) : nil,
-                 initial: site.name.prefix(1).uppercased(), size: size)
+                 site: AddressSuggestions.site(of: site.url), initial: site.name.prefix(1).uppercased(), size: size)
     }
 
     private func siteRow(_ site: SiteSuggestion) -> some View {

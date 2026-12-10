@@ -200,7 +200,7 @@ public enum AddressSuggestions {
 
     /// What tells one site from another: the bare host, and its port where the address names one, since
     /// two ports on a host are two services.
-    static func site(of url: URL) -> String? {
+    public static func site(of url: URL) -> String? {
         url.host.map { bare($0) + (url.port.map { ":\($0)" } ?? "") }
     }
 

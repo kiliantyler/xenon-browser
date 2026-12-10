@@ -625,13 +625,23 @@ extension BrowserTab: WKNavigationDelegate {
         if UserDefaults.standard.bool(forKey: Self.cookiePopupsKey) { Task { _ = await run(Self.cookiePopupScript) } }
         capturePagePreview()
         Task {
-            let script = "Array.from(document.querySelectorAll('link[rel~=icon]')).map(link => link.href).filter(Boolean).pop() || ''"
-            guard let value = try? await webView.evaluateJavaScript(script) as? String,
-                  let favicon = URL(string: value),
-                  ["http", "https"].contains(favicon.scheme?.lowercased() ?? "") else {
-                return
+            // The icon a site offers for a home screen, and the one it shows in a tab.
+            let script = """
+            [document.querySelector('link[rel~=apple-touch-icon][href]'),
+             Array.from(document.querySelectorAll('link[rel~=icon][href]')).pop()].map(link => link ? link.href : '')
+            """
+            let links = ((try? await webView.evaluateJavaScript(script)) as? [String] ?? []).map { link in
+                URL(string: link).flatMap { ["http", "https"].contains($0.scheme?.lowercased() ?? "") ? $0 : nil }
             }
-            faviconURL = favicon
+            let large = links.first ?? nil, small = links.last ?? nil
+            if let small { faviconURL = small }
+            // A visit keeps the site's icon for the start page and the suggestions, the largest it can
+            // find. A private one keeps nothing.
+            guard !isPrivate, let site = AddressSuggestions.site(of: url),
+                  SiteIcons.kept(for: site) == nil else { return }
+            for icon in [large, IconTile.siteIcon(host: url.host), small].compactMap({ $0 }) {
+                if await SiteIcons.keep(from: icon, for: site) != nil { break }
+            }
         }
     }
 
