@@ -38,7 +38,8 @@ struct IconTile: View {
     var site: String?
     let initial: String
     let size: CGFloat
-    @State private var fetched: UIImage?
+    /// The icon a fetch brought back, and the site it is for: the tile is reused as the site changes.
+    @State private var fetched: (site: String, icon: UIImage)?
 
     /// Where a site keeps the icon it offers for a home screen. Asking for it tells the site it was asked.
     static func siteIcon(host: String?) -> URL? {
@@ -47,7 +48,7 @@ struct IconTile: View {
 
     var body: some View {
         Group {
-            if let icon = fetched ?? SiteIcons.kept(for: site) {
+            if let icon = SiteIcons.kept(for: site) ?? (fetched?.site == site ? fetched?.icon : nil) {
                 Image(uiImage: icon).resizable().scaledToFill()
             } else {
                 AsyncImage(url: site == nil ? url : nil) { image in
@@ -65,7 +66,7 @@ struct IconTile: View {
         .accessibilityHidden(true)
         .task(id: url) {
             guard let site, let url, SiteIcons.kept(for: site) == nil else { return }
-            fetched = await SiteIcons.keep(from: url, for: site)
+            fetched = await SiteIcons.keep(from: url, for: site).map { (site, $0) }
         }
     }
 }
@@ -74,6 +75,8 @@ struct IconTile: View {
 @MainActor enum SiteIcons {
     private static let store = SiteIconStore(directory: URL.cachesDirectory.appending(path: "SiteIcons"))
     private static let shown = NSCache<NSString, UIImage>()
+    /// How many times the icons have been cleared, so that an answer still on its way then is not kept.
+    private static var clears = 0
 
     static func kept(for site: String?) -> UIImage? {
         guard let site else { return nil }
@@ -87,14 +90,31 @@ struct IconTile: View {
     // if sites changing their icons matters.
     /// Asks `url` for a site's icon and keeps what comes back, if it is a picture.
     @discardableResult static func keep(from url: URL, for site: String) async -> UIImage? {
-        guard let (data, _) = try? await URLSession.shared.data(from: url), data.count < 1_000_000,
-              let icon = UIImage(data: data) else { return nil }
+        let clears = clears
+        guard let data = await picture(from: url), clears == Self.clears, let icon = UIImage(data: data) else {
+            return nil
+        }
         store.keep(data, for: site)
         shown.setObject(icon, forKey: site as NSString)
         return icon
     }
 
+    /// What `url` answers with, given up on once it is larger than an icon has reason to be.
+    private nonisolated static func picture(from url: URL, limit: Int = 1_000_000) async -> Data? {
+        guard let (bytes, answer) = try? await URLSession.shared.bytes(from: url),
+              answer.expectedContentLength <= Int64(limit) else { return nil }
+        var data = Data()
+        do {
+            for try await byte in bytes {
+                guard data.count < limit else { return nil }
+                data.append(byte)
+            }
+        } catch { return nil }
+        return data
+    }
+
     static func clear() {
+        clears += 1
         store.clear()
         shown.removeAllObjects()
     }
