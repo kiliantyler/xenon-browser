@@ -37,7 +37,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var zoom: Double? { didSet { applyZoom() } }
     var defaultZoom = 1.0 { didSet { if zoom == nil, defaultZoom != oldValue { applyZoom() } } }
     /// Bumped by the page menu; the chrome owns the translation session that answers it.
-    @Published private(set) var translationRequests = 0
+    /// Whether the page is being shown translated, new text and all, until this is turned off or the page goes.
+    @Published private(set) var isTranslated = false
     nonisolated static let previewSettingKey = "xenon.appearance.showTabPreviews"
     @Published private(set) var pagePreview: UIImage?
     private var previewRequest: UUID?
@@ -226,10 +227,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         webView.findInteraction?.presentFindNavigator(showingReplace: false)
     }
 
-    func requestTranslation() { translationRequests += 1 }
+    func toggleTranslation() {
+        isTranslated.toggle()
+        if !isTranslated { Task { _ = await run(PageTools.endTranslation) } }
+    }
 
     func toggleReader() {
-        Task { isReader = await run(Self.readerScript) as? Bool ?? false }
+        Task { isReader = await run(PageTools.reader) as? Bool ?? false }
     }
 
     /// Zooms the page through its viewport: a page at 125% is laid out four fifths as wide and shown at 1.25,
@@ -336,23 +340,28 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     })()
     """
 
-    /// Replace the page's text with its translation, node by node, as the answers arrive.
+    /// Shows the page's text translated, a batch at a time, and goes on to what the page adds, until cancelled.
     @available(iOS 18.0, *)
     func translate(with session: TranslationSession) async {
-        guard let texts = await run(Self.collectTextScript) as? [String], !texts.isEmpty else { return }
-        let requests = texts.enumerated().map {
-            TranslationSession.Request(sourceText: $1, clientIdentifier: String($0))
-        }
         do {
-            for try await answer in session.translate(batch: requests) {
-                guard let index = answer.clientIdentifier.flatMap(Int.init) else { continue }
+            while !Task.isCancelled {
+                guard let texts = await run(PageTools.textsToTranslate) as? [[String]], !texts.isEmpty else {
+                    try await Task.sleep(for: .seconds(1))
+                    continue
+                }
+                var answers: [[String]] = []
+                for try await answer in session.translate(batch: texts.map({
+                    TranslationSession.Request(sourceText: $0[1], clientIdentifier: $0[0])
+                })) {
+                    answers.append([answer.clientIdentifier ?? "", answer.targetText])
+                }
                 _ = try? await webView.callAsyncJavaScript(
-                    "const n = globalThis.__xenonTexts[i], v = n.nodeValue;"
-                        + "n.nodeValue = v.match(/^\\s*/)[0] + t + v.match(/\\s*$/)[0]",
-                    arguments: ["i": index, "t": answer.targetText], contentWorld: .defaultClient)
+                    PageTools.putTranslations, arguments: ["answers": answers], contentWorld: .defaultClient)
             }
+        } catch is CancellationError {
         } catch {
             lastError = error.localizedDescription
+            if isTranslated { toggleTranslation() }
         }
     }
 
@@ -472,53 +481,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         ]
     }
 
-    // ponytail: the reader takes the element whose paragraphs hold the most text and swaps it in for the
-    // body. A page that redraws its own body undoes it; move to a separate reader view if that bites.
-    private static let readerScript = """
-    (() => {
-      const shown = globalThis.__xenonReader;
-      if (shown) {
-        document.body.replaceWith(shown.body);
-        document.adoptedStyleSheets = shown.adopted;
-        shown.disabled.forEach(sheet => sheet.disabled = false);
-        globalThis.__xenonReader = null;
-        return false;
-      }
-      const scores = new Map();
-      for (const p of document.querySelectorAll('p')) {
-        const length = p.textContent.trim().length;
-        if (length > 40 && p.parentElement) scores.set(p.parentElement, (scores.get(p.parentElement) || 0) + length);
-      }
-      let best = null, top = 0;
-      for (const [element, score] of scores) if (score > top) { best = element; top = score; }
-      if (!best) return false;
-      const copy = (best.closest('article') || best).cloneNode(true);
-      copy.querySelectorAll('script,style,noscript,nav,aside,form,iframe,button,input,select,svg,footer')
-        .forEach(element => element.remove());
-      copy.querySelectorAll('*').forEach(element =>
-        ['style', 'class', 'id', 'width', 'height'].forEach(name => element.removeAttribute(name)));
-      const body = document.createElement('body');
-      if (!copy.querySelector('h1')) {
-        const heading = document.createElement('h1');
-        heading.textContent = document.title;
-        body.append(heading);
-      }
-      body.append(...copy.childNodes);
-      const disabled = Array.from(document.styleSheets).filter(sheet => !sheet.disabled);
-      disabled.forEach(sheet => sheet.disabled = true);
-      const sheet = new CSSStyleSheet();
-      sheet.replaceSync(`html{background:Canvas;color:CanvasText;color-scheme:light dark}
-        body{font:19px/1.6 ui-serif,Georgia,serif;max-width:42em;margin:0 auto;padding:24px 22px 140px}
-        img,video,figure{max-width:100%;height:auto;margin-inline:0}h1{font-size:1.6em;line-height:1.2}
-        a{color:LinkText}pre{overflow:auto}`);
-      globalThis.__xenonReader = { body: document.body, adopted: [...document.adoptedStyleSheets], disabled };
-      document.adoptedStyleSheets = [sheet];
-      document.body.replaceWith(body);
-      scrollTo(0, 0);
-      return true;
-    })()
-    """
-
     // ponytail: a dark page is the page inverted, with its pictures inverted back. It lasts until the
     // next navigation; remember it per site if that is wanted.
     private static func darkPageScript(onlyIfBright: Bool) -> String { """
@@ -543,22 +505,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
       return true;
     })()
     """ }
-
-    // ponytail: translation covers the first 1,500 text nodes of the page as loaded; text a page adds
-    // later stays untranslated until Translate is chosen again.
-    private static let collectTextScript = """
-    (() => {
-      const nodes = [];
-      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-      while (walker.nextNode() && nodes.length < 1500) {
-        const node = walker.currentNode, parent = node.parentElement;
-        if (!parent || /^(SCRIPT|STYLE|NOSCRIPT|CODE|PRE|TEXTAREA)$/.test(parent.tagName)) continue;
-        if (node.nodeValue.trim().length > 1) nodes.push(node);
-      }
-      globalThis.__xenonTexts = nodes;
-      return nodes.map(node => node.nodeValue);
-    })()
-    """
 
     private static func privacyScript(
         fingerprintProtection: Bool,
@@ -610,6 +556,7 @@ extension BrowserTab: WKNavigationDelegate {
         if linkPrompt?.concerns(webView.url) == false { linkPrompt = nil }
         controls = .shown
         isReader = false
+        isTranslated = false
         isDarkPage = false
         pinsItsTop = false
         applyZoom()
