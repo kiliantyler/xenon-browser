@@ -337,10 +337,14 @@ final class BrowserStore: ObservableObject {
         tab.load(resolved.url)
     }
 
-    /// Opens what changed in the running version, which settles the offer of it.
-    func showReleaseNotes() {
+    /// Opens what changed in the running version, which settles the offer of it: in `tab` when the offer was
+    /// taken up on that tab's start page, which in a split view need not be the tab in front.
+    func showReleaseNotes(in tab: BrowserTab? = nil) {
         owesNotes = false
-        open(ReleaseNotes.page(Self.version))
+        let page = ReleaseNotes.page(Self.version)
+        guard let tab else { return open(page) }
+        tab.wantsAddressFocus = false
+        tab.load(page)
     }
 
     /// A web link handed to Xenon by the system opens in a regular tab, in place of an empty start page.

@@ -29,7 +29,7 @@ struct NewTabView: View {
                 if browser.owesNotes, !tab.isPrivate {
                     StartCard(title: "What’s New in Xenon \(BrowserStore.version)",
                               url: ReleaseNotes.page(BrowserStore.version), icon: Image("AppIconPreview"),
-                              fetches: false, open: browser.showReleaseNotes)
+                              fetches: false) { browser.showReleaseNotes(in: tab) }
                         .overlay(alignment: .trailing) {
                             BrowserControl(title: "Close What’s New", symbol: "xmark") { browser.owesNotes = false }
                                 .foregroundStyle(.secondary)
