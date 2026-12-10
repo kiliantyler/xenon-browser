@@ -19,6 +19,29 @@ public struct Bookmark: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// A favorite: a page under a name, shown on the start page with its site's icon or one chosen for it.
+public struct QuickLink: Codable, Hashable, Identifiable, Sendable {
+    public let id: UUID
+    public var title: String
+    public var address: String
+    /// What stands in for the site's own icon; the site's own while there is none.
+    public var icon: Icon?
+
+    public enum Icon: Codable, Hashable, Sendable {
+        /// An emoji or a letter or two on one of the favorite colours, named by its place among them.
+        case mark(String, colour: Int)
+        /// A picture, cut down to the size of a tile.
+        case picture(Data)
+    }
+
+    public init(id: UUID = UUID(), title: String, address: String, icon: Icon? = nil) {
+        self.id = id
+        self.title = title
+        self.address = address
+        self.icon = icon
+    }
+}
+
 public struct HistoryEntry: Codable, Hashable, Identifiable, Sendable {
     public let id: UUID
     public var title: String

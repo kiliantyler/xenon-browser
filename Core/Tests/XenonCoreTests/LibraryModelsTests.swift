@@ -77,6 +77,17 @@ struct LibraryModelsTests {
         #expect(BookmarkFile.bookmarks(fromHTML: foreign).map(\.title) == ["A", "b.test"])
     }
 
+    @Test func aFavoriteKeptBeforeIconsCouldBeChosenStillLoads() throws {
+        let id = UUID()
+        let old = #"[{"id":"\#(id.uuidString)","title":"News","address":"news.example"}]"#
+        #expect(try JSONDecoder().decode([QuickLink].self, from: Data(old.utf8))
+                == [QuickLink(id: id, title: "News", address: "news.example")])
+        // An icon chosen for one is kept with it.
+        let chosen = [QuickLink(title: "A", address: "a.example", icon: .mark("🦊", colour: 3)),
+                      QuickLink(title: "B", address: "b.example", icon: .picture(Data([1, 2, 3])))]
+        #expect(try JSONDecoder().decode([QuickLink].self, from: JSONEncoder().encode(chosen)) == chosen)
+    }
+
     @Test func closingATabHandsOverInsideItsOwnSet() {
         let group = UUID()
         let regular = TabSet(isPrivate: false, group: nil)

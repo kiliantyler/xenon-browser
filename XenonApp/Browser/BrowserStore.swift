@@ -232,13 +232,41 @@ final class BrowserStore: ObservableObject {
     func isFavorite(_ url: URL) -> Bool { shortcuts.contains { $0.address == url.absoluteString } }
 
     func toggleFavorite(for tab: BrowserTab) {
-        guard let url = tab.url else { return }
+        if let url = tab.url { toggleFavorite(tab.title, url) }
+    }
+
+    func toggleFavorite(_ title: String, _ url: URL) {
         if isFavorite(url) {
             shortcuts.removeAll { $0.address == url.absoluteString }
             persist(shortcuts, key: Keys.shortcuts)
         } else {
-            addShortcut(name: tab.title, address: url.absoluteString)
+            addShortcut(name: title, address: url.absoluteString)
         }
+    }
+
+    /// Keeps a favorite: where it stands, or last when it is new.
+    func keepShortcut(_ shortcut: QuickLink) {
+        if let place = shortcuts.firstIndex(where: { $0.id == shortcut.id }) {
+            shortcuts[place] = shortcut
+        } else {
+            shortcuts.append(shortcut)
+        }
+        persist(shortcuts, key: Keys.shortcuts)
+    }
+
+    /// Pages to make favorites of with one tap, under the heading each comes from: what is open, the sites
+    /// visited most, then bookmarks. A page is offered once, and not when it is a favorite already. A private
+    /// tab is offered bookmarks alone: nothing of where the regular tabs are or have been.
+    func favoriteOffers(isPrivate: Bool) -> [FavoriteOffers] {
+        var taken = Set(shortcuts.compactMap { AddressResolver.resolve($0.address).map(normalizedURL) })
+        func fresh(_ title: String, _ pages: [Bookmark]) -> FavoriteOffers {
+            FavoriteOffers(title: title, pages: pages.filter { taken.insert(normalizedURL($0.url)).inserted })
+        }
+        let open = tabs.filter { !$0.isPrivate }.compactMap { tab in tab.url.map { Bookmark(title: tab.title, url: $0) } }
+        let most = AddressSuggestions.mostVisited(history, limit: 8).map { Bookmark(title: $0.name, url: $0.url) }
+        let offers = (isPrivate ? [] : [fresh("Open Tabs", open), fresh("Visited Most", most)])
+            + [fresh("Bookmarks", Array(bookmarks.prefix(20)))]
+        return offers.filter { !$0.pages.isEmpty }
     }
 
     func removeShortcut(_ shortcut: QuickLink) {
@@ -268,9 +296,7 @@ final class BrowserStore: ObservableObject {
     }
 
     func addShortcut(name: String, address: String) {
-        shortcuts.append(QuickLink(id: UUID(), title: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                                   address: address.trimmingCharacters(in: .whitespacesAndNewlines)))
-        persist(shortcuts, key: Keys.shortcuts)
+        keepShortcut(QuickLink(title: name, address: address))
     }
 
     /// The sites a typed start points at: the user's own, then well-known ones. The address field fills in the
@@ -668,10 +694,11 @@ struct SiteSettings: Codable, Equatable {
     var clearCamera: Bool?
 }
 
-struct QuickLink: Identifiable, Codable {
-    let id: UUID
+/// Pages offered as favorites, under the heading they come from.
+struct FavoriteOffers: Identifiable {
     let title: String
-    let address: String
+    let pages: [Bookmark]
+    var id: String { title }
 }
 
 extension BrowserTab {

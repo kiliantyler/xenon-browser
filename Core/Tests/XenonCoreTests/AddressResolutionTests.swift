@@ -160,6 +160,23 @@ struct AddressResolutionTests {
         #expect(AddressSuggestions.sites(" ", visited: visited, saved: [], limit: 3, now: now).isEmpty)
     }
 
+    @Test func theSitesVisitedMostAreOfferedAtTheirFrontPages() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func visit(_ address: String, count: Int, daysAgo: Double) -> HistoryEntry {
+            HistoryEntry(title: "", url: URL(string: address)!, lastVisitedAt: now.addingTimeInterval(-daysAgo * 86_400),
+                         visitCount: count)
+        }
+        // A site's pages count together, and a visit long ago counts for little.
+        let visited = [visit("https://old.test/", count: 30, daysAgo: 400),
+                       visit("https://news.ycombinator.com/item?id=1", count: 3, daysAgo: 0),
+                       visit("https://news.ycombinator.com/newest", count: 3, daysAgo: 0),
+                       visit("https://www.blog.test/post", count: 4, daysAgo: 0),
+                       visit("about:blank", count: 99, daysAgo: 0)]
+        let sites = AddressSuggestions.mostVisited(visited, limit: 2, now: now)
+        #expect(sites.map(\.url) == [URL(string: "https://news.ycombinator.com/")!, URL(string: "https://www.blog.test/")!])
+        #expect(sites.map(\.name) == ["Hacker News", "blog.test"])
+    }
+
     @Test func aStartedAddressIsCompletedFromKnownHosts() {
         let hosts = ["www.example.com", "exchange.test"]
         #expect(AddressSuggestions.completion(for: "Exa", hosts: hosts) == "Example.com")

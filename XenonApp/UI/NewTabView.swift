@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import XenonCore
 
@@ -11,9 +12,8 @@ struct NewTabView: View {
     let controlsEdge: VerticalEdge
     let controlsHeight: CGFloat
     @AppStorage(StartSection.key) private var sections = StartSection.standard
-    @State private var isAddingShortcut = false
-    @State private var shortcutName = ""
-    @State private var shortcutAddress = ""
+    /// The favorite being changed, or a new one being made.
+    @State private var edited: QuickLink?
 
     var body: some View {
         ScrollView {
@@ -46,7 +46,7 @@ struct NewTabView: View {
         }
         .safeAreaInset(edge: controlsEdge, spacing: 0) { Color.clear.frame(height: controlsHeight) }
         .background { StartGround() }
-        .sheet(isPresented: $isAddingShortcut) { addFavorite }
+        .sheet(item: $edited) { FavoriteEditor(favorite: $0, isPrivate: tab.isPrivate) }
     }
 
     @ViewBuilder
@@ -63,12 +63,13 @@ struct NewTabView: View {
                     }
                     .help(favorite.title)
                     .contextMenu {
+                        Button("Edit Favorite", systemImage: "pencil") { edited = favorite }
                         Button("Remove from Favorites", systemImage: "star.slash", role: .destructive) {
                             browser.removeShortcut(favorite)
                         }
                     }
                 }
-                BrowserControl(title: "Add favorite", symbol: "plus", action: startAddingFavorite)
+                BrowserControl(title: "Add favorite", symbol: "plus") { edited = QuickLink(title: "", address: "") }
                     .frame(width: 60, height: 60)
                     .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 14))
                     .frame(maxHeight: .infinity, alignment: .top)
@@ -92,8 +93,9 @@ struct NewTabView: View {
     /// A section of pages: its heading over the first of them as two rows of cards. With no pages there is no
     /// section.
     @ViewBuilder
-    private func cards<Page: Identifiable>(_ section: StartSection, _ pages: [Page], all: BrowserSheet? = nil,
-                                           card: @escaping (Page) -> StartCard) -> some View {
+    private func cards<Page: Identifiable, Card: View>(_ section: StartSection, _ pages: [Page],
+                                                       all: BrowserSheet? = nil,
+                                                       card: @escaping (Page) -> Card) -> some View {
         if !pages.isEmpty {
             // A folded Duo and a phone hold two cards side by side; anything wider holds three.
             let columns = width == .compact ? 2 : 3
@@ -104,46 +106,164 @@ struct NewTabView: View {
         }
     }
 
-    private func card(_ title: String, _ url: URL, open: @escaping () -> Void) -> StartCard {
+    /// A page's card. A long press makes a favorite of the page, opens it beside this tab or copies its link.
+    private func card(_ title: String, _ url: URL, open: @escaping () -> Void) -> some View {
         StartCard(title: title, url: url, fetches: !tab.isPrivate, open: open)
-    }
-
-    private var addFavorite: some View {
-        NavigationStack {
-            Form {
-                TextField("Name", text: $shortcutName)
-                TextField("URL", text: $shortcutAddress)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-            }
-            .navigationTitle("Add favorite")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    BrowserControl(title: "Cancel", symbol: "xmark") { isAddingShortcut = false }
+            .contextMenu {
+                let isFavorite = browser.isFavorite(url)
+                Button(isFavorite ? "Remove from Favorites" : "Add to Favorites",
+                       systemImage: isFavorite ? "star.slash" : "star") { browser.toggleFavorite(title, url) }
+                Button("Open in New Tab", systemImage: "plus.square.on.square") {
+                    browser.newTab(isPrivate: tab.isPrivate, url: url)
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") {
-                        browser.addShortcut(name: shortcutName, address: shortcutAddress)
-                        isAddingShortcut = false
-                    }
-                    .disabled(shortcutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                              shortcutAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
+                Button("Copy Link", systemImage: "doc.on.doc") { UIPasteboard.general.url = url }
             }
-        }
-        .presentationDetents([.medium, .large])
     }
 
     private func open(_ url: URL) {
         browser.navigate(url.absoluteString, in: tab)
     }
+}
 
-    private func startAddingFavorite() {
-        shortcutName = ""
-        shortcutAddress = ""
-        isAddingShortcut = true
+/// A favorite's name, address and icon. A new one has no icon to choose yet, and can be made with one tap
+/// from what is open, visited most or bookmarked instead of being typed.
+private struct FavoriteEditor: View {
+    @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.dismiss) private var dismiss
+    @State var favorite: QuickLink
+    /// A private tab asks no site for its icon and is not offered the regular tabs' pages.
+    let isPrivate: Bool
+    @State private var offers: [FavoriteOffers] = []
+    @State private var photo: PhotosPickerItem?
+
+    private var isNew: Bool { !browser.shortcuts.contains { $0.id == favorite.id } }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if !isNew { icon }
+                Section {
+                    TextField("Name", text: $favorite.title)
+                    TextField("URL", text: $favorite.address)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                }
+                ForEach(isNew ? offers : []) { offer in
+                    Section(offer.title) {
+                        ForEach(offer.pages) { page in
+                            let isFavorite = browser.isFavorite(page.url)
+                            LibraryRow(title: page.title, url: page.url,
+                                       symbol: isFavorite ? "checkmark.circle.fill" : "plus.circle") { _ in
+                                browser.toggleFavorite(page.title, page.url)
+                            }
+                            .accessibilityValue(isFavorite ? "In Favorites" : "")
+                            .accessibilityHint(isFavorite ? "Removes it from Favorites" : "Adds it to Favorites")
+                        }
+                    }
+                }
+                if !isNew {
+                    Button("Remove from Favorites", systemImage: "star.slash", role: .destructive) {
+                        browser.removeShortcut(favorite)
+                        dismiss()
+                    }
+                    .labelStyle(.titleAndIcon)
+                }
+            }
+            .navigationTitle(isNew ? "Add favorite" : "Edit Favorite")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    BrowserControl(title: "Close", symbol: "xmark") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isNew ? "Add" : "Save", action: keep).disabled(kept == nil)
+                }
+            }
+        }
+        .presentationDetents(isNew && offers.isEmpty ? [.medium, .large] : [.large])
+        .onAppear { offers = browser.favoriteOffers(isPrivate: isPrivate) }
+        .onChange(of: photo) { _, chosen in
+            Task {
+                guard let data = try? await chosen?.loadTransferable(type: Data.self),
+                      let picture = UIImage(data: data) else { return }
+                // ponytail: the picture is kept with the favorite in the app's settings, cut down to a tile's
+                // size. Keep it in a file of its own if favorites come to hold many.
+                let scale = 120 / min(picture.size.width, picture.size.height)
+                let size = CGSize(width: picture.size.width * scale, height: picture.size.height * scale)
+                if let small = (picture.preparingThumbnail(of: size) ?? picture).jpegData(compressionQuality: 0.8) {
+                    favorite.icon = .picture(small)
+                }
+            }
+        }
+    }
+
+    /// The favorite as it would be kept: trimmed, and without a picture that was never chosen. `nil` while it
+    /// lacks a name or an address.
+    private var kept: QuickLink? {
+        var kept = favorite
+        kept.title = kept.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        kept.address = kept.address.trimmingCharacters(in: .whitespacesAndNewlines)
+        if case .mark(let mark, _) = kept.icon, mark.isEmpty { kept.icon = nil }
+        if case .picture(let data) = kept.icon, data.isEmpty { kept.icon = nil }
+        return kept.title.isEmpty || kept.address.isEmpty ? nil : kept
+    }
+
+    private func keep() {
+        if let kept { browser.keepShortcut(kept) }
+        dismiss()
+    }
+
+    /// The icon as it will show, over the choice of what it is: the site's own, a mark on a colour or a photo.
+    @ViewBuilder
+    private var icon: some View {
+        Section {
+            FavoriteIcon(favorite: favorite, fetches: !isPrivate, size: 76)
+                .frame(maxWidth: .infinity)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            Picker("Icon", selection: Binding {
+                switch favorite.icon {
+                case nil: 0
+                case .mark: 1
+                case .picture: 2
+                }
+            } set: { kind in
+                favorite.icon = [nil, .mark(String(favorite.title.prefix(1)).uppercased(), colour: 0),
+                                 .picture(Data())][kind]
+            }) {
+                Text("Site Icon").tag(0)
+                Text("Letters").tag(1)
+                Text("Photo").tag(2)
+            }
+            .pickerStyle(.segmented)
+            switch favorite.icon {
+            case .mark(let mark, let colour):
+                TextField("Emoji or letters", text: Binding { mark } set: {
+                    favorite.icon = .mark(String($0.prefix(2)), colour: colour)
+                })
+                .autocorrectionDisabled()
+                HStack(spacing: 0) {
+                    ForEach(Array(FavoriteIcon.colours.enumerated()), id: \.offset) { place, choice in
+                        Button { favorite.icon = .mark(mark, colour: place) } label: {
+                            Circle().fill(choice.colour.gradient).frame(width: 26, height: 26)
+                                .padding(3)
+                                .overlay { if place == colour { Circle().strokeBorder(.primary, lineWidth: 2) } }
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(choice.name)
+                        .accessibilityAddTraits(place == colour ? .isSelected : [])
+                    }
+                }
+            case .picture:
+                PhotosPicker(selection: $photo, matching: .images) {
+                    Label("Choose Photo", systemImage: "photo").labelStyle(.titleAndIcon)
+                }
+            case nil:
+                EmptyView()
+            }
+        }
     }
 }
 
@@ -279,17 +399,39 @@ struct StartTile<Icon: View>: View {
     }
 }
 
-/// A favorite's site icon, or its initial while the site offers none.
-private struct FavoriteIcon: View {
+/// A favorite's icon: the one chosen for it, or its site's own, or its initial while the site offers none.
+struct FavoriteIcon: View {
     let favorite: QuickLink
     let fetches: Bool
+    var size: CGFloat = 60
+
+    /// The colours a mark can stand on. A favorite names one by its place, so new ones go at the end.
+    static let colours: [(name: String, colour: Color)] = [
+        ("Blue", .blue), ("Indigo", .indigo), ("Purple", .purple), ("Pink", .pink), ("Red", .red),
+        ("Orange", .orange), ("Green", .green), ("Teal", .teal), ("Gray", .gray),
+    ]
 
     var body: some View {
-        // The icon is the one kept from a visit, or the site's own apple-touch-icon, asked for once and never
-        // from a private tab.
-        let address = URL(string: favorite.address)
-        let icon = fetches ? IconTile.siteIcon(host: address?.host) : nil
-        IconTile(url: icon, site: address.flatMap(AddressSuggestions.site),
-                 initial: favorite.title.prefix(1).uppercased(), size: 60)
+        Group {
+            if case .mark(let mark, let colour) = favorite.icon {
+                Text(mark)
+                    .font(.system(size: size * 0.42, weight: .semibold))
+                    .minimumScaleFactor(0.5)
+                    .foregroundStyle(.white)
+                    .frame(width: size, height: size)
+                    .background(Self.colours[Self.colours.indices.contains(colour) ? colour : 0].colour.gradient)
+            } else if case .picture(let data) = favorite.icon, let picture = UIImage(data: data) {
+                Image(uiImage: picture).resizable().scaledToFill().frame(width: size, height: size)
+            } else {
+                // The icon is the one kept from a visit, or the site's own apple-touch-icon, asked for once
+                // and never from a private tab.
+                let address = AddressResolver.resolve(favorite.address)
+                IconTile(url: fetches ? IconTile.siteIcon(host: address?.host) : nil,
+                         site: address.flatMap(AddressSuggestions.site),
+                         initial: favorite.title.prefix(1).uppercased(), size: size)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.23))
+        .accessibilityHidden(true)
     }
 }
