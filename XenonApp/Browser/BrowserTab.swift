@@ -49,6 +49,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// How far down that page was scrolled.
     private var launchScroll = 0.0
     private var previewRequest: UUID?
+    /// How many documents the tab has shown, so that an answer about one that has gone is let go.
+    private var documents = 0
 
     var onNavigation: ((BrowserTab, URL, String) -> Void)?
     /// A link asked for a tab of its own; the question it raised, if any, goes along.
@@ -362,11 +364,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// The page counts as dark once it has drawn that way, so that the band over it changes colour with the
     /// page and not a few frames ahead of it.
     private func turnDark(onlyIfBright: Bool) async {
-        let page = webView.url
+        let document = documents
         let dark = await run(PageTools.darkPage(onlyIfBright: onlyIfBright)) as? Bool ?? false
         await drawn()
-        // A page left in the meantime has started bright again.
-        if webView.url == page { isDarkPage = dark }
+        // A document that replaced this one in the meantime has started bright again.
+        if documents == document { isDarkPage = dark }
     }
 
     /// Bright pages turn dark as they load where the site, private browsing or Website Settings says so.
@@ -614,6 +616,7 @@ extension BrowserTab: WKNavigationDelegate {
         controls = .shown
         isReader = false
         isTranslated = false
+        documents += 1
         isDarkPage = false
         pinsItsTop = false
         applyZoom()
