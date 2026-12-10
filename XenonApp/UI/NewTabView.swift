@@ -163,10 +163,11 @@ private struct FavoriteIcon: View {
     let fetches: Bool
 
     var body: some View {
-        // ponytail: the icon is the site's own apple-touch-icon, fetched each time the page shows and
-        // never from a private tab. Cache icons on disk if the start page should work offline.
-        let host = URL(string: favorite.address)?.host
-        let icon = fetches ? IconTile.siteIcon(host: host) : nil
-        IconTile(url: icon, initial: favorite.title.prefix(1).uppercased(), size: 60)
+        // The icon is the one kept from a visit, or the site's own apple-touch-icon, asked for once and never
+        // from a private tab.
+        let address = URL(string: favorite.address)
+        let icon = fetches ? IconTile.siteIcon(host: address?.host) : nil
+        IconTile(url: icon, site: address.flatMap(AddressSuggestions.site),
+                 initial: favorite.title.prefix(1).uppercased(), size: 60)
     }
 }

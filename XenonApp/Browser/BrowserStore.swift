@@ -409,6 +409,7 @@ final class BrowserStore: ObservableObject {
         persist(history, key: Keys.history)
         pastSearches.removeAll()
         persist(pastSearches, key: Keys.searches)
+        SiteIcons.clear()
     }
 
     func clearWebsiteData() async {
