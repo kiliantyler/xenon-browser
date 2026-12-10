@@ -543,13 +543,13 @@ h2 { font-weight: 500; font-size: 1.2rem; line-height: 1.28; letter-spacing: -0.
   position: absolute;
   left: 50%;
   top: 48%;
-  width: max(150%, 62rem);
+  width: max(165%, min(112vw, 132rem));
   aspect-ratio: 1;
   translate: -50% -50%;
   z-index: -1;
   pointer-events: none;
-  mask-image: linear-gradient(transparent 10%, #000 34%, #000 64%, transparent 86%);
-  -webkit-mask-image: linear-gradient(transparent 10%, #000 34%, #000 64%, transparent 86%);
+  mask-image: radial-gradient(ellipse 46% 36% at 50% 50%, #000 32%, rgb(0 0 0 / 0.55) 62%, transparent 96%);
+  -webkit-mask-image: radial-gradient(ellipse 46% 36% at 50% 50%, #000 32%, rgb(0 0 0 / 0.55) 62%, transparent 96%);
 }
 .warp-glow {
   position: absolute;
