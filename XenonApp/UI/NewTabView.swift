@@ -113,8 +113,12 @@ struct NewTabView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollBounceBehavior(.basedOnSize)
-        // The address field's keyboard can be up over this page; pulling the page down puts it away.
+        // The address field's keyboard can be up over this page; pulling the page down puts it away, and so
+        // does a tap on the page that lands on nothing.
         .scrollDismissesKeyboard(.immediately)
+        .onTapGesture {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
     }
 
     private var addFavorite: some View {
