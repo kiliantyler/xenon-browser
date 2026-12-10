@@ -204,14 +204,13 @@ public enum AddressSuggestions {
         url.host.map { bare($0) + (url.port.map { ":\($0)" } ?? "") }
     }
 
-    /// The sites a typed start points at, best first. A site matches when its host or its name starts with
-    /// what was typed, or less well when a later part of either does. The user's own sites, `visited` and
-    /// `saved`, lead by how often and how lately they were visited; well-known sites follow once two
-    /// characters are typed.
-    public static func sites(_ typed: String, visited: [HistoryEntry], saved: [URL], limit: Int,
-                             now: Date = Date()) -> [SiteSuggestion] {
-        let start = typed.lowercased().trimmingCharacters(in: .whitespaces)
-        guard !start.isEmpty else { return [] }
+    private static let names = Dictionary(WellKnownSites.all.map { ($0.host, $0.name) },
+                                          uniquingKeysWith: { first, _ in first })
+
+    /// The user's own sites: how much each counts, by how often and how lately it was visited, and its front
+    /// page.
+    private static func own(visited: [HistoryEntry], saved: [URL],
+                            now: Date) -> (weights: [String: Double], fronts: [String: URL]) {
         var weights: [String: Double] = [:], fronts: [String: URL] = [:]
         func count(_ url: URL, _ weight: Double) {
             guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
@@ -224,7 +223,26 @@ public enum AddressSuggestions {
         // A saved site counts as five fresh visits.
         saved.forEach { count($0, 5) }
         visited.forEach { count($0.url, $0.weight(at: now)) }
-        let names = Dictionary(WellKnownSites.all.map { ($0.host, $0.name) }, uniquingKeysWith: { first, _ in first })
+        return (weights, fronts)
+    }
+
+    /// The sites visited most, best first, each at its front page: what a favorite is most likely wanted for.
+    public static func mostVisited(_ visited: [HistoryEntry], limit: Int, now: Date = Date()) -> [SiteSuggestion] {
+        let (weights, fronts) = own(visited: visited, saved: [], now: now)
+        return weights.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.prefix(limit).compactMap { site, _ in
+            fronts[site].map { SiteSuggestion(name: names[site] ?? site, url: $0, isOwn: true) }
+        }
+    }
+
+    /// The sites a typed start points at, best first. A site matches when its host or its name starts with
+    /// what was typed, or less well when a later part of either does. The user's own sites, `visited` and
+    /// `saved`, lead by how often and how lately they were visited; well-known sites follow once two
+    /// characters are typed.
+    public static func sites(_ typed: String, visited: [HistoryEntry], saved: [URL], limit: Int,
+                             now: Date = Date()) -> [SiteSuggestion] {
+        let start = typed.lowercased().trimmingCharacters(in: .whitespaces)
+        guard !start.isEmpty else { return [] }
+        let (weights, fronts) = own(visited: visited, saved: saved, now: now)
         // 0 when the host or the name starts with what was typed, 1 when a later label or word does.
         func rank(host: String, name: String?) -> Int? {
             let name = name?.lowercased() ?? ""
