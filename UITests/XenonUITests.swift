@@ -50,10 +50,23 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(page.staticTexts["Screen 0 at 125%"].waitForExistence(timeout: 5))
     }
 
-    func testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem() throws {
+    func testAPageWithNoBarOfItsOwnKeepsItsPlaceWhenTheToolbarsTuck() throws {
         let page = try openReadingFixture()
+        // The fixture writes down the height of its window, which a web view that moved to take the status
+        // band would change.
+        let window = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Viewport '")).firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+        let height = window.label
+        page.swipeUp()
+        XCTAssertTrue(app.buttons["Show toolbars"].waitForExistence(timeout: 5))
+        XCTAssertEqual(window.label, height)
+    }
+
+    func testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem() throws {
+        let page = try openReadingFixture(pinned: true)
         let tabs = app.buttons["Tabs"].firstMatch
-        // The page starts below the status band, takes it while the toolbars are away, and gives it back.
+        // A page with a bar of its own starts below the status band, takes it while the toolbars are away,
+        // and gives it back.
         let band = page.frame.minY
         XCTAssertGreaterThan(band, app.frame.minY)
         func pageSettles(at top: CGFloat) -> Bool {
@@ -210,11 +223,12 @@ final class XenonUITests: XCTestCase {
     }
 
     /// Loads the scrollable fixture in a new private tab and returns its web view.
-    private func openReadingFixture() throws -> XCUIElement {
+    /// Opens the fixture, with a bar fixed to its top when `pinned`.
+    private func openReadingFixture(pinned: Bool = false) throws -> XCUIElement {
         let url = try readingFixture()
         openPrivateTab()
         // A new tab starts with its address focused.
-        app.textFields.firstMatch.typeText(url.absoluteString + "\n")
+        app.textFields.firstMatch.typeText(url.absoluteString + (pinned ? "pinned" : "") + "\n")
         let page = app.webViews.firstMatch
         XCTAssertTrue(page.staticTexts["Long article"].waitForExistence(timeout: 5))
         return page
@@ -241,6 +255,7 @@ final class XenonUITests: XCTestCase {
         <p>Long article</p><p id="height"></p><p id="screen"></p><i id="vh" style="position:absolute;height:100vh"></i></main>
         <script>function measure(){document.getElementById('height').textContent='Viewport '+Math.round(visualViewport.height)
         document.getElementById('screen').textContent='Screen '+Math.round(document.getElementById('vh').offsetHeight-innerHeight)+' at '+Math.round(visualViewport.scale*100)+'%'}
+        if(location.pathname=='/pinned')document.body.insertAdjacentHTML('afterbegin','<header style="position:fixed;top:0;left:0;right:0;height:44px;background:#ddd">Site bar</header>')
         measure();visualViewport.addEventListener('resize',measure);new ResizeObserver(measure).observe(document.getElementById('vh'))</script>
         """
         let response = Data("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(html.utf8.count)\r\nConnection: close\r\n\r\n\(html)".utf8)
