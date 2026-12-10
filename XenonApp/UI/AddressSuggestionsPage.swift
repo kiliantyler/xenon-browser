@@ -51,7 +51,10 @@ struct AddressSuggestionsPage: View {
                 }
                 if !sites.isEmpty {
                     StartHeading("Sites")
-                    StartShelf(spacing: 14) { ForEach(sites) { siteTile($0) } }
+                    // As many as stand side by side on a folded Duo, so that none is off the edge.
+                    HStack(alignment: .top, spacing: 0) {
+                        ForEach(sites.prefix(5)) { siteTile($0).frame(maxWidth: 104) }
+                    }
                 }
                 if !searches.isEmpty {
                     StartHeading(engine.displayName + " Search")
@@ -130,7 +133,7 @@ struct AddressSuggestionsPage: View {
     /// A site as Favorites shows one.
     private func siteTile(_ site: SiteSuggestion) -> some View {
         Button { choose { tab.load(site.url) } } label: {
-            StartTile(title: site.name) { icon(for: site, size: 60) }.frame(width: 76)
+            StartTile(title: site.name) { icon(for: site, size: 60) }.frame(maxWidth: .infinity)
         }
         .accessibilityLabel(site.name + ", " + site.host)
         .help(site.host)

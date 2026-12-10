@@ -16,6 +16,8 @@ struct BrowserRootView: View {
     /// A tab's page as it looked when the tab overview was asked for.
     @State private var pageShot: (tab: UUID, image: UIImage)?
     @State private var sheet: BrowserSheet?
+    /// The tab a sheet was asked for from, where that is not the one in front: a start page in the other pane.
+    @State private var sheetTab: BrowserTab?
     @State private var showsSettings = false
     @State private var compactWindow = true
     @State private var leftAt: Date?
@@ -153,7 +155,7 @@ struct BrowserRootView: View {
                             .presentationDragIndicator(.visible)
                     }
                 case .bookmarks, .history, .reading, .favorites:
-                    LibraryView(selection: destination)
+                    LibraryView(selection: destination, tab: sheetTab)
                 case .downloads:
                     NavigationStack {
                         DownloadsList()
@@ -179,7 +181,11 @@ struct BrowserRootView: View {
                     }
                 }
             }
-            .environment(\.showSheet) { sheet = $0 }
+            .environment(\.showSheet) { asked, tab in
+                sheetTab = tab
+                sheet = asked
+            }
+            .onChange(of: sheet) { _, shown in if shown == nil { sheetTab = nil } }
             .sheet(isPresented: $showsSettings) { SettingsView() }
         }
         .background(XenonTheme.window.ignoresSafeArea())
@@ -334,6 +340,6 @@ enum BrowserSheet: String, Identifiable {
 }
 
 extension EnvironmentValues {
-    /// Puts one of the browser's sheets up, for a view that does not hold them.
-    @Entry var showSheet: (BrowserSheet) -> Void = { _ in }
+    /// Puts one of the browser's sheets up for a tab, for a view that does not hold them.
+    @Entry var showSheet: (BrowserSheet, BrowserTab) -> Void = { _, _ in }
 }

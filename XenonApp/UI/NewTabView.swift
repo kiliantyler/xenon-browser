@@ -1,10 +1,12 @@
 import SwiftUI
 import XenonCore
 
-/// The start page: the sections chosen for it, each one shelf, with the full lists a tap on a heading away.
+/// The start page: the sections chosen for it, favorites as tiles and pages as cards, with the full lists a tap
+/// on a heading away. Nothing on it is pulled sideways.
 struct NewTabView: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.showSheet) private var show
+    @Environment(\.horizontalSizeClass) private var width
     @ObservedObject var tab: BrowserTab
     let controlsEdge: VerticalEdge
     let controlsHeight: CGFloat
@@ -23,7 +25,7 @@ struct NewTabView: View {
                         .padding(.top, 14)
                 }
                 ForEach(StartSection.named(sections)) { section($0) }
-                BrowserControl(title: "Customize start page", symbol: "slider.horizontal.3") { show(.startPage) }
+                BrowserControl(title: "Customize start page", symbol: "slider.horizontal.3") { show(.startPage, tab) }
                     .foregroundStyle(.secondary)
                     .floatingBrowserControl()
                     .frame(maxWidth: .infinity)
@@ -51,7 +53,7 @@ struct NewTabView: View {
     private func section(_ section: StartSection) -> some View {
         switch section {
         case .favorites:
-            StartHeading(section.title, all: browser.shortcuts.isEmpty ? nil : { show(.favorites) })
+            StartHeading(section.title, all: browser.shortcuts.isEmpty ? nil : { show(.favorites, tab) })
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 76, maximum: 104))], alignment: .leading, spacing: 14) {
                 ForEach(browser.shortcuts) { favorite in
                     Button { browser.navigate(favorite.address, in: tab) } label: {
@@ -74,26 +76,31 @@ struct NewTabView: View {
         case .recent:
             // A private tab shows nothing of where the regular ones have been.
             if !tab.isPrivate {
-                shelf(section, browser.history, all: .history) { visit in card(visit.title, visit.url) { open(visit.url) } }
+                cards(section, browser.history, all: .history) { visit in card(visit.title, visit.url) { open(visit.url) } }
             }
         case .recentlyClosed:
-            shelf(section, browser.recentlyClosed) { closed in
+            cards(section, browser.recentlyClosed) { closed in
                 card(closed.title, closed.url) { browser.reopen(closed, in: tab) }
             }
         case .readingList:
-            shelf(section, browser.readingList, all: .reading) { page in card(page.title, page.url) { open(page.url) } }
+            cards(section, browser.readingList, all: .reading) { page in card(page.title, page.url) { open(page.url) } }
         case .bookmarks:
-            shelf(section, browser.bookmarks, all: .bookmarks) { page in card(page.title, page.url) { open(page.url) } }
+            cards(section, browser.bookmarks, all: .bookmarks) { page in card(page.title, page.url) { open(page.url) } }
         }
     }
 
-    /// A section of pages: its heading over the first of them as cards. With no pages there is no section.
+    /// A section of pages: its heading over the first of them as two rows of cards. With no pages there is no
+    /// section.
     @ViewBuilder
-    private func shelf<Page: Identifiable>(_ section: StartSection, _ pages: [Page], all: BrowserSheet? = nil,
+    private func cards<Page: Identifiable>(_ section: StartSection, _ pages: [Page], all: BrowserSheet? = nil,
                                            card: @escaping (Page) -> StartCard) -> some View {
         if !pages.isEmpty {
-            StartHeading(section.title, all: all.map { list in { show(list) } })
-            StartShelf { ForEach(pages.prefix(8)) { card($0) } }
+            // A folded Duo and a phone hold two cards side by side; anything wider holds three.
+            let columns = width == .compact ? 2 : 3
+            StartHeading(section.title, all: all.map { list in { show(list, tab) } })
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: 10) {
+                ForEach(pages.prefix(columns * 2)) { card($0) }
+            }
         }
     }
 
@@ -223,24 +230,9 @@ struct StartHeading: View {
     }
 }
 
-/// One section's items side by side, to be pulled sideways past the screen's edge.
-struct StartShelf<Content: View>: View {
-    var spacing: CGFloat = 10
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: spacing) { content() }
-        }
-        .scrollIndicators(.hidden)
-        .scrollClipDisabled()
-        // Pulling a shelf sideways leaves the keyboard where it is.
-        .scrollDismissesKeyboard(.never)
-    }
-}
-
-/// A page on a shelf: its site's icon, its title over two lines and a quieter line. `LibraryRow` is the same page
-/// as a row in a list, with a symbol; a shelf holds cards of one size that show the site's own icon.
+/// A page on the start page: its site's icon, its title over two lines and a quieter line. `LibraryRow` is the
+/// same page as a row in a list, with a symbol; the start page lays cards of one size side by side, each with
+/// the site's own icon.
 struct StartCard: View {
     let title: String
     let url: URL
@@ -263,7 +255,8 @@ struct StartCard: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12)
-            .frame(width: 216, height: 76)
+            .frame(maxWidth: .infinity)
+            .frame(height: 70)
             .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
