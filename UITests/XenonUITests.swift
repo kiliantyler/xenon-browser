@@ -98,6 +98,15 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Tabs"].firstMatch.isHittable)
     }
 
+    func testTappingTheButtonPillsHandleHidesTheToolbars() throws {
+        _ = try openReadingFixture()
+        let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
+        XCTAssertTrue(handle.waitForExistence(timeout: 5))
+        handle.tap()
+        XCTAssertTrue(app.buttons["Show toolbars"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Tabs"].firstMatch.isHittable)
+    }
+
     func testSwipingAcrossTheAddressFieldSelectsThePreviousTab() throws {
         let article = try openReadingFixture().staticTexts["Long article"]
         openPrivateTab()

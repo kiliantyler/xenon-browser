@@ -64,7 +64,7 @@ extension ToolbarButton {
     var detail: String? {
         switch self {
         case .backForward: "Forward shows only when there's a page ahead."
-        case .handle: "Drag it to move the buttons."
+        case .handle: "Drag it to move the buttons. Tap it to hide the toolbars."
         case .search: "Starts typing an address."
         case .bookmarks: "Opens your bookmarks."
         case .reload: "Stops a page that's still loading."
@@ -382,14 +382,17 @@ struct BrowserChrome: View {
             .frame(width: 30, height: 7)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
+            // A tap sends the toolbars away, for a page that does not scroll.
+            .onTapGesture { tab.controls = .away }
             .accessibilityElement()
             .accessibilityLabel("Move buttons")
+            .accessibilityHint("Hides the toolbars")
+            .accessibilityAction { tab.controls = .away }
             .accessibilityValue(onRight ? "Right edge" : "Left edge")
             .accessibilityAdjustableAction { direction in
                 fraction = min(max(fraction + (direction == .increment ? -0.1 : 0.1), 0), 1)
             }
             .accessibilityAction(named: "Move to the other edge") { if pinnedRight == nil { storedRight.toggle() } }
-            .accessibilityAction(named: "Hide toolbars") { tab.controls = .away }
     }
 
     @ViewBuilder private func pillButton(_ button: ToolbarButton) -> some View {
