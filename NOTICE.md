@@ -4,4 +4,6 @@ Xenon Browser derives from [exlon360/helium-ios](https://github.com/exlon360/hel
 
 WebKit is an Apple framework. Helium, Brave, Chromium, Apple and WebKit names belong to their respective owners.
 
+Ad and tracker blocking uses [EasyList and EasyPrivacy](https://easylist.to/) by The EasyList authors, under the GNU General Public License v3 or later, or the Creative Commons Attribution-ShareAlike 3.0 licence or later. The app ships a copy in `XenonApp/Resources/FilterLists` and fetches newer editions from easylist.to.
+
 The GitHub mark beside the source code link in Settings is from [Octicons](https://github.com/primer/octicons) (MIT) and is a trademark of GitHub, Inc.

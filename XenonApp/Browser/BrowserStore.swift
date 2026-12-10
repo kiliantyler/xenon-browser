@@ -44,6 +44,9 @@ final class BrowserStore: ObservableObject {
 
     private var privacyUpdateTask: Task<Void, Never>?
     private var currentRuleList: WKContentRuleList?
+    /// The maintained filter lists as compiled, which block beside the built-in rules.
+    private var filters: [FilterLists.Source: [WKContentRuleList]] = [:]
+    private var filterTask: Task<Void, Never>?
 
     var selectedTab: BrowserTab? {
         guard let selectedTabID else { return tabs.first }
@@ -81,7 +84,35 @@ final class BrowserStore: ObservableObject {
            let image = UIImage(contentsOfFile: Self.launchPictureFile.path) {
             front.showAtLaunch(image, scrolledTo: picture.top)
         }
-        schedulePrivacyUpdate()
+        filterTask = Task {
+            // The filter lists compiled on an earlier launch are at hand at once, and the first pages load
+            // with them. Compiling them the first time takes seconds, which no page waits for.
+            await loadFilters(compiling: false)
+            schedulePrivacyUpdate()
+            await loadFilters(compiling: true)
+        }
+        refreshFilters()
+    }
+
+    /// Fetch newer filter lists if a day has passed, after whatever is compiling now. The app asks each time
+    /// it comes to the front, since it can stay open for days.
+    func refreshFilters() {
+        filterTask = Task { [filterTask] in
+            await filterTask?.value
+            if await FilterLists.refresh() { await loadFilters(compiling: true) }
+        }
+    }
+
+    /// Put the filter lists on every tab that has its rules.
+    private func loadFilters(compiling: Bool) async {
+        var changed = false
+        for source in FilterLists.Source.allCases where compiling || filters[source] == nil {
+            let lists = await FilterLists.lists(source, compiling: compiling)
+            changed = changed || lists != filters[source] ?? []
+            filters[source] = lists
+        }
+        guard changed, let currentRuleList else { return }
+        for tab in tabs { configure(tab, ruleList: currentRuleList, preferences: preferences) }
     }
 
     deinit {
@@ -483,6 +514,10 @@ final class BrowserStore: ObservableObject {
         tab.siteSettings = { [weak self] url in self?.site(for: url) ?? SiteSettings() }
         tab.downloads = downloads
         tab.kagiToken = { [weak self] in self?.kagiToken }
+        tab.isExcepted = { [weak self] url in
+            guard let self, let host = normalizedHost(url.host) else { return false }
+            return isExcepted(host)
+        }
         if let currentRuleList {
             configure(tab, ruleList: currentRuleList, preferences: preferences)
         }
@@ -546,8 +581,12 @@ final class BrowserStore: ObservableObject {
     ) {
         // Private tabs can browse without the content blocker.
         let blocksInPrivate = UserDefaults.standard.object(forKey: Self.privateBlockingKey) as? Bool ?? true
+        let blocks = !(tab.isPrivate && !blocksInPrivate)
+        let privacy = preferences.privacy
         tab.configurePrivacy(
-            ruleList: tab.isPrivate && !blocksInPrivate ? nil : ruleList,
+            ruleList: blocks ? ruleList : nil,
+            filters: !blocks || privacy.shieldLevel == .off ? []
+                : (privacy.blockAds ? filters[.ads] ?? [] : []) + (privacy.blockTrackers ? filters[.trackers] ?? [] : []),
             blockScripts: preferences.privacy.blockScripts,
             fingerprintProtection: preferences.privacy.blockFingerprinting,
             sendGlobalPrivacyControl: preferences.privacy.sendGlobalPrivacyControl,

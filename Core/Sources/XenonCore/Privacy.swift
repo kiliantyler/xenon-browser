@@ -104,8 +104,9 @@ public enum ContentBlockerRuleError: Error, Equatable, Sendable {
 }
 
 /// Generates rules accepted by WKContentRuleListStore. The built-in set is a
-/// compact privacy baseline, not a replacement for periodically updated filter
-/// lists. Rules are deterministic so compiled lists can be cached by a settings hash.
+/// compact privacy baseline, which blocks alone until the maintained filter
+/// lists (`FilterListConverter`) are compiled, and beside them after. Rules are
+/// deterministic so compiled lists can be cached by a settings hash.
 public enum ContentBlockerRuleGenerator {
     public static func makeJSON(
         settings: PrivacySettings,

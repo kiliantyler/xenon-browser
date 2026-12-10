@@ -52,6 +52,7 @@ struct BrowserRootView: View {
                 browser.privateUnlocked = false
             } else if phase == .active {
                 browser.findInstalledApps()
+                browser.refreshFilters()
                 if let left = leftAt, startPageAfter > 0, Date.now.timeIntervalSince(left) >= Double(startPageAfter) * 60,
                    browser.selectedTab?.url != nil {
                     browser.newTab()

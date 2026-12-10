@@ -68,6 +68,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     weak var downloads: DownloadStore?
     /// The saved Kagi login token, if there is one; the store answers.
     var kagiToken: () -> String? = { nil }
+    /// Whether the reader has turned blocking off for the site at an address; the store answers.
+    var isExcepted: (URL) -> Bool = { _ in false }
+    /// The built-in rule list, and the maintained filter lists that block beside it.
+    private var ruleList: WKContentRuleList?
+    private var filters: [WKContentRuleList] = []
+    private var filtersOn = true
 
     private var observations: [NSKeyValueObservation] = []
     private var privacyConfigured = false
@@ -464,19 +470,30 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         webView.goForward()
     }
 
+    /// Put this tab's rule lists on its web view for a page at `page`. The built-in list carries the reader's
+    /// exceptions in itself. A filter list is compiled once for every site, so the lists come off for a site
+    /// that is an exception.
+    private func attachRuleLists(for page: URL?) {
+        let controller = webView.configuration.userContentController
+        controller.removeAllContentRuleLists()
+        if let ruleList { controller.add(ruleList) }
+        filtersOn = page.map(isExcepted) != true
+        if filtersOn { filters.forEach(controller.add) }
+    }
+
     func configurePrivacy(
         ruleList: WKContentRuleList?,
+        filters: [WKContentRuleList],
         blockScripts: Bool,
         fingerprintProtection: Bool,
         sendGlobalPrivacyControl: Bool,
         sendDoNotTrack: Bool
     ) {
         let controller = webView.configuration.userContentController
-        controller.removeAllContentRuleLists()
+        self.ruleList = ruleList
+        self.filters = filters
+        attachRuleLists(for: pendingURL ?? webView.url ?? url)
         controller.removeAllUserScripts()
-        if let ruleList {
-            controller.add(ruleList)
-        }
         if fingerprintProtection || sendGlobalPrivacyControl || sendDoNotTrack {
             controller.addUserScript(
                 WKUserScript(
@@ -686,6 +703,7 @@ extension BrowserTab: WKNavigationDelegate {
             return (.cancel, preferences)
         }
         if navigationAction.targetFrame?.isMainFrame == true, scheme.hasPrefix("http") {
+            if isExcepted(url) == filtersOn { attachRuleLists(for: url) }
             switch navigationAction.navigationType {
             case .linkActivated: followsTap = true
             case .other: break // a redirect of the tap, or a load Xenon started
