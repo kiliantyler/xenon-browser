@@ -12,7 +12,9 @@ Xenon Browser is a SwiftUI and WebKit browser for iPhone and iPad. Its iOS bundl
 - Two live pages on an unfolded Duo or wide iPad, with panes arranged around an active fold
 - Address/search field with HTTPS-first navigation and common local `!bangs`
 - DuckDuckGo on a new install, with Kagi recommended: Kagi's suggestions and bangs, a Session Link kept in the keychain that signs private tabs in, and Summarize and Translate with Kagi in the page menu
-- WebKit content-rule blocker for ads, trackers, cookie banners, and tracking cookies
+- WebKit content-rule blocker for ads, trackers, cookie banners, and tracking cookies, with EasyList and EasyPrivacy
+  compiled on the device and refreshed about once a day. `scripts/filter-lists.cjs` fetches the editions that ship in
+  the app
 - Website Settings for each site (content blockers, dark page, zoom, desktop site), standard/aggressive modes, script blocking, and fingerprint hardening
 - Bookmarks with HTML import and export, favorites, a reading list, local history, tab groups, downloads, search-engine choice, share sheet, and find/reload/back/forward basics
 - Private tabs that can lock behind Face ID, Touch ID or the passcode
@@ -162,9 +164,9 @@ Until Apple grants the entitlement, iOS sends links to Safari, so the incoming-l
 
 ## Privacy model
 
-Block rules are compiled on-device by `WKContentRuleListStore`. Private tabs use `WKWebsiteDataStore.nonPersistent()`. Settings and the small built-in filter set live on-device. Browsing history is never written for private tabs.
+Block rules are compiled on-device by `WKContentRuleListStore`. Private tabs use `WKWebsiteDataStore.nonPersistent()`. Settings, the small built-in filter set and the EasyList and EasyPrivacy copies live on-device. Browsing history is never written for private tabs.
 
-This is a useful privacy baseline, not a claim of feature parity with Brave's native engine-level Shields or the upstream Helium desktop blocker. A production blocker should add signed, regularly updated public filter lists and regression tests.
+This is a useful privacy baseline, not a claim of feature parity with Brave's native engine-level Shields or the upstream Helium desktop blocker. Filters WebKit's rules cannot express (scriptlets, redirects, procedural selectors) are skipped.
 
 ## License and upstream
 

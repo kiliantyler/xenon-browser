@@ -1,0 +1,79 @@
+import Foundation
+import Testing
+@testable import XenonCore
+
+@Suite("Filter lists")
+struct FilterListTests {
+    private func rules(_ json: String) throws -> [[String: [String: AnyHashable]]] {
+        try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: [String: AnyHashable]]])
+    }
+
+    @Test func aFilterListBecomesTheRulesWebKitHasAndCountsTheFiltersItHasNot() throws {
+        let made = FilterListConverter.ruleLists(from: #"""
+        [Adblock Plus 2.0]
+        ! Version: 202612100130
+        ||ads.example^
+        ||track.example/pixel^$third-party,image,domain=news.example|shop.example
+        /banner/*/img.$~script,domain=~own.example
+        |https://exact.example/ad.js|
+        ||frames.example^$subdocument
+        @@||ads.example/allowed^$script
+        ##.ad-slot
+        news.example,~sub.news.example##.mixed
+        news.example###sponsor
+        ~quiet.example##.promo
+        news.example#@#.ad-slot
+        news.example##+js(abort-on-property-read, ads)
+        news.example#?#div:-abp-has(.ad)
+        ||redirect.example^$redirect=noop.js
+        /^https?:\/\/regex\.example\/[a-z]+/
+        ||ünicode.example^
+        ad
+        """#)
+
+        #expect(made.skipped == 8)
+        #expect(made.lists.count == 2)
+        let blocks = try rules(made.lists[0]), hides = try rules(made.lists[1])
+        let everything: [String] = ["image", "style-sheet", "script", "font", "media", "svg-document", "ping", "fetch",
+                                    "websocket", "other"]
+        #expect(blocks == [
+            ["trigger": ["url-filter": #"^[a-z-]+://([^/]+\.)?ads\.example[^a-zA-Z0-9_.%-]"#, "resource-type": everything],
+             "action": ["type": "block"]],
+            ["trigger": ["url-filter": #"^[a-z-]+://([^/]+\.)?track\.example/pixel[^a-zA-Z0-9_.%-]"#,
+                         "resource-type": ["image"], "load-type": ["third-party"],
+                         "if-domain": ["*news.example", "*shop.example"]],
+             "action": ["type": "block"]],
+            ["trigger": ["url-filter": #"/banner/.*/img\."#, "resource-type": everything.filter { $0 != "script" },
+                         "unless-domain": ["*own.example"]],
+             "action": ["type": "block"]],
+            ["trigger": ["url-filter": #"^https://exact\.example/ad\.js$"#, "resource-type": everything],
+             "action": ["type": "block"]],
+            ["trigger": ["url-filter": #"^[a-z-]+://([^/]+\.)?frames\.example[^a-zA-Z0-9_.%-]"#,
+                         "resource-type": ["document"], "load-context": ["child-frame"]],
+             "action": ["type": "block"]],
+            // The exception comes after every block it undoes.
+            ["trigger": ["url-filter": #"^[a-z-]+://([^/]+\.)?ads\.example/allowed[^a-zA-Z0-9_.%-]"#,
+                         "resource-type": ["script"]],
+             "action": ["type": "ignore-previous-rules"]],
+        ])
+        #expect(hides == [
+            ["trigger": ["url-filter": ".*"], "action": ["type": "css-display-none", "selector": ".ad-slot"]],
+            ["trigger": ["url-filter": ".*", "if-domain": ["*news.example"]],
+             "action": ["type": "css-display-none", "selector": "#sponsor"]],
+            ["trigger": ["url-filter": ".*", "unless-domain": ["*quiet.example"]],
+             "action": ["type": "css-display-none", "selector": ".promo"]],
+        ])
+        #expect(FilterListConverter.version(of: "[Adblock Plus 2.0]\n! Version: 202612100130\n! Title: EasyList") == "202612100130")
+    }
+
+    @Test func aLongListIsSplitUnderWebKitsLimitWithTheExceptionsInEveryPart() throws {
+        let filters = (1...5).map { "||ads\($0).example^" } + ["@@||ads1.example/ok^", "##.one", "##.two", "##.three"]
+        let made = FilterListConverter.ruleLists(from: filters.joined(separator: "\n"), limit: 3)
+
+        let actions = try made.lists.map { try rules($0).map { $0["action"]?["type"] } }
+        #expect(actions == [
+            ["block", "block", "ignore-previous-rules"], ["block", "block", "ignore-previous-rules"],
+            ["block", "ignore-previous-rules"], Array(repeating: "css-display-none", count: 3),
+        ])
+    }
+}

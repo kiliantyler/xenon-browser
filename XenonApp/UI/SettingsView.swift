@@ -736,6 +736,7 @@ private struct LicenseText: View {
                 Text("© 2026 Xenon Browser contributors. Based on helium-ios by exlon360. Free software you may share and change under the GNU General Public License v3, with no warranty.")
                     .font(.subheadline)
                     .foregroundStyle(.primary)
+                Text("Ad and tracker blocking uses EasyList and EasyPrivacy by The EasyList authors (easylist.to), under the GNU General Public License v3 or later, or Creative Commons Attribution-ShareAlike 3.0 or later.")
                     .padding(.bottom, 8)
                 ForEach(paragraphs.indices, id: \.self) { index in
                     Text(paragraphs[index])

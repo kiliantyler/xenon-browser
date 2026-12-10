@@ -122,36 +122,30 @@ struct PrivacyTests {
 
 #if canImport(WebKit)
     @Test @MainActor func generatedRulesCompileInWebKit() async throws {
-        let identifier = "xenon-core-tests-\(UUID().uuidString)"
-        let json = try ContentBlockerRuleGenerator.makeJSON(
+        var lists = [try ContentBlockerRuleGenerator.makeJSON(
             settings: PrivacySettings(shieldLevel: .aggressive, blockScripts: true),
             exceptions: ["example.com"]
-        )
+        )]
+        // The filter lists that ship in the app, which a first launch compiles with no network.
+        let shipped = URL(filePath: #filePath).appending(path: "../../../../XenonApp/Resources/FilterLists").standardized
+        for name in ["easylist", "easyprivacy"] {
+            let text = try String(contentsOf: shipped.appending(path: name + ".txt"), encoding: .utf8)
+            let made = FilterListConverter.ruleLists(from: text)
+            #expect(made.lists.count > 1)
+            #expect(FilterListConverter.version(of: text) != nil)
+            lists += made.lists
+        }
 
-        try await withCheckedThrowingContinuation { continuation in
-            WKContentRuleListStore.default().compileContentRuleList(
-                forIdentifier: identifier,
-                encodedContentRuleList: json
-            ) { _, error in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else {
-                    continuation.resume()
-                }
+        let store = try #require(WKContentRuleListStore.default())
+        for (index, json) in lists.enumerated() {
+            let identifier = "xenon-core-tests-\(UUID().uuidString)"
+            do {
+                _ = try await store.compileContentRuleList(forIdentifier: identifier, encodedContentRuleList: json)
+            } catch {
+                Issue.record("Rule list \(index) does not compile: \(error)")
             }
-        } as Void
-
-        try await withCheckedThrowingContinuation { continuation in
-            WKContentRuleListStore.default().removeContentRuleList(
-                forIdentifier: identifier
-            ) { error in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else {
-                    continuation.resume()
-                }
-            }
-        } as Void
+            try? await store.removeContentRuleList(forIdentifier: identifier)
+        }
     }
 #endif
 
