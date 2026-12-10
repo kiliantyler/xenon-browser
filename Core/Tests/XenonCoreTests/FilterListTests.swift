@@ -39,7 +39,7 @@ struct FilterListTests {
         #expect(blocks == [
             ["trigger": ["url-filter": #"^[a-z-]+://([^/]+\.)?ads\.example[^a-zA-Z0-9_.%-]"#, "resource-type": everything],
              "action": ["type": "block"]],
-            ["trigger": ["url-filter": #"^[a-z-]+://([^/]+\.)?track\.example/pixel[^a-zA-Z0-9_.%-]"#,
+            ["trigger": ["url-filter": #"^[a-z-]+://([^/]+\.)?track\.example/pixel([^a-zA-Z0-9_.%-].*)?$"#,
                          "resource-type": ["image"], "load-type": ["third-party"],
                          "if-domain": ["*news.example", "*shop.example"]],
              "action": ["type": "block"]],
@@ -52,7 +52,7 @@ struct FilterListTests {
                          "resource-type": ["document"], "load-context": ["child-frame"]],
              "action": ["type": "block"]],
             // The exception comes after every block it undoes.
-            ["trigger": ["url-filter": #"^[a-z-]+://([^/]+\.)?ads\.example/allowed[^a-zA-Z0-9_.%-]"#,
+            ["trigger": ["url-filter": #"^[a-z-]+://([^/]+\.)?ads\.example/allowed([^a-zA-Z0-9_.%-].*)?$"#,
                          "resource-type": ["script"]],
              "action": ["type": "ignore-previous-rules"]],
         ])

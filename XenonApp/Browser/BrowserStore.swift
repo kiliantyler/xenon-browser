@@ -46,6 +46,7 @@ final class BrowserStore: ObservableObject {
     private var currentRuleList: WKContentRuleList?
     /// The maintained filter lists as compiled, which block beside the built-in rules.
     private var filters: [FilterLists.Source: [WKContentRuleList]] = [:]
+    private var filterTask: Task<Void, Never>?
 
     var selectedTab: BrowserTab? {
         guard let selectedTabID else { return tabs.first }
@@ -83,12 +84,21 @@ final class BrowserStore: ObservableObject {
            let image = UIImage(contentsOfFile: Self.launchPictureFile.path) {
             front.showAtLaunch(image, scrolledTo: picture.top)
         }
-        Task {
+        filterTask = Task {
             // The filter lists compiled on an earlier launch are at hand at once, and the first pages load
             // with them. Compiling them the first time takes seconds, which no page waits for.
             await loadFilters(compiling: false)
             schedulePrivacyUpdate()
             await loadFilters(compiling: true)
+        }
+        refreshFilters()
+    }
+
+    /// Fetch newer filter lists if a day has passed, after whatever is compiling now. The app asks each time
+    /// it comes to the front, since it can stay open for days.
+    func refreshFilters() {
+        filterTask = Task { [filterTask] in
+            await filterTask?.value
             if await FilterLists.refresh() { await loadFilters(compiling: true) }
         }
     }

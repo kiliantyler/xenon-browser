@@ -152,6 +152,9 @@ public enum FilterListConverter {
         return true
     }
 
+    /// The separator `^`: whatever cannot be part of a host name or a word of the path.
+    private static let separator = "[^a-zA-Z0-9_.%-]"
+
     /// A filter's address pattern as a regular expression in WebKit's small dialect.
     private static func expression(for pattern: Substring) -> String? {
         var body = pattern
@@ -171,12 +174,17 @@ public enum FilterListConverter {
         while body.hasSuffix("*") { body = body.dropLast() }
         // A pattern this short matches nearly every address.
         guard body.count > 2 else { return nil }
+        // The end of an address is a separator too. WebKit's dialect has no "or", so a pattern ending in one
+        // takes a separator and whatever follows, or nothing. A host alone always has a "/" after it.
+        if end.isEmpty, body.hasSuffix("^"), !(start.count > 1 && !body.contains("/")) {
+            end = "(\(separator).*)?$"
+            body = body.dropLast()
+        }
         var expression = start
         for character in body {
             switch character {
             case "*": expression += ".*"
-            // The separator: whatever cannot be part of a host name or a word of the path.
-            case "^": expression += "[^a-zA-Z0-9_.%-]"
+            case "^": expression += separator
             case ".", "+", "?", "$", "(", ")", "[", "]", "{", "}", "|", "\\": expression += "\\" + String(character)
             default: expression.append(character)
             }
