@@ -7,6 +7,9 @@ struct BrowserRootView: View {
     @State private var showsTabOverview = false
     /// Whether the tab overview has taken the screen from the page it opened over, whose controls are then gone.
     @State private var overviewCovers = false
+    /// How often the tab overview has been asked for. One asked for while the last still fades out starts
+    /// afresh: brought back as it left, it would stand over the page unseen and take every touch.
+    @State private var overviewShowings = 0
     /// A tab's page as it looked when the tab overview was asked for.
     @State private var pageShot: (tab: UUID, image: UIImage)?
     @State private var sheet: BrowserSheet?
@@ -105,6 +108,7 @@ struct BrowserRootView: View {
                                     withAnimation(motion) { showsTabOverview = false }
                                     pageShot = nil
                                 }, page: tab.set, flying: flies ? tab : nil)
+                        .id(overviewShowings)
                         // Faded as one picture: faded layer by layer, the window's colour shows through the page
                         // that has just landed and greys it.
                         .compositingGroup()
@@ -190,6 +194,7 @@ struct BrowserRootView: View {
             selected.capturePagePreview { image in
                 pageShot = image.map { (selected.id, $0) }
                 overviewCovers = false
+                overviewShowings += 1
                 showsTabOverview = true
             }
         }
