@@ -5,10 +5,23 @@ import WebKit
 /// The page tools are scripts, so they are run in a page.
 @MainActor @Suite("Page tools")
 struct PageToolsTests {
-    private func page(_ html: String) async throws -> WKWebView {
+    private final class Loading: NSObject, WKNavigationDelegate {
+        var finished: CheckedContinuation<Void, Never>?
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            finished?.resume()
+            finished = nil
+        }
+    }
+
+    private func page(_ html: String) async -> WKWebView {
         let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
-        view.loadHTMLString(html, baseURL: nil)
-        while view.isLoading { try await Task.sleep(for: .milliseconds(20)) }
+        let loading = Loading()
+        view.navigationDelegate = loading
+        await withCheckedContinuation {
+            loading.finished = $0
+            view.loadHTMLString(html, baseURL: nil)
+        }
         return view
     }
 
@@ -19,7 +32,7 @@ struct PageToolsTests {
 
     @Test func theReaderShowsAnArticleSplitAcrossBlocksWithItsHeadlineAndWithoutWhatHangsAroundIt() async throws {
         let prose = "A sentence of the story, long enough to count, with a comma or two, and a little more after. "
-        let view = try await page("""
+        let view = await page("""
         <title>The Site</title><header><h1>The headline</h1>
         <div class="byline"><time>Today</time><button>Save</button><span class="byline-name">A. Writer</span></div>
         </header>
@@ -37,7 +50,7 @@ struct PageToolsTests {
     }
 
     @Test func translationCoversAllOfAPageAndWhatItAddsUntilItEnds() async throws {
-        let view = try await page("<p>first</p>" + String(repeating: "<p>middle</p>", count: 1600) + "<p>last</p>")
+        let view = await page("<p>first</p>" + String(repeating: "<p>middle</p>", count: 1600) + "<p>last</p>")
         // Stands in for the translator: the text in capitals.
         func translate() async throws {
             while let texts = try await run(PageTools.textsToTranslate, in: view) as? [[String]], !texts.isEmpty {
