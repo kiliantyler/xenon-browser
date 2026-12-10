@@ -144,36 +144,41 @@ public enum PageTools {
     public static let textsToTranslate = #"""
     (globalThis.__xenonTranslation ??= (() => {
       const nodes = [], originals = [], seen = new WeakSet();
-      let stale = true, walker = null;
+      // Numbers go on from the last translation's, so a late answer to that one names nothing in this one.
+      const first = globalThis.__xenonTextCount || 0;
+      let stale = true, walker = null, waiting = [];
       const watch = new MutationObserver(() => { stale = true; });
       watch.observe(document.documentElement, { childList: true, subtree: true });
       return {
         take(limit) {
-          if (!walker) {
-            if (!stale || !document.body) return [];
+          // Texts handed out and never answered, as when translation is cut short, go out again.
+          const texts = waiting.map(number => [String(first + number), originals[number]]);
+          if (!walker && stale && document.body) {
             stale = false;
             walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
           }
-          const texts = [];
-          while (texts.length < limit) {
+          while (walker && texts.length < limit) {
             const node = walker.nextNode(), parent = node && node.parentElement;
             if (!node) { walker = null; break; }
             if (seen.has(node) || !parent || node.nodeValue.trim().length < 2) continue;
             if (/^(SCRIPT|STYLE|NOSCRIPT|CODE|PRE|TEXTAREA)$/.test(parent.tagName)) continue;
             seen.add(node);
             originals.push(node.nodeValue);
-            texts.push([String(nodes.push(node) - 1), node.nodeValue]);
+            texts.push([String(first + nodes.push(node) - 1), node.nodeValue]);
           }
+          waiting = texts.map(text => text[0] - first);
           return texts;
         },
         put(answers) {
           for (const [number, text] of answers) {
-            const node = nodes[number], was = originals[number];
+            const node = nodes[number - first], was = originals[number - first];
             if (node) node.nodeValue = was.match(/^\s*/)[0] + text + was.match(/\s*$/)[0];
           }
+          waiting = [];
         },
         stop() {
           watch.disconnect();
+          globalThis.__xenonTextCount = first + nodes.length;
           nodes.forEach((node, number) => { node.nodeValue = originals[number]; });
           globalThis.__xenonTranslation = null;
         }

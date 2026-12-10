@@ -59,6 +59,9 @@ struct PageToolsTests {
             }
         }
         let paragraph = { (which: String) in "document.querySelector('p:\(which)').textContent" }
+        // A batch never answered, as when translation is cut short, is handed out again.
+        let unanswered = try await run(PageTools.textsToTranslate, in: view) as? [[String]]
+        #expect(try await run(PageTools.textsToTranslate, in: view) as? [[String]] == unanswered)
         try await translate()
         #expect(try await run(paragraph("first-child"), in: view) as? String == "FIRST")
         #expect(try await run(paragraph("last-child"), in: view) as? String == "LAST")

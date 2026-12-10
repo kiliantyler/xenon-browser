@@ -233,7 +233,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func toggleReader() {
-        Task { isReader = await run(PageTools.reader) as? Bool ?? false }
+        Task {
+            // The reader copies the page's text, so it copies the page's own words; a page shown translated
+            // is translated again from there, and Show Original still has the words to put back.
+            if isTranslated { _ = await run(PageTools.endTranslation) }
+            isReader = await run(PageTools.reader) as? Bool ?? false
+        }
     }
 
     /// Zooms the page through its viewport: a page at 125% is laid out four fifths as wide and shown at 1.25,
