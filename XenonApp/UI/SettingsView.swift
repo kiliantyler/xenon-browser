@@ -706,18 +706,22 @@ private struct AboutSettings: View {
                 if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
                     LabeledContent("Version", value: version)
                 }
-                Link("Xenon Browser source code", destination: URL(string: "https://github.com/kiliantyler/xenon-browser")!)
+                Link(destination: URL(string: "https://github.com/kiliantyler/xenon-browser")!) {
+                    Label {
+                        Text("Xenon Browser source code")
+                    } icon: {
+                        Image("GitHubMark").resizable().scaledToFit().frame(width: 20, height: 20)
+                    }
+                }
+                // The licence asks an app for a plain way to its notices; this row is it.
                 NavigationLink("License") { LicenseText().settingsPage("License") }
-            } footer: {
-                // The notices the licence asks an app to show: who holds the copyright, that there is no warranty,
-                // that it may be passed on, and where the licence is (the row above).
-                Text("© 2026 Xenon Browser contributors. Based on helium-ios by exlon360. Free software you may share and change under the GNU General Public License v3, with no warranty.")
             }
         }
     }
 }
 
-/// The repository's own `LICENSE`, bundled as it is and shown a paragraph at a time.
+/// The notices the licence asks an app to show (who holds the copyright, that there is no warranty, that it may
+/// be passed on), then the repository's own `LICENSE`, bundled as it is and shown a paragraph at a time.
 private struct LicenseText: View {
     /// The file wraps its lines for a terminal; each paragraph is joined so it wraps to the screen instead.
     private let paragraphs = (Bundle.main.url(forResource: "LICENSE", withExtension: nil)
@@ -729,6 +733,10 @@ private struct LicenseText: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
+                Text("© 2026 Xenon Browser contributors. Based on helium-ios by exlon360. Free software you may share and change under the GNU General Public License v3, with no warranty.")
+                    .font(.subheadline)
+                    .foregroundStyle(.primary)
+                    .padding(.bottom, 8)
                 ForEach(paragraphs.indices, id: \.self) { index in
                     Text(paragraphs[index])
                 }
