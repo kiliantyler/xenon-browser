@@ -143,6 +143,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             // A page that is not on the screen gets no frames.
             setTimeout(done, 300);
           };
+          // A page held up by a slow script or a long stream has drawn what it has by now.
+          setTimeout(done, 2000);
           document.readyState === "loading" ? addEventListener("DOMContentLoaded", drawn, { once: true }) : drawn();
         });
         """, contentWorld: .defaultClient)
