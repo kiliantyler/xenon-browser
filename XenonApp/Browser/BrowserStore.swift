@@ -7,7 +7,10 @@ import WebKit
 @MainActor
 final class BrowserStore: ObservableObject {
     @Published private(set) var tabs: [BrowserTab] = []
-    @Published var selectedTabID: UUID?
+    /// The tab in front. None when the last tab of the page that was up has been closed: the overview is up then.
+    @Published var selectedTabID: UUID? {
+        didSet { if selectedTabID == nil { splitTabID = nil } }
+    }
     @Published var splitTabID: UUID?
     @Published var preferences: BrowserPreferences {
         didSet {
@@ -49,7 +52,7 @@ final class BrowserStore: ObservableObject {
     private var filterTask: Task<Void, Never>?
 
     var selectedTab: BrowserTab? {
-        guard let selectedTabID else { return tabs.first }
+        guard let selectedTabID else { return nil }
         return tabs.first { $0.id == selectedTabID } ?? tabs.first
     }
 
@@ -162,13 +165,15 @@ final class BrowserStore: ObservableObject {
         guard !group.name.isEmpty else { return }
         groups.append(group)
         persist(groups, key: Keys.groups)
-        show(group: group.id)
+        // A new group starts with a start page.
+        currentGroup = group.id
+        newTab().wantsAddressFocus = false
     }
 
-    /// Switch the overview to a group, opening a tab in one that has none.
+    /// Switch the overview to a group. One with no tabs has none in front.
     func show(group: UUID?) {
         currentGroup = group
-        if let tab = tabs(inGroup: group).first { select(tab) } else { newTab().wantsAddressFocus = false }
+        if let tab = tabs(inGroup: group).first { select(tab) } else { selectedTabID = nil }
     }
 
     func deleteGroup(_ id: UUID) {
@@ -184,7 +189,7 @@ final class BrowserStore: ObservableObject {
     func move(_ ids: Set<UUID>, toGroup group: UUID?) {
         for tab in tabs where ids.contains(tab.id) && !tab.isPrivate { tab.group = group }
         objectWillChange.send()
-        // The overview stays on its group; a group the move emptied gets a fresh tab.
+        // The overview stays on its group, which the move may have emptied.
         if selectedTab?.isPrivate == false, selectedTab?.group != currentGroup { show(group: currentGroup) }
         persistSession()
     }
@@ -213,15 +218,12 @@ final class BrowserStore: ObservableObject {
 
         if let successor {
             if wasSelected { selectedTabID = successor.id }
-        } else if tabs.isEmpty || !tab.isPrivate {
-            // An emptied window or set of regular tabs starts over with a fresh tab.
-            let replacement = makeTab(group: tab.group)
-            tabs.append(replacement)
-            if wasSelected { selectedTabID = replacement.id }
         } else if wasSelected {
-            let next = tabs[min(index, tabs.count - 1)]
-            selectedTabID = next.id
-            if !next.isPrivate { currentGroup = next.group }
+            // The last private tab hands over to a regular one. The last tab of a group, or of the window, hands
+            // over to none: no tab is opened that nobody asked for.
+            let next = tab.isPrivate && !tabs.isEmpty ? tabs[min(index, tabs.count - 1)] : nil
+            selectedTabID = next?.id
+            if let next { currentGroup = next.group }
         }
         if splitTabID == selectedTabID { splitTabID = nil }
         persistSession()
@@ -383,6 +385,7 @@ final class BrowserStore: ObservableObject {
     }
 
     func openInSplitView(_ tab: BrowserTab) {
+        guard selectedTab != nil else { return select(tab) }
         if tab.id == selectedTabID {
             splitTabID = newTab(select: false).id
         } else {

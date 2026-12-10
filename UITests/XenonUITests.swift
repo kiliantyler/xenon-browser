@@ -176,6 +176,26 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(done.waitForNonExistence(timeout: 5))
     }
 
+    func testClosingTheLastTabLeavesNoTabsUntilOneIsOpened() {
+        app.buttons["Tabs"].firstMatch.tap()
+        let done = app.buttons["Close tab overview"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        done.press(forDuration: 1)
+        // However many tabs an earlier session left on the page.
+        let wording = NSPredicate(format: "label == 'Close Tab' OR label MATCHES 'Close All [0-9]+ Tabs'")
+        let closeAll = app.buttons.matching(wording).firstMatch
+        XCTAssertTrue(closeAll.waitForExistence(timeout: 5))
+        closeAll.tap()
+        closeAll.tap()
+        // No start page takes their place, and there is no tab to go back to.
+        let empty = app.staticTexts["No Tabs"]
+        XCTAssertTrue(empty.waitForExistence(timeout: 5))
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        app.buttons["New tab"].firstMatch.tap()
+        XCTAssertTrue(empty.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 5))
+    }
+
     func testTheStartPagesOptionsOpenFromTheEdgeOfTheirButton() {
         let options = app.buttons["Start page options"].firstMatch
         XCTAssertTrue(options.waitForExistence(timeout: 5))
