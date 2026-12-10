@@ -435,7 +435,7 @@ struct BrowserChrome: View {
         case .addBookmark: browser.toggleBookmark(for: tab)
         case .addReadingList: browser.toggleReadingList(for: tab)
         case .copyLink: UIPasteboard.general.url = tab.url
-        case .translate: tab.requestTranslation()
+        case .translate: tab.toggleTranslation()
         case .darkPage: tab.toggleDarkPage()
         case .desktopSite: tab.toggleDesktopSite()
         case .contentBlockers: browser.toggleShields(for: tab)
@@ -533,8 +533,9 @@ struct BrowserChrome: View {
             if #available(iOS 18.0, *) {
                 let language = BrowserTab.translationTarget(translateInto)
                 let code = language.languageCode?.identifier ?? "en"
-                Button("Translate to " + (Locale.current.localizedString(forLanguageCode: code) ?? code),
-                       systemImage: item.symbol, action: tab.requestTranslation)
+                let name = Locale.current.localizedString(forLanguageCode: code) ?? code
+                Button(tab.isTranslated ? "Show Original" : "Translate to " + name,
+                       systemImage: item.symbol, action: tab.toggleTranslation)
             }
         // Kagi's page tools open beside the page, in the same kind of tab, while Kagi is the search engine.
         case (.kagiTranslate, let url?), (.kagiSummary, let url?):
@@ -747,12 +748,15 @@ private struct PageTranslation: ViewModifier {
 
         func body(content: Content) -> some View {
             content
-                .onChange(of: tab.translationRequests) {
-                    let target = BrowserTab.translationTarget(into)
-                    if configuration?.target == target {
-                        configuration?.invalidate()
+                // The session lasts as long as the page is shown translated, for the text the page adds, and
+                // starts over for another tab that is shown translated.
+                .onChange(of: [tab.id, tab.isTranslated] as [AnyHashable], initial: true) {
+                    if !tab.isTranslated {
+                        configuration = nil
+                    } else if configuration == nil {
+                        configuration = TranslationSession.Configuration(target: BrowserTab.translationTarget(into))
                     } else {
-                        configuration = TranslationSession.Configuration(target: target)
+                        configuration?.invalidate()
                     }
                 }
                 .translationTask(configuration) { session in await tab.translate(with: session) }
