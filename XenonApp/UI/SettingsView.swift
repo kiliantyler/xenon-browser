@@ -439,7 +439,7 @@ private struct ToolbarButtonSettings: View {
             } header: {
                 Text("Shown, top to bottom")
             } footer: {
-                Text("\(used) of \(ToolbarButton.limit), Back and Forward counting as two.")
+                Text("\(used) of \(ToolbarButton.limit), Back and Forward counting as two. A screen too small for them all shows the first that fit.")
             }
             Section("More Buttons") {
                 ForEach(ToolbarButton.allCases.filter { !shown.contains($0) }) { button in

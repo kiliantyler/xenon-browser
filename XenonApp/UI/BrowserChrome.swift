@@ -230,7 +230,12 @@ struct BrowserChrome: View {
     @State private var refill: String?
 
     private var onRight: Bool { pinnedRight ?? storedRight }
-    private var buttons: [ToolbarButton] { ToolbarButton.stored(storedButtons) }
+    /// The stored buttons this pane has room for: fewer on a screen too short, or a bar too narrow, for them all.
+    private var buttons: [ToolbarButton] {
+        let alone = BrowserLayout.addressFrame(pane: size, lane: lane, atTop: addressAtTop, safeBottom: safeBottom)
+        return ToolbarButton.stored(storedButtons, room: atBottom ? BrowserLayout.barRoom(pane: size)
+            : BrowserLayout.pillRoom(pane: size, address: alone))
+    }
     /// The 44pt slots the pill's buttons take; Forward has one only while there is a page ahead.
     private var buttonSlots: Int {
         buttons.reduce(0) { $0 + ($1 == .backForward ? (tab.canGoForward ? 2 : 1) : $1.weight) }

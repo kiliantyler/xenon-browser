@@ -73,6 +73,24 @@ struct BrowserLayoutTests {
         }
     }
 
+    @Test(arguments: [true, false])
+    func aPaneHasRoomForAsManyPillButtonsAsFitBesideTheHandle(addressAtTop: Bool) {
+        // The folded display, and a phone on its side.
+        for (pane, room) in [(CGSize(width: 466, height: 562), 10), (CGSize(width: 880, height: 370), 5)] {
+            let address = BrowserLayout.addressFrame(pane: pane, lane: nil, atTop: addressAtTop)
+            #expect(BrowserLayout.pillRoom(pane: pane, address: address) == room)
+            // A pill of that many stands inside the pane clear of the address, and one more would not.
+            let fits = { (slots: Int) in
+                let pill = BrowserLayout.pillFrame(onRight: true, fraction: 1, pane: pane, address: address, buttons: slots)
+                return CGRect(origin: .zero, size: pane).contains(pill)
+                    && (pill.minY >= address.maxY + 10 || pill.maxY <= address.minY - 10)
+            }
+            #expect(fits(room))
+            #expect(!fits(room + 1))
+        }
+        #expect(BrowserLayout.barRoom(pane: CGSize(width: 466, height: 562)) == 9)
+    }
+
     @Test func bottomButtonBarSharesTheBottomEdgeWithTheAddress() {
         let folded = CGSize(width: 466, height: 562), open = CGSize(width: 951, height: 600)
         func bar(_ pane: CGSize, atTop: Bool, beside: Bool) -> (bar: CGRect, address: CGRect, rest: CGRect) {
@@ -167,9 +185,13 @@ struct BrowserLayoutTests {
         // A name twice, an unknown name and a missing handle are all repaired.
         #expect(ToolbarButton.stored("tabs,tabs,gone,reload") == [.tabs, .handle, .reload])
         #expect(ToolbarButton.stored("") == [.handle])
-        // Back and Forward count as two of the five; the sixth is dropped.
-        #expect(ToolbarButton.stored("backForward,handle,share,tabs,reload,find")
-                == [.backForward, .handle, .share, .tabs, .reload])
+        // Back and Forward count as two of the eight; the ninth is dropped.
+        let nine = "backForward,handle,share,tabs,reload,find,search,history,reader"
+        #expect(ToolbarButton.stored(nine) == [.backForward, .handle, .share, .tabs, .reload, .find, .search, .history])
+        // A pane with room for fewer shows the first that fit, and what is too wide for the room is passed over.
+        #expect(ToolbarButton.stored(nine, room: 3) == [.backForward, .handle, .share])
+        #expect(ToolbarButton.stored("share,handle,backForward,tabs", room: 2) == [.share, .handle, .tabs])
+        #expect(ToolbarButton.stored(nine, room: 0) == [.handle])
         #expect(ToolbarButton.store([.handle, .tabs]) == "handle,tabs")
     }
 }
