@@ -39,7 +39,10 @@ function renderInline(text) {
   const escaped = esc(text);
   return escaped
     .replace(/`([^`]+)`/gu, "<code>$1</code>")
-    .replace(/\*\*([^*]+)\*\*/gu, "<strong>$1</strong>");
+    .replace(/\*\*([^*]+)\*\*/gu, "<strong>$1</strong>")
+    // A release note escapes punctuation Markdown would read as markup, as in "Settings \> About". The page
+    // shows the character and not the backslash, except in code, which is shown as it was written.
+    .replace(/<code>.*?<\/code>|\\([!-/:-@[-`{-~])/gu, (match, escaped) => escaped ?? match);
 }
 
 export function normalizeVersion(tag) {

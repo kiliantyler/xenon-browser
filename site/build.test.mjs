@@ -107,3 +107,11 @@ test("a build is wanted when the site changed or a release is missing from the p
   assert.equal(wantsBuild({ changed: false, releases, published: ["0.2.0"] }), true);
   assert.equal(wantsBuild({ changed: true, releases: [], published: [] }), true);
 });
+
+test("a release note shows the punctuation it escapes for Markdown, without the backslash", () => {
+  const dir = mkdtempSync(join(tmpdir(), "xenon-site-notes-"));
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  build(dir, { releases: [{ tag_name: "v9.9.9", body: "### New\n\n- Settings \\> About shows the licence, as `a\\>b` stays.\n" }] });
+  const page = readFileSync(join(dir, "changelog/9.9.9/index.html"), "utf8");
+  assert.match(page, /Settings &gt; About shows the licence, as <code>a\\&gt;b<\/code> stays\./u);
+});
