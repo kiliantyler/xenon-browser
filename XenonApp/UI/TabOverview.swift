@@ -350,13 +350,17 @@ private final class CardFrames {
 
 /// Moves a view the size of `screen` onto `card`, or anywhere on its way to filling the screen.
 private struct Flight: GeometryEffect {
-    let card: CGRect
+    var card: CGRect
     let screen: CGRect
     var zoom: CGFloat
 
-    var animatableData: CGFloat {
-        get { zoom }
-        set { zoom = newValue }
+    /// The card as well as the zoom: a card that changes size as tabs come and go takes its page with it.
+    var animatableData: AnimatablePair<CGRect.AnimatableData, CGFloat> {
+        get { AnimatablePair(card.animatableData, zoom) }
+        set {
+            card.animatableData = newValue.first
+            zoom = newValue.second
+        }
     }
 
     func effectValue(size: CGSize) -> ProjectionTransform {
@@ -492,7 +496,8 @@ private struct TabCard: View {
         grip = UnitPoint(x: start.x / size.width, y: start.y / size.height)
         guard ended else { return swipe = offset }
         guard offset < -size.width * 0.4 || speed < -600 else { return withAnimation(motion) { swipe = 0 } }
-        withAnimation(motion) { swipe = -size.width * 1.5 } completion: { browser.close(tab) }
+        // The tab closes as it is let go, so the cards left move into place while this one goes.
+        browser.close(tab)
     }
 
     var body: some View {
