@@ -52,20 +52,29 @@ public struct BrowserLayout {
                       width: width, height: addressHeight)
     }
 
+    /// The run of a side edge the button pill may stand in: the pane less its margins, and less the row of
+    /// an address pill inside the pane.
+    private static func pillRun(pane: CGSize, address: CGRect) -> (top: CGFloat, bottom: CGFloat) {
+        guard address.minY >= 0 else { return (8, pane.height - 8) }
+        return address.midY > pane.height / 2 ? (8, address.minY - 10) : (address.maxY + 10, pane.height - 8)
+    }
+
+    /// How many button slots a pill on a side edge has room for beside its handle.
+    public static func pillRoom(pane: CGSize, address: CGRect) -> Int {
+        let run = pillRun(pane: pane, address: address)
+        return max(0, Int((run.bottom - run.top - 2) / 44) - 1)
+    }
+
+    /// How many button slots a bar along the bottom edge has room for.
+    public static func barRoom(pane: CGSize) -> Int { max(0, Int((pane.width - 34) / 44)) }
+
     /// The button pill against a side edge. `fraction` runs from the top of its free travel to the
     /// bottom, and an address pill inside the pane keeps its own row.
     public static func pillFrame(onRight: Bool, fraction: CGFloat, pane: CGSize, address: CGRect,
                                  buttons: Int = 3) -> CGRect {
         let pillSize = pillSize(buttons: buttons)
-        var top: CGFloat = 8
-        var bottom = pane.height - pillSize.height - 8
-        if address.minY >= 0 {
-            if address.midY > pane.height / 2 {
-                bottom = address.minY - 10 - pillSize.height
-            } else {
-                top = address.maxY + 10
-            }
-        }
+        let run = pillRun(pane: pane, address: address)
+        let top = run.top, bottom = run.bottom - pillSize.height
         let y = top + min(max(fraction, 0), 1) * max(0, bottom - top)
         return CGRect(origin: CGPoint(x: onRight ? pane.width - pillSize.width - 21 : 21, y: y), size: pillSize)
     }
@@ -190,7 +199,7 @@ public enum ToolbarButton: String, CaseIterable, Identifiable, Sendable {
     public static let key = "xenon.pill.buttons"
     public static let standard = "backForward,handle,share,tabs"
     /// The most buttons the pill holds, Back and Forward counting as two.
-    public static let limit = 5
+    public static let limit = 8
 
     public var id: Self { self }
 
@@ -198,12 +207,12 @@ public enum ToolbarButton: String, CaseIterable, Identifiable, Sendable {
     public var weight: Int { self == .backForward ? 2 : self == .handle ? 0 : 1 }
 
     /// The shown buttons in their stored order: each once, unknown names dropped, the handle always among
-    /// them, and nothing past the limit.
-    public static func stored(_ raw: String) -> [ToolbarButton] {
+    /// them, and nothing past the limit or past the `room` a short or narrow pane has.
+    public static func stored(_ raw: String, room: Int = limit) -> [ToolbarButton] {
         var shown: [ToolbarButton] = []
         for name in raw.split(separator: ",") {
             guard let button = ToolbarButton(rawValue: String(name)), !shown.contains(button),
-                  shown.reduce(0, { $0 + $1.weight }) + button.weight <= limit else { continue }
+                  shown.reduce(0, { $0 + $1.weight }) + button.weight <= min(room, limit) else { continue }
             shown.append(button)
         }
         if !shown.contains(.handle) { shown.insert(.handle, at: min(1, shown.count)) }
