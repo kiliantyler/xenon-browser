@@ -48,7 +48,12 @@ struct SettingsView: View {
                     page("Features", "sparkles") { FeatureSettings() }
                 }
                 Section {
-                    page("About", "info.circle") { AboutSettings() }
+                    page("About", "info.circle") {
+                        AboutSettings {
+                            browser.showReleaseNotes()
+                            dismiss()
+                        }
+                    }
                 }
             }
             .settingsPage("Settings")
@@ -763,13 +768,15 @@ private struct AppIconSettings: View {
 }
 
 private struct AboutSettings: View {
+    /// Opens what changed in this version, in a tab behind Settings.
+    let showNotes: () -> Void
+
     var body: some View {
         Form {
             Section {
                 LabeledContent("Engine", value: "Apple WebKit")
-                if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
-                    LabeledContent("Version", value: version)
-                }
+                LabeledContent("Version", value: BrowserStore.version)
+                Button(action: showNotes) { Label("What’s New", systemImage: "sparkles") }
                 Link(destination: URL(string: "https://github.com/kiliantyler/xenon-browser")!) {
                     Label {
                         Text("Xenon Browser source code")

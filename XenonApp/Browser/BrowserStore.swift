@@ -39,6 +39,11 @@ final class BrowserStore: ObservableObject {
     @Published private(set) var kagiToken = KagiSession.token
     /// The answers behind Open Links in Apps.
     @Published var linkRules: LinkRules { didSet { persist(linkRules, key: Keys.links) } }
+    /// The version of Xenon that is running.
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    /// Whether what changed in the running version is still on offer: from the first launch after an update
+    /// until the notes are opened or the offer is closed.
+    @Published var owesNotes: Bool { didSet { UserDefaults.standard.set(owesNotes, forKey: Keys.owesNotes) } }
     /// The catalog apps iOS reports installed.
     @Published private(set) var installedApps: Set<String> = []
     let downloads = DownloadStore()
@@ -80,6 +85,15 @@ final class BrowserStore: ObservableObject {
         pastSearches = Self.read([String].self, key: Keys.searches) ?? []
         siteSettings = Self.read([String: SiteSettings].self, key: Keys.sites) ?? [:]
         linkRules = Self.read(LinkRules.self, key: Keys.links) ?? LinkRules()
+        // Nothing is kept before the first launch ends, so anything kept at all means Xenon ran before.
+        let defaults = UserDefaults.standard
+        let kept = defaults.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")
+        if ReleaseNotes.owed(running: Self.version, last: defaults.string(forKey: Keys.version),
+                             usedBefore: kept?.isEmpty == false) {
+            defaults.set(true, forKey: Keys.owesNotes)
+        }
+        defaults.set(Self.version, forKey: Keys.version)
+        owesNotes = defaults.bool(forKey: Keys.owesNotes)
 
         let session = Self.read([SavedTab].self, key: Keys.session) ?? []
         let restored = session.prefix(20).map { saved in
@@ -321,6 +335,12 @@ final class BrowserStore: ObservableObject {
             persist(pastSearches, key: Keys.searches)
         }
         tab.load(resolved.url)
+    }
+
+    /// Opens what changed in the running version, which settles the offer of it.
+    func showReleaseNotes() {
+        owesNotes = false
+        open(ReleaseNotes.page(Self.version))
     }
 
     /// A web link handed to Xenon by the system opens in a regular tab, in place of an empty start page.
@@ -689,6 +709,8 @@ final class BrowserStore: ObservableObject {
         static let searches = "browser.searches.v1"
         static let sites = "browser.sites.v1"
         static let links = "browser.links.v1"
+        static let version = "xenon.version"
+        static let owesNotes = "xenon.notes.owed"
     }
 }
 
