@@ -41,6 +41,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published private(set) var isTranslated = false
     nonisolated static let previewSettingKey = "xenon.appearance.showTabPreviews"
     @Published private(set) var pagePreview: UIImage?
+    /// Whether the web view has drawn a page. Until it has it is blank white, whatever the page or the
+    /// appearance, so its pane shows `launchPicture` or the window's colour over it.
+    @Published private(set) var hasDrawn = false
+    /// The page as it was when the app was last left, which the pane shows from a cold start until the page is back.
+    @Published private(set) var launchPicture: UIImage?
+    /// How far down that page was scrolled.
+    private var launchScroll = 0.0
     private var previewRequest: UUID?
 
     var onNavigation: ((BrowserTab, URL, String) -> Void)?
@@ -103,9 +110,49 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         observations.forEach { $0.invalidate() }
     }
 
+    /// Show `picture` of this tab's page, scrolled to `top`, until the page has loaded again.
+    func showAtLaunch(_ picture: UIImage, scrolledTo top: Double) {
+        launchPicture = picture
+        launchScroll = top
+    }
+
+    /// The pane's cover goes once the page has its elements and a frame or two to draw them in, scrolled to
+    /// where the launch picture shows it; at once with `waiting` false, for a page that will not come.
+    private func uncover(waiting: Bool) {
+        guard !hasDrawn else { return }
+        Task {
+            if waiting {
+                await drawn()
+                let scroll = webView.scrollView
+                let most = max(0, scroll.contentSize.height - scroll.bounds.height)
+                if launchPicture != nil, launchScroll > 0, most > 0 {
+                    scroll.contentOffset.y = min(launchScroll, most) - scroll.contentInset.top
+                    await drawn()
+                }
+            }
+            hasDrawn = true
+            launchPicture = nil
+        }
+    }
+
+    private func drawn() async {
+        _ = try? await webView.callAsyncJavaScript("""
+        await new Promise(done => {
+          const drawn = () => {
+            requestAnimationFrame(() => requestAnimationFrame(done));
+            // A page that is not on the screen gets no frames.
+            setTimeout(done, 300);
+          };
+          document.readyState === "loading" ? addEventListener("DOMContentLoaded", drawn, { once: true }) : drawn();
+        });
+        """, contentWorld: .defaultClient)
+    }
+
     func load(_ url: URL) {
         followsTap = false
         clearPagePreview()
+        // The launch picture is of the page the tab was left on, and of no other.
+        if Kagi.withoutToken(url) != self.url { launchPicture = nil }
         controls = .shown
         self.url = Kagi.withoutToken(url)
         faviconURL = nil
@@ -557,6 +604,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 extension BrowserTab: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         clearPagePreview()
+        uncover(waiting: true)
         followsTap = false
         if linkPrompt?.concerns(webView.url) == false { linkPrompt = nil }
         controls = .shown
@@ -607,6 +655,7 @@ extension BrowserTab: WKNavigationDelegate {
         guard error.code != NSURLErrorCancelled, !(error.domain == "WebKitErrorDomain" && error.code == 102)
         else { return }
         lastError = error.localizedDescription
+        uncover(waiting: false)
     }
 
     func webView(
@@ -616,6 +665,7 @@ extension BrowserTab: WKNavigationDelegate {
     ) {
         guard (error as NSError).code != NSURLErrorCancelled else { return }
         lastError = error.localizedDescription
+        uncover(waiting: false)
     }
 
     func webView(

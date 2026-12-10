@@ -74,8 +74,13 @@ final class BrowserStore: ObservableObject {
                     group: groups.contains { $0.id == saved.group } ? saved.group : nil)
         }
         tabs = restored.isEmpty ? [makeTab()] : restored
-        selectedTabID = tabs.first?.id
-        currentGroup = tabs.first?.group
+        let front = zip(session, restored).first { $0.0.selected == true }?.1 ?? tabs.first
+        selectedTabID = front?.id
+        currentGroup = front?.group
+        if let picture = Self.read(LaunchPicture.self, key: Keys.launchPicture), let front, front.url == picture.url,
+           let image = UIImage(contentsOfFile: Self.launchPictureFile.path) {
+            front.showAtLaunch(image, scrolledTo: picture.top)
+        }
         schedulePrivacyUpdate()
     }
 
@@ -404,7 +409,37 @@ final class BrowserStore: ObservableObject {
         persist(history, key: Keys.history)
     }
 
+    /// Keep, for the next cold start, which tab is in front and a picture of its page to show until that page
+    /// has loaded again. A private tab leaves none, and neither does a tab with Tab Previews off.
+    func noteLeaving() {
+        persistSession()
+        forgetLaunchPicture()
+        guard let tab = selectedTab, !tab.isPrivate, let url = tab.url else { return }
+        let scroll = tab.webView.scrollView
+        let top = scroll.contentOffset.y + scroll.contentInset.top
+        tab.capturePagePreview { [weak self] image in
+            guard let data = image?.jpegData(compressionQuality: 0.8),
+                  (try? data.write(to: Self.launchPictureFile,
+                                   options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
+            else { return }
+            self?.persist(LaunchPicture(url: url, top: top), key: Keys.launchPicture)
+        }
+    }
+
+    private func forgetLaunchPicture() {
+        UserDefaults.standard.removeObject(forKey: Keys.launchPicture)
+        try? FileManager.default.removeItem(at: Self.launchPictureFile)
+    }
+
+    private static let launchPictureFile = URL.cachesDirectory.appending(path: "LaunchPicture.jpg")
+
+    private struct LaunchPicture: Codable {
+        let url: URL
+        let top: Double
+    }
+
     func clearHistory() {
+        forgetLaunchPicture()
         history.removeAll()
         persist(history, key: Keys.history)
         pastSearches.removeAll()
@@ -523,7 +558,8 @@ final class BrowserStore: ObservableObject {
     private func persistSession() {
         let saved = tabs.compactMap { tab -> SavedTab? in
             guard !tab.isPrivate else { return nil }
-            return SavedTab(title: tab.title, url: tab.url, group: tab.group)
+            return SavedTab(title: tab.title, url: tab.url, group: tab.group,
+                            selected: tab.id == selectedTabID ? true : nil)
         }
         persist(saved, key: Keys.session)
     }
@@ -560,6 +596,8 @@ final class BrowserStore: ObservableObject {
         let title: String
         let url: URL?
         var group: UUID?
+        /// Set on the tab in front, which a cold start opens on.
+        var selected: Bool?
     }
 
     private enum Keys {
@@ -569,6 +607,7 @@ final class BrowserStore: ObservableObject {
         static let shieldExceptions = "browser.shieldExceptions.v1"
         static let shortcuts = "browser.shortcuts.v1"
         static let session = "browser.session.v1"
+        static let launchPicture = "browser.launchPicture.v1"
         static let readingList = "browser.readingList.v1"
         static let recentlyClosed = "browser.recentlyClosed.v1"
         static let groups = "browser.groups.v1"

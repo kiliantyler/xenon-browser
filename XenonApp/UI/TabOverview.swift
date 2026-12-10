@@ -376,6 +376,17 @@ private extension View {
     }
 }
 
+/// A picture of a page across the width it is given, from its top down.
+struct PagePicture: View {
+    let image: UIImage
+
+    var body: some View {
+        Color.clear.overlay(alignment: .top) {
+            Image(uiImage: image).resizable().scaledToFill().accessibilityIdentifier("browser.pagePreview")
+        }
+    }
+}
+
 /// A tab's page at the size of the display: its last capture, or the start page itself.
 private struct TabPreview: View {
     @ObservedObject var tab: BrowserTab
@@ -391,11 +402,7 @@ private struct TabPreview: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         } else if let image = shot ?? tab.pagePreview {
-            Color(uiColor: .secondarySystemBackground)
-                .overlay(alignment: .top) {
-                    Image(uiImage: image).resizable().scaledToFill()
-                        .accessibilityIdentifier("browser.pagePreview")
-                }
+            PagePicture(image: image).background(Color(uiColor: .secondarySystemBackground))
         } else {
             Image(systemName: "globe").font(.system(size: 96)).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -10,6 +10,9 @@ struct BrowserRootView: View {
     /// How often the tab overview has been asked for. One asked for while the last still fades out starts
     /// afresh: brought back as it left, it would stand over the page unseen and take every touch.
     @State private var overviewShowings = 0
+    /// Whether the app has been open a moment. Until then nothing animates: the controls are in their places
+    /// when the app opens, not on their way there.
+    @State private var hasOpened = false
     /// A tab's page as it looked when the tab overview was asked for.
     @State private var pageShot: (tab: UUID, image: UIImage)?
     @State private var sheet: BrowserSheet?
@@ -35,7 +38,15 @@ struct BrowserRootView: View {
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
             if let url = activity.webpageURL { open(url) }
         }
-        .onChange(of: scenePhase) { _, phase in
+        .transaction { if !hasOpened { $0.disablesAnimations = true } }
+        .task {
+            // ponytail: the system moves the status cluster and the window's edges over the first frames and
+            // says nothing when it is done; a second covers it. A signal from the system is the upgrade.
+            try? await Task.sleep(for: .seconds(1))
+            hasOpened = true
+        }
+        .onChange(of: scenePhase) { was, phase in
+            if was == .active { browser.noteLeaving() }
             if phase == .background {
                 leftAt = .now
                 browser.privateUnlocked = false
@@ -251,6 +262,18 @@ private struct BrowserPage: View {
                                keepsBarsBelowTop: browser.site(for: tab.url).clearCamera ?? clearsCamera,
                                defaultZoom: defaultZoom, folded: folded, onPinchClosed: showTabs)
                     .id(tab.id)
+                    .overlay {
+                        if !tab.hasDrawn {
+                            ZStack {
+                                XenonTheme.window
+                                if let picture = tab.launchPicture { PagePicture(image: picture) }
+                            }
+                            .clipped()
+                            .accessibilityHidden(true)
+                            .transition(.opacity)
+                        }
+                    }
+                    .animation(motion, value: tab.hasDrawn)
                     .padding(.top, -bleed.top)
                     .padding(.bottom, -bleed.bottom)
             }
