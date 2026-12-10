@@ -1,0 +1,157 @@
+// Small self-hosted site interactions and Easter eggs for xenonbrowser.com.
+(() => {
+  // #6: Styled Element 54 periodic table badge in DevTools console.
+  if (typeof console !== "undefined" && console.log) {
+    console.log(
+      "%c 54   131.293 \n%c     Xe      \n%c Xenon · Noble Gas %c\n\nNative WebKit browser for iPhone, iPad, and Duo.\nSource: https://github.com/kiliantyler/xenon-browser\nTip: tap the glowing X at the bottom of the page.",
+      "background:#0f1d52;color:#99d4ff;font:600 11px/1.6 ui-monospace,monospace;padding:6px 10px 0;border-top:1px solid #6cb8ff;border-left:1px solid #6cb8ff;border-right:1px solid #6cb8ff;border-radius:8px 8px 0 0;",
+      "background:#0f1d52;color:#ffffff;font:700 22px/1.35 system-ui,-apple-system,sans-serif;padding:2px 10px;border-left:1px solid #6cb8ff;border-right:1px solid #6cb8ff;",
+      "background:#0f1d52;color:#b8d4ff;font:500 10px/1.6 ui-monospace,monospace;padding:0 10px 6px;border-bottom:1px solid #6cb8ff;border-left:1px solid #6cb8ff;border-right:1px solid #6cb8ff;border-radius:0 0 8px 8px;",
+      "color:inherit;font:400 12px/1.6 system-ui,-apple-system,sans-serif;"
+    );
+  }
+
+  // #4: Ion-thruster warp burst when clicking the header Xenon brand on the home page.
+  const brand = document.querySelector("header .brand");
+  const field = document.querySelector(".field");
+  if (brand && field && document.querySelector(".warp-field")) {
+    let warpTimer = 0;
+    brand.addEventListener("click", (e) => {
+      const atHome = location.pathname === "/" || location.pathname === "/index.html";
+      if (!atHome) return;
+      e.preventDefault();
+      if (window.scrollY > 24) window.scrollTo({ top: 0, behavior: "smooth" });
+      field.classList.remove("is-warping");
+      void field.offsetWidth;
+      field.classList.add("is-warping");
+      clearTimeout(warpTimer);
+      warpTimer = window.setTimeout(() => field.classList.remove("is-warping"), 2200);
+    });
+  }
+
+  // #1: Interactive "Links stay in your browser" prompt card.
+  const promptCard = document.querySelector(".link-prompt");
+  if (promptCard) {
+    const replies = {
+      once: "Just this once. Next time, Xenon will still ask.",
+      always: "Bold move. You can always take it back in Website Settings.",
+      never: "Staying right here. youtube.com won't hijack your links.",
+      close: "Prompt dismissed. You stayed on the page.",
+    };
+    const replyEl = promptCard.querySelector(".lp-reply-text");
+    const resetBtn = promptCard.querySelector(".lp-reset");
+    promptCard.querySelectorAll("[data-lp-action]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const action = btn.dataset.lpAction;
+        if (replyEl && replies[action]) replyEl.textContent = replies[action];
+        promptCard.classList.add("is-answered");
+        promptCard.dataset.lpState = action;
+        if (resetBtn) resetBtn.focus({ preventScroll: true });
+      });
+    });
+    if (resetBtn) {
+      resetBtn.addEventListener("click", () => {
+        promptCard.classList.remove("is-answered");
+        delete promptCard.dataset.lpState;
+      });
+    }
+  }
+
+  // #2: Tappable Kagi !bang pill cycling real bangs.
+  const kagiPill = document.querySelector(".kagi-pill");
+  if (kagiPill) {
+    const bangEl = kagiPill.querySelector(".kagi-bang");
+    const queryEl = kagiPill.querySelector(".kagi-query");
+    const chipEl = document.querySelector(".kagi-chip");
+    const bangs = [
+      { bang: "!k", query: "summarize page", chip: "Translate with Kagi" },
+      { bang: "!w", query: "xenon", chip: "Wikipedia" },
+      { bang: "!maps", query: "callanish stones", chip: "Apple Maps" },
+      { bang: "!gh", query: "kiliantyler/xenon-browser", chip: "GitHub" },
+      { bang: "!bangs", query: "custom shortcuts", chip: "Local !bangs" },
+    ];
+    let idx = 0;
+    let popTimer = 0;
+    kagiPill.addEventListener("click", () => {
+      idx = (idx + 1) % bangs.length;
+      const item = bangs[idx];
+      if (bangEl) bangEl.textContent = item.bang;
+      if (queryEl) queryEl.textContent = item.query;
+      if (chipEl) chipEl.textContent = item.chip;
+      kagiPill.classList.remove("is-pop");
+      void kagiPill.offsetWidth;
+      kagiPill.classList.add("is-pop");
+      clearTimeout(popTimer);
+      popTimer = window.setTimeout(() => kagiPill.classList.remove("is-pop"), 320);
+    });
+  }
+
+  // #5: Full-page xenon-blue plasma glow when reaching Fact 10.
+  const xe10 = document.getElementById("xe-10");
+  if (xe10) {
+    let plasmaTimer = 0;
+    xe10.addEventListener("change", () => {
+      if (!xe10.checked) return;
+      document.body.classList.remove("xe-plasma");
+      void document.body.offsetWidth;
+      document.body.classList.add("xe-plasma");
+      clearTimeout(plasmaTimer);
+      plasmaTimer = window.setTimeout(() => document.body.classList.remove("xe-plasma"), 2600);
+    });
+  }
+
+  // Instant cookie-banner zapper on double-click / double-tap of "Native blocking, per-site control".
+  const zapperTrigger = document.querySelector("[data-zapper-trigger]");
+  if (zapperTrigger) {
+    let activeToast = null;
+    let lastTap = 0;
+    function runZapper() {
+      if (window.getSelection) window.getSelection().removeAllRanges();
+      if (activeToast) activeToast.remove();
+      const el = document.createElement("div");
+      el.className = "cookie-zapper";
+      el.setAttribute("role", "status");
+      el.setAttribute("aria-live", "polite");
+      el.innerHTML =
+        '<div class="cz-laser" aria-hidden="true"></div>' +
+        '<div class="cz-banner">' +
+          '<p class="cz-title">Accept all 427 ad partners?</p>' +
+          '<p class="cz-sub">We and our 427 partners would love to follow you across the web.</p>' +
+          '<div class="cz-btns">' +
+            '<button type="button" class="cz-btn cz-primary">Accept All</button>' +
+            '<button type="button" class="cz-btn">Manage 427</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="cz-done">' +
+          '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3 5 6v6c0 4.6 3 8.1 7 9.5 4-1.4 7-4.9 7-9.5V6l-7-3Zm-2.5 9.2 1.8 1.8 3.6-3.8"/></svg>' +
+          '<span>Blocked. 0 trackers, 0 cookie banners.</span>' +
+        '</div>';
+      document.body.appendChild(el);
+      activeToast = el;
+
+      let zapped = false;
+      function zapNow() {
+        if (zapped) return;
+        zapped = true;
+        el.classList.add("is-zapping");
+        window.setTimeout(() => el.classList.add("is-done"), 260);
+        window.setTimeout(() => el.classList.add("is-leaving"), 2400);
+        window.setTimeout(() => {
+          el.remove();
+          if (activeToast === el) activeToast = null;
+        }, 2750);
+      }
+      el.querySelectorAll(".cz-btn").forEach((b) => b.addEventListener("click", zapNow));
+      window.setTimeout(zapNow, 680);
+    }
+    zapperTrigger.addEventListener("click", () => {
+      const now = Date.now();
+      if (now - lastTap < 420) {
+        lastTap = 0;
+        runZapper();
+      } else {
+        lastTap = now;
+      }
+    });
+  }
+})();
