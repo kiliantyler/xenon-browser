@@ -135,6 +135,8 @@ private struct FavoriteEditor: View {
     let isPrivate: Bool
     @State private var offers: [FavoriteOffers] = []
     @State private var photo: PhotosPickerItem?
+    /// Whether a chosen photo is still on its way, as one kept in iCloud can be for a while.
+    @State private var awaitsPhoto = false
 
     private var isNew: Bool { !browser.shortcuts.contains { $0.id == favorite.id } }
 
@@ -177,7 +179,7 @@ private struct FavoriteEditor: View {
                     BrowserControl(title: "Close", symbol: "xmark") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(isNew ? "Add" : "Save", action: keep).disabled(kept == nil)
+                    Button(isNew ? "Add" : "Save", action: keep).disabled(kept == nil || awaitsPhoto)
                 }
             }
         }
@@ -185,6 +187,8 @@ private struct FavoriteEditor: View {
         .onAppear { offers = browser.favoriteOffers(isPrivate: isPrivate) }
         .onChange(of: photo) { _, chosen in
             Task {
+                awaitsPhoto = true
+                defer { awaitsPhoto = false }
                 guard let data = try? await chosen?.loadTransferable(type: Data.self),
                       let picture = UIImage(data: data) else { return }
                 // ponytail: the picture is kept with the favorite in the app's settings, cut down to a tile's
