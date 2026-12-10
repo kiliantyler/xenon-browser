@@ -98,8 +98,6 @@ struct BrowserRootView: View {
                                  supportsSplit: layout.supportsSplit, controls: controls, in: proxy)
                                 .transition(.opacity)
                         }
-                    } else if !controls {
-                        ProgressView().task { browser.newTab() }
                     }
                 }
                 .animation(motion, value: splitTab != nil)
@@ -107,19 +105,24 @@ struct BrowserRootView: View {
             }
             panes(false)
             .overlay {
-                if showsTabOverview, let tab = browser.selectedTab {
+                // With no tab in front, the overview is what there is to show.
+                if showsTabOverview || browser.selectedTab == nil {
+                    let tab = browser.selectedTab
                     let window = CGRect(origin: .zero, size: proxy.size)
                     let address = address(over: window, in: proxy)
                     // A page shrinks into its card when it filled the screen and there is a picture of it; a page
                     // that failed to load shows its error, not that picture.
-                    let flies = splitTab == nil && !browser.isLocked(tab) && tab.lastError == nil
-                        && (tab.url == nil || pageShot?.tab == tab.id)
+                    let flies = tab.map { tab in
+                        splitTab == nil && !browser.isLocked(tab) && tab.lastError == nil
+                            && (tab.url == nil || pageShot?.tab == tab.id)
+                    } == true
                     TabOverview(supportsSplit: layout.supportsSplit, band: addressLane(above: window, in: proxy),
                                 addressEdge: address.atTop ? .top : .bottom, addressRoom: address.room,
                                 shot: pageShot, covers: $overviewCovers, close: {
                                     withAnimation(motion) { showsTabOverview = false }
                                     pageShot = nil
-                                }, page: tab.set, flying: flies ? tab : nil)
+                                }, page: tab?.set ?? TabSet(isPrivate: false, group: browser.currentGroup),
+                                flying: flies ? tab : nil)
                         .id(overviewShowings)
                         // Faded as one picture: faded layer by layer, the window's colour shows through the page
                         // that has just landed and greys it.
@@ -134,6 +137,12 @@ struct BrowserRootView: View {
                     .opacity(showsTabOverview && overviewCovers ? 0 : 1)
                     .allowsHitTesting(!showsTabOverview)
                     .accessibilityHidden(showsTabOverview)
+            }
+            // The overview that came up for want of a tab leaves like one that was asked for.
+            .onChange(of: browser.selectedTabID == nil) { _, none in
+                guard none, !showsTabOverview else { return }
+                pageShot = nil
+                showsTabOverview = true
             }
             .sheet(item: $sheet) { destination in
                 switch destination {

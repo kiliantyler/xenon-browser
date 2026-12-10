@@ -87,7 +87,7 @@ struct TabOverview: View {
             }
             // Pinching the overview open goes back to the page.
             .simultaneousGesture(MagnifyGesture().onEnded {
-                if $0.magnification > 1.25 { leave(for: browser.selectedTab, shape) }
+                if $0.magnification > 1.25, let tab = browser.selectedTab { leave(for: tab, shape) }
             })
         }
         .coordinateSpace(.named(Self.space))
@@ -175,15 +175,23 @@ struct TabOverview: View {
             .onAppear { if let id = browser.selectedTabID { reader.scrollTo(id, anchor: .center) } }
         }
         .overlay {
-            if set.isPrivate, browser.privateIsLocked {
-                PrivateLock()
-            } else if set.isPrivate, tabs.isEmpty {
-                ContentUnavailableView {
-                    Label("Private Browsing", systemImage: "hand.raised.fill")
-                } description: {
-                    Text("Private tabs stay out of your history, and their cookies go when you close them.")
+            ZStack {
+                if set.isPrivate, browser.privateIsLocked {
+                    PrivateLock()
+                } else if tabs.isEmpty {
+                    // A page with no tabs says so; the private one says what it is for.
+                    ContentUnavailableView {
+                        Label(set.isPrivate ? "Private Browsing" : "No Tabs",
+                              systemImage: set.isPrivate ? "hand.raised.fill" : "square.on.square")
+                    } description: {
+                        if set.isPrivate {
+                            Text("Private tabs stay out of your history, and their cookies go when you close them.")
+                        }
+                    }
+                    .transition(.opacity)
                 }
             }
+            .animation(motion, value: tabs.isEmpty)
         }
         .overlay(alignment: .topLeading) {
             if let band {
@@ -254,6 +262,8 @@ struct TabOverview: View {
                 if !empty {
                     let closeAll = closeAllTitle
                     BrowserControl(title: "Close tab overview", symbol: "checkmark") {
+                        // With no tab in front, the first on this page comes forward.
+                        if browser.selectedTab == nil, let first = tabs(on: page).first { browser.select(first) }
                         leave(for: browser.selectedTab, shape)
                     }
                     .frame(width: 52, height: 52)
