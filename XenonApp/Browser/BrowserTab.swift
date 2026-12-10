@@ -356,7 +356,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     """
 
     func toggleDarkPage() {
-        Task { isDarkPage = await run(Self.darkPageScript(onlyIfBright: false)) as? Bool ?? false }
+        Task { isDarkPage = await run(PageTools.darkPage(onlyIfBright: false)) as? Bool ?? false }
     }
 
     /// Bright pages turn dark as they load where the site, private browsing or Website Settings says so.
@@ -368,7 +368,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             ?? (isPrivate && defaults.bool(forKey: Self.privateDarkPagesKey)
                 || choice == Self.darkPagesChoices[1] || (choice == Self.darkPagesChoices[2] && systemIsDark))
         guard wanted, !isDarkPage else { return }
-        Task { isDarkPage = await run(Self.darkPageScript(onlyIfBright: true)) as? Bool ?? false }
+        Task { isDarkPage = await run(PageTools.darkPage(onlyIfBright: true)) as? Bool ?? false }
     }
 
     // ponytail: cookie popups are answered by pressing a button whose words decline, inside something
@@ -551,31 +551,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             }
         ]
     }
-
-    // ponytail: a dark page is the page inverted, with its pictures inverted back. It lasts until the
-    // next navigation; remember it per site if that is wanted.
-    private static func darkPageScript(onlyIfBright: Bool) -> String { """
-    (() => {
-      const shown = globalThis.__xenonDark;
-      if (shown) {
-        document.adoptedStyleSheets = document.adoptedStyleSheets.filter(sheet => sheet !== shown);
-        globalThis.__xenonDark = null;
-        return false;
-      }
-      if (\(onlyIfBright)) {
-        // A page with a dark background of its own is left alone; no background at all reads as white.
-        const paint = [document.body, document.documentElement].map(e => getComputedStyle(e).backgroundColor)
-          .map(c => c.match(/[\\d.]+/g).map(Number)).find(c => c.length < 4 || c[3] > 0) || [255, 255, 255];
-        if (0.299 * paint[0] + 0.587 * paint[1] + 0.114 * paint[2] < 128) return false;
-      }
-      const sheet = new CSSStyleSheet();
-      sheet.replaceSync(`html{filter:invert(1) hue-rotate(180deg);background:#fff}
-        img,video,picture,canvas,iframe{filter:invert(1) hue-rotate(180deg)}`);
-      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-      globalThis.__xenonDark = sheet;
-      return true;
-    })()
-    """ }
 
     private static func privacyScript(
         fingerprintProtection: Bool,
