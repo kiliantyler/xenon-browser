@@ -14,6 +14,8 @@ public enum PageTools {
       if (shown) {
         document.adoptedStyleSheets = document.adoptedStyleSheets.filter(sheet => sheet !== shown.sheet);
         shown.watch.disconnect();
+        // A box the page puts to another use is looked at afresh the next time.
+        document.querySelectorAll('[data-xenon-picture]').forEach(box => box.removeAttribute('data-xenon-picture'));
         globalThis.__xenonDark = null;
         return false;
       }

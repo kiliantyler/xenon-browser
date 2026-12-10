@@ -84,6 +84,10 @@ struct PageToolsTests {
         #expect(try await run(turns, in: view) as? [String: Int] == [
             "text": 0, "plain": 1, "pictured": 0, "inline": 0, "sheet": 0, "within": 0, "icon": 0, "ground": 0, "late": 0,
         ])
+        // A box that has stopped being a picture turns with the page the next time.
+        try await run("document.getElementById('inline').style.backgroundImage = 'none'", in: view)
+        #expect(try await run(PageTools.darkPage(onlyIfBright: false), in: view) as? Bool == true)
+        #expect(try await run("(\(turns)).inline", in: view) as? Int == 1)
     }
 
     @Test func translationCoversAllOfAPageAndWhatItAddsUntilItEnds() async throws {
