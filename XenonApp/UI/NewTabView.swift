@@ -24,6 +24,19 @@ struct NewTabView: View {
                         .labelStyle(.titleAndIcon)
                         .padding(.top, 14)
                 }
+                // After an update, what changed leads the page until it is opened or closed. A private tab opens
+                // nothing in a regular one, so it makes no offer.
+                if browser.owesNotes, !tab.isPrivate {
+                    StartCard(title: "What’s New in Xenon \(BrowserStore.version)",
+                              url: ReleaseNotes.page(BrowserStore.version), icon: Image("AppIconPreview"),
+                              fetches: false) { browser.showReleaseNotes(in: tab) }
+                        .overlay(alignment: .trailing) {
+                            BrowserControl(title: "Close What’s New", symbol: "xmark") { browser.owesNotes = false }
+                                .foregroundStyle(.secondary)
+                                .padding(.trailing, 4)
+                        }
+                        .padding(.top, 14)
+                }
                 ForEach(StartSection.named(sections)) { section($0) }
                 BrowserControl(title: "Customize start page", symbol: "slider.horizontal.3") { show(.startPage, tab) }
                     .foregroundStyle(.secondary)
@@ -369,6 +382,8 @@ struct StartCard: View {
     let url: URL
     /// The quieter line; the site's name when none is given.
     var detail: String?
+    /// A picture to show in place of the site's icon.
+    var icon: Image?
     /// Whether the site may be asked for its icon while none is kept.
     let fetches: Bool
     let open: () -> Void
@@ -377,8 +392,14 @@ struct StartCard: View {
         let site = AddressSuggestions.site(of: url)
         Button(action: open) {
             HStack(spacing: 10) {
-                IconTile(url: fetches ? IconTile.siteIcon(host: url.host) : nil, site: site,
-                         initial: (site ?? title).prefix(1).uppercased(), size: 36)
+                if let icon {
+                    icon.resizable().scaledToFill().frame(width: 36, height: 36)
+                        .clipShape(RoundedRectangle(cornerRadius: 36 * 0.23))
+                        .accessibilityHidden(true)
+                } else {
+                    IconTile(url: fetches ? IconTile.siteIcon(host: url.host) : nil, site: site,
+                             initial: (site ?? title).prefix(1).uppercased(), size: 36)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.subheadline.weight(.medium)).lineLimit(2)
                     Text(detail ?? site ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)

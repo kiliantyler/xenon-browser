@@ -11,6 +11,8 @@ final class XenonUITests: XCTestCase {
         app = XCUIApplication()
         // The scrolling test reads the default hiding mode, whatever an earlier session chose.
         app.launchArguments += ["-xenon.toolbars.hide", "When scrolling down", "-xenon.toolbars.hide.open", "When scrolling down"]
+        // No test meets an offer of what changed that an earlier build left owed. This pair stays last.
+        app.launchArguments += ["-xenon.notes.owed", "NO"]
         app.launch()
     }
 
@@ -209,6 +211,16 @@ final class XenonUITests: XCTestCase {
         customize.tap()
         XCTAssertTrue(app.navigationBars["Start Page"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Show Favorites"].exists)
+    }
+
+    func testAnUpdateOffersWhatChangedOnTheStartPageUntilTheOfferIsClosed() {
+        app.terminate()
+        app.launchArguments[app.launchArguments.count - 1] = "YES"
+        app.launch()
+        let offer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'What’s New in Xenon'")).firstMatch
+        XCTAssertTrue(offer.waitForExistence(timeout: 5))
+        app.buttons["Close What’s New"].tap()
+        XCTAssertTrue(offer.waitForNonExistence(timeout: 5))
     }
 
     func testTypingAnAddressSuggestsASiteToOpen() {
