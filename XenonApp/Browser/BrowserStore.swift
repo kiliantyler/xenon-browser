@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import LocalAuthentication
+import UIKit
 import XenonCore
 import WebKit
 
@@ -64,7 +65,13 @@ final class BrowserStore: ObservableObject {
     init() {
         preferences = Self.read(BrowserPreferences.self, key: Keys.preferences) ?? BrowserPreferences()
         bookmarks = Self.read([Bookmark].self, key: Keys.bookmarks) ?? []
-        shortcuts = Self.read([QuickLink].self, key: Keys.shortcuts) ?? []
+        // A first launch starts with Xenon's own site as a favorite, under the site's icon from the app itself
+        // so that it shows before the site was ever asked. Favorites that were ever kept, even none of them,
+        // are left as they are, so one that was removed stays gone.
+        shortcuts = UserDefaults.standard.object(forKey: Keys.shortcuts) == nil
+            ? [QuickLink(title: "Xenon", address: "https://xenonbrowser.com",
+                         icon: UIImage(named: "AppIconPreview")?.pngData().map(QuickLink.Icon.picture))]
+            : Self.read([QuickLink].self, key: Keys.shortcuts) ?? []
         history = Self.read([HistoryEntry].self, key: Keys.history) ?? []
         shieldExceptions = Set(Self.read([String].self, key: Keys.shieldExceptions) ?? [])
         readingList = Self.read([Bookmark].self, key: Keys.readingList) ?? []
@@ -254,7 +261,7 @@ final class BrowserStore: ObservableObject {
         persist(shortcuts, key: Keys.shortcuts)
     }
 
-    /// Pages to make favorites of with one tap, under the heading each comes from: what is open, the sites
+    /// Pages a new favorite can be filled in from, under the heading each comes from: what is open, the sites
     /// visited most, then bookmarks. A page is offered once, and not when it is a favorite already. A private
     /// tab is offered bookmarks alone: nothing of where the regular tabs are or have been.
     func favoriteOffers(isPrivate: Bool) -> [FavoriteOffers] {

@@ -125,8 +125,9 @@ struct NewTabView: View {
     }
 }
 
-/// A favorite's name, address and icon. A new one has no icon to choose yet, and can be made with one tap
-/// from what is open, visited most or bookmarked instead of being typed.
+/// A favorite's icon, name and address, the same for a new one and for one that is kept. A new one can be
+/// filled in from what is open, visited most or bookmarked instead of being typed, and changed before it is
+/// added.
 private struct FavoriteEditor: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
@@ -143,24 +144,22 @@ private struct FavoriteEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                if !isNew { icon }
-                Section {
-                    TextField("Name", text: $favorite.title)
-                    TextField("URL", text: $favorite.address)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                }
+                icon
                 ForEach(isNew ? offers : []) { offer in
                     Section(offer.title) {
                         ForEach(offer.pages) { page in
-                            let isFavorite = browser.isFavorite(page.url)
+                            let isChosen = favorite.address == page.url.absoluteString
                             LibraryRow(title: page.title, url: page.url,
-                                       symbol: isFavorite ? "checkmark.circle.fill" : "plus.circle") { _ in
-                                browser.toggleFavorite(page.title, page.url)
+                                       symbol: isChosen ? "checkmark.circle.fill" : "arrow.up.left.circle") { _ in
+                                favorite.title = page.title
+                                favorite.address = page.url.absoluteString
+                                // Letters chosen before there was a name start from this one.
+                                if case .mark("", let colour) = favorite.icon {
+                                    favorite.icon = .mark(String(page.title.prefix(1)).uppercased(), colour: colour)
+                                }
                             }
-                            .accessibilityValue(isFavorite ? "In Favorites" : "")
-                            .accessibilityHint(isFavorite ? "Removes it from Favorites" : "Adds it to Favorites")
+                            .accessibilityAddTraits(isChosen ? .isSelected : [])
+                            .accessibilityHint("Fills in the name and address")
                         }
                     }
                 }
@@ -218,14 +217,22 @@ private struct FavoriteEditor: View {
         dismiss()
     }
 
-    /// The icon as it will show, over the choice of what it is: the site's own, a mark on a colour or a photo.
+    /// The icon as it will show beside the name and address, over the choice of what it is: the site's own, a
+    /// mark on a colour or a photo.
     @ViewBuilder
     private var icon: some View {
         Section {
-            FavoriteIcon(favorite: favorite, fetches: !isPrivate, size: 76)
-                .frame(maxWidth: .infinity)
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
+            HStack(spacing: 14) {
+                FavoriteIcon(favorite: favorite, fetches: !isPrivate, size: 64)
+                VStack(spacing: 10) {
+                    TextField("Name", text: $favorite.title)
+                    Divider()
+                    TextField("URL", text: $favorite.address)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                }
+            }
             Picker("Icon", selection: Binding {
                 switch favorite.icon {
                 case nil: 0
