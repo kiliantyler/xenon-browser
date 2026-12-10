@@ -71,10 +71,12 @@ struct AddressSuggestionsPage: View {
                                     fill(search.query)
                                 }
                                 .foregroundStyle(.secondary)
+                                // The control takes a tap over 44 points and stands in a row of 34.
+                                .padding(.vertical, -5)
                             }
                         }
-                        // The control beside a search is 44 points tall, and a search without one keeps its step.
-                        .frame(height: 34)
+                        // A search without the control keeps the step of one with it, and both grow with the text.
+                        .frame(minHeight: 34)
                     }
                 }
                 if !tabs.isEmpty {
