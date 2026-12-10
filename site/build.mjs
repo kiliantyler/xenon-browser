@@ -141,14 +141,15 @@ export function parseReleaseBody(body) {
     if (!currentHeading && groups.size === 0) intro.push(line);
   }
 
-  const preferredOrder = ["Added", "Changed", "Fixed", ...COMMIT_GROUPS.map((g) => g.title)];
-  const orderedTitles = [
-    ...preferredOrder,
-    ...[...groups.keys()].filter((k) => !preferredOrder.includes(k)),
-  ];
-  const sections = orderedTitles
-    .filter((title) => groups.has(title) && groups.get(title).length > 0)
-    .map((title) => ({ title, items: groups.get(title) }));
+  const preferredOrder = ["New", "Added", "What's new", "Changed", "Fixed", "Fixes", "Security"];
+  const rank = (title) => {
+    const index = preferredOrder.findIndex((known) => known.toLowerCase() === title.toLowerCase());
+    return index === -1 ? preferredOrder.length : index;
+  };
+  const sections = [...groups.entries()]
+    .filter(([, items]) => items.length > 0)
+    .sort(([a], [b]) => rank(a) - rank(b))
+    .map(([title, items]) => ({ title, items }));
 
   return { intro, sections, compareUrl };
 }
