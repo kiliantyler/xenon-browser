@@ -1,0 +1,158 @@
+name: TestFlight Internal
+run-name: TestFlight Internal${{ inputs.sha && format(' ({0})', inputs.sha) || '' }}
+
+# Uploads an internal-only TestFlight build from main without running tests.
+# Designed for both manual dispatch and scheduled runs via MaudeCode/github-scheduler:
+# skips the macOS runner when no shipped app files changed since the latest release tag
+# or when the selected commit was already uploaded under the `internal` variant.
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full or short SHA on main to upload; empty for the latest app commit on main
+        required: false
+        type: string
+      force:
+        description: Upload main's head even when no shipped app files changed since the latest release tag
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight-internal
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare Internal Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: testflight
+    env:
+      BUNDLE_ID: dev.kil.xenon
+    outputs:
+      should-upload: ${{ steps.decision.outputs.should-upload }}
+      sha: ${{ steps.select.outputs.sha }}
+      version: ${{ steps.select.outputs.version }}
+      tag: ${{ steps.select.outputs.tag }}
+      notes-markdown: ${{ steps.resolve-notes.outputs.markdown }}
+      whats-new: ${{ steps.resolve-notes.outputs.whats-new }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - id: select
+        env:
+          INPUT_SHA: ${{ inputs.sha }}
+          INPUT_FORCE: ${{ inputs.force }}
+        run: |
+          args=(select)
+          if [[ -n "$INPUT_SHA" ]]; then args+=(--sha "$INPUT_SHA"); fi
+          if [[ "$INPUT_FORCE" == "true" ]]; then args+=(--force); fi
+          node scripts/testflight-internal.mjs "${args[@]}" >> "$GITHUB_OUTPUT"
+      - id: number
+        if: steps.select.outputs.has-changes == 'true'
+        uses: MaudeCode/.github/actions/ios-build-number@a7e8acfb59c4c4305f9ffaa5eebd8074873031a1
+        with:
+          bundle-id: ${{ env.BUNDLE_ID }}
+          version: ${{ steps.select.outputs.version }}
+          commit: ${{ steps.select.outputs.sha }}
+          variant: internal
+          app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+      - id: check-build
+        if: steps.select.outputs.has-changes == 'true' && steps.number.outputs.uploaded == 'true'
+        env:
+          BUNDLE_ID: ${{ env.BUNDLE_ID }}
+          VERSION: ${{ steps.select.outputs.version }}
+          BUILD: ${{ steps.number.outputs.build-number }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          node scripts/testflight-internal.mjs check-build \
+            --bundle-id "$BUNDLE_ID" \
+            --version "$VERSION" \
+            --build-number "$BUILD" >> "$GITHUB_OUTPUT"
+      - id: decision
+        env:
+          HAS_CHANGES: ${{ steps.select.outputs.has-changes }}
+          REASON: ${{ steps.select.outputs.reason }}
+          UPLOADED: ${{ steps.number.outputs.uploaded }}
+          BUILD_READY: ${{ steps.check-build.outputs.ready }}
+          BUILD_STATE: ${{ steps.check-build.outputs.state }}
+          VERSION: ${{ steps.select.outputs.version }}
+          BUILD: ${{ steps.number.outputs.build-number }}
+          SHORT_SHA: ${{ steps.select.outputs.short-sha }}
+        run: |
+          if [[ "$HAS_CHANGES" != "true" ]]; then
+            echo "should-upload=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping internal TestFlight upload: $REASON" >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$UPLOADED" == "true" && "$BUILD_READY" == "true" ]]; then
+            echo "should-upload=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping internal TestFlight upload: $VERSION ($BUILD) from \`$SHORT_SHA\` is already processed on TestFlight." >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$UPLOADED" == "true" ]]; then
+            echo "should-upload=true" >> "$GITHUB_OUTPUT"
+            echo "Resuming internal TestFlight build $VERSION ($BUILD) from \`$SHORT_SHA\` (build state: $BUILD_STATE)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "should-upload=true" >> "$GITHUB_OUTPUT"
+            echo "Uploading internal TestFlight build $VERSION ($BUILD) from \`$SHORT_SHA\` ($REASON)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - id: notes
+        if: steps.decision.outputs.should-upload == 'true'
+        uses: MaudeCode/.github/actions/release-notes@a7e8acfb59c4c4305f9ffaa5eebd8074873031a1
+        with:
+          mode: render
+          tag: ${{ steps.select.outputs.tag }}
+          sha: ${{ steps.select.outputs.sha }}
+      - id: resolve-notes
+        if: steps.decision.outputs.should-upload == 'true'
+        env:
+          TAG: ${{ steps.select.outputs.tag }}
+          SHA: ${{ steps.select.outputs.sha }}
+          SUBJECT: ${{ steps.select.outputs.subject }}
+          NOTES_MD: ${{ steps.notes.outputs.markdown }}
+          NOTES_TEXT: ${{ steps.notes.outputs.text }}
+        run: |
+          if [[ -n "$NOTES_MD" ]]; then
+            markdown="$NOTES_MD"
+          else
+            markdown="$(node scripts/release-notes.mjs --tag "$TAG" --sha "$SHA")"
+          fi
+          printf '%s' "$NOTES_TEXT" > "$RUNNER_TEMP/notes.txt"
+          whats_new="$(node scripts/testflight-internal.mjs whats-new --sha "$SHA" --subject "$SUBJECT" --notes-file "$RUNNER_TEMP/notes.txt")"
+          md_delim="EOF_$(openssl rand -hex 12)"
+          wn_delim="EOF_$(openssl rand -hex 12)"
+          {
+            echo "markdown<<$md_delim"
+            printf '%s\n' "$markdown"
+            echo "$md_delim"
+            echo "whats-new<<$wn_delim"
+            printf '%s\n' "$whats_new"
+            echo "$wn_delim"
+          } >> "$GITHUB_OUTPUT"
+
+  publish:
+    name: Publish Internal TestFlight Build
+    needs: prepare
+    if: needs.prepare.outputs.should-upload == 'true'
+    uses: ./.github/workflows/ios-publish.yml
+    with:
+      ref: ${{ needs.prepare.outputs.sha }}
+      version: ${{ needs.prepare.outputs.version }}
+      tag: ${{ needs.prepare.outputs.tag }}
+      prerelease: true
+      notes-markdown: ${{ needs.prepare.outputs.notes-markdown }}
+      whats-new: ${{ needs.prepare.outputs.whats-new }}
+      internal-only: true
+      verify-project: false
+    secrets: inherit
