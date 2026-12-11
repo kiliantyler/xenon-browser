@@ -164,6 +164,33 @@ public struct SiteSuggestion: Hashable, Identifiable, Sendable {
 
 /// What the address field offers while it is typed in.
 public enum AddressSuggestions {
+    /// The provider response, kept separately from the local matches that are available immediately.
+    public struct ProviderResults {
+        private var url: URL?
+        private var pending: UUID?
+        private var accepted: [String] = []
+
+        public init() {}
+
+        public mutating func begin(for url: URL?) -> UUID {
+            let request = UUID()
+            self.url = url
+            pending = url == nil ? nil : request
+            accepted = []
+            return request
+        }
+
+        public mutating func receive(_ rows: [String], from request: UUID) {
+            guard pending == request else { return }
+            pending = nil
+            accepted = rows
+        }
+
+        public func rows(for url: URL?) -> [String] {
+            url != nil && self.url == url ? accepted : []
+        }
+    }
+
     /// The items every typed word starts a word of, best first: a text that starts with what was typed, then
     /// the rest in their given order. `texts` names an item's searchable texts, most telling first.
     public static func matches<Item>(_ typed: String, in items: [Item], limit: Int,

@@ -277,17 +277,17 @@ final class BrowserStore: ObservableObject {
     }
 
     /// Pages a new favorite can be filled in from, under the heading each comes from: what is open, the sites
-    /// visited most, then bookmarks. A page is offered once, and not when it is a favorite already. A private
-    /// tab is offered bookmarks alone: nothing of where the regular tabs are or have been.
-    func favoriteOffers(isPrivate: Bool) -> [FavoriteOffers] {
+    /// visited most, then bookmarks. A page is offered once, leaving out pages already in Favorites.
+    func favoriteOffers(in tab: BrowserTab) -> [FavoriteOffers] {
         var taken = Set(shortcuts.compactMap { AddressResolver.resolve($0.address).map(normalizedURL) })
         func fresh(_ title: String, _ pages: [Bookmark]) -> FavoriteOffers {
             FavoriteOffers(title: title, pages: pages.filter { taken.insert(normalizedURL($0.url)).inserted })
         }
-        let open = tabs.filter { !$0.isPrivate }.compactMap { tab in tab.url.map { Bookmark(title: tab.title, url: $0) } }
-        let most = AddressSuggestions.mostVisited(history, limit: 8).map { Bookmark(title: $0.name, url: $0.url) }
-        let offers = (isPrivate ? [] : [fresh("Open Tabs", open), fresh("Visited Most", most)])
-            + [fresh("Bookmarks", Array(bookmarks.prefix(20)))]
+        let open = suggestedTabs(in: tab).compactMap { tab in tab.url.map { Bookmark(title: tab.title, url: $0) } }
+        let most = AddressSuggestions.mostVisited(suggestedActivity(in: tab).visits, limit: 8)
+            .map { Bookmark(title: $0.name, url: $0.url) }
+        let offers = [fresh("Open Tabs", open), fresh("Visited Most", most),
+                      fresh("Bookmarks", Array(bookmarks.prefix(20)))]
         return offers.filter { !$0.pages.isEmpty }
     }
 
@@ -323,19 +323,44 @@ final class BrowserStore: ObservableObject {
 
     /// The sites a typed start points at: the user's own, then well-known ones. The address field fills in the
     /// first, and its suggestions list them.
-    func sites(for typed: String, limit: Int) -> [SiteSuggestion] {
+    func sites(for typed: String, in tab: BrowserTab, limit: Int) -> [SiteSuggestion] {
         let saved = bookmarks.map(\.url) + shortcuts.compactMap { AddressResolver.resolve($0.address) }
-        return AddressSuggestions.sites(typed, visited: history, saved: saved, limit: limit)
+        return AddressSuggestions.sites(typed, visited: suggestedActivity(in: tab).visits, saved: saved, limit: limit)
+    }
+
+    /// Regular activity is never suggested to a private tab. Bookmarks and favorites are explicitly saved.
+    func suggestedActivity(in tab: BrowserTab) -> (visits: [HistoryEntry], closed: [Bookmark], searches: [String]) {
+        tab.isPrivate ? ([], [], []) : (history, recentlyClosed, pastSearches)
+    }
+
+    func suggestedTabs(in tab: BrowserTab) -> [BrowserTab] {
+        tabs.filter { $0.id != tab.id && $0.isPrivate == tab.isPrivate && $0.url != nil && !isLocked($0) }
     }
 
     func navigate(_ input: String, in tab: BrowserTab) {
         let resolver = BrowserAddressResolver(searchEngine: preferences.searchEngine)
         guard let resolved = resolver.resolveDetailed(input) else { return }
-        if case .search(let query, _) = resolved.kind, !tab.isPrivate {
-            pastSearches = Array(([query] + pastSearches.filter { $0 != query }).prefix(30))
-            persist(pastSearches, key: Keys.searches)
-        }
-        tab.load(resolved.url, prefersBundled: true)
+        if case .search(let query, _) = resolved.kind { rememberSearch(query, in: tab) }
+        tab.load(resolved.url, prefersBundled: true, addressInput: input)
+    }
+
+    func search(_ input: String, in tab: BrowserTab) {
+        let query = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty, let url = preferences.searchEngine.searchURL(for: query) else { return }
+        rememberSearch(query, in: tab)
+        tab.load(url, addressInput: query)
+    }
+
+    private func rememberSearch(_ query: String, in tab: BrowserTab) {
+        guard !tab.isPrivate else { return }
+        pastSearches.removeAll { $0.caseInsensitiveCompare(query) == .orderedSame }
+        pastSearches = Array(([query] + pastSearches).prefix(30))
+        persist(pastSearches, key: Keys.searches)
+    }
+
+    func removePastSearch(_ query: String) {
+        pastSearches.removeAll { $0.caseInsensitiveCompare(query) == .orderedSame }
+        persist(pastSearches, key: Keys.searches)
     }
 
     /// Opens what changed in the running version offline-first from the bundled changelog when present,
