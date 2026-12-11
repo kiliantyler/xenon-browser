@@ -98,7 +98,8 @@ final class BrowserStore: ObservableObject {
         let session = Self.read([SavedTab].self, key: Keys.session) ?? []
         let restored = session.prefix(20).map { saved in
             makeTab(url: saved.url, title: saved.title, isPrivate: false,
-                    group: groups.contains { $0.id == saved.group } ? saved.group : nil)
+                    group: groups.contains { $0.id == saved.group } ? saved.group : nil,
+                    prefersBundled: true)
         }
         tabs = restored.isEmpty ? [makeTab()] : restored
         let front = zip(session, restored).first { $0.0.selected == true }?.1 ?? tabs.first
@@ -568,9 +569,11 @@ final class BrowserStore: ObservableObject {
         url: URL? = nil,
         title: String = BrowserTab.startTitle,
         isPrivate: Bool = false,
-        group: UUID? = nil
+        group: UUID? = nil,
+        prefersBundled: Bool = false
     ) -> BrowserTab {
-        let tab = BrowserTab(url: url, title: title, isPrivate: isPrivate, group: group)
+        let tab = BrowserTab(url: url, title: title, isPrivate: isPrivate, group: group,
+                             prefersBundled: prefersBundled)
         tab.onNavigation = { [weak self] tab, url, title in
             self?.recordNavigation(tab: tab, url: url, title: title)
         }

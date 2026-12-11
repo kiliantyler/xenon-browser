@@ -87,7 +87,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         url: URL? = nil,
         title: String = BrowserTab.startTitle,
         isPrivate: Bool = false,
-        group: UUID? = nil
+        group: UUID? = nil,
+        prefersBundled: Bool = false
     ) {
         self.id = id
         self.group = isPrivate ? nil : group
@@ -117,7 +118,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         observeWebView()
 
         pendingURL = url
-        pendingPrefersBundled = url.map { Self.bundledChangelogURL(for: $0) != nil } ?? false
+        pendingPrefersBundled = prefersBundled
     }
 
     deinit {
