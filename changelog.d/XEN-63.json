@@ -1,0 +1,8 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "The menu and reload buttons in the address bar stay inside the bar and move with it when you tap the address or leave it."
+    }
+  ]
+}

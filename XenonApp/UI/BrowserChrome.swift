@@ -301,6 +301,8 @@ struct BrowserChrome: View {
             } else {
                 addressPill
                     .frame(width: address.width, height: address.height)
+                    // Travel as one unit so buttons fading in or out stay inside the pill.
+                    .geometryGroup()
                     .position(x: address.midX, y: address.midY + band)
                     .transition(.scale(scale: 0.4, anchor: addressAtTop ? .top : .bottom).combined(with: .opacity))
             }
@@ -614,39 +616,43 @@ struct AddressField<Leading: View>: View {
     var body: some View {
         HStack(spacing: 8) {
             HStack(spacing: 0) {
-                if !isFocused {
+                if !isEditing {
                     leading()
                         .labelStyle(.iconOnly)
                         .buttonStyle(BrowserIconButtonStyle())
                         .frame(width: 44)
                 }
-                editor.padding(.leading, isFocused ? 16 : 0)
+                editor.padding(.leading, isEditing ? 16 : 0)
                 // The trailing slot keeps its width, so the domain stays centred in the pill.
                 Group {
-                    if isFocused && !text.isEmpty {
+                    if isEditing && !text.isEmpty {
                         BrowserControl(title: "Clear address", symbol: "xmark.circle.fill") { text = "" }
-                    } else if !isFocused && tab.url != nil {
+                    } else if !isEditing && tab.url != nil {
                         BrowserControl(title: tab.isLoading ? "Stop loading" : "Reload",
                                        symbol: tab.isLoading ? "xmark" : "arrow.clockwise", action: tab.reloadOrStop)
                     }
                 }
                 .frame(width: 44)
             }
-            // The pill's buttons fade in and out with the keyboard.
-            .animation(motion, value: isFocused)
             .padding(.horizontal, 2)
             .frame(maxHeight: .infinity)
             .floatingBrowserControl()
-            if isFocused {
-                BrowserControl(title: "Cancel", symbol: "xmark") { isFocused = false }
-                    .floatingBrowserControl()
+            .geometryGroup()
+            if isEditing {
+                BrowserControl(title: "Cancel", symbol: "xmark") {
+                    isEditing = false
+                    isFocused = false
+                }
+                .floatingBrowserControl()
             }
         }
+        // The pill's buttons fade in and out with the keyboard.
+        .animation(motion, value: isEditing)
         // A sideways swipe moves between tabs, and past the last one opens a new tab.
         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { drag in
             let offset = drag.translation
             let tabs = browser.siblings(of: tab)
-            guard !isFocused, browser.selectedTabID == tab.id,
+            guard !isEditing, browser.selectedTabID == tab.id,
                   abs(offset.width) >= 50, abs(offset.width) > 2 * abs(offset.height),
                   let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
             let movesBack = (offset.width > 0) == (direction == .leftToRight)
@@ -658,10 +664,10 @@ struct AddressField<Leading: View>: View {
             }
         })
         .onChange(of: displayedAddress, initial: true) { _, value in
-            if !isFocused { text = value }
+            if !isEditing { text = value }
         }
         .onChange(of: text) { _, new in
-            guard isFocused, new != filled else { return }
+            guard isEditing, new != filled else { return }
             let typedForward = new.count > typed.count && new.hasPrefix(typed)
             typed = new
             filled = nil
@@ -685,18 +691,17 @@ struct AddressField<Leading: View>: View {
         }
         .onChange(of: isEditing) { _, editing in
             if !editing { isFocused = false }
+            if editing { tab.controls = .shown }
+            typed = ""
+            text = editing ? (tab.url?.absoluteString ?? "") : displayedAddress
+            filled = text
         }
         .onChange(of: isFocused) { _, focused in
-            isEditing = focused
-            if focused { tab.controls = .shown }
-            typed = ""
-            text = focused ? (tab.url?.absoluteString ?? "") : displayedAddress
-            filled = text
-            if focused && !text.isEmpty {
-                let initialURL = text
+            if isEditing != focused { isEditing = focused }
+            if focused {
                 Task { @MainActor in
                     await Task.yield()
-                    guard isFocused, text == initialURL else { return }
+                    guard isFocused, typed.isEmpty, !text.isEmpty, text == filled else { return }
                     UIApplication.shared.sendAction(#selector(UITextField.selectAll(_:)), to: nil, from: nil, for: nil)
                 }
             }
@@ -714,8 +719,8 @@ struct AddressField<Leading: View>: View {
     private var editor: some View {
         field
             .accessibilityLabel("Address")
-            .font(isFocused ? .subheadline : .subheadline.weight(.medium))
-            .multilineTextAlignment(isFocused ? .leading : .center)
+            .font(isEditing ? .subheadline : .subheadline.weight(.medium))
+            .multilineTextAlignment(isEditing ? .leading : .center)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .keyboardType(standardKeyboard ? .default : .webSearch)
@@ -724,6 +729,7 @@ struct AddressField<Leading: View>: View {
             .onSubmit {
                 guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
                 browser.navigate(text, in: tab)
+                isEditing = false
                 isFocused = false
             }
     }
