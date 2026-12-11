@@ -137,9 +137,15 @@ struct FeedbackComposerView: View {
 
             if !store.isAvailable {
                 Section {
-                    Text("Feedback delivery is not enabled in this build yet.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    if let fallbackURL = store.githubFallbackURL(
+                        diagnostics: store.diagnosticsPreview(snapshot: snapshotProvider())
+                    ) {
+                        Link(destination: fallbackURL) {
+                            Label("Open on GitHub Issues", systemImage: "arrow.up.right.square")
+                        }
+                    }
+                } footer: {
+                    Text("Direct in-app delivery is not configured in this build yet; opening on GitHub pre-fills your report using your chosen site-sharing setting.")
                 }
             }
         }

@@ -247,7 +247,7 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
             self.areas = []
             self.title = ""
             self.notes = ""
-            self.images.removeAll { $0.contentType == FeedbackImageFormat.png.rawValue }
+            self.images = []
             if mode == .pageProblem {
                 self.kind = .bug
             }
@@ -421,10 +421,20 @@ public struct XenonDiagnosticsSnapshot: Equatable, Sendable {
         }
         if let devLog = devDiagnosticLogTail?.trimmingCharacters(in: .whitespacesAndNewlines), !devLog.isEmpty {
             lines.append("--- Dev Diagnostic Log ---")
-            lines.append(devLog)
+            lines.append(Self.sanitizeDevLog(devLog))
         }
 
         return lines.joined(separator: "\n").utf16Prefix(Self.characterLimit)
+    }
+
+    /// Redacts any HTTP(S) URLs from `XENON_DEV` navigation traces so dev diagnostics never leak
+    /// browsing paths, query strings, or other tabs' hosts even when "Omit site" or Private mode is active.
+    public static func sanitizeDevLog(_ raw: String) -> String {
+        raw.replacingOccurrences(
+            of: #"https?://[^\s\)\]\>,\"']+"#,
+            with: "<redacted-url>",
+            options: .regularExpression
+        )
     }
 }
 
@@ -523,7 +533,33 @@ public final class XenonFeedbackStore {
         confirmation = nil
         imageError = nil
         guard isEditable else { return }
+        let normalizedContext = mode == .pageProblem ? pageContext : nil
+        let contextChanged = draft.mode != mode || draft.pageContext != normalizedContext
+        let staleImages = contextChanged ? draft.images : []
         edit { $0.open(mode: mode, pageContext: pageContext) }
+        for image in staleImages {
+            try? FileManager.default.removeItem(at: imageURL(for: image))
+        }
+    }
+
+    /// Fallback GitHub Issues URL used only in builds where `XENON_FEEDBACK_ORIGIN` is unset.
+    /// Respects the user's site-sharing and Private-tab rules by using only `draft.reportTitle` and `draft.reportBody`.
+    public func githubFallbackURL(diagnostics: String? = nil) -> URL? {
+        var components = URLComponents(string: "https://github.com/kiliantyler/xenon-browser/issues/new")
+        let title = draft.reportTitle.isEmpty
+            ? (draft.mode == .pageProblem ? "Problem with \(draft.sharedSite ?? "a page")" : "Xenon Browser feedback")
+            : draft.reportTitle
+        var bodyParts: [String] = []
+        if !draft.reportBody.isEmpty { bodyParts.append(draft.reportBody) }
+        if draft.includeDiagnostics, let diagnostics, !diagnostics.isEmpty {
+            bodyParts.append("```\n\(diagnostics)\n```")
+        }
+        var items = [URLQueryItem(name: "title", value: title)]
+        if !bodyParts.isEmpty {
+            items.append(URLQueryItem(name: "body", value: bodyParts.joined(separator: "\n\n")))
+        }
+        components?.queryItems = items
+        return components?.url
     }
 
     public func edit(_ mutate: (inout XenonFeedbackDraft) -> Void) {

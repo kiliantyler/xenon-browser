@@ -205,4 +205,76 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(reloaded.draft.notes, "")
         XCTAssertEqual(transport.requests.last?.httpBody, lockedBody)
     }
+
+    func testSanitizeDevLogRedactsURLsAndPreservesTimingEvents() {
+        let raw = """
+        [  0.102s] tab[abc] didStartProvisional url=https://secret.example.com/private/path?token=123
+        [  0.450s] tab[abc] didFinish url=http://intranet.local/admin theme=rgba(0,0,0,1.00)
+        """
+        let sanitized = XenonDiagnosticsSnapshot.sanitizeDevLog(raw)
+        XCTAssertFalse(sanitized.contains("secret.example.com"))
+        XCTAssertFalse(sanitized.contains("token=123"))
+        XCTAssertFalse(sanitized.contains("intranet.local"))
+        XCTAssertTrue(sanitized.contains("url=<redacted-url>"))
+        XCTAssertTrue(sanitized.contains("theme=rgba(0,0,0,1.00)"))
+
+        let snapshot = XenonDiagnosticsSnapshot(
+            appVersion: "1.0.0",
+            buildNumber: "1",
+            osVersion: "iOS 18.2",
+            deviceModel: "iPhone18,1",
+            viewportSummary: "390x844",
+            searchEngineName: "DuckDuckGo",
+            privacy: PrivacySettings(),
+            layoutSummary: "Toolbar: Right",
+            devDiagnosticLogTail: raw
+        )
+        XCTAssertFalse(snapshot.formattedText.contains("secret.example.com"))
+        XCTAssertTrue(snapshot.formattedText.contains("<redacted-url>"))
+    }
+
+    @MainActor
+    func testSwitchingContextClearsStagedImagesAndFilesAndBuildsPrivacySafeGitHubFallback() async throws {
+        let suiteName = "XenonFeedbackContextTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        let tempDir = FileManager.default.temporaryDirectory
+            .appending(path: "XenonFeedbackContext-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer {
+            defaults.removePersistentDomain(forName: suiteName)
+            try? FileManager.default.removeItem(at: tempDir)
+        }
+
+        let store = XenonFeedbackStore(endpoint: nil, defaults: defaults, directory: tempDir)
+        let siteA = XenonPageContext(url: URL(string: "https://site-a.example/page?secret=1")!, isPrivate: false)
+        store.open(mode: .pageProblem, pageContext: siteA)
+
+        // Attach a valid 1x1 PNG image to Site A.
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let ctx = try XCTUnwrap(CGContext(
+            data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 32,
+            space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        let cgImage = try XCTUnwrap(ctx.makeImage())
+        let imgData = NSMutableData()
+        let dest = try XCTUnwrap(CGImageDestinationCreateWithData(imgData, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(dest, cgImage, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+
+        await store.addImage(imgData as Data, format: .jpeg)
+        XCTAssertEqual(store.draft.images.count, 1)
+        let stagedFile = store.imageURL(for: try XCTUnwrap(store.draft.images.first))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: stagedFile.path))
+
+        // Unconfigured fallback URL respects domain-only sharing (never leaks /page?secret=1).
+        store.edit { $0.toggle(.darkPageWrong) }
+        let fallback = try XCTUnwrap(store.githubFallbackURL())
+        XCTAssertTrue(fallback.absoluteString.contains("site-a.example"))
+        XCTAssertFalse(fallback.absoluteString.contains("secret=1"))
+
+        // Switching to a Private tab clears images from both the draft and disk.
+        let privateTab = XenonPageContext(url: URL(string: "https://private.example/secret")!, isPrivate: true)
+        store.open(mode: .pageProblem, pageContext: privateTab)
+        XCTAssertTrue(store.draft.images.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: stagedFile.path))
+    }
 }
