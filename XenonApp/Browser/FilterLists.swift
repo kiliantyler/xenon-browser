@@ -55,14 +55,15 @@ final class FilterLists {
     }
 
     /// Read compiled editions first. Read and convert source files only when the cache is incomplete.
-    func load() async -> [Source: [WKContentRuleList]] {
+    func load(compiling: Bool = true, excluding loaded: Set<Source> = []) async -> [Source: [WKContentRuleList]] {
         var filters: [Source: [WKContentRuleList]] = [:]
         guard let store else { return filters }
-        for source in Source.allCases {
+        for source in Source.allCases where !loaded.contains(source) {
             if let edition = edition(for: source), let lists = await cached(edition, source: source, store: store) {
                 filters[source] = lists
                 continue
             }
+            guard compiling else { continue }
             for file in [fetchedFile(source), bundled[source]].compactMap({ $0 }) {
                 let prepared = await Task.detached(priority: .utility) {
                     guard let data = try? Data(contentsOf: file) else { return nil as Prepared? }

@@ -141,15 +141,18 @@ final class BrowserStore: ObservableObject {
         }
     }
 
-    /// The first page waits for local rules, while the start page and browser controls can appear at once.
+    /// Open the first page with cached rules and built-in shields. Compile missing lists as it loads.
     func prepareContentRules() async {
         if initialFiltersTask == nil {
             initialFiltersTask = Task { [weak self] in
                 guard let self else { return }
-                filters = await filterLists.load()
+                filters = await filterLists.load(compiling: false)
                 guard !Task.isCancelled else { return }
                 filtersReady = true
                 schedulePrivacyUpdate()
+                await privacyUpdateTask?.value
+                let compiled = await filterLists.load(excluding: Set(filters.keys))
+                installFilters(compiled)
             }
         }
         await initialFiltersTask?.value
@@ -159,10 +162,13 @@ final class BrowserStore: ObservableObject {
     /// A daily refresh never holds a page that can already open with the local edition.
     func refreshFilters() async {
         await prepareContentRules()
-        let changed = await filterLists.refresh()
+        installFilters(await filterLists.refresh())
+    }
+
+    private func installFilters(_ changed: [FilterLists.Source: [WKContentRuleList]]) {
         guard !changed.isEmpty else { return }
         filters.merge(changed) { _, new in new }
-        if rulesReady { applyPrivacyToTabs() }
+        if rulesReady, privacyUpdateTask == nil { applyPrivacyToTabs() }
     }
 
     deinit {
