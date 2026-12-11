@@ -16,8 +16,11 @@ enum ToolbarOptions {
     static let rightKey = "xenon.pill.onRight"
     static let bottomKey = "xenon.pill.bottom"
     static let besideKey = "xenon.address.beside"
-    /// A site's fixed bars stay below the status band, where the outer display's camera is.
+    /// A site's fixed bars stay below the status band, chosen separately for the folded and the open display.
     static let clearCameraKey = "xenon.toolbars.clearCamera"
+    static let clearCameraOpenKey = "xenon.toolbars.clearCamera.open"
+    static let clearCameraFoldedDefault = true
+    static let clearCameraOpenDefault = false
     static let tabsOpenKey = "xenon.tabs.opens"
     static let tabsOpen = ["Tab Overview", "Tab List"]
     static let suggestionsKey = "xenon.search.suggestions"

@@ -39,9 +39,11 @@ final class XenonUITests: XCTestCase {
     }
 
     func testAScreenTallPageIsAsTallAsWhatShows() throws {
-        // A page sized to the screen in `vh` has nothing to scroll, whatever the status band covers.
+        // An unpinned page fills the window and starts inset, so `100vh` matches the full window height.
         let page = try openReadingFixture()
-        XCTAssertTrue(page.staticTexts["Screen 0 at 100%"].waitForExistence(timeout: 5))
+        XCTAssertEqual(page.frame.minY, app.frame.minY, accuracy: 1)
+        XCTAssertEqual(page.frame.height, app.frame.height, accuracy: 1)
+        assertVHMatchesWindow(in: page, zoom: 100)
     }
 
     func testAZoomedPageIsLaidOutSmallerAndStillAsTallAsWhatShows() throws {
@@ -49,28 +51,38 @@ final class XenonUITests: XCTestCase {
         app.buttons["Xenon menu"].tap()
         app.buttons["Page Zoom"].tap()
         app.buttons["125%"].tap()
-        XCTAssertTrue(page.staticTexts["Screen 0 at 125%"].waitForExistence(timeout: 5))
+        assertVHMatchesWindow(in: page, zoom: 125)
     }
 
     func testAPageWithNoBarOfItsOwnKeepsItsPlaceWhenTheToolbarsTuck() throws {
+        // Even with Move Buttons Clear of Camera on, a page with no pinned bar of its own fills the
+        // window and keeps its frame and `100vh` unchanged when the toolbars tuck.
+        app.terminate()
+        app.launchArguments += ["-xenon.toolbars.clearCamera.open", "YES"]
+        app.launch()
         let page = try openReadingFixture()
-        // The fixture writes down the height of its window, which a web view that moved to take the status
-        // band would change.
-        let window = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Viewport '")).firstMatch
-        XCTAssertTrue(window.waitForExistence(timeout: 5))
-        let height = window.label
+        XCTAssertEqual(page.frame.minY, app.frame.minY, accuracy: 1)
+        XCTAssertEqual(page.frame.height, app.frame.height, accuracy: 1)
+        assertVHMatchesWindow(in: page, zoom: 100)
         page.swipeUp()
         XCTAssertTrue(app.buttons["Show toolbars"].waitForExistence(timeout: 5))
-        XCTAssertEqual(window.label, height)
+        XCTAssertEqual(page.frame.minY, app.frame.minY, accuracy: 1)
+        XCTAssertEqual(page.frame.height, app.frame.height, accuracy: 1)
+        assertVHMatchesWindow(in: page, zoom: 100)
     }
 
     func testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem() throws {
+        // Unfolded defaults Move Buttons Clear of Camera off; enable it to exercise the sliding top band.
+        app.terminate()
+        app.launchArguments += ["-xenon.toolbars.clearCamera.open", "YES"]
+        app.launch()
         let page = try openReadingFixture(pinned: true)
         let tabs = app.buttons["Tabs"].firstMatch
         // A page with a bar of its own starts below the status band, takes it while the toolbars are away,
         // and gives it back.
         let band = page.frame.minY
         XCTAssertGreaterThan(band, app.frame.minY)
+        XCTAssertTrue(page.staticTexts["Screen 0 at 100%"].waitForExistence(timeout: 5))
         func pageSettles(at top: CGFloat) -> Bool {
             let there = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in abs(page.frame.minY - top) < 1 },
                                                   object: nil)
@@ -286,6 +298,21 @@ final class XenonUITests: XCTestCase {
         add(screenshot)
     }
 
+    private func assertVHMatchesWindow(in page: XCUIElement, zoom: Int, file: StaticString = #filePath,
+                                       line: UInt = #line) {
+        let measured = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'VH '")).firstMatch
+        let expected = app.frame.height
+        let suffix = " at \(zoom)%"
+        let matches = NSPredicate { _, _ in
+            guard measured.exists, measured.label.hasSuffix(suffix) else { return false }
+            let raw = measured.label.dropFirst("VH ".count).dropLast(suffix.count)
+            guard let vh = Double(raw) else { return false }
+            return abs(vh - expected) <= 2
+        }
+        let settled = XCTNSPredicateExpectation(predicate: matches, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 5), .completed, file: file, line: line)
+    }
+
     /// Loads the scrollable fixture in a new private tab and returns its web view.
     /// Opens the fixture, with a bar fixed to its top when `pinned`.
     private func openReadingFixture(pinned: Bool = false) throws -> XCUIElement {
@@ -316,9 +343,10 @@ final class XenonUITests: XCTestCase {
         let html = """
         <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
         <title>Reading fixture</title><main style="height:400vh;padding-top:20vh">
-        <p>Long article</p><p id="height"></p><p id="screen"></p><i id="vh" style="position:absolute;height:100vh"></i></main>
+        <p>Long article</p><p id="height"></p><p id="screen"></p><p id="vhHeight"></p><i id="vh" style="position:absolute;height:100vh"></i></main>
         <script>function measure(){document.getElementById('height').textContent='Viewport '+Math.round(visualViewport.height)
-        document.getElementById('screen').textContent='Screen '+Math.round(document.getElementById('vh').offsetHeight-innerHeight)+' at '+Math.round(visualViewport.scale*100)+'%'}
+        document.getElementById('screen').textContent='Screen '+Math.round(document.getElementById('vh').offsetHeight-innerHeight)+' at '+Math.round(visualViewport.scale*100)+'%'
+        document.getElementById('vhHeight').textContent='VH '+Math.round(document.getElementById('vh').offsetHeight*visualViewport.scale)+' at '+Math.round(visualViewport.scale*100)+'%'}
         if(location.pathname=='/pinned')document.body.insertAdjacentHTML('afterbegin','<header style="position:fixed;top:0;left:0;right:0;height:44px;background:#ddd">Site bar</header>')
         measure();visualViewport.addEventListener('resize',measure);new ResizeObserver(measure).observe(document.getElementById('vh'))</script>
         """

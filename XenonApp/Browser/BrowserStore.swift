@@ -358,8 +358,11 @@ final class BrowserStore: ObservableObject {
         }
         let privacy = preferences.privacy
         let darkChoice = UserDefaults.standard.string(forKey: BrowserTab.darkPagesKey) ?? "Off"
-        let clearCamera = UserDefaults.standard.object(forKey: ToolbarOptions.clearCameraKey) as? Bool ?? true
-        DiagnosticLog.record("showReleaseNotes source=\(source) tab[\(target.shortID)] tabs=\(tabs.count) split=\(splitTabID != nil) shields=\(privacy.shieldLevel.rawValue) blockScripts=\(privacy.blockScripts) darkPages=\(darkChoice) clearCamera=\(clearCamera) excepted=\(isExcepted("xenonbrowser.com")) siteSettings=\(site(for: page))")
+        let clearCameraFolded = UserDefaults.standard.object(forKey: ToolbarOptions.clearCameraKey) as? Bool
+            ?? ToolbarOptions.clearCameraFoldedDefault
+        let clearCameraOpen = UserDefaults.standard.object(forKey: ToolbarOptions.clearCameraOpenKey) as? Bool
+            ?? ToolbarOptions.clearCameraOpenDefault
+        DiagnosticLog.record("showReleaseNotes source=\(source) tab[\(target.shortID)] tabs=\(tabs.count) split=\(splitTabID != nil) shields=\(privacy.shieldLevel.rawValue) blockScripts=\(privacy.blockScripts) darkPages=\(darkChoice) clearCamera=\(clearCameraFolded)/\(clearCameraOpen) excepted=\(isExcepted("xenonbrowser.com")) siteSettings=\(site(for: page))")
         target.wantsAddressFocus = false
         target.load(page, prefersBundled: true)
     }

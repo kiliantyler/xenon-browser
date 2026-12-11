@@ -110,6 +110,54 @@ public struct BrowserLayout {
                 address.offsetBy(dx: 0, dy: -size.height - 8))
     }
 
+    /// How a page sits under the top status band and where its scroll lands after a change.
+    ///
+    /// Only a page with a fixed or sticky bar of its own (`pinsItsTop`) is held below the band when
+    /// `keepsBarsBelowTop` is on. Every other page fills the window and starts inset by `shownTop`, so
+    /// `100vh`/`100svh` keeps the full height and scrolls cleanly into the band without jumping when
+    /// the toolbars hide or return.
+    public struct PageTop: Equatable, Sendable {
+        public let band: CGFloat
+        public let inset: CGFloat
+        public let clipsToBounds: Bool
+        public let offset: CGFloat
+
+        public init(band: CGFloat, inset: CGFloat, clipsToBounds: Bool, offset: CGFloat) {
+            self.band = band
+            self.inset = inset
+            self.clipsToBounds = clipsToBounds
+            self.offset = offset
+        }
+    }
+
+    public static func pageTop(
+        top: CGFloat,
+        shownTop: CGFloat,
+        controlsShown: Bool,
+        keepsBarsBelowTop: Bool,
+        pinsItsTop: Bool,
+        previousBand: CGFloat,
+        previousInset: CGFloat,
+        offset: CGFloat,
+        mounted: Bool
+    ) -> PageTop {
+        let clearsTop = keepsBarsBelowTop && pinsItsTop
+        let band = clearsTop ? (controlsShown ? top : 0) : 0
+        let inset = clearsTop ? 0 : shownTop
+        let atTop = offset <= -previousInset
+        let nextOffset: CGFloat
+        if !mounted {
+            // A tab joining a fresh host keeps its scroll; a brand-new tab at its top seats at `-inset`.
+            nextOffset = previousInset != inset && atTop ? -inset : offset
+        } else if atTop {
+            nextOffset = -inset
+        } else {
+            // Keep the visible document fixed on screen when the web view's own frame moves.
+            nextOffset = max(-inset, offset + band - previousBand)
+        }
+        return PageTop(band: band, inset: inset, clipsToBounds: clearsTop, offset: nextOffset)
+    }
+
     public let primary: CGRect
     public let companion: CGRect?
     public let supportsSplit: Bool

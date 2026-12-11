@@ -280,7 +280,8 @@ private struct BrowserPage: View {
     let showTabs: () -> Void
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserAnimation) private var motion
-    @AppStorage(ToolbarOptions.clearCameraKey) private var clearsCamera = true
+    @AppStorage(ToolbarOptions.clearCameraKey) private var clearsCameraFolded = ToolbarOptions.clearCameraFoldedDefault
+    @AppStorage(ToolbarOptions.clearCameraOpenKey) private var clearsCameraOpen = ToolbarOptions.clearCameraOpenDefault
 
     var body: some View {
         pageContent.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -299,7 +300,8 @@ private struct BrowserPage: View {
                     .simultaneousGesture(MagnifyGesture().onEnded { if $0.magnification < 0.8 { showTabs() } })
             } else {
                 BrowserWebView(tab: tab, top: bleed.top,
-                               keepsBarsBelowTop: browser.site(for: tab.url).clearCamera ?? clearsCamera,
+                               keepsBarsBelowTop: browser.site(for: tab.url).clearCamera
+                                   ?? (folded ? clearsCameraFolded : clearsCameraOpen),
                                defaultZoom: defaultZoom, folded: folded, onPinchClosed: showTabs)
                     .id(tab.id)
                     .overlay {
