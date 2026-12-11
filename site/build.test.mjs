@@ -1,10 +1,10 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { tmpdir } from "node:os";
 
-import { build, parseReleaseBody, wantsBuild } from "./build.mjs";
+import { build, buildAppBundle, parseReleaseBody, wantsBuild } from "./build.mjs";
 
 function collectHtml(root, dir = root) {
   const files = [];
@@ -132,4 +132,75 @@ test("parseReleaseBody orders new features first, then changed, then fixed", () 
       expected
     );
   }
+});
+
+test("buildAppBundle caps at 4 releases, prepends the current release, copies raw assets, and rewrites site links", () => {
+  const dir = mkdtempSync(join(tmpdir(), "xenon-app-bundle-"));
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, "README.md"), "placeholder\n");
+  writeFileSync(join(dir, "stale.html"), "old");
+
+  const prior = [
+    { tag_name: "v1.3.0", published_at: "2026-12-09T00:00:00Z", body: "### New\n\n- Release 1.3.0.\n" },
+    { tag_name: "v1.2.0", published_at: "2026-12-08T00:00:00Z", body: "### New\n\n- Release 1.2.0.\n" },
+    { tag_name: "v1.1.0", published_at: "2026-12-07T00:00:00Z", body: "### New\n\n- Release 1.1.0.\n" },
+    { tag_name: "v1.0.0", published_at: "2026-12-06T00:00:00Z", body: "### New\n\n- Release 1.0.0.\n" },
+  ];
+
+  buildAppBundle(dir, {
+    releases: prior,
+    current: {
+      version: "1.4.0",
+      tag: "v1.4.0-rc.1",
+      prerelease: true,
+      publishedAt: "2026-12-10T00:00:00Z",
+      body: "### New\n\n- Read What's New offline.\n",
+    },
+    limit: 4,
+  });
+
+  const entries = readdirSync(dir).sort();
+  assert.deepEqual(entries, [
+    "1.1.0.html",
+    "1.2.0.html",
+    "1.3.0.html",
+    "1.4.0.html",
+    "README.md",
+    "fonts",
+    "icon.png",
+    "index.html",
+    "stars.svg",
+    "style.css",
+    "warp.svg",
+  ]);
+  assert.deepEqual(readdirSync(join(dir, "fonts")).sort(), ["Unbounded.woff2"]);
+
+  const css = readFileSync(join(dir, "style.css"), "utf8");
+  assert.match(css, /url\("\/fonts\/Unbounded\.woff2"\)/u);
+  assert.match(css, /url\("\/stars\.svg"\)/u);
+  assert.match(css, /url\("\/warp\.svg"\)/u);
+  assert.doesNotMatch(css, /data:.*;base64,/u);
+
+  const currentHtml = readFileSync(join(dir, "1.4.0.html"), "utf8");
+  assert.match(currentHtml, /Xenon 1\.4\.0/u);
+  assert.match(currentHtml, /Read What's New offline\./u);
+  assert.match(currentHtml, /href="https:\/\/github\.com\/kiliantyler\/xenon-browser\/releases\/tag\/v1\.4\.0-rc\.1"/u);
+  assert.match(currentHtml, /<link rel="stylesheet" href="\/style\.css">/u);
+  assert.match(currentHtml, /<img src="\/icon\.png"/u);
+  assert.doesNotMatch(currentHtml, /<link rel="(?:icon|apple-touch-icon)" href="\/icon\.png">/u);
+  assert.doesNotMatch(currentHtml, /<link rel="preload" href="\/fonts\/Unbounded\.woff2"/u);
+  assert.doesNotMatch(currentHtml, /<script src="\/site\.js"/u);
+  assert.doesNotMatch(currentHtml, /<a\b[^>]*\bhref="\/(?!\/)/u);
+  assert.match(currentHtml, /href="https:\/\/xenonbrowser\.com\/privacy"/u);
+
+  // The oldest bundled page keeps a link to the 5th (unbundled) release on xenonbrowser.com.
+  const oldestBundledHtml = readFileSync(join(dir, "1.1.0.html"), "utf8");
+  assert.match(oldestBundledHtml, /href="https:\/\/xenonbrowser\.com\/changelog\/1\.0\.0"/u);
+
+  // The index lists the 4 bundled releases and links to older releases online.
+  const indexHtml = readFileSync(join(dir, "index.html"), "utf8");
+  assert.match(indexHtml, /id="v1\.4\.0"/u);
+  assert.match(indexHtml, /id="v1\.1\.0"/u);
+  assert.doesNotMatch(indexHtml, /id="v1\.0\.0"/u);
+  assert.match(indexHtml, /Older releases on xenonbrowser\.com/u);
 });

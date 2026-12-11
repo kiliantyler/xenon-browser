@@ -19,6 +19,9 @@ struct BrowserRootView: View {
     /// The tab a sheet was asked for from, where that is not the one in front: a start page in the other pane.
     @State private var sheetTab: BrowserTab?
     @State private var showsSettings = false
+    /// Deferred until the Settings sheet finishes dismissing so a freshly mounted `WKWebView`
+    /// paints into an unoccluded window instead of stalling behind the sheet transition.
+    @State private var opensReleaseNotes = false
     @State private var compactWindow = true
     @State private var leftAt: Date?
     @Environment(\.scenePhase) private var scenePhase
@@ -186,7 +189,17 @@ struct BrowserRootView: View {
                 sheet = asked
             }
             .onChange(of: sheet) { _, shown in if shown == nil { sheetTab = nil } }
-            .sheet(isPresented: $showsSettings) { SettingsView() }
+            .sheet(isPresented: $showsSettings, onDismiss: {
+                if opensReleaseNotes {
+                    opensReleaseNotes = false
+                    browser.showReleaseNotes()
+                }
+            }) {
+                SettingsView {
+                    opensReleaseNotes = true
+                    showsSettings = false
+                }
+            }
         }
         .background(XenonTheme.window.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)

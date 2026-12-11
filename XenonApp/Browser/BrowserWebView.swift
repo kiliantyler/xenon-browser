@@ -25,15 +25,18 @@ struct BrowserWebView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> PageHost {
         let webView = tab.webView
+        DiagnosticLog.record("tab[\(tab.shortID)] BrowserWebView.makeUIView webView.superview=\(webView.superview != nil) win=\(webView.window != nil)")
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.scrollView.delegate = context.coordinator
         let host = PageHost()
+        host.tabShortID = tab.shortID
         host.clipsToBounds = true
         host.addSubview(webView)
         return host
     }
 
     static func dismantleUIView(_ host: PageHost, coordinator: Coordinator) {
+        DiagnosticLog.record("tab[\(coordinator.tab.shortID)] BrowserWebView.dismantleUIView")
         let webView = coordinator.tab.webView
         coordinator.tab.capturePagePreview()
         if webView.scrollView.delegate === coordinator { webView.scrollView.delegate = nil }
@@ -94,12 +97,28 @@ struct BrowserWebView: UIViewRepresentable {
 
     /// The window a pane's page fills, with the web view held `band` below its top edge.
     final class PageHost: UIView {
+        var tabShortID = ""
         var band: CGFloat = 0 { didSet { if band != oldValue { setNeedsLayout() } } }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            DiagnosticLog.record("tab[\(tabShortID)] PageHost.didMoveToWindow win=\(window != nil) bounds=\(NSCoder.string(for: bounds))")
+            if window != nil { layoutPageIfReady() }
+        }
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            let frame = bounds.inset(by: UIEdgeInsets(top: band, left: 0, bottom: 0, right: 0))
-            for page in subviews where page.frame != frame { page.frame = frame }
+            layoutPageIfReady()
+        }
+
+        private func layoutPageIfReady() {
+            guard bounds.width > 0, bounds.height > band else { return }
+            let frame = CGRect(x: bounds.minX, y: bounds.minY + band,
+                               width: bounds.width, height: bounds.height - band)
+            for page in subviews where page.frame != frame {
+                DiagnosticLog.record("tab[\(tabShortID)] PageHost.layoutSubviews frame=\(NSCoder.string(for: frame)) win=\(window != nil)")
+                page.frame = frame
+            }
         }
 
         /// A page that shows through the band takes the touches that land on it there.

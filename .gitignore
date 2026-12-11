@@ -6,3 +6,5 @@ xcuserdata/
 .swiftpm/
 node_modules/
 site/dist/
+XenonApp/Resources/Changelog/*
+!XenonApp/Resources/Changelog/README.md

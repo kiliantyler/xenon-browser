@@ -15,4 +15,67 @@ struct ReleaseNotesTests {
     @Test func aVersionsNotesAreAtItsOwnPageOfTheSite() {
         #expect(ReleaseNotes.page("0.3.0").absoluteString == "https://xenonbrowser.com/changelog/0.3.0")
     }
+
+    @Test func bundledURLMapsExistingChangelogPagesAndRoundTripsToPublicURL() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "xenon-changelog-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir.appending(path: "fonts"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let versionHTML = Data("<!DOCTYPE html><h1>Xenon 1.0.0</h1>".utf8)
+        let indexHTML = Data("<!DOCTYPE html><h1>Changelog</h1>".utf8)
+        let css = Data("body { color: #fff; }".utf8)
+        let icon = Data([0x89, 0x50, 0x4E, 0x47])
+        let stars = Data("<svg></svg>".utf8)
+        let font = Data([0x77, 0x4F, 0x46, 0x32])
+        try versionHTML.write(to: dir.appending(path: "1.0.0.html"))
+        try indexHTML.write(to: dir.appending(path: "index.html"))
+        try css.write(to: dir.appending(path: "style.css"))
+        try icon.write(to: dir.appending(path: "icon.png"))
+        try stars.write(to: dir.appending(path: "stars.svg"))
+        try font.write(to: dir.appending(path: "fonts/Unbounded.woff2"))
+        try Data("placeholder".utf8).write(to: dir.appending(path: "README.md"))
+
+        let bundledVersion = try #require(
+            ReleaseNotes.bundledURL(for: URL(string: "https://xenonbrowser.com/changelog/1.0.0")!, in: dir)
+        )
+        #expect(bundledVersion.absoluteString == "xenon-bundled://xenonbrowser.com/changelog/1.0.0")
+        #expect(ReleaseNotes.publicURL(for: bundledVersion).absoluteString == "https://xenonbrowser.com/changelog/1.0.0")
+
+        let bundledIndex = try #require(
+            ReleaseNotes.bundledURL(for: URL(string: "https://www.xenonbrowser.com/changelog/#v1.0.0")!, in: dir)
+        )
+        #expect(bundledIndex.absoluteString == "xenon-bundled://xenonbrowser.com/changelog#v1.0.0")
+        #expect(ReleaseNotes.publicURL(for: bundledIndex).absoluteString == "https://xenonbrowser.com/changelog#v1.0.0")
+        #expect(ReleaseNotes.publicURL(for: URL(string: "https://example.com/path")!).absoluteString == "https://example.com/path")
+
+        #expect(ReleaseNotes.bundledResource(for: bundledVersion, in: dir) == .init(data: versionHTML, mimeType: "text/html; charset=utf-8"))
+        #expect(ReleaseNotes.bundledResource(for: bundledIndex, in: dir) == .init(data: indexHTML, mimeType: "text/html; charset=utf-8"))
+        #expect(ReleaseNotes.bundledResource(for: URL(string: "xenon-bundled://xenonbrowser.com/style.css")!, in: dir) == .init(data: css, mimeType: "text/css; charset=utf-8"))
+        #expect(ReleaseNotes.bundledResource(for: URL(string: "xenon-bundled://xenonbrowser.com/icon.png")!, in: dir) == .init(data: icon, mimeType: "image/png"))
+        #expect(ReleaseNotes.bundledResource(for: URL(string: "xenon-bundled://xenonbrowser.com/stars.svg")!, in: dir) == .init(data: stars, mimeType: "image/svg+xml"))
+        #expect(ReleaseNotes.bundledResource(for: URL(string: "xenon-bundled://xenonbrowser.com/fonts/Unbounded.woff2")!, in: dir) == .init(data: font, mimeType: "font/woff2"))
+
+        // Unbundled versions, non-changelog routes, other hosts, non-HTTPS, and traversal return nil.
+        for rejected in [
+            "https://xenonbrowser.com/changelog/0.9.0",
+            "https://xenonbrowser.com/privacy",
+            "http://xenonbrowser.com/changelog/1.0.0",
+            "https://example.com/changelog/1.0.0",
+            "https://xenonbrowser.com/changelog/..%2Fstyle.css",
+            "https://xenonbrowser.com/changelog/1.0.0/extra",
+        ] {
+            #expect(ReleaseNotes.bundledURL(for: URL(string: rejected)!, in: dir) == nil, "\(rejected)")
+        }
+
+        // Scheme handler rejects non-asset files (README.md, raw .html), traversal, and foreign hosts.
+        for rejectedResource in [
+            "xenon-bundled://xenonbrowser.com/README.md",
+            "xenon-bundled://xenonbrowser.com/1.0.0.html",
+            "xenon-bundled://xenonbrowser.com/../style.css",
+            "xenon-bundled://example.com/style.css",
+            "https://xenonbrowser.com/style.css",
+        ] {
+            #expect(ReleaseNotes.bundledResource(for: URL(string: rejectedResource)!, in: dir) == nil, "\(rejectedResource)")
+        }
+    }
 }
