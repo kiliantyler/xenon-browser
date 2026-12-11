@@ -253,17 +253,7 @@ private struct PrivateBrowsingSettings: View {
             }
             Section {
                 Toggle("Lock with " + PrivateLock.method.name, isOn: Binding { locks } set: { on in
-                    // Turning the lock on leaves the tabs open for now. Only the device's owner turns it off.
-                    if on {
-                        locks = true
-                        browser.privateUnlocked = true
-                    } else {
-                        Task {
-                            guard await browser.confirmOwner("Turn off the private browsing lock") else { return }
-                            locks = false
-                            browser.privateUnlocked = true
-                        }
-                    }
+                    Task { await browser.setPrivateLock(on) }
                 })
             } footer: {
                 Text("Private tabs stay hidden until you unlock them, each time Xenon comes back to the screen.")
@@ -275,10 +265,9 @@ private struct PrivateBrowsingSettings: View {
 
 /// What sites have stored on this device, removable site by site.
 private struct WebsiteDataSettings: View {
+    @EnvironmentObject private var browser: BrowserStore
     @State private var records: [WKWebsiteDataRecord] = []
     @State private var loaded = false
-    private let types = WKWebsiteDataStore.allWebsiteDataTypes()
-
     var body: some View {
         List {
             ForEach(records, id: \.displayName) { record in
@@ -287,7 +276,7 @@ private struct WebsiteDataSettings: View {
             .onDelete { offsets in
                 let removed = offsets.map { records[$0] }
                 records.remove(atOffsets: offsets)
-                Task { await WKWebsiteDataStore.default().removeData(ofTypes: types, for: removed) }
+                Task { await browser.clearWebsiteData(for: removed) }
             }
         }
         .overlay {
@@ -297,8 +286,7 @@ private struct WebsiteDataSettings: View {
             }
         }
         .task {
-            records = await WKWebsiteDataStore.default().dataRecords(ofTypes: types)
-                .sorted { $0.displayName < $1.displayName }
+            records = await browser.websiteData().sorted { $0.displayName < $1.displayName }
             loaded = true
         }
     }

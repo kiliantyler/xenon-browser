@@ -70,10 +70,11 @@ struct BrowserRootView: View {
             if was == .active { browser.noteLeaving() }
             if phase == .background {
                 leftAt = .now
-                browser.privateUnlocked = false
+                browser.noteBackgrounding()
+                if browser.privateIsLocked { pageShot = nil }
             } else if phase == .active {
                 browser.findInstalledApps()
-                browser.refreshFilters()
+                Task { await browser.refreshFilters() }
                 if let left = leftAt, startPageAfter > 0, Date.now.timeIntervalSince(left) >= Double(startPageAfter) * 60,
                    browser.selectedTab?.url != nil {
                     browser.newTab()
@@ -81,7 +82,10 @@ struct BrowserRootView: View {
                 leftAt = nil
             }
         }
-        .task { browser.findInstalledApps() }
+        .task {
+            browser.findInstalledApps()
+            await browser.refreshFilters()
+        }
         .background {
             Color.clear
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
@@ -320,7 +324,7 @@ struct BrowserRootView: View {
             viewportSummary: viewport,
             searchEngineName: browser.preferences.searchEngine.displayName,
             privacy: browser.preferences.privacy,
-            filterListVersions: FilterLists.compiledVersions(),
+            filterListVersions: browser.filterLists.compiledVersions(),
             privacyError: browser.privacyError,
             layoutSummary: layoutSummary,
             siteShieldsEnabled: siteShields,
@@ -386,14 +390,15 @@ struct BrowserRootView: View {
         let showOverview = {
             // The overview stands over the browser, so a field left in focus would keep its keyboard up over it.
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            browser.splitTab?.capturePagePreview()
+            if let split = browser.splitTab, !browser.isLocked(split) { split.capturePagePreview() }
             guard let selected = browser.selectedTab else { return }
-            selected.capturePagePreview { image in
-                pageShot = image.map { (selected.id, $0) }
+            let reveal: @MainActor (UIImage?) -> Void = { image in
+                pageShot = browser.isLocked(selected) ? nil : image.map { (selected.id, $0) }
                 overviewCovers = false
                 overviewShowings += 1
                 showsTabOverview = true
             }
+            if browser.isLocked(selected) { reveal(nil) } else { selected.capturePagePreview(shown: reveal) }
         }
         // The Tabs button can open a plain list; a pinch always spreads the cards out.
         let showTabs = { if tabsOpen == ToolbarOptions.tabsOpen[1] { sheet = .tabs } else { showOverview() } }
@@ -434,16 +439,19 @@ private struct BrowserPage: View {
     @AppStorage(ToolbarOptions.clearCameraOpenKey) private var clearsCameraOpen = ToolbarOptions.clearCameraOpenDefault
 
     var body: some View {
-        pageContent.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        Group {
+            if browser.isLocked(tab) {
+                PrivateLock(showTabs: showTabs).frame(width: chromeSize.width, height: chromeSize.height)
+            } else {
+                pageContent
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
-
-    private var locked: Bool { browser.isLocked(tab) }
 
     private var pageContent: some View {
         ZStack {
-            if locked {
-                PrivateLock(showTabs: showTabs).frame(width: chromeSize.width, height: chromeSize.height)
-            } else if tab.url == nil {
+            if tab.url == nil {
                 NewTabView(tab: tab, controlsEdge: addressEdge, controlsHeight: addressInset)
                     .frame(width: chromeSize.width, height: chromeSize.height)
                     // Pinching Xenon's own page closed spreads the tabs out, as it does on a website.
@@ -494,7 +502,7 @@ private struct BrowserPage: View {
                 LinkPromptCard(tab: tab, prompt: prompt)
                     .id(prompt.id)
                     .transition(.move(edge: addressEdge == .top ? .bottom : .top).combined(with: .opacity))
-            } else if !locked {
+            } else {
                 pageToolNotice
             }
         }

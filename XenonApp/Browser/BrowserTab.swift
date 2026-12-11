@@ -11,7 +11,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     let isPrivate: Bool
     /// The tab group a regular tab belongs to; `nil` is the ungrouped set.
     var group: UUID?
-    let webView: WKWebView
+    private(set) var loadedWebView: WKWebView?
+    private let regularWebsiteDataStore: WKWebsiteDataStore
 
     @Published var title: String
     @Published var url: URL?
@@ -73,7 +74,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// How many documents the tab has shown, so that an answer about one that has gone is let go.
     private var documents = 0
 
-    var onNavigation: ((BrowserTab, URL, String) -> Void)?
+    var onNavigation: ((BrowserTab, URL, String, Bool) -> Void)?
     /// A link asked for a tab of its own; the question it raised, if any, goes along.
     var onOpenWindow: ((URL, LinkPrompt?) -> Void)?
     /// Where a followed link goes; the store answers from Open Links in Apps.
@@ -89,6 +90,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// The stored choices for a page's site; the store answers.
     var siteSettings: (URL?) -> SiteSettings = { _ in SiteSettings() }
     weak var downloads: DownloadStore?
+    var siteIcons = SiteIcons.shared
     /// The saved Kagi login token, if there is one; the store answers.
     var kagiToken: () -> String? = { nil }
     /// Whether the reader has turned blocking off for the site at an address; the store answers.
@@ -99,9 +101,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var filtersOn = true
 
     private var observations: [NSKeyValueObservation] = []
-    private var privacyConfigured = false
-    private var pendingURL: URL?
-    private var pendingPrefersBundled = false
+    private var privacySettings: PrivacySettings?
+    private var pendingLoad: PendingLoad?
+    private var reconstruction: WKNavigation?
+
+    private struct PendingLoad {
+        let url: URL
+        let prefersBundled: Bool
+        let countsAsVisit: Bool
+    }
 
     init(
         id: UUID = UUID(),
@@ -109,16 +117,25 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         title: String = BrowserTab.startTitle,
         isPrivate: Bool = false,
         group: UUID? = nil,
-        prefersBundled: Bool = false
+        prefersBundled: Bool = false,
+        restoring: Bool = false,
+        websiteDataStore: WKWebsiteDataStore = .default()
     ) {
         self.id = id
         self.group = isPrivate ? nil : group
         self.url = url
         self.title = title
         self.isPrivate = isPrivate
+        self.regularWebsiteDataStore = websiteDataStore
+        pendingLoad = url.map { PendingLoad(url: $0, prefersBundled: prefersBundled, countsAsVisit: !restoring) }
+        super.init()
+    }
 
+    /// Each displayed pane acquires its view once. Unopened tabs keep only their saved metadata.
+    func displayWebView() -> WKWebView {
+        if let loadedWebView { return loadedWebView }
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = isPrivate ? .nonPersistent() : .default()
+        configuration.websiteDataStore = isPrivate ? .nonPersistent() : regularWebsiteDataStore
         configuration.preferences.isElementFullscreenEnabled = true
         // Off on iPhone unless asked for, and a video that may only play full screen never starts by itself.
         configuration.allowsInlineMediaPlayback = true
@@ -128,18 +145,16 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             BundledChangelogSchemeHandler(tabShortID: String(id.uuidString.prefix(6)), isPrivate: isPrivate),
             forURLScheme: ReleaseNotes.bundledScheme
         )
-        self.webView = WKWebView(frame: .zero, configuration: configuration)
-
-        super.init()
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        loadedWebView = webView
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsLinkPreview = true
         webView.isFindInteractionEnabled = true
-        observeWebView()
-
-        pendingURL = url
-        pendingPrefersBundled = prefersBundled
+        observeWebView(webView)
+        applyPrivacy(to: webView)
+        return webView
     }
 
     deinit {
@@ -159,7 +174,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         guard !hasDrawn else { return }
         let document = documents
         Task { [weak self] in
-            guard let self else { return }
+            guard let self, let webView = loadedWebView else { return }
             if waiting {
                 let t0 = Date()
                 let drawnResult = await drawn()
@@ -189,12 +204,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     #if XENON_DEV
     private func recordPostUncoverSnapshot() async {
+        guard let webView = loadedWebView else { return }
         guard !isPrivate, url?.host?.lowercased().contains("xenonbrowser.com") == true else { return }
         let dom = await diagDOMSnapshot()
         DiagnosticLog.record("tab[\(shortID)] postUncover+500ms url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) isLoading=\(webView.isLoading) win=\(webView.window != nil) frame=\(NSCoder.string(for: webView.frame)) theme=\(DiagnosticLog.colorDesc(webView.themeColor)) under=\(DiagnosticLog.colorDesc(webView.underPageBackgroundColor)) dom=\(dom)")
     }
 
     private func diagDOMSnapshot() async -> String {
+        guard let webView = loadedWebView else { return "no web view" }
         let script = """
         (() => {
           const b = document.body;
@@ -224,6 +241,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     @discardableResult
     private func drawn() async -> String {
+        guard let webView = loadedWebView else { return "no web view" }
         do {
             let value = try await webView.callAsyncJavaScript("""
             return await new Promise(done => {
@@ -248,33 +266,35 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var shortID: String { String(id.uuidString.prefix(6)) }
 
     func load(_ url: URL, prefersBundled: Bool = false, addressInput: String? = nil) {
-        DiagnosticLog.record("tab[\(shortID)] load(\(DiagnosticLog.redacted(url, isPrivate: isPrivate)), prefersBundled:\(prefersBundled)) privCfg=\(privacyConfigured) hasDrawn=\(hasDrawn) win=\(webView.window != nil) frame=\(NSCoder.string(for: webView.frame))")
+        queueLoad(url, prefersBundled: prefersBundled, countsAsVisit: true, addressInput: addressInput)
+    }
+
+    private func queueLoad(_ url: URL, prefersBundled: Bool, countsAsVisit: Bool, addressInput: String? = nil) {
         followsTap = false
         clearPagePreview()
         let canonical = Self.publicURL(url)
-        // The launch picture is of the page the tab was left on, and of no other.
         if canonical != self.url { launchPicture = nil }
         controls = .shown
         self.url = canonical
         self.addressInput = canonical == url ? addressInput : nil
         faviconURL = nil
         failedNavigation = nil
-        if prefersBundled, let bundled = Self.bundledChangelogURL(for: canonical) {
-            pendingURL = nil
-            pendingPrefersBundled = false
-            webView.load(URLRequest(url: bundled))
-            return
+        pendingLoad = PendingLoad(url: url, prefersBundled: prefersBundled, countsAsVisit: countsAsVisit)
+        if let webView = loadedWebView { startPendingLoad(in: webView) }
+    }
+
+    private func startPendingLoad(in webView: WKWebView) {
+        guard let pendingLoad else { return }
+        let url: URL
+        if pendingLoad.prefersBundled, let bundled = Self.bundledChangelogURL(for: Self.publicURL(pendingLoad.url)) {
+            url = bundled
+        } else {
+            guard privacySettings != nil else { return }
+            url = isPrivate ? Kagi.signedIn(pendingLoad.url, token: kagiToken()) : pendingLoad.url
         }
-        guard privacyConfigured else {
-            pendingURL = url
-            pendingPrefersBundled = prefersBundled
-            return
-        }
-        pendingURL = nil
-        pendingPrefersBundled = false
-        // A private tab has no Kagi cookie of its own; the Session Link's token signs its searches in.
-        let url = isPrivate ? Kagi.signedIn(url, token: kagiToken()) : url
-        webView.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy))
+        self.pendingLoad = nil
+        let navigation = webView.load(URLRequest(url: url))
+        if !pendingLoad.countsAsVisit { reconstruction = navigation }
     }
 
     private static func publicURL(_ url: URL) -> URL {
@@ -319,7 +339,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     var connection: Connection {
-        guard lastError == nil else { return .none }
+        guard lastError == nil, let webView = loadedWebView else { return .none }
         switch webView.url?.scheme?.lowercased() {
         case "http": return .http
         case "https": return webView.hasOnlySecureContent ? .https : .mixed
@@ -330,6 +350,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Keep a small image of the page as its pane shows it with this tab, in memory only. `shown` gets that
     /// image at full size, of a page still loading too, to stand in for the page as the tab overview opens.
     func capturePagePreview(shown: (@MainActor (UIImage?) -> Void)? = nil) {
+        guard let webView = loadedWebView else {
+            shown?(nil)
+            return
+        }
         // The page hangs below its pane's status band, which shows the page's colour.
         let band = webView.frame.minY
         let pane = webView.bounds.inset(by: UIEdgeInsets(top: -band, left: 0, bottom: 0, right: 0))
@@ -353,19 +377,24 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let backdrop = bandColour
         let covered = pinsItsTop ? band : 0
         webView.takeSnapshot(with: configuration) { [weak self] snapshot, _ in
-            guard let self, previewRequest == request, self.url == expectedURL, let snapshot else {
-                shown?(nil)
-                return
+            // WebKit can reply inline as SwiftUI dismantles the pane. Publish the completed image
+            // after that update, while still taking the snapshot while the pane is mounted.
+            Task { @MainActor in
+                guard let self, self.previewRequest == request, self.url == expectedURL, let snapshot else {
+                    shown?(nil)
+                    return
+                }
+                let image = snapshot.over(backdrop, band: covered * snapshot.size.width / pane.width)
+                let card = CGSize(width: small, height: small * pane.height / pane.width)
+                self.pagePreview = shown == nil ? image : image.preparingThumbnail(of: card) ?? image
+                shown?(image)
             }
-            let image = snapshot.over(backdrop, band: covered * snapshot.size.width / pane.width)
-            let card = CGSize(width: small, height: small * pane.height / pane.width)
-            pagePreview = shown == nil ? image : image.preparingThumbnail(of: card) ?? image
-            shown?(image)
         }
     }
 
     /// The colour of the status band above the page, which the tab's preview shows too.
     var bandColour: UIColor {
+        guard let webView = loadedWebView else { return .systemBackground }
         func page(_ colour: UIColor) -> PageColour {
             var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
             colour.resolvedColor(with: webView.traitCollection).getRed(&red, green: &green, blue: &blue, alpha: nil)
@@ -383,27 +412,31 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     /// Reloads the current page, keeping bundled offline changelog pages offline instead of hitting the network.
-    func reload() {
+    func reload(countsAsVisit: Bool = true) {
+        guard let webView = loadedWebView else { return }
         if failedNavigation != nil {
-            retryFailedNavigation()
+            retryFailedNavigation(countsAsVisit: countsAsVisit)
             return
         }
         let current = webView.url.map(Self.publicURL) ?? url
         let bundled = current.flatMap(Self.bundledChangelogURL(for:))
-        DiagnosticLog.record("tab[\(shortID)] reload() webURL=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) tabURL=\(DiagnosticLog.redacted(url, isPrivate: isPrivate)) hasBundled=\(bundled != nil) hasDrawn=\(hasDrawn)")
+        let navigation: WKNavigation?
         if webView.url?.scheme?.lowercased() == ReleaseNotes.bundledScheme {
-            webView.reload()
+            navigation = webView.reload()
         } else if let bundled {
-            webView.load(URLRequest(url: bundled))
+            navigation = webView.load(URLRequest(url: bundled))
         } else if webView.url != nil {
-            webView.reload()
+            navigation = webView.reload()
         } else if let url {
-            load(url, prefersBundled: true)
+            return queueLoad(url, prefersBundled: true, countsAsVisit: countsAsVisit)
+        } else {
+            return
         }
+        if !countsAsVisit { reconstruction = navigation }
     }
 
     func reloadOrStop() {
-        if webView.isLoading {
+        if let webView = loadedWebView, webView.isLoading {
             webView.stopLoading()
         } else {
             reload()
@@ -425,7 +458,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let new = siteSettings(url)
         if new.desktop != old.desktop {
             desktopRequest = nil
-            reload()
+            reload(countsAsVisit: false)
         }
         if new.zoom != old.zoom { applyZoom() }
         if new.darkPage != old.darkPage, (new.darkPage ?? isDarkPage) != isDarkPage { toggleDarkPage() }
@@ -444,7 +477,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func findOnPage() {
-        webView.findInteraction?.presentFindNavigator(showingReplace: false)
+        loadedWebView?.findInteraction?.presentFindNavigator(showingReplace: false)
     }
 
     func toggleTranslation() {
@@ -567,6 +600,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func setDarkPage(_ dark: Bool) {
+        guard let webView = loadedWebView else { return }
         if dark {
             if !isDarkPage { naturalUnderPage = webView.underPageBackgroundColor ?? .systemBackground }
             isDarkPage = true
@@ -581,6 +615,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// Bright pages turn dark as they load where the site, private browsing or Website Settings says so.
     private func applyDarkPagesSetting() {
+        guard let webView = loadedWebView else { return }
         let defaults = UserDefaults.standard
         let choice = defaults.string(forKey: Self.darkPagesKey) ?? Self.darkPagesChoices[0]
         let systemIsDark = webView.traitCollection.userInterfaceStyle == .dark
@@ -623,6 +658,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Shows the page's text translated, a batch at a time, and goes on to what the page adds, until cancelled.
     @available(iOS 18.0, *)
     func translate(with session: TranslationSession, request: UUID) async {
+        guard let webView = loadedWebView else { return }
         let document = documents
         func stillCurrent() -> Bool {
             translation.request == request && documents == document && !Task.isCancelled
@@ -694,21 +730,21 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// Xenon's page tools run apart from the page's own scripts.
     private func run(_ script: String) async -> Any? {
-        try? await webView.evaluateJavaScript(script, contentWorld: .defaultClient)
+        try? await loadedWebView?.evaluateJavaScript(script, contentWorld: .defaultClient)
     }
 
     func goBack() {
-        guard webView.canGoBack else { return }
+        guard let webView = loadedWebView, webView.canGoBack else { return }
         webView.goBack()
     }
 
     func goForward() {
-        guard webView.canGoForward else { return }
+        guard let webView = loadedWebView, webView.canGoForward else { return }
         webView.goForward()
     }
 
     func navigationHistory(backwards: Bool) -> [WKBackForwardListItem] {
-        let history = webView.backForwardList
+        guard let history = loadedWebView?.backForwardList else { return [] }
         return backwards ? Array(history.backList.reversed()) : history.forwardList
     }
 
@@ -717,15 +753,17 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func go(to item: WKBackForwardListItem) {
-        webView.go(to: item)
+        loadedWebView?.go(to: item)
     }
 
     var canRetryFailedNavigation: Bool { failedNavigation?.allowsRetry == true }
     var canGoBackFromFailure: Bool { failedNavigation?.previousPage != nil || canGoBack }
 
-    func retryFailedNavigation() {
+    func retryFailedNavigation() { retryFailedNavigation(countsAsVisit: true) }
+
+    private func retryFailedNavigation(countsAsVisit: Bool) {
         guard canRetryFailedNavigation, let destination = failedNavigation?.destination else { return }
-        load(destination, prefersBundled: true, addressInput: addressInput)
+        queueLoad(destination, prefersBundled: true, countsAsVisit: countsAsVisit, addressInput: addressInput)
     }
 
     func backFromFailure() {
@@ -741,7 +779,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func showNavigationFailure(_ error: NSError, destination: URL?, provisional: Bool) {
         let destination = destination.map(Self.publicURL)
-        let previous = provisional ? (webView.backForwardList.currentItem?.url).map(Self.publicURL) : nil
+        let previous = provisional ? loadedWebView?.backForwardList.currentItem.map { Self.publicURL($0.url) } : nil
         let invalidAddress = error.domain == NSURLErrorDomain
             && [NSURLErrorBadURL, NSURLErrorUnsupportedURL].contains(error.code)
         // WebKit cannot show this URL (101) or rejects its network port (103).
@@ -757,7 +795,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Put this tab's rule lists on its web view for a page at `page`. The built-in list carries the reader's
     /// exceptions in itself. A filter list is compiled once for every site, so the lists come off for a site
     /// that is an exception.
-    private func attachRuleLists(for page: URL?) {
+    private func attachRuleLists(to webView: WKWebView, for page: URL?) {
         let controller = webView.configuration.userContentController
         controller.removeAllContentRuleLists()
         if let ruleList { controller.add(ruleList) }
@@ -765,41 +803,35 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if filtersOn { filters.forEach(controller.add) }
     }
 
-    func configurePrivacy(
-        ruleList: WKContentRuleList?,
-        filters: [WKContentRuleList],
-        blockScripts: Bool,
-        fingerprintProtection: Bool,
-        sendGlobalPrivacyControl: Bool,
-        sendDoNotTrack: Bool
-    ) {
-        let controller = webView.configuration.userContentController
+    func configurePrivacy(ruleList: WKContentRuleList?, filters: [WKContentRuleList], settings: PrivacySettings) {
         self.ruleList = ruleList
         self.filters = filters
-        attachRuleLists(for: (pendingURL ?? webView.url ?? url).map(Self.publicURL))
-        DiagnosticLog.record("tab[\(shortID)] configurePrivacy ruleList=\(ruleList != nil) filters=\(filters.count) blockScripts=\(blockScripts) pendingURL=\(DiagnosticLog.redacted(pendingURL, isPrivate: isPrivate))")
-        controller.removeAllUserScripts()
-        if fingerprintProtection || sendGlobalPrivacyControl || sendDoNotTrack {
-            controller.addUserScript(
-                WKUserScript(
+        privacySettings = settings
+        if let webView = loadedWebView { applyPrivacy(to: webView) }
+    }
+
+    private func applyPrivacy(to webView: WKWebView) {
+        if let privacySettings {
+            let controller = webView.configuration.userContentController
+            attachRuleLists(to: webView, for: (pendingLoad?.url ?? webView.url ?? url).map(Self.publicURL))
+            controller.removeAllUserScripts()
+            if privacySettings.blockFingerprinting || privacySettings.sendGlobalPrivacyControl || privacySettings.sendDoNotTrack {
+                controller.addUserScript(WKUserScript(
                     source: Self.privacyScript(
-                        fingerprintProtection: fingerprintProtection,
-                        sendGlobalPrivacyControl: sendGlobalPrivacyControl,
-                        sendDoNotTrack: sendDoNotTrack
+                        fingerprintProtection: privacySettings.blockFingerprinting,
+                        sendGlobalPrivacyControl: privacySettings.sendGlobalPrivacyControl,
+                        sendDoNotTrack: privacySettings.sendDoNotTrack
                     ),
                     injectionTime: .atDocumentStart,
                     forMainFrameOnly: false
-                )
-            )
+                ))
+            }
+            webView.configuration.defaultWebpagePreferences.allowsContentJavaScript = !privacySettings.blockScripts
         }
-        webView.configuration.defaultWebpagePreferences.allowsContentJavaScript = !blockScripts
-        privacyConfigured = true
-        if let pendingURL {
-            load(pendingURL, prefersBundled: pendingPrefersBundled, addressInput: addressInput)
-        }
+        startPendingLoad(in: webView)
     }
 
-    private func observeWebView() {
+    private func observeWebView(_ webView: WKWebView) {
         observations = [
             webView.observe(\.title, options: [.new]) { [weak self] webView, _ in
                 Task { @MainActor in
@@ -910,7 +942,7 @@ extension BrowserTab: WKNavigationDelegate {
     /// Captures a PNG snapshot of the current regular tab for feedback attachment.
     /// Private tabs and start pages return `nil`.
     func captureFeedbackSnapshot() async -> Data? {
-        guard !isPrivate, url != nil else { return nil }
+        guard !isPrivate, url != nil, let webView = loadedWebView else { return nil }
         guard let image = try? await webView.takeSnapshot(configuration: nil) else { return nil }
         return image.pngData()
     }
@@ -947,12 +979,18 @@ extension BrowserTab: WKNavigationDelegate {
         guard let rawURL = webView.url else { return }
         let url = Self.publicURL(rawURL)
         let resolvedTitle = webView.title?.nilIfEmpty ?? url.host ?? url.absoluteString
-        onNavigation?(self, url, resolvedTitle)
+        let countsAsVisit = navigation == nil || reconstruction !== navigation
+        if !countsAsVisit { reconstruction = nil }
+        if self.url != url { self.url = url }
+        if title != resolvedTitle { title = resolvedTitle }
+        onNavigation?(self, url, resolvedTitle, countsAsVisit)
         applyDarkPagesSetting()
         notePinnedTop()
         if UserDefaults.standard.bool(forKey: Self.cookiePopupsKey) { Task { _ = await run(Self.cookiePopupScript) } }
         if hasDrawn { capturePagePreview() }
         guard rawURL.scheme?.lowercased() != ReleaseNotes.bundledScheme else { return }
+        let iconGeneration = siteIcons.generation
+        let document = documents
         Task {
             // The icon a site offers for a home screen, and the one it shows in a tab.
             let script = """
@@ -962,14 +1000,15 @@ extension BrowserTab: WKNavigationDelegate {
             let links = ((try? await webView.evaluateJavaScript(script)) as? [String] ?? []).map { link in
                 URL(string: link).flatMap { ["http", "https"].contains($0.scheme?.lowercased() ?? "") ? $0 : nil }
             }
+            guard documents == document else { return }
             let large = links.first ?? nil, small = links.last ?? nil
             if let small { faviconURL = small }
             // A visit keeps the site's icon for the start page and the suggestions, the largest it can
             // find. A private one keeps nothing.
-            guard !isPrivate, let site = AddressSuggestions.site(of: url),
-                  SiteIcons.kept(for: site) == nil else { return }
+            guard countsAsVisit, !isPrivate, let site = AddressSuggestions.site(of: url),
+                  siteIcons.kept(for: site) == nil else { return }
             for icon in [large, IconTile.siteIcon(host: url.host), small].compactMap({ $0 }) {
-                if await SiteIcons.keep(from: icon, for: site) != nil { break }
+                if await siteIcons.keep(from: icon, for: site, since: iconGeneration) != nil { break }
             }
         }
     }
@@ -977,7 +1016,7 @@ extension BrowserTab: WKNavigationDelegate {
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         DiagnosticLog.record("tab[\(shortID)] webContentTerminated url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate))")
         if webView.url?.scheme?.lowercased() == ReleaseNotes.bundledScheme {
-            webView.reload()
+            reconstruction = webView.reload()
         }
     }
 
@@ -987,6 +1026,8 @@ extension BrowserTab: WKNavigationDelegate {
         withError error: any Error
     ) {
         // A link that became a download interrupts its page load (WebKit error 102); the page stays.
+        let restoring = navigation != nil && reconstruction === navigation
+        if restoring { reconstruction = nil }
         let error = error as NSError
         DiagnosticLog.record("tab[\(shortID)] didFailProvisional domain=\(error.domain) code=\(error.code) msg=\(error.localizedDescription)")
         guard error.code != NSURLErrorCancelled, !(error.domain == "WebKitErrorDomain" && error.code == 102)
@@ -996,7 +1037,8 @@ extension BrowserTab: WKNavigationDelegate {
            failedURL.scheme?.lowercased() != ReleaseNotes.bundledScheme,
            let bundled = Self.bundledChangelogURL(for: failedURL) {
             failedNavigation = nil
-            webView.load(URLRequest(url: bundled))
+            let fallback = webView.load(URLRequest(url: bundled))
+            if restoring { reconstruction = fallback }
             return
         }
         showNavigationFailure(error, destination: failedURL, provisional: true)
@@ -1007,6 +1049,7 @@ extension BrowserTab: WKNavigationDelegate {
         didFail navigation: WKNavigation!,
         withError error: any Error
     ) {
+        if navigation != nil, reconstruction === navigation { reconstruction = nil }
         let nsErr = error as NSError
         DiagnosticLog.record("tab[\(shortID)] didFail domain=\(nsErr.domain) code=\(nsErr.code) msg=\(nsErr.localizedDescription)")
         guard nsErr.code != NSURLErrorCancelled else { return }
@@ -1042,7 +1085,7 @@ extension BrowserTab: WKNavigationDelegate {
                 webView.load(URLRequest(url: bundled))
                 return (.cancel, preferences)
             }
-            if isExcepted(url) == filtersOn { attachRuleLists(for: url) }
+            if isExcepted(url) == filtersOn { attachRuleLists(to: webView, for: url) }
             switch navigationAction.navigationType {
             case .linkActivated: followsTap = true
             case .other: break // a redirect of the tap, or a load Xenon started
@@ -1096,7 +1139,8 @@ extension BrowserTab {
            responseURL.scheme?.lowercased() != ReleaseNotes.bundledScheme,
            let bundled = Self.bundledChangelogURL(for: responseURL) {
             failedNavigation = nil
-            webView.load(URLRequest(url: bundled))
+            let fallback = webView.load(URLRequest(url: bundled))
+            if reconstruction != nil { reconstruction = fallback }
             return .cancel
         }
         let disposition = (navigationResponse.response as? HTTPURLResponse)?

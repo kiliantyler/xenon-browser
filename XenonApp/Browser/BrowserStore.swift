@@ -16,7 +16,7 @@ final class BrowserStore: ObservableObject {
     @Published var preferences: BrowserPreferences {
         didSet {
             persist(preferences, key: Keys.preferences)
-            schedulePrivacyUpdate()
+            if preferences.privacy != oldValue.privacy { schedulePrivacyUpdate() }
         }
     }
     @Published private(set) var bookmarks: [Bookmark]
@@ -34,28 +34,43 @@ final class BrowserStore: ObservableObject {
     /// Per-site choices, by host without its "www.".
     @Published private(set) var siteSettings: [String: SiteSettings]
     /// Whether a locked private side has been opened since the app last left the screen.
-    @Published var privateUnlocked = false
+    @Published private(set) var privateUnlocked = false
+    private var privateLockGeneration = 0
     /// The login token of the saved Kagi Session Link. Private tabs sign in to Kagi with it.
-    @Published private(set) var kagiToken = KagiSession.token
+    @Published private(set) var kagiToken: String?
     /// The answers behind Open Links in Apps.
     @Published var linkRules: LinkRules { didSet { persist(linkRules, key: Keys.links) } }
     /// The version of Xenon that is running.
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     /// Whether what changed in the running version is still on offer: from the first launch after an update
     /// until the notes are opened or the offer is closed.
-    @Published var owesNotes: Bool { didSet { UserDefaults.standard.set(owesNotes, forKey: Keys.owesNotes) } }
+    @Published var owesNotes: Bool { didSet { defaults.set(owesNotes, forKey: Keys.owesNotes) } }
     /// The catalog apps iOS reports installed.
     @Published private(set) var installedApps: Set<String> = []
     let downloads = DownloadStore()
+    private let defaults: UserDefaults
+    private let snapshots: BrowserSnapshots
+    private var lastSavedTabs: [SavedTab]?
+    private var launchPictureRequest = UUID()
+    private let launchPictureFile: URL
+    private let websiteDataStore: WKWebsiteDataStore
+    private let siteIcons: SiteIcons
+    private let authenticateOwner: @MainActor (String) async -> Bool
 
     static let privateLockKey = "xenon.private.lock"
     static let privateBlockingKey = "xenon.private.block"
 
+    let filterLists: FilterLists
+    private var initialFiltersTask: Task<Void, Never>?
     private var privacyUpdateTask: Task<Void, Never>?
+    private var privacyUpdateNeeded = false
+    private var reloadAfterPrivacy: Set<UUID> = []
     private var currentRuleList: WKContentRuleList?
+    private var currentRuleJSON: String?
+    private var filtersReady = false
+    private var rulesReady = false
     /// The maintained filter lists as compiled, which block beside the built-in rules.
     private var filters: [FilterLists.Source: [WKContentRuleList]] = [:]
-    private var filterTask: Task<Void, Never>?
 
     var selectedTab: BrowserTab? {
         guard let selectedTabID else { return nil }
@@ -67,26 +82,41 @@ final class BrowserStore: ObservableObject {
         return tabs.first { $0.id == splitTabID }
     }
 
-    init() {
-        preferences = Self.read(BrowserPreferences.self, key: Keys.preferences) ?? BrowserPreferences()
-        bookmarks = Self.read([Bookmark].self, key: Keys.bookmarks) ?? []
+    init(
+        defaults: UserDefaults = .standard,
+        cachesDirectory: URL = .cachesDirectory,
+        kagiToken: String? = KagiSession.token,
+        websiteDataStore: WKWebsiteDataStore = .default(),
+        siteIcons: SiteIcons = .shared,
+        filterLists: FilterLists? = nil,
+        authenticateOwner: @escaping @MainActor (String) async -> Bool = BrowserStore.authenticate
+    ) {
+        self.defaults = defaults
+        self.snapshots = BrowserSnapshots(defaults: defaults)
+        self.launchPictureFile = cachesDirectory.appending(path: "LaunchPicture.jpg")
+        self.kagiToken = kagiToken
+        self.websiteDataStore = websiteDataStore
+        self.siteIcons = siteIcons
+        self.filterLists = filterLists ?? FilterLists(defaults: defaults)
+        self.authenticateOwner = authenticateOwner
+        preferences = Self.read(defaults, BrowserPreferences.self, key: Keys.preferences) ?? BrowserPreferences()
+        bookmarks = Self.read(defaults, [Bookmark].self, key: Keys.bookmarks) ?? []
         // A first launch starts with Xenon's own site as a favorite, under the site's icon from the app itself
         // so that it shows before the site was ever asked. Favorites that were ever kept, even none of them,
         // are left as they are, so one that was removed stays gone.
-        shortcuts = UserDefaults.standard.object(forKey: Keys.shortcuts) == nil
+        shortcuts = defaults.object(forKey: Keys.shortcuts) == nil
             ? [QuickLink(title: "Xenon", address: "https://xenonbrowser.com",
                          icon: UIImage(named: "AppIconPreview")?.pngData().map(QuickLink.Icon.picture))]
-            : Self.read([QuickLink].self, key: Keys.shortcuts) ?? []
-        history = Self.read([HistoryEntry].self, key: Keys.history) ?? []
-        shieldExceptions = Set(Self.read([String].self, key: Keys.shieldExceptions) ?? [])
-        readingList = Self.read([Bookmark].self, key: Keys.readingList) ?? []
-        recentlyClosed = Self.read([Bookmark].self, key: Keys.recentlyClosed) ?? []
-        groups = Self.read([TabGroup].self, key: Keys.groups) ?? []
-        pastSearches = Self.read([String].self, key: Keys.searches) ?? []
-        siteSettings = Self.read([String: SiteSettings].self, key: Keys.sites) ?? [:]
-        linkRules = Self.read(LinkRules.self, key: Keys.links) ?? LinkRules()
+            : Self.read(defaults, [QuickLink].self, key: Keys.shortcuts) ?? []
+        history = Self.read(defaults, [HistoryEntry].self, key: Keys.history) ?? []
+        shieldExceptions = Set(Self.read(defaults, [String].self, key: Keys.shieldExceptions) ?? [])
+        readingList = Self.read(defaults, [Bookmark].self, key: Keys.readingList) ?? []
+        recentlyClosed = Self.read(defaults, [Bookmark].self, key: Keys.recentlyClosed) ?? []
+        groups = Self.read(defaults, [TabGroup].self, key: Keys.groups) ?? []
+        pastSearches = Self.read(defaults, [String].self, key: Keys.searches) ?? []
+        siteSettings = Self.read(defaults, [String: SiteSettings].self, key: Keys.sites) ?? [:]
+        linkRules = Self.read(defaults, LinkRules.self, key: Keys.links) ?? LinkRules()
         // Nothing is kept before the first launch ends, so anything kept at all means Xenon ran before.
-        let defaults = UserDefaults.standard
         let kept = defaults.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")
         if ReleaseNotes.owed(running: Self.version, last: defaults.string(forKey: Keys.version),
                              usedBefore: kept?.isEmpty == false) {
@@ -95,52 +125,54 @@ final class BrowserStore: ObservableObject {
         defaults.set(Self.version, forKey: Keys.version)
         owesNotes = defaults.bool(forKey: Keys.owesNotes)
 
-        let session = Self.read([SavedTab].self, key: Keys.session) ?? []
-        let restored = session.prefix(20).map { saved in
+        let session = Self.read(defaults, [SavedTab].self, key: Keys.session) ?? []
+        let restored = session.map { saved in
             makeTab(url: saved.url, title: saved.title, isPrivate: false,
                     group: groups.contains { $0.id == saved.group } ? saved.group : nil,
-                    prefersBundled: true)
+                    prefersBundled: true, restoring: true)
         }
         tabs = restored.isEmpty ? [makeTab()] : restored
         let front = zip(session, restored).first { $0.0.selected == true }?.1 ?? tabs.first
         selectedTabID = front?.id
         currentGroup = front?.group
-        if let picture = Self.read(LaunchPicture.self, key: Keys.launchPicture), let front, front.url == picture.url,
-           let image = UIImage(contentsOfFile: Self.launchPictureFile.path) {
+        if let picture = Self.read(defaults, LaunchPicture.self, key: Keys.launchPicture), let front, front.url == picture.url,
+           let image = UIImage(contentsOfFile: launchPictureFile.path) {
             front.showAtLaunch(image, scrolledTo: picture.top)
         }
-        filterTask = Task {
-            // The filter lists compiled on an earlier launch are at hand at once, and the first pages load
-            // with them. Compiling them the first time takes seconds, which no page waits for.
-            await loadFilters(compiling: false)
-            schedulePrivacyUpdate()
-            await loadFilters(compiling: true)
-        }
-        refreshFilters()
     }
 
-    /// Fetch newer filter lists if a day has passed, after whatever is compiling now. The app asks each time
-    /// it comes to the front, since it can stay open for days.
-    func refreshFilters() {
-        filterTask = Task { [filterTask] in
-            await filterTask?.value
-            if await FilterLists.refresh() { await loadFilters(compiling: true) }
+    /// Open the first page with cached rules and built-in shields. Compile missing lists as it loads.
+    func prepareContentRules() async {
+        if initialFiltersTask == nil {
+            initialFiltersTask = Task { [weak self] in
+                guard let self else { return }
+                filters = await filterLists.load(compiling: false)
+                guard !Task.isCancelled else { return }
+                filtersReady = true
+                schedulePrivacyUpdate()
+                await privacyUpdateTask?.value
+                let compiled = await filterLists.load(excluding: Set(filters.keys))
+                installFilters(compiled)
+            }
         }
+        await initialFiltersTask?.value
+        await privacyUpdateTask?.value
     }
 
-    /// Put the filter lists on every tab that has its rules.
-    private func loadFilters(compiling: Bool) async {
-        var changed = false
-        for source in FilterLists.Source.allCases where compiling || filters[source] == nil {
-            let lists = await FilterLists.lists(source, compiling: compiling)
-            changed = changed || lists != filters[source] ?? []
-            filters[source] = lists
-        }
-        guard changed, let currentRuleList else { return }
-        for tab in tabs { configure(tab, ruleList: currentRuleList, preferences: preferences) }
+    /// A daily refresh never holds a page that can already open with the local edition.
+    func refreshFilters() async {
+        await prepareContentRules()
+        installFilters(await filterLists.refresh())
+    }
+
+    private func installFilters(_ changed: [FilterLists.Source: [WKContentRuleList]]) {
+        guard !changed.isEmpty else { return }
+        filters.merge(changed) { _, new in new }
+        if rulesReady, privacyUpdateTask == nil { applyPrivacyToTabs() }
     }
 
     deinit {
+        initialFiltersTask?.cancel()
         privacyUpdateTask?.cancel()
     }
 
@@ -153,7 +185,6 @@ final class BrowserStore: ObservableObject {
             tab.wantsAddressFocus = url == nil
         }
         persistSession()
-        if currentRuleList == nil { schedulePrivacyUpdate() }
         return tab
     }
 
@@ -217,38 +248,51 @@ final class BrowserStore: ObservableObject {
     }
 
     func close(_ ids: Set<UUID>) {
-        tabs.filter { ids.contains($0.id) }.forEach(close)
+        let closed = tabs.filter { ids.contains($0.id) }
+        guard !closed.isEmpty else { return }
+        let remaining = tabs.filter { !ids.contains($0.id) }
+        let recents = closed.reversed().compactMap { tab -> Bookmark? in
+            guard !tab.isPrivate, let url = tab.url else { return nil }
+            return Bookmark(title: tab.title, url: url)
+        }
+        let successor = selectedTabID.flatMap { selected in
+            ids.contains(selected) ? nextTab(closing: selected, excluding: ids) : selectedTab
+        }
+        let nextSplit = splitTabID.flatMap { id in
+            ids.contains(id) || successor == nil || id == successor?.id ? nil : id
+        }
+
+        tabs = remaining
+        if let successor, !successor.isPrivate, currentGroup != successor.group { currentGroup = successor.group }
+        if selectedTabID != successor?.id { selectedTabID = successor?.id }
+        if splitTabID != nextSplit { splitTabID = nextSplit }
+        if !recents.isEmpty {
+            recentlyClosed = Array((recents + recentlyClosed).prefix(10))
+            persist(recentlyClosed, key: Keys.recentlyClosed)
+        }
+        persistSession()
+    }
+
+    func close(_ tab: BrowserTab) { close([tab.id]) }
+
+    /// Keep the next tab on this overview page in front, or the previous one if it's the last.
+    private func nextTab(closing selected: UUID, excluding closed: Set<UUID>) -> BrowserTab? {
+        guard let index = tabs.firstIndex(where: { $0.id == selected }) else { return nil }
+        let survives = { (index: Int) in !closed.contains(self.tabs[index].id) }
+        if let next = TabSet.successor(closing: index, in: tabs.map(\.set), survives: survives) {
+            return tabs[next]
+        }
+        guard tabs[index].isPrivate, let lastPrivate = tabs.lastIndex(where: \.isPrivate) else { return nil }
+        // The closing private side hands back to the nearest surviving regular tab.
+        let next = tabs.indices.dropFirst(lastPrivate + 1).first(where: survives)
+            ?? tabs.indices.prefix(lastPrivate).last(where: survives)
+        return next.map { tabs[$0] }
     }
 
     func reopen(_ closed: Bookmark, in tab: BrowserTab) {
         recentlyClosed.removeAll { $0.id == closed.id }
         persist(recentlyClosed, key: Keys.recentlyClosed)
         tab.load(closed.url, prefersBundled: true)
-    }
-
-    func close(_ tab: BrowserTab) {
-        guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
-        let wasSelected = selectedTabID == tab.id
-        let successor = TabSet.successor(closing: index, in: tabs.map(\.set)).map { tabs[$0] }
-        if !tab.isPrivate, let url = tab.url {
-            recentlyClosed.insert(Bookmark(title: tab.title, url: url), at: 0)
-            recentlyClosed = Array(recentlyClosed.prefix(10))
-            persist(recentlyClosed, key: Keys.recentlyClosed)
-        }
-        tabs.remove(at: index)
-        if splitTabID == tab.id { splitTabID = nil }
-
-        if let successor {
-            if wasSelected { selectedTabID = successor.id }
-        } else if wasSelected {
-            // The last private tab hands over to a regular one. The last tab of a group, or of the window, hands
-            // over to none: no tab is opened that nobody asked for.
-            let next = tab.isPrivate && !tabs.isEmpty ? tabs[min(index, tabs.count - 1)] : nil
-            selectedTabID = next?.id
-            if let next { currentGroup = next.group }
-        }
-        if splitTabID == selectedTabID { splitTabID = nil }
-        persistSession()
     }
 
     func isFavorite(_ url: URL) -> Bool { shortcuts.contains { $0.address == url.absoluteString } }
@@ -382,10 +426,10 @@ final class BrowserStore: ObservableObject {
             source = "newTab"
         }
         let privacy = preferences.privacy
-        let darkChoice = UserDefaults.standard.string(forKey: BrowserTab.darkPagesKey) ?? "Off"
-        let clearCameraFolded = UserDefaults.standard.object(forKey: ToolbarOptions.clearCameraKey) as? Bool
+        let darkChoice = defaults.string(forKey: BrowserTab.darkPagesKey) ?? "Off"
+        let clearCameraFolded = defaults.object(forKey: ToolbarOptions.clearCameraKey) as? Bool
             ?? ToolbarOptions.clearCameraFoldedDefault
-        let clearCameraOpen = UserDefaults.standard.object(forKey: ToolbarOptions.clearCameraOpenKey) as? Bool
+        let clearCameraOpen = defaults.object(forKey: ToolbarOptions.clearCameraOpenKey) as? Bool
             ?? ToolbarOptions.clearCameraOpenDefault
         DiagnosticLog.record("showReleaseNotes source=\(source) tab[\(target.shortID)] tabs=\(tabs.count) split=\(splitTabID != nil) shields=\(privacy.shieldLevel.rawValue) blockScripts=\(privacy.blockScripts) darkPages=\(darkChoice) clearCamera=\(clearCameraFolded)/\(clearCameraOpen) excepted=\(isExcepted("xenonbrowser.com")) siteSettings=\(site(for: page))")
         target.wantsAddressFocus = false
@@ -457,7 +501,7 @@ final class BrowserStore: ObservableObject {
     /// Private tabs stay behind the lock until the device's owner is confirmed. The setting's switch
     /// publishes `privateUnlocked`, so views reading this follow it.
     var privateIsLocked: Bool {
-        !privateUnlocked && UserDefaults.standard.bool(forKey: Self.privateLockKey)
+        !privateUnlocked && defaults.bool(forKey: Self.privateLockKey)
     }
 
     /// Whether `tab` is a private tab whose page and title stay out of sight until the owner is confirmed.
@@ -467,8 +511,26 @@ final class BrowserStore: ObservableObject {
         if await confirmOwner("Show your private tabs") { privateUnlocked = true }
     }
 
-    /// Whether the device's owner is at the device. A device with no way to ask answers yes.
-    func confirmOwner(_ reason: String) async -> Bool {
+    func noteBackgrounding() {
+        privateLockGeneration += 1
+        privateUnlocked = false
+    }
+
+    func setPrivateLock(_ enabled: Bool) async {
+        if !enabled {
+            guard await confirmOwner("Turn off the private browsing lock") else { return }
+        }
+        defaults.set(enabled, forKey: Self.privateLockKey)
+        privateUnlocked = true
+    }
+
+    private func confirmOwner(_ reason: String) async -> Bool {
+        let generation = privateLockGeneration
+        return await authenticateOwner(reason) && generation == privateLockGeneration
+    }
+
+    /// A device with no way to ask answers yes.
+    private static func authenticate(_ reason: String) async -> Bool {
         let context = LAContext()
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return true }
         return (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) == true
@@ -509,7 +571,7 @@ final class BrowserStore: ObservableObject {
             shieldExceptions.insert(host)
         }
         persist(Array(shieldExceptions).sorted(), key: Keys.shieldExceptions)
-        tab.webView.stopLoading()
+        tab.loadedWebView?.stopLoading()
         schedulePrivacyUpdate(reload: tab)
     }
 
@@ -549,25 +611,31 @@ final class BrowserStore: ObservableObject {
     /// has loaded again. A private tab leaves none, and neither does a tab with Tab Previews off.
     func noteLeaving() {
         persistSession()
+        // Complete writes before the scene can suspend. Navigation itself never waits on the writer.
+        snapshots.flush()
         forgetLaunchPicture()
-        guard let tab = selectedTab, !tab.isPrivate, let url = tab.url else { return }
-        let scroll = tab.webView.scrollView
+        guard let tab = selectedTab, !tab.isPrivate, let url = tab.url, let webView = tab.loadedWebView else { return }
+        let scroll = webView.scrollView
         let top = scroll.contentOffset.y + scroll.contentInset.top
+        let request = launchPictureRequest
+        let tabID = tab.id
         tab.capturePagePreview { [weak self] image in
-            guard let data = image?.jpegData(compressionQuality: 0.8),
-                  (try? data.write(to: Self.launchPictureFile,
+            guard let self, launchPictureRequest == request, selectedTabID == tabID,
+                  let data = image?.jpegData(compressionQuality: 0.8),
+                  (try? data.write(to: launchPictureFile,
                                    options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
             else { return }
-            self?.persist(LaunchPicture(url: url, top: top), key: Keys.launchPicture)
+            if let value = try? JSONEncoder().encode(LaunchPicture(url: url, top: top)) {
+                defaults.set(value, forKey: Keys.launchPicture)
+            }
         }
     }
 
     private func forgetLaunchPicture() {
-        UserDefaults.standard.removeObject(forKey: Keys.launchPicture)
-        try? FileManager.default.removeItem(at: Self.launchPictureFile)
+        launchPictureRequest = UUID()
+        defaults.removeObject(forKey: Keys.launchPicture)
+        try? FileManager.default.removeItem(at: launchPictureFile)
     }
-
-    private static let launchPictureFile = URL.cachesDirectory.appending(path: "LaunchPicture.jpg")
 
     private struct LaunchPicture: Codable {
         let url: URL
@@ -580,16 +648,20 @@ final class BrowserStore: ObservableObject {
         persist(history, key: Keys.history)
         pastSearches.removeAll()
         persist(pastSearches, key: Keys.searches)
-        SiteIcons.clear()
+        siteIcons.clear()
+        snapshots.flush()
     }
 
-    func clearWebsiteData() async {
-        let store = WKWebsiteDataStore.default()
+    func websiteData() async -> [WKWebsiteDataRecord] {
+        await websiteDataStore.dataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes())
+    }
+
+    func clearWebsiteData(for records: [WKWebsiteDataRecord]? = nil) async {
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
-        await withCheckedContinuation { continuation in
-            store.removeData(ofTypes: types, modifiedSince: .distantPast) {
-                continuation.resume()
-            }
+        if let records {
+            await websiteDataStore.removeData(ofTypes: types, for: records)
+        } else {
+            await websiteDataStore.removeData(ofTypes: types, modifiedSince: .distantPast)
         }
     }
 
@@ -598,12 +670,13 @@ final class BrowserStore: ObservableObject {
         title: String = BrowserTab.startTitle,
         isPrivate: Bool = false,
         group: UUID? = nil,
-        prefersBundled: Bool = false
+        prefersBundled: Bool = false,
+        restoring: Bool = false
     ) -> BrowserTab {
         let tab = BrowserTab(url: url, title: title, isPrivate: isPrivate, group: group,
-                             prefersBundled: prefersBundled)
-        tab.onNavigation = { [weak self] tab, url, title in
-            self?.recordNavigation(tab: tab, url: url, title: title)
+                             prefersBundled: prefersBundled, restoring: restoring, websiteDataStore: websiteDataStore)
+        tab.onNavigation = { [weak self] tab, url, title, countsAsVisit in
+            self?.recordNavigation(tab: tab, url: url, title: title, countsAsVisit: countsAsVisit)
         }
         tab.onOpenWindow = { [weak self] url, prompt in
             self?.newTab(isPrivate: isPrivate, url: url).linkPrompt = prompt
@@ -620,23 +693,24 @@ final class BrowserStore: ObservableObject {
         }
         tab.siteSettings = { [weak self] url in self?.site(for: url) ?? SiteSettings() }
         tab.downloads = downloads
+        tab.siteIcons = siteIcons
         tab.kagiToken = { [weak self] in self?.kagiToken }
         tab.isExcepted = { [weak self] url in
             guard let self, let host = normalizedHost(url.host) else { return false }
             return isExcepted(host)
         }
-        if let currentRuleList {
-            configure(tab, ruleList: currentRuleList, preferences: preferences)
-        }
+        if rulesReady { configure(tab) }
         return tab
     }
 
-    private func recordNavigation(tab: BrowserTab, url: URL, title: String) {
+    private func recordNavigation(tab: BrowserTab, url: URL, title: String, countsAsVisit: Bool) {
+        guard !tab.isPrivate, tabs.contains(where: { $0.id == tab.id }) else { return }
         persistSession()
         let url = Kagi.withoutToken(url)
-        guard !tab.isPrivate, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
+        guard countsAsVisit, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
 
-        if let index = history.firstIndex(where: { normalizedURL($0.url) == normalizedURL(url) }) {
+        let key = normalizedURL(url)
+        if let index = history.firstIndex(where: { normalizedURL($0.url) == key }) {
             history[index].recordVisit(title: title)
             let entry = history.remove(at: index)
             history.insert(entry, at: 0)
@@ -648,56 +722,56 @@ final class BrowserStore: ObservableObject {
     }
 
     private func schedulePrivacyUpdate(reload tabToReload: BrowserTab? = nil) {
-        privacyUpdateTask?.cancel()
-        let preferences = preferences
-        let exceptions = Array(shieldExceptions)
+        if let tabToReload, tabToReload.loadedWebView != nil { reloadAfterPrivacy.insert(tabToReload.id) }
+        privacyUpdateNeeded = true
+        guard filtersReady, privacyUpdateTask == nil else { return }
         privacyUpdateTask = Task { [weak self] in
-            do {
-                let json = try ContentBlockerRuleGenerator.makeJSON(
-                    preferences: preferences,
-                    exceptions: exceptions
-                )
-                let list = try await WKContentRuleListStore.default().compileContentRuleList(
-                    forIdentifier: "dev.kil.xenon.shields",
-                    encodedContentRuleList: json
-                )
-                guard !Task.isCancelled, let self else { return }
-                self.currentRuleList = list
-                for tab in self.tabs {
-                    self.configure(tab, ruleList: list, preferences: preferences)
-                }
-                self.privacyError = nil
-                tabToReload?.reload()
-            } catch is CancellationError {
-                return
-            } catch {
-                guard let self else { return }
-                self.currentRuleList = nil
-                self.privacyError = error.localizedDescription
-                for tab in self.tabs {
-                    self.configure(tab, ruleList: nil, preferences: preferences)
-                }
-            }
+            await self?.applyPendingPrivacyUpdates()
         }
     }
 
-    private func configure(
-        _ tab: BrowserTab,
-        ruleList: WKContentRuleList?,
-        preferences: BrowserPreferences
-    ) {
+    private func applyPendingPrivacyUpdates() async {
+        defer { privacyUpdateTask = nil }
+        while privacyUpdateNeeded, !Task.isCancelled {
+            privacyUpdateNeeded = false
+            let settings = preferences.privacy
+            let exceptions = Array(shieldExceptions)
+            do {
+                let json = try await Task.detached(priority: .utility) {
+                    try ContentBlockerRuleGenerator.makeJSON(settings: settings, exceptions: exceptions)
+                }.value
+                if currentRuleJSON != json {
+                    currentRuleList = try await filterLists.builtInRules(json)
+                    currentRuleJSON = json
+                }
+                if privacyError != nil { privacyError = nil }
+            } catch {
+                if !Task.isCancelled { privacyError = error.localizedDescription }
+            }
+            guard !Task.isCancelled else { return }
+            guard !privacyUpdateNeeded else { continue }
+            rulesReady = true
+            applyPrivacyToTabs()
+            let reload = reloadAfterPrivacy
+            reloadAfterPrivacy.removeAll()
+            for tab in tabs where reload.contains(tab.id) { tab.reload(countsAsVisit: false) }
+        }
+    }
+
+    private func applyPrivacyToTabs() {
+        for tab in tabs { configure(tab) }
+    }
+
+    private func configure(_ tab: BrowserTab) {
         // Private tabs can browse without the content blocker.
-        let blocksInPrivate = UserDefaults.standard.object(forKey: Self.privateBlockingKey) as? Bool ?? true
+        let blocksInPrivate = defaults.object(forKey: Self.privateBlockingKey) as? Bool ?? true
         let blocks = !(tab.isPrivate && !blocksInPrivate)
         let privacy = preferences.privacy
         tab.configurePrivacy(
-            ruleList: blocks ? ruleList : nil,
+            ruleList: blocks ? currentRuleList : nil,
             filters: !blocks || privacy.shieldLevel == .off ? []
                 : (privacy.blockAds ? filters[.ads] ?? [] : []) + (privacy.blockTrackers ? filters[.trackers] ?? [] : []),
-            blockScripts: preferences.privacy.blockScripts,
-            fingerprintProtection: preferences.privacy.blockFingerprinting,
-            sendGlobalPrivacyControl: preferences.privacy.sendGlobalPrivacyControl,
-            sendDoNotTrack: preferences.privacy.sendDoNotTrack
+            settings: privacy
         )
     }
 
@@ -707,6 +781,8 @@ final class BrowserStore: ObservableObject {
             return SavedTab(title: tab.title, url: tab.url, group: tab.group,
                             selected: tab.id == selectedTabID ? true : nil)
         }
+        guard saved != lastSavedTabs else { return }
+        lastSavedTabs = saved
         persist(saved, key: Keys.session)
     }
 
@@ -728,17 +804,16 @@ final class BrowserStore: ObservableObject {
         }
     }
 
-    private func persist<T: Encodable>(_ value: T, key: String) {
-        guard let data = try? JSONEncoder().encode(value) else { return }
-        UserDefaults.standard.set(data, forKey: key)
+    private func persist<T: Encodable & Sendable>(_ value: T, key: String) {
+        snapshots.save(value, key: key)
     }
 
-    nonisolated private static func read<T: Decodable>(_ type: T.Type, key: String) -> T? {
-        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+    nonisolated private static func read<T: Decodable>(_ defaults: UserDefaults, _ type: T.Type, key: String) -> T? {
+        guard let data = defaults.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(type, from: data)
     }
 
-    private struct SavedTab: Codable {
+    private struct SavedTab: Codable, Equatable, Sendable {
         let title: String
         let url: URL?
         var group: UUID?
@@ -765,8 +840,42 @@ final class BrowserStore: ObservableObject {
     }
 }
 
+/// Coalesces snapshots by key before encoding, and commits on one queue so a slow write can never
+/// win over a newer save or clear. UserDefaults supports concurrent reads while the queue writes.
+private final class BrowserSnapshots: @unchecked Sendable {
+    private let defaults: UserDefaults
+    private let queue = DispatchQueue(label: "dev.kil.xenon.snapshots", qos: .utility)
+    private let lock = NSLock()
+    private var pending: [String: @Sendable () -> Void] = [:]
+
+    init(defaults: UserDefaults) { self.defaults = defaults }
+
+    func save(_ value: some Encodable & Sendable, key: String) {
+        let schedule = lock.withLock {
+            let wasEmpty = pending.isEmpty
+            pending[key] = { [self] in
+                guard let data = try? JSONEncoder().encode(value) else { return }
+                defaults.set(data, forKey: key)
+            }
+            return wasEmpty
+        }
+        if schedule { queue.async { self.drain() } }
+    }
+
+    func flush() { queue.sync { drain() } }
+
+    private func drain() {
+        let writes = lock.withLock {
+            let writes = pending
+            pending.removeAll(keepingCapacity: true)
+            return writes
+        }
+        for write in writes.values { write() }
+    }
+}
+
 /// What a site is shown with, where it differs from the Website Settings defaults.
-struct SiteSettings: Codable, Equatable {
+struct SiteSettings: Codable, Equatable, Sendable {
     var zoom: Double?
     var darkPage: Bool?
     var desktop: Bool?

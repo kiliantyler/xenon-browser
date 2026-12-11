@@ -1,108 +1,194 @@
+import CryptoKit
 import WebKit
 import XenonCore
 
-/// The maintained lists behind ad and tracker blocking, as WebKit rule lists: compiled from the copy in the
-/// app, and from a newer one fetched at most once a day.
+/// The maintained filter lists and built-in shields, as WebKit rule lists.
 @MainActor
-enum FilterLists {
-    enum Source: String, CaseIterable {
-        /// EasyList, for ads.
+final class FilterLists {
+    enum Source: String, CaseIterable, Sendable {
         case ads = "easylist"
-        /// EasyPrivacy, for trackers.
         case trackers = "easyprivacy"
 
         fileprivate var address: URL { URL(string: "https://easylist.to/easylist/\(rawValue).txt")! }
-        /// The newest copy fetched; the app's own copy serves until there is one.
-        fileprivate var fetched: URL { URL.applicationSupportDirectory.appending(path: "FilterLists/\(rawValue).txt") }
-        /// Which edition's rule lists are in WebKit's store, and how many: `[version, count]`.
         fileprivate var compiledKey: String { "xenon.filters.\(rawValue)" }
-
-        fileprivate func identifier(_ version: String, _ index: Int) -> String {
-            "dev.kil.xenon.filters.\(rawValue).\(version).\(index)"
-        }
     }
 
+    typealias Compiler = @MainActor (WKContentRuleListStore, String, String) async throws -> WKContentRuleList?
     private static let checkedKey = "xenon.filters.checked"
+    private static let shieldsKey = "xenon.filters.shields"
+    private let defaults: UserDefaults
+    private let directory: URL
+    private let bundled: [Source: URL]
+    private let store: WKContentRuleListStore?
+    private let now: () -> Date
+    private let fetch: (URL) async throws -> Data
+    private let compiler: Compiler
 
-    /// Compiled filter list editions currently stored in WebKit, keyed by source name (`easylist`, `easyprivacy`).
-    static func compiledVersions() -> [String: String] {
+    init(
+        defaults: UserDefaults = .standard,
+        directory: URL = URL.applicationSupportDirectory.appending(path: "FilterLists"),
+        bundled: [Source: URL] = Dictionary(uniqueKeysWithValues: Source.allCases.compactMap { source in
+            Bundle.main.url(forResource: source.rawValue, withExtension: "txt").map { (source, $0) }
+        }),
+        store: WKContentRuleListStore? = .default(),
+        now: @escaping () -> Date = { .now },
+        fetch: @escaping (URL) async throws -> Data = FilterLists.download,
+        compiler: @escaping Compiler = { store, id, json in
+            try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
+        }
+    ) {
+        self.defaults = defaults
+        self.directory = directory
+        self.bundled = bundled
+        self.store = store
+        self.now = now
+        self.fetch = fetch
+        self.compiler = compiler
+    }
+
+    func compiledVersions() -> [String: String] {
         var versions: [String: String] = [:]
         for source in Source.allCases {
-            if let version = UserDefaults.standard.stringArray(forKey: source.compiledKey)?.first, !version.isEmpty {
-                versions[source.rawValue] = version
-            }
+            if let version = edition(for: source)?.version { versions[source.rawValue] = version }
         }
         return versions
     }
 
-    /// The source's rule lists: those already in WebKit's store, else with `compiling` compiled now from the
-    /// newest copy on the device, which takes seconds. Empty when there are none, and the built-in rules then
-    /// block alone.
-    static func lists(_ source: Source, compiling: Bool) async -> [WKContentRuleList] {
-        let store = WKContentRuleListStore.default()
-        if let compiled = UserDefaults.standard.stringArray(forKey: source.compiledKey), compiled.count == 2 {
-            var lists: [WKContentRuleList] = []
-            for index in 0..<(Int(compiled[1]) ?? 0) {
-                guard let list = try? await store?.contentRuleList(forIdentifier: source.identifier(compiled[0], index))
-                else { break }
-                lists.append(list)
+    /// Read compiled editions first. Read and convert source files only when the cache is incomplete.
+    func load(compiling: Bool = true, excluding loaded: Set<Source> = []) async -> [Source: [WKContentRuleList]] {
+        var filters: [Source: [WKContentRuleList]] = [:]
+        guard let store else { return filters }
+        for source in Source.allCases where !loaded.contains(source) {
+            if let edition = edition(for: source), let lists = await cached(edition, source: source, store: store) {
+                filters[source] = lists
+                continue
             }
-            if !lists.isEmpty, lists.count == Int(compiled[1]) { return lists }
+            guard compiling else { continue }
+            for file in [fetchedFile(source), bundled[source]].compactMap({ $0 }) {
+                let prepared = await Task.detached(priority: .utility) {
+                    guard let data = try? Data(contentsOf: file) else { return nil as Prepared? }
+                    return Self.prepare(data)
+                }.value
+                if let prepared, let lists = try? await compileAndActivate(prepared, source: source, store: store) {
+                    filters[source] = lists
+                    break
+                }
+            }
         }
-        guard compiling else { return [] }
-        let file = FileManager.default.fileExists(atPath: source.fetched.path)
-            ? source.fetched : Bundle.main.url(forResource: source.rawValue, withExtension: "txt")
-        guard let file, let text = try? String(contentsOf: file, encoding: .utf8) else { return [] }
-        return (try? await compile(text, for: source)) ?? []
+        return filters
     }
 
-    /// Fetch newer editions of the lists, at most once a day. True when one replaced what was there; a list
-    /// that does not arrive or does not compile leaves blocking as it was.
-    static func refresh() async -> Bool {
-        let defaults = UserDefaults.standard
-        guard Date.now.timeIntervalSince1970 - defaults.double(forKey: checkedKey) > 86_400 else { return false }
-        defaults.set(Date.now.timeIntervalSince1970, forKey: checkedKey)
-        var changed = false
+    /// Activate only complete editions. The previous rules and source file survive either kind of failure.
+    func refresh() async -> [Source: [WKContentRuleList]] {
+        let checked = now().timeIntervalSince1970
+        guard let store, checked - defaults.double(forKey: Self.checkedKey) > 86_400 else { return [:] }
+        defaults.set(checked, forKey: Self.checkedKey)
+        var updated: [Source: [WKContentRuleList]] = [:]
         for source in Source.allCases {
-            guard let (data, response) = try? await URLSession.shared.data(from: source.address),
-                  (response as? HTTPURLResponse)?.statusCode == 200,
-                  let text = String(data: data, encoding: .utf8), text.hasPrefix("[Adblock"),
-                  let version = FilterListConverter.version(of: text),
-                  version != defaults.stringArray(forKey: source.compiledKey)?.first,
-                  (try? await compile(text, for: source)) != nil else { continue }
-            try? FileManager.default.createDirectory(at: source.fetched.deletingLastPathComponent(),
-                                                     withIntermediateDirectories: true)
-            try? data.write(to: source.fetched, options: .atomic)
-            changed = true
+            guard !Task.isCancelled, let data = try? await fetch(source.address) else { continue }
+            let installed = edition(for: source)?.version
+            let prepared = await Task.detached(priority: .utility) { Self.prepare(data, replacing: installed) }.value
+            if let prepared, let lists = try? await compileAndActivate(prepared, source: source, store: store, downloaded: data) {
+                updated[source] = lists
+            }
         }
-        return changed
+        return updated
     }
 
-    /// Compile `text` into WebKit's store under its own edition's names, and only then let go of the edition
-    /// before it.
-    private static func compile(_ text: String, for source: Source) async throws -> [WKContentRuleList] {
-        guard let store = WKContentRuleListStore.default() else { return [] }
-        let version = FilterListConverter.version(of: text) ?? String(text.utf8.count)
-        let made = await Task.detached { FilterListConverter.ruleLists(from: text) }.value
+    func builtInRules(_ json: String) async throws -> WKContentRuleList {
+        guard let store else { throw CocoaError(.fileWriteUnknown) }
+        let id = "dev.kil.xenon.shields." + Self.digest(Data(json.utf8))
+        if let cached = try? await store.contentRuleList(forIdentifier: id) { return cached }
+        guard let list = try await compiler(store, id, json) else { throw CocoaError(.fileWriteUnknown) }
+        let previous = defaults.string(forKey: Self.shieldsKey) ?? "dev.kil.xenon.shields"
+        defaults.set(id, forKey: Self.shieldsKey)
+        if previous != id { try? await store.removeContentRuleList(forIdentifier: previous) }
+        return list
+    }
+
+    private struct Edition {
+        let version: String
+        let count: Int
+
+        func identifier(for source: Source, part: Int) -> String {
+            "dev.kil.xenon.filters.\(source.rawValue).\(version).\(part)"
+        }
+    }
+
+    private struct Prepared: Sendable {
+        let version: String
+        let rules: [String]
+    }
+
+    private nonisolated static func prepare(_ data: Data, replacing installed: String? = nil) -> Prepared? {
+        guard let text = String(data: data, encoding: .utf8), text.hasPrefix("[Adblock") else { return nil }
+        let version = FilterListConverter.version(of: text) ?? digest(data)
+        guard version != installed else { return nil }
+        let rules = FilterListConverter.ruleLists(from: text).lists
+        guard !rules.isEmpty else { return nil }
+        return Prepared(version: version, rules: rules)
+    }
+
+    private nonisolated static func digest(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func edition(for source: Source) -> Edition? {
+        guard let parts = defaults.stringArray(forKey: source.compiledKey),
+              parts.count == 2, let count = Int(parts[1]), count > 0 else { return nil }
+        return Edition(version: parts[0], count: count)
+    }
+
+    private func fetchedFile(_ source: Source) -> URL { directory.appending(path: source.rawValue + ".txt") }
+
+    private func cached(_ edition: Edition, source: Source, store: WKContentRuleListStore) async -> [WKContentRuleList]? {
+        var lists: [WKContentRuleList] = []
+        for part in 0..<edition.count {
+            guard let list = try? await store.contentRuleList(forIdentifier: edition.identifier(for: source, part: part))
+            else { return nil }
+            lists.append(list)
+        }
+        return lists
+    }
+
+    private func compileAndActivate(
+        _ prepared: Prepared, source: Source, store: WKContentRuleListStore, downloaded: Data? = nil
+    ) async throws -> [WKContentRuleList] {
+        let edition = Edition(version: prepared.version, count: prepared.rules.count)
         var lists: [WKContentRuleList] = []
         do {
-            for (index, json) in made.lists.enumerated() {
-                guard let list = try await store.compileContentRuleList(
-                    forIdentifier: source.identifier(version, index), encodedContentRuleList: json) else { continue }
+            for (part, json) in prepared.rules.enumerated() {
+                try Task.checkCancellation()
+                guard let list = try await compiler(store, edition.identifier(for: source, part: part), json)
+                else { throw CocoaError(.fileWriteUnknown) }
                 lists.append(list)
             }
-            guard !lists.isEmpty, lists.count == made.lists.count else { throw CocoaError(.fileReadCorruptFile) }
+            if let downloaded {
+                let file = fetchedFile(source)
+                try await Task.detached(priority: .utility) {
+                    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try downloaded.write(to: file, options: .atomic)
+                }.value
+            }
         } catch {
-            for index in made.lists.indices { try? await store.removeContentRuleList(forIdentifier: source.identifier(version, index)) }
+            await remove(edition, source: source, store: store)
             throw error
         }
-        let defaults = UserDefaults.standard
-        if let old = defaults.stringArray(forKey: source.compiledKey), old.count == 2, old[0] != version {
-            for index in 0..<(Int(old[1]) ?? 0) {
-                try? await store.removeContentRuleList(forIdentifier: source.identifier(old[0], index))
-            }
-        }
-        defaults.set([version, String(lists.count)], forKey: source.compiledKey)
+        let previous = self.edition(for: source)
+        defaults.set([edition.version, String(edition.count)], forKey: source.compiledKey)
+        if let previous, previous.version != edition.version { await remove(previous, source: source, store: store) }
         return lists
+    }
+
+    private func remove(_ edition: Edition, source: Source, store: WKContentRuleListStore) async {
+        for part in 0..<edition.count {
+            try? await store.removeContentRuleList(forIdentifier: edition.identifier(for: source, part: part))
+        }
+    }
+
+    private nonisolated static func download(_ url: URL) async throws -> Data {
+        let (data, response) = try await URLSession.shared.data(from: url)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        return data
     }
 }

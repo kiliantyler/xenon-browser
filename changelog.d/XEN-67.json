@@ -1,0 +1,18 @@
+{
+  "entries": [
+    {"category": "Fixed", "summary": "All your regular tabs come back when you reopen Xenon, even if you had more than 20 open."},
+    {"category": "Fixed", "summary": "Xenon reopens on the tab you were using."},
+    {"category": "Changed", "summary": "Restored background tabs wait until you open them or show them in Split View before loading their pages."},
+    {"category": "Fixed", "summary": "Restoring a page no longer adds a visit to your browsing history."},
+    {"category": "Changed", "summary": "Opening pages stays more responsive when you have a large browsing history."},
+    {"category": "Changed", "summary": "Closing many tabs at once is more responsive."},
+    {"category": "Fixed", "summary": "The tab overview’s close menu stays anchored to the Done button."},
+    {"category": "Security", "summary": "Locked private tabs keep page errors, link prompts, and loading indicators hidden, including in Split View."},
+    {"category": "Security", "summary": "Private tabs stay locked if you leave Xenon while an unlock prompt is waiting."},
+    {"category": "Changed", "summary": "Xenon opens without waiting to read the Downloads list."},
+    {"category": "Changed", "summary": "Xenon stays responsive while preparing its ad and tracker filters."},
+    {"category": "Changed", "summary": "Changing your search engine no longer makes Xenon rebuild its content blocking rules."},
+    {"category": "Fixed", "summary": "An unsuccessful filter update leaves your current ad and tracker filters active."},
+    {"category": "Fixed", "summary": "Cleared site icons and page previews no longer reappear when older work finishes."}
+  ]
+}

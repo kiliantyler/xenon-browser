@@ -19,6 +19,14 @@
         "\\bapp\\.coordinate\\(withNormalizedOffset:[^\\n]*\\)\\)\\.tap\\("
       ],
       "message": "test-audit host: leave a mode through the control that ends it (its Cancel or Done), never a tap at a screen position assumed to hold nothing"
+    },
+    "ready-reader-scroll": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": [
+        "openReadingFixture\\(path: \"reader-scroll\"\\)\\s+page\\.swipe(?:Up|Down)\\("
+      ],
+      "message": "test-audit ready: seed the Reader fixture's scroll position and wait for the live page to report it before entering Reader"
     }
   }
 }

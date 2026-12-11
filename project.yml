@@ -21,6 +21,18 @@ packages:
   FeedbackIntakeClient:
     url: https://github.com/MaudeCode/feedback-intake.git
     revision: e2cbc5a5f487eddc5b6f1c3322fb38ea44d2e507
+schemes:
+  Xenon:
+    build:
+      targets:
+        Xenon: all
+    test:
+      targets:
+        - XenonTests
+        - XenonUITests
+      commandLineArguments:
+        "-xenon.filters.checked": true
+        "32503680000": true
 targets:
   XenonCore:
     type: framework
@@ -67,16 +79,13 @@ targets:
         ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: NebulaIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         SUPPORTS_MACCATALYST: NO
-    scheme:
-      testTargets:
-        - XenonTests
-        - XenonUITests
   XenonTests:
     type: bundle.unit-test
     platform: iOS
     sources:
       - path: Core/Tests/XenonCoreTests
     dependencies:
+      - target: Xenon
       - target: XenonCore
       - package: FeedbackIntakeClient
     settings:
