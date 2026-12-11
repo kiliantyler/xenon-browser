@@ -1,5 +1,6 @@
 import SwiftUI
 import Translation
+import WebKit
 import XenonCore
 
 /// The address pill sits at the top or the bottom, chosen separately for the folded and the open display.
@@ -429,10 +430,9 @@ struct BrowserChrome: View {
         case .handle:
             handle
         case .backForward:
-            Button("Back", systemImage: "chevron.backward", action: tab.goBack)
-                .disabled(!tab.canGoBack).help("Back")
+            historyButton(backwards: true)
             if tab.canGoForward {
-                Button("Forward", systemImage: "chevron.forward", action: tab.goForward).help("Forward")
+                historyButton(backwards: false)
             }
         case .share:
             ShareLink(item: tab.url ?? URL(filePath: "/")).disabled(tab.url == nil).help(button.title)
@@ -447,6 +447,24 @@ struct BrowserChrome: View {
                    systemImage: button == .reload && tab.isLoading ? "xmark" : button.symbol) { perform(button) }
                 .disabled(button.needsPage && tab.url == nil)
                 .help(button.title)
+        }
+    }
+
+    private func historyButton(backwards: Bool) -> some View {
+        let title = backwards ? "Back" : "Forward"
+        return Button(title, systemImage: backwards ? "chevron.backward" : "chevron.forward") {
+            if backwards { tab.goBack() } else { tab.goForward() }
+        }
+        .disabled(backwards ? !tab.canGoBack : !tab.canGoForward)
+        .help(title)
+        .contextMenu { historyMenu(backwards: backwards) }
+    }
+
+    private func historyMenu(backwards: Bool) -> some View {
+        let entries = tab.navigationHistory(backwards: backwards)
+        return ForEach(entries.indices, id: \.self) { index in
+            let item = entries[index]
+            Button(tab.historyTitle(item)) { tab.go(to: item) }
         }
     }
 
@@ -574,14 +592,8 @@ struct BrowserChrome: View {
             let blocking = browser.shieldsAreEnabled(for: url)
             Button(blocking ? "Turn Off Content Blockers" : "Turn On Content Blockers",
                    systemImage: blocking ? "shield.slash" : "shield") { browser.toggleShields(for: tab) }
-        case (.connection, let url?):
-            let encrypted = url.scheme == "https"
-            Button {} label: {
-                Text(item.title)
-                Text(encrypted ? "Encrypted" : "Not Encrypted")
-                Image(systemName: encrypted ? "lock" : "lock.open")
-            }
-            .disabled(true)
+        case (.connection, .some):
+            Button(tab.connection.title, systemImage: tab.connection.symbol) {}.disabled(true)
         case (.desktopSite, .some):
             Button(tab.isDesktopSite ? "Request Mobile Website" : item.title, systemImage: item.symbol,
                    action: tab.toggleDesktopSite)
@@ -610,6 +622,7 @@ struct AddressField<Leading: View>: View {
     @ViewBuilder let leading: () -> Leading
     @FocusState private var isFocused: Bool
     @State private var text = ""
+    @State private var showsConnection = false
     /// The text as Xenon last set it, so its own changes are not read as typing.
     @State private var filled: String?
     @AppStorage(ToolbarOptions.fillInKey) private var fillIn = true
@@ -631,6 +644,7 @@ struct AddressField<Leading: View>: View {
                         .accessibilityHidden(true)
                 }
                 editor.padding(.leading, isEditing && !tab.isPrivate ? 16 : 0)
+                if !isEditing { connectionControl }
                 // The trailing slot keeps its width, so the domain stays centred in the pill.
                 Group {
                     if isEditing && !text.isEmpty {
@@ -702,7 +716,7 @@ struct AddressField<Leading: View>: View {
             if !editing { isFocused = false }
             if editing { tab.controls = .shown }
             typed = ""
-            text = editing ? (tab.url?.absoluteString ?? "") : displayedAddress
+            text = editing ? tab.editableAddress : displayedAddress
             filled = text
         }
         .onChange(of: isFocused) { _, focused in
@@ -740,6 +754,36 @@ struct AddressField<Leading: View>: View {
                 browser.navigate(text, in: tab)
                 isEditing = false
                 isFocused = false
+            }
+            .contextMenu {
+                if !isEditing {
+                    if let url = tab.url {
+                        Button("Copy URL", systemImage: "doc.on.doc") { UIPasteboard.general.url = url }
+                        ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+                    }
+                    Button("Paste and Go", systemImage: "arrow.up.forward") {
+                        if let pasted = pastedAddress { browser.navigate(pasted, in: tab) }
+                    }
+                    Button("Paste and Search", systemImage: "magnifyingglass") {
+                        if let pasted = pastedAddress { browser.search(pasted, in: tab) }
+                    }
+                }
+            }
+    }
+
+    private var pastedAddress: String? {
+        let pasteboard = UIPasteboard.general
+        return pasteboard.string ?? pasteboard.url?.absoluteString
+    }
+
+    private var connectionControl: some View {
+        let connection = tab.connection
+        return BrowserControl(title: connection.title, symbol: connection.symbol) { showsConnection = true }
+            .popover(isPresented: $showsConnection) {
+                Label(connection.title, systemImage: connection.symbol)
+                    .labelStyle(.titleAndIcon)
+                    .padding()
+                    .presentationCompactAdaptation(.popover)
             }
     }
 

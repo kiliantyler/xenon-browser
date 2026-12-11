@@ -475,7 +475,15 @@ private struct BrowserPage: View {
                 } description: {
                     Text(error)
                 } actions: {
-                    BrowserControl(title: "Try again", symbol: "arrow.clockwise", action: tab.reloadOrStop)
+                    HStack {
+                        if tab.canRetryFailedNavigation {
+                            BrowserControl(title: "Retry", symbol: "arrow.clockwise", action: tab.retryFailedNavigation)
+                        }
+                        BrowserControl(title: "Edit Address", symbol: "pencil") { tab.wantsAddressFocus = true }
+                        if tab.canGoBackFromFailure {
+                            BrowserControl(title: "Back", symbol: "chevron.backward", action: tab.backFromFailure)
+                        }
+                    }
                 }
                 .background(.background)
             }

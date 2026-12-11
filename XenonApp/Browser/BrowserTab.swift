@@ -20,7 +20,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var estimatedProgress = 0.0
     @Published var controls = ControlsVisibility.shown
     @Published var isLoading = false
-    @Published var lastError: String?
+    @Published private(set) var lastError: String?
+    private struct FailedNavigation {
+        let destination: URL?
+        let previousPage: URL?
+        let allowsRetry: Bool
+    }
+    private var failedNavigation: FailedNavigation?
+    private var addressInput: String?
     @Published var faviconURL: URL?
     /// Set when the user opens a fresh tab, so its address takes the keyboard.
     @Published var wantsAddressFocus = false
@@ -228,7 +235,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     var shortID: String { String(id.uuidString.prefix(6)) }
 
-    func load(_ url: URL, prefersBundled: Bool = false) {
+    func load(_ url: URL, prefersBundled: Bool = false, addressInput: String? = nil) {
         DiagnosticLog.record("tab[\(shortID)] load(\(DiagnosticLog.redacted(url, isPrivate: isPrivate)), prefersBundled:\(prefersBundled)) privCfg=\(privacyConfigured) hasDrawn=\(hasDrawn) win=\(webView.window != nil) frame=\(NSCoder.string(for: webView.frame))")
         followsTap = false
         clearPagePreview()
@@ -237,8 +244,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if canonical != self.url { launchPicture = nil }
         controls = .shown
         self.url = canonical
+        self.addressInput = canonical == url ? addressInput : nil
         faviconURL = nil
-        lastError = nil
+        clearNavigationFailure()
         if prefersBundled, let bundled = Self.bundledChangelogURL(for: canonical) {
             pendingURL = nil
             pendingPrefersBundled = false
@@ -270,6 +278,41 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var displayHost: String? {
         guard let host = url?.host(percentEncoded: false) else { return nil }
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+
+    var editableAddress: String {
+        (lastError == nil ? nil : addressInput ?? failedNavigation?.destination?.absoluteString)
+            ?? url?.absoluteString ?? ""
+    }
+
+    enum Connection {
+        case none, http, https, mixed
+
+        var title: String {
+            switch self {
+            case .none: "No website connection"
+            case .http: "HTTP connection"
+            case .https: "Secure HTTPS connection"
+            case .mixed: "HTTPS with unsecured content"
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .none: "info.circle"
+            case .http, .mixed: "lock.open"
+            case .https: "lock"
+            }
+        }
+    }
+
+    var connection: Connection {
+        guard lastError == nil else { return .none }
+        switch webView.url?.scheme?.lowercased() {
+        case "http": return .http
+        case "https": return webView.hasOnlySecureContent ? .https : .mixed
+        default: return .none
+        }
     }
 
     /// Keep a small image of the page as its pane shows it with this tab, in memory only. `shown` gets that
@@ -329,6 +372,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// Reloads the current page, keeping bundled offline changelog pages offline instead of hitting the network.
     func reload() {
+        if failedNavigation != nil {
+            retryFailedNavigation()
+            return
+        }
         let current = webView.url.map(Self.publicURL) ?? url
         let bundled = current.flatMap(Self.bundledChangelogURL(for:))
         DiagnosticLog.record("tab[\(shortID)] reload() webURL=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) tabURL=\(DiagnosticLog.redacted(url, isPrivate: isPrivate)) hasBundled=\(bundled != nil) hasDrawn=\(hasDrawn)")
@@ -600,6 +647,55 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         webView.goForward()
     }
 
+    func navigationHistory(backwards: Bool) -> [WKBackForwardListItem] {
+        let history = webView.backForwardList
+        return backwards ? Array(history.backList.reversed()) : history.forwardList
+    }
+
+    func historyTitle(_ item: WKBackForwardListItem) -> String {
+        item.title?.nilIfEmpty ?? Self.publicURL(item.url).absoluteString
+    }
+
+    func go(to item: WKBackForwardListItem) {
+        webView.go(to: item)
+    }
+
+    var canRetryFailedNavigation: Bool { failedNavigation?.allowsRetry == true }
+    var canGoBackFromFailure: Bool { failedNavigation?.previousPage != nil || canGoBack }
+
+    func retryFailedNavigation() {
+        guard canRetryFailedNavigation, let destination = failedNavigation?.destination else { return }
+        load(destination, prefersBundled: true, addressInput: addressInput)
+    }
+
+    func backFromFailure() {
+        let previousPage = failedNavigation?.previousPage
+        addressInput = nil
+        clearNavigationFailure()
+        if let previousPage {
+            url = previousPage
+        } else {
+            goBack()
+        }
+    }
+
+    private func clearNavigationFailure() {
+        failedNavigation = nil
+        lastError = nil
+    }
+
+    private func showNavigationFailure(_ error: NSError, destination: URL?, provisional: Bool) {
+        let destination = destination.map(Self.publicURL)
+        let previous = provisional ? (webView.backForwardList.currentItem?.url).map(Self.publicURL) : nil
+        let canRetry = destination != nil && ![NSURLErrorBadURL, NSURLErrorUnsupportedURL].contains(error.code)
+        failedNavigation = FailedNavigation(destination: destination, previousPage: previous == destination ? nil : previous,
+                                            allowsRetry: canRetry)
+        if let destination { url = destination }
+        controls = .shown
+        lastError = error.localizedDescription
+        uncover(waiting: false)
+    }
+
     /// Put this tab's rule lists on its web view for a page at `page`. The built-in list carries the reader's
     /// exceptions in itself. A filter list is compiled once for every site, so the lists come off for a site
     /// that is an exception.
@@ -641,7 +737,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         webView.configuration.defaultWebpagePreferences.allowsContentJavaScript = !blockScripts
         privacyConfigured = true
         if let pendingURL {
-            load(pendingURL, prefersBundled: pendingPrefersBundled)
+            load(pendingURL, prefersBundled: pendingPrefersBundled, addressInput: addressInput)
         }
     }
 
@@ -660,7 +756,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                     // A login token never reaches the address field, the share sheet or a saved session.
                     if let self {
                         DiagnosticLog.record("tab[\(self.shortID)] KVO url=\(DiagnosticLog.redacted(webView.url, isPrivate: self.isPrivate))")
-                        self.url = webView.url.map(Self.publicURL)
+                        if self.failedNavigation == nil { self.url = webView.url.map(Self.publicURL) }
                     }
                 }
             },
@@ -687,6 +783,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             },
             webView.observe(\.canGoForward, options: [.new]) { [weak self] webView, _ in
                 Task { @MainActor in self?.canGoForward = webView.canGoForward }
+            },
+            webView.observe(\.hasOnlySecureContent, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor in self?.objectWillChange.send() }
             },
             webView.observe(\.estimatedProgress, options: [.new]) { [weak self] webView, _ in
                 Task { @MainActor in self?.estimatedProgress = webView.estimatedProgress }
@@ -765,6 +864,7 @@ extension BrowserTab: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         DiagnosticLog.record("tab[\(shortID)] didCommit url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) hasDrawn=\(hasDrawn)")
         clearPagePreview()
+        clearNavigationFailure()
         followsTap = false
         if linkPrompt?.concerns(webView.url.map(Self.publicURL)) == false { linkPrompt = nil }
         controls = .shown
@@ -779,7 +879,8 @@ extension BrowserTab: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         DiagnosticLog.record("tab[\(shortID)] didFinish url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) theme=\(DiagnosticLog.colorDesc(webView.themeColor)) under=\(DiagnosticLog.colorDesc(webView.underPageBackgroundColor))")
-        lastError = nil
+        clearNavigationFailure()
+        addressInput = nil
         guard let rawURL = webView.url else { return }
         let url = Self.publicURL(rawURL)
         let resolvedTitle = webView.title?.nilIfEmpty ?? url.host ?? url.absoluteString
@@ -835,8 +936,7 @@ extension BrowserTab: WKNavigationDelegate {
             webView.load(URLRequest(url: bundled))
             return
         }
-        lastError = error.localizedDescription
-        uncover(waiting: false)
+        showNavigationFailure(error, destination: failedURL, provisional: true)
     }
 
     func webView(
@@ -847,8 +947,8 @@ extension BrowserTab: WKNavigationDelegate {
         let nsErr = error as NSError
         DiagnosticLog.record("tab[\(shortID)] didFail domain=\(nsErr.domain) code=\(nsErr.code) msg=\(nsErr.localizedDescription)")
         guard nsErr.code != NSURLErrorCancelled else { return }
-        lastError = error.localizedDescription
-        uncover(waiting: false)
+        let failedURL = nsErr.userInfo[NSURLErrorFailingURLErrorKey] as? URL ?? url
+        showNavigationFailure(nsErr, destination: failedURL, provisional: false)
     }
 
     func webView(

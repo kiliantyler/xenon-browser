@@ -275,6 +275,19 @@ final class XenonUITests: XCTestCase {
         XCTAssertEqual(address.label, "Address, Private Browsing")
     }
 
+    func testEditingAFailedDestinationKeepsTheAttemptedAddress() throws {
+        let url = try readingFixture().appendingPathComponent("unreachable")
+        openPrivateTab()
+        app.textFields.firstMatch.typeText(url.absoluteString + "\n")
+        XCTAssertTrue(app.staticTexts["Couldn’t Open Page"].waitForExistence(timeout: 5))
+
+        let edit = app.buttons["Edit Address"]
+        XCTAssertTrue(edit.exists, "A failed navigation offers to edit its address")
+        edit.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields.firstMatch.value as? String, url.absoluteString)
+    }
+
     func testTheStartPageStaysInUseWhileTheAddressHasTheKeyboard() {
         // A new tab opens with the keyboard up, and nothing lies over its start page.
         openPrivateTab()
@@ -416,7 +429,11 @@ final class XenonUITests: XCTestCase {
         let response = Data("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(html.utf8.count)\r\nConnection: close\r\n\r\n\(html)".utf8)
         listener.newConnectionHandler = { connection in
             connection.start(queue: queue)
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { _, _, _, _ in
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { request, _, _, _ in
+                if let request, String(decoding: request, as: UTF8.self).hasPrefix("GET /unreachable ") {
+                    connection.cancel()
+                    return
+                }
                 connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
             }
         }
