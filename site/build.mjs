@@ -340,6 +340,17 @@ export function loadFallbackReleases() {
   return JSON.parse(readFileSync(source("releases.json"), "utf8"));
 }
 
+export function normalizeIntakeOrigin(value) {
+  const trimmed = String(value ?? "").trim();
+  if (!trimmed) return "";
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" && parsed.hostname ? parsed.origin : "";
+  } catch {
+    return "";
+  }
+}
+
 export function build(output, options = {}) {
   rmSync(output, { recursive: true, force: true });
   // Everything in src/ except HTML templates and raw releases.json is served as it is.
@@ -348,9 +359,11 @@ export function build(output, options = {}) {
     filter: (path) => !path.endsWith(".html") && !path.endsWith("/releases.json"),
   });
 
+  const intakeOrigin = normalizeIntakeOrigin(options.intakeOrigin ?? process.env.XENON_INTAKE_ORIGIN ?? "");
   const layout = readFileSync(source("layout.html"), "utf8");
   for (const [file, page] of Object.entries(pages)) {
-    const [hero, content] = readFileSync(source(file), "utf8").split("<!--main-->\n").map((part) => part.trimEnd());
+    const raw = readFileSync(source(file), "utf8").replaceAll("{{intakeOrigin}}", esc(intakeOrigin));
+    const [hero, content] = raw.split("<!--main-->\n").map((part) => part.trimEnd());
     writeFileSync(join(output, file), wrapLayout(layout, { ...page, hero, content }));
   }
 
