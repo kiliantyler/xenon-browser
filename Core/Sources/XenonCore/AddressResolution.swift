@@ -1,5 +1,11 @@
 import Foundation
 
+private func formValue(_ value: String) -> String {
+    var allowed = CharacterSet.alphanumerics
+    allowed.insert(charactersIn: "-_.~")
+    return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+}
+
 /// Search services supported by Xenon without requiring a remote suggestion service.
 public enum SearchEngine: String, Codable, CaseIterable, Identifiable, Sendable {
     case kagi
@@ -48,7 +54,7 @@ public enum SearchEngine: String, Codable, CaseIterable, Identifiable, Sendable 
         case .ecosia:
             components = URLComponents(string: "https://www.ecosia.org/search")!
         }
-        components.queryItems = [URLQueryItem(name: "q", value: query)]
+        components.percentEncodedQueryItems = [URLQueryItem(name: "q", value: formValue(query))]
         return components.url
     }
 }
@@ -78,7 +84,7 @@ extension SearchEngine {
             components = URLComponents(string: "https://ac.ecosia.org/autocomplete")!
             extra = [URLQueryItem(name: "type", value: "list")]
         }
-        components.queryItems = [URLQueryItem(name: name, value: typed)] + extra
+        components.percentEncodedQueryItems = [URLQueryItem(name: name, value: formValue(typed))] + extra
         return components.url
     }
 
@@ -119,7 +125,8 @@ public enum Kagi {
               url.path == "/search" || url.path.hasPrefix("/summarizer"),
               var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               components.queryItems?.contains(where: { $0.name == "token" }) != true else { return url }
-        components.queryItems = [URLQueryItem(name: "token", value: token)] + (components.queryItems ?? [])
+        components.percentEncodedQueryItems = [URLQueryItem(name: "token", value: formValue(token))]
+            + (components.percentEncodedQueryItems ?? [])
         return components.url ?? url
     }
 
@@ -127,16 +134,14 @@ public enum Kagi {
     public static func withoutToken(_ url: URL) -> URL {
         guard isKagi(url), var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let items = components.queryItems, items.contains(where: { $0.name == "token" }) else { return url }
-        let kept = items.filter { $0.name != "token" }
-        components.queryItems = kept.isEmpty ? nil : kept
+        let kept = components.percentEncodedQueryItems?.filter { $0.name.removingPercentEncoding != "token" }
+        components.percentEncodedQueryItems = kept?.isEmpty == true ? nil : kept
         return components.url ?? url
     }
 
     private static func tool(_ base: String, page: URL) -> URL? {
         guard ["http", "https"].contains(page.scheme?.lowercased() ?? "") else { return nil }
-        var allowed = CharacterSet.alphanumerics
-        allowed.insert(charactersIn: "-_.~")
-        return page.absoluteString.addingPercentEncoding(withAllowedCharacters: allowed).flatMap { URL(string: base + $0) }
+        return URL(string: base + formValue(page.absoluteString))
     }
 
     /// Kagi's Universal Summarizer for a page.
@@ -336,14 +341,8 @@ public struct BangShortcut: Codable, Hashable, Identifiable, Sendable {
         guard !query.isEmpty else { return homepage }
         return URL(string: destinationTemplate.replacingOccurrences(
             of: "{query}",
-            with: Self.encodeQuery(query)
+            with: formValue(query)
         ))
-    }
-
-    private static func encodeQuery(_ query: String) -> String {
-        var allowed = CharacterSet.urlQueryAllowed
-        allowed.remove(charactersIn: ":/?#[]@!$&'()*+,;=%")
-        return query.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
     }
 
     public static let defaults: [BangShortcut] = [
@@ -512,7 +511,9 @@ public struct BrowserAddressResolver: Sendable {
         // Only treat the prefix as an explicit scheme when it uses the standard
         // scheme separator. This avoids mistaking `localhost:8080` for a custom
         // `localhost` URL scheme.
-        if input.contains("://"), let components = URLComponents(string: input) {
+        let prefix = input.prefix { !"/?#".contains($0) }
+        if prefix.last == ":", input.dropFirst(prefix.count).hasPrefix("//"),
+           let components = URLComponents(string: input) {
             guard let scheme = components.scheme?.lowercased(),
                   ["http", "https"].contains(scheme),
                   components.host != nil else {
@@ -523,7 +524,7 @@ public struct BrowserAddressResolver: Sendable {
 
         // An @ in schemeless input is much more likely an email/search than a URL
         // containing credentials.
-        guard !input.contains("@"),
+        guard !prefix.contains("@"),
               let components = URLComponents(string: "https://\(input)"),
               let host = components.host,
               looksLikeHost(host) else {

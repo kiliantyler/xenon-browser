@@ -124,7 +124,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     ) {
         self.id = id
         self.group = isPrivate ? nil : group
-        self.url = url
+        self.url = url.map(Self.publicURL)
         self.title = title
         self.isPrivate = isPrivate
         self.regularWebsiteDataStore = websiteDataStore

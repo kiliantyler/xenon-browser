@@ -3,14 +3,19 @@ import Security
 
 /// The login token from the user's Kagi Session Link. It opens their Kagi account, so it lives in the
 /// keychain, on this device only, and never in preferences or a backup.
-enum KagiSession {
+@MainActor struct KagiSession {
+    let read: () -> String?
+    let write: (String?) -> Void
+
+    static let device = KagiSession(read: { token }, write: { token = $0 })
+
     private static var item: [CFString: Any] { [
         kSecClass: kSecClassGenericPassword,
         kSecAttrService: "dev.kil.xenon.kagi",
         kSecAttrAccount: "session-link"
     ] }
 
-    static var token: String? {
+    private static var token: String? {
         get {
             var found: CFTypeRef?
             let query = item.merging([kSecReturnData: true, kSecMatchLimit: kSecMatchLimitOne]) { $1 }

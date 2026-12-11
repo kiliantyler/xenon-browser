@@ -37,6 +37,9 @@ struct AddressResolutionTests {
     }
 
     @Test func schemelessDomainGetsHTTPS() {
+        for input in ["example.com/@alice", "example.com/redirect?next=https://example.org/"] {
+            #expect(BrowserAddressResolver().resolve(input)?.absoluteString == "https://" + input)
+        }
         #expect(
             BrowserAddressResolver().resolve("example.com/articles/1")?.absoluteString
                 == "https://example.com/articles/1"
@@ -111,14 +114,18 @@ struct AddressResolutionTests {
     }
 
     @Test func allSearchProvidersRoundTripQueryAsOneItem() throws {
+        let query = "C++ & x=5% + %2B"
         for engine in SearchEngine.allCases {
-            let url = try #require(engine.searchURL(for: "a&b = c"))
-            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
-            #expect(items == [URLQueryItem(name: "q", value: "a&b = c")])
-            // What is typed reaches the suggestion service the same way, as one item's whole value.
-            let suggest = try #require(engine.suggestionsURL(for: "a&b = c"))
-            let typed = URLComponents(url: suggest, resolvingAgainstBaseURL: false)?.queryItems?.first
-            #expect(typed?.value == "a&b = c")
+            for url in [try #require(engine.searchURL(for: query)), try #require(engine.suggestionsURL(for: query))] {
+                #expect(url.scheme == "https")
+                let encoded = try #require(url.query(percentEncoded: true))
+                let values = encoded.split(separator: "&").compactMap { pair -> String? in
+                    let fields = pair.split(separator: "=", maxSplits: 1)
+                    guard fields.count == 2, fields[0] == "q" || fields[0] == "query" else { return nil }
+                    return fields[1].replacingOccurrences(of: "+", with: " ").removingPercentEncoding
+                }
+                #expect(values == [query])
+            }
         }
     }
 

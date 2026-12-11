@@ -8,6 +8,94 @@ import XenonCore
 
 @MainActor
 final class BrowserSessionTests: XCTestCase {
+    func testIncomingAddressStaysPublicAndPreservesItsScheme() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.browser()
+        let incoming = try XCTUnwrap(URL(string: "http://example.test:8080/path"))
+        browser.open(incoming)
+        XCTAssertEqual(browser.selectedTab?.url, incoming)
+        XCTAssertFalse(browser.preferences.privacy.upgradeConnections)
+        let marker = UUID().uuidString
+        let page = try XCTUnwrap(SearchEngine.kagi.searchURL(for: "ordinary"))
+        let signed = Kagi.signedIn(page, token: marker)
+        browser.open(signed)
+        let tab = try XCTUnwrap(browser.selectedTab)
+        XCTAssertTrue(tab.url == page && tab.editableAddress == page.absoluteString)
+        if DiagnosticLog.isEnabled {
+            let line = DiagnosticLog.redacted(signed, isPrivate: false)
+            XCTAssertTrue(line.contains("ordinary") && !line.contains(marker))
+            XCTAssertEqual(DiagnosticLog.redacted(signed, isPrivate: true), "<private>")
+        }
+        browser.noteLeaving()
+    }
+
+    func testSessionSettingStaysOutOfPublicAndSavedAddresses() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var stored: String?
+        let isolated = KagiSession(read: { stored }, write: { stored = $0 })
+        let browser = fixture.browser(kagi: isolated)
+        let first = UUID().uuidString
+        let marker = UUID().uuidString
+        XCTAssertTrue(browser.setKagiSession(first))
+        XCTAssertTrue(fixture.browser(kagi: isolated).kagiToken == first)
+        XCTAssertFalse(browser.setKagiSession("not a link"))
+        XCTAssertTrue(stored == first)
+        XCTAssertTrue(browser.setKagiSession(marker))
+        XCTAssertTrue(fixture.browser(kagi: isolated).kagiToken == marker)
+        let publicPage = try XCTUnwrap(SearchEngine.kagi.searchURL(for: "ordinary"))
+        let signed = Kagi.signedIn(publicPage, token: marker)
+        XCTAssertTrue(signed.absoluteString.contains(marker))
+        let tab = try XCTUnwrap(browser.selectedTab)
+        tab.load(signed)
+        tab.onNavigation?(tab, signed, "Ordinary page", true)
+        browser.noteLeaving()
+        let page = try XCTUnwrap(tab.url)
+        XCTAssertTrue(page == publicPage && tab.editableAddress == publicPage.absoluteString)
+        XCTAssertTrue(browser.history.first?.url == publicPage)
+        XCTAssertEqual(browser.history.first?.title, "Ordinary page")
+        let session = try fixture.read([BrowserFixture.Tab].self, key: "browser.session.v1")
+        XCTAssertTrue(session.first?.url == publicPage)
+        let data = try PropertyListSerialization.data(fromPropertyList: fixture.defaults.dictionaryRepresentation(),
+                                                       format: .binary, options: 0)
+        XCTAssertNil(data.range(of: Data(marker.utf8)))
+        var draft = XenonFeedbackDraft()
+        draft.open(mode: .pageProblem, pageContext: XenonPageContext(url: page, isPrivate: false))
+        draft.siteSharing = .fullURL
+        XCTAssertTrue(draft.reportBody.contains("ordinary") && !draft.reportBody.contains(marker))
+        XCTAssertFalse(DiagnosticLog.redacted(signed, isPrivate: false).contains(marker))
+        XCTAssertTrue(browser.setKagiSession(nil))
+        XCTAssertNil(fixture.browser(kagi: isolated).kagiToken)
+    }
+
+    func testSavedSectionsReopenIndependentlyWhileVisitsAggregate() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.browser()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let sections = try ["one", "two"].map { try XCTUnwrap(URL(string: "https://example.test/page#\($0)")) }
+        let imported = BookmarkFile.bookmarks(fromHTML: BookmarkFile.html(for:
+            sections.map { Bookmark(title: "Section", url: $0) }))
+        XCTAssertEqual(browser.importBookmarks(imported), 2)
+        XCTAssertEqual(browser.importBookmarks(imported), 0)
+        let exported = BookmarkFile.bookmarks(fromHTML: BookmarkFile.html(for: browser.bookmarks))
+        XCTAssertEqual(exported.map(\.url), sections)
+        for page in exported {
+            browser.navigate(page.url.absoluteString, in: tab)
+            XCTAssertEqual(tab.url, page.url)
+            browser.toggleReadingList(for: tab)
+            tab.onNavigation?(tab, page.url, page.title, true)
+        }
+        XCTAssertEqual(browser.history.map(\.visitCount), [2])
+        XCTAssertEqual(browser.readingList.map(\.url), Array(sections.reversed()))
+        browser.toggleReadingList(for: tab)
+        browser.toggleBookmark(for: tab)
+        XCTAssertEqual(browser.readingList.map(\.url), [sections[0]])
+        XCTAssertEqual(browser.bookmarks.map(\.url), [sections[0]])
+        browser.noteLeaving()
+    }
+
     func testNewWindowSubmitsTheOriginalFormOnce() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -274,11 +362,12 @@ struct BrowserFixture {
         data: WKWebsiteDataStore = .nonPersistent(),
         filterLists: FilterLists? = nil,
         icons: SiteIcons? = nil,
+        kagi: KagiSession = KagiSession(read: { nil }, write: { _ in }),
         authenticateOwner: @escaping @MainActor (String) async -> Bool = { _ in false },
         handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = { _, _ in false }
     ) -> BrowserStore {
         BrowserStore(
-            defaults: defaults, cachesDirectory: directory, kagiToken: nil, websiteDataStore: data,
+            defaults: defaults, cachesDirectory: directory, kagiSession: kagi, websiteDataStore: data,
             siteIcons: icons ?? SiteIcons(directory: directory.appending(path: "Icons"), fetch: { _ in nil }),
             filterLists: filterLists ?? FilterLists(defaults: defaults, directory: directory.appending(path: "Fetched"),
                                                      bundled: [:], store: ruleStore),

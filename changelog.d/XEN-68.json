@@ -3,6 +3,11 @@
     {"category":"Fixed","summary":"In Split View, Website Settings now opens for the page you chose."},
     {"category":"Fixed","summary":"Bookmarks, favorites, history and reading list links now open in the pane where you selected them."},
     {"category":"Fixed","summary":"Reporting a page in Split View now uses that page’s details and respects its private browsing setting."},
-    {"category":"Fixed","summary":"Forms that open a new tab now send your entries once and keep the tab in the same group or private session."}
+    {"category":"Fixed","summary":"Forms that open a new tab now send your entries once and keep the tab in the same group or private session."},
+    {"category":"Fixed","summary":"Bookmarks now keep separate links to different sections of the same page when you import or remove them."},
+    {"category":"Fixed","summary":"The reading list now lets you save and remove sections of the same page separately."},
+    {"category":"Fixed","summary":"Addresses with an @ in the path or another link in the query now open directly when you leave out the scheme."},
+    {"category":"Fixed","summary":"Searches and suggestions now keep literal plus signs in terms such as C++."},
+    {"category":"Fixed","summary":"Kagi Session Links now keep sign-in details out of new tab addresses, saved tabs and diagnostic logs."}
   ]
 }

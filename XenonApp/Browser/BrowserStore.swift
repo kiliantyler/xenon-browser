@@ -37,6 +37,7 @@ final class BrowserStore: ObservableObject {
     @Published private(set) var privateUnlocked = false
     private var privateLockGeneration = 0
     /// The login token of the saved Kagi Session Link. Private tabs sign in to Kagi with it.
+    private let kagiSession: KagiSession
     @Published private(set) var kagiToken: String?
     /// The answers behind Open Links in Apps.
     @Published var linkRules: LinkRules { didSet { persist(linkRules, key: Keys.links) } }
@@ -86,7 +87,7 @@ final class BrowserStore: ObservableObject {
     init(
         defaults: UserDefaults = .standard,
         cachesDirectory: URL = .cachesDirectory,
-        kagiToken: String? = KagiSession.token,
+        kagiSession: KagiSession = .device,
         websiteDataStore: WKWebsiteDataStore = .default(),
         siteIcons: SiteIcons = .shared,
         filterLists: FilterLists? = nil,
@@ -96,7 +97,8 @@ final class BrowserStore: ObservableObject {
         self.defaults = defaults
         self.snapshots = BrowserSnapshots(defaults: defaults)
         self.launchPictureFile = cachesDirectory.appending(path: "LaunchPicture.jpg")
-        self.kagiToken = kagiToken
+        self.kagiSession = kagiSession
+        kagiToken = kagiSession.read()
         self.websiteDataStore = websiteDataStore
         self.siteIcons = siteIcons
         self.filterLists = filterLists ?? FilterLists(defaults: defaults)
@@ -298,7 +300,7 @@ final class BrowserStore: ObservableObject {
         tab.load(closed.url, prefersBundled: true)
     }
 
-    func isFavorite(_ url: URL) -> Bool { shortcuts.contains { $0.address == url.absoluteString } }
+    func isFavorite(_ url: URL) -> Bool { shortcuts.contains { $0.address == savedDestination(url) } }
 
     func toggleFavorite(for tab: BrowserTab) {
         if let url = tab.url { toggleFavorite(tab.title, url) }
@@ -306,7 +308,7 @@ final class BrowserStore: ObservableObject {
 
     func toggleFavorite(_ title: String, _ url: URL) {
         if isFavorite(url) {
-            shortcuts.removeAll { $0.address == url.absoluteString }
+            shortcuts.removeAll { $0.address == savedDestination(url) }
             persist(shortcuts, key: Keys.shortcuts)
         } else {
             addShortcut(name: title, address: url.absoluteString)
@@ -326,9 +328,9 @@ final class BrowserStore: ObservableObject {
     /// Pages a new favorite can be filled in from, under the heading each comes from: what is open, the sites
     /// visited most, then bookmarks. A page is offered once, leaving out pages already in Favorites.
     func favoriteOffers(in tab: BrowserTab) -> [FavoriteOffers] {
-        var taken = Set(shortcuts.compactMap { AddressResolver.resolve($0.address).map(normalizedURL) })
+        var taken = Set(shortcuts.compactMap { AddressResolver.resolve($0.address).map(savedDestination) })
         func fresh(_ title: String, _ pages: [Bookmark]) -> FavoriteOffers {
-            FavoriteOffers(title: title, pages: pages.filter { taken.insert(normalizedURL($0.url)).inserted })
+            FavoriteOffers(title: title, pages: pages.filter { taken.insert(savedDestination($0.url)).inserted })
         }
         let open = suggestedTabs(in: tab).compactMap { tab in tab.url.map { Bookmark(title: tab.title, url: $0) } }
         let most = AddressSuggestions.mostVisited(suggestedActivity(in: tab).visits, limit: 8)
@@ -344,13 +346,13 @@ final class BrowserStore: ObservableObject {
     }
 
     func isInReadingList(_ url: URL) -> Bool {
-        readingList.contains { normalizedURL($0.url) == normalizedURL(url) }
+        readingList.contains { savedDestination($0.url) == savedDestination(url) }
     }
 
     func toggleReadingList(for tab: BrowserTab) {
         guard let url = tab.url else { return }
         if isInReadingList(url) {
-            readingList.removeAll { normalizedURL($0.url) == normalizedURL(url) }
+            readingList.removeAll { savedDestination($0.url) == savedDestination(url) }
         } else {
             readingList.insert(Bookmark(title: tab.title, url: url), at: 0)
         }
@@ -470,9 +472,9 @@ final class BrowserStore: ObservableObject {
     func setKagiSession(_ pasted: String?) -> Bool {
         let token = pasted.flatMap(Kagi.token(from:))
         guard pasted == nil || token != nil else { return false }
-        KagiSession.token = token
-        kagiToken = token
-        return true
+        kagiSession.write(token)
+        kagiToken = kagiSession.read()
+        return kagiToken == token
     }
 
     /// Apps come and go while Xenon is away.
@@ -493,8 +495,8 @@ final class BrowserStore: ObservableObject {
     /// Adds the bookmarks that are not saved yet and returns how many that was.
     @discardableResult
     func importBookmarks(_ imported: [Bookmark]) -> Int {
-        var known = Set(bookmarks.map { normalizedURL($0.url) })
-        let new = imported.filter { known.insert(normalizedURL($0.url)).inserted }
+        var known = Set(bookmarks.map { savedDestination($0.url) })
+        let new = imported.filter { known.insert(savedDestination($0.url)).inserted }
         bookmarks.append(contentsOf: new)
         persist(bookmarks, key: Keys.bookmarks)
         return new.count
@@ -583,12 +585,12 @@ final class BrowserStore: ObservableObject {
     }
 
     func isBookmarked(_ url: URL) -> Bool {
-        bookmarks.contains { normalizedURL($0.url) == normalizedURL(url) }
+        bookmarks.contains { savedDestination($0.url) == savedDestination(url) }
     }
 
     func toggleBookmark(for tab: BrowserTab) {
         guard let url = tab.url else { return }
-        if let index = bookmarks.firstIndex(where: { normalizedURL($0.url) == normalizedURL(url) }) {
+        if let index = bookmarks.firstIndex(where: { savedDestination($0.url) == savedDestination(url) }) {
             bookmarks.remove(at: index)
         } else {
             bookmarks.insert(Bookmark(title: tab.title, url: url), at: 0)
@@ -720,8 +722,8 @@ final class BrowserStore: ObservableObject {
         let url = Kagi.withoutToken(url)
         guard countsAsVisit, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
 
-        let key = normalizedURL(url)
-        if let index = history.firstIndex(where: { normalizedURL($0.url) == key }) {
+        let key = historyKey(url)
+        if let index = history.firstIndex(where: { historyKey($0.url) == key }) {
             history[index].recordVisit(title: title)
             let entry = history.remove(at: index)
             history.insert(entry, at: 0)
@@ -797,7 +799,9 @@ final class BrowserStore: ObservableObject {
         persist(saved, key: Keys.session)
     }
 
-    private func normalizedURL(_ url: URL) -> String {
+    private func savedDestination(_ url: URL) -> String { url.absoluteString }
+
+    private func historyKey(_ url: URL) -> String {
         var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         components?.fragment = nil
         return components?.string ?? url.absoluteString

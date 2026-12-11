@@ -1,6 +1,7 @@
 import Foundation
 import OSLog
 import UIKit
+import XenonCore
 
 /// Bounded in-memory diagnostic trace compiled only into `Xenon Dev` (`Config/Dev.xcconfig`) builds.
 /// Compiled out completely in TestFlight and App Store release builds.
@@ -31,7 +32,7 @@ enum DiagnosticLog {
 
     static func redacted(_ url: URL?, isPrivate: Bool) -> String {
         if isPrivate { return url == nil ? "nil" : "<private>" }
-        return url?.absoluteString ?? "nil"
+        return url.map(Kagi.withoutToken)?.absoluteString ?? "nil"
     }
 
     static func colorDesc(_ color: UIColor?) -> String {
