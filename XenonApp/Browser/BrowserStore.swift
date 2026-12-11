@@ -347,6 +347,11 @@ final class BrowserStore: ObservableObject {
         tab.load(resolved.url, prefersBundled: true)
     }
 
+    func removePastSearch(_ query: String) {
+        pastSearches.removeAll { $0.caseInsensitiveCompare(query) == .orderedSame }
+        persist(pastSearches, key: Keys.searches)
+    }
+
     /// Opens what changed in the running version offline-first from the bundled changelog when present,
     /// settling the offer: in `tab` when taken up on that tab's start page, which in a split view need not be
     /// the tab in front. Kept separate from `open(_:)` so incoming system links always load directly from the site.
