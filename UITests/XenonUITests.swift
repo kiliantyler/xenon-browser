@@ -77,7 +77,7 @@ final class XenonUITests: XCTestCase {
         app.terminate()
         app.launchArguments += ["-xenon.toolbars.clearCamera.open", "YES"]
         app.launch()
-        let page = try openReadingFixture(pinned: true)
+        let page = try openReadingFixture(path: "pinned")
         let tabs = app.buttons["Tabs"].firstMatch
         // A page with a bar of its own starts below the status band, takes it while the toolbars are away,
         // and gives it back.
@@ -297,6 +297,31 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(page.staticTexts["Long article"].exists)
     }
 
+    func testLeavingReaderRestoresTheOriginalPageScrollPosition() throws {
+        let page = try openReadingFixture(path: "reader-scroll")
+        page.swipeUp()
+        let prefix = "Scroll position "
+        let position = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+        let scrolled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard position.exists, let offset = Int(position.label.dropFirst(prefix.count)) else { return false }
+            return offset > 0
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [scrolled], timeout: 5), .completed,
+                       "The live page must scroll before entering Reader")
+        let collapsed = app.buttons["Show toolbars"]
+        if collapsed.exists { collapsed.tap() }
+        let savedPosition = position.label
+
+        app.buttons["Xenon menu"].tap()
+        app.buttons["Show Reader"].tap()
+        XCTAssertTrue(position.waitForNonExistence(timeout: 5))
+        app.buttons["Xenon menu"].tap()
+        app.buttons["Hide Reader"].tap()
+
+        XCTAssertTrue(page.staticTexts[savedPosition].waitForExistence(timeout: 5),
+                      "Reader must restore the original page’s scroll position")
+    }
+
     func testTranslationFailureLeavesThePageAndFormAvailable() throws {
         let url = try readingFixture(onlyAForm: true)
         openPrivateTab()
@@ -413,12 +438,11 @@ final class XenonUITests: XCTestCase {
     }
 
     /// Loads the scrollable fixture in a new private tab and returns its web view.
-    /// Opens the fixture, with a bar fixed to its top when `pinned`.
-    private func openReadingFixture(pinned: Bool = false) throws -> XCUIElement {
+    private func openReadingFixture(path: String = "") throws -> XCUIElement {
         let url = try readingFixture()
         openPrivateTab()
         // A new tab starts with its address focused.
-        app.textFields.firstMatch.typeText(url.absoluteString + (pinned ? "pinned" : "") + "\n")
+        app.textFields.firstMatch.typeText(url.absoluteString + path + "\n")
         let page = app.webViews.firstMatch
         XCTAssertTrue(page.staticTexts["Long article"].waitForExistence(timeout: 5))
         return page
@@ -456,6 +480,14 @@ final class XenonUITests: XCTestCase {
         document.getElementById('screen').textContent='Screen '+Math.round(document.getElementById('vh').offsetHeight-innerHeight)+' at '+Math.round(visualViewport.scale*100)+'%'
         document.getElementById('vhHeight').textContent='VH '+Math.round(document.getElementById('vh').offsetHeight*visualViewport.scale)+' at '+Math.round(visualViewport.scale*100)+'%'}
         if(location.pathname=='/pinned')document.body.insertAdjacentHTML('afterbegin','<header style="position:fixed;top:0;left:0;right:0;height:44px;background:#ddd">Site bar</header>')
+        if(location.pathname=='/reader-scroll'){
+          const main=document.querySelector('main');
+          main.insertAdjacentHTML('afterbegin','<article><p>A long paragraph that gives Reader the prose it needs to identify and display the article.</p></article>');
+          const position=document.createElement('p');
+          position.style='position:fixed;top:70px;right:16px';
+          document.body.append(position);
+          addEventListener('scroll',()=>position.textContent='Scroll position '+Math.round(scrollY));
+        }
         measure();visualViewport.addEventListener('resize',measure);new ResizeObserver(measure).observe(document.getElementById('vh'))</script>
         """
         let response = Data("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(html.utf8.count)\r\nConnection: close\r\n\r\n\(html)".utf8)

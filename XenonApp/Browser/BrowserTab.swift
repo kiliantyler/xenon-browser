@@ -20,13 +20,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var estimatedProgress = 0.0
     @Published var controls = ControlsVisibility.shown
     @Published var isLoading = false
-    @Published private(set) var lastError: String?
     private struct FailedNavigation {
+        let message: String
         let destination: URL?
         let previousPage: URL?
         let allowsRetry: Bool
     }
-    private var failedNavigation: FailedNavigation?
+    @Published private var failedNavigation: FailedNavigation?
+    var lastError: String? { failedNavigation?.message }
     private var addressInput: String?
     @Published var faviconURL: URL?
     /// Set when the user opens a fresh tab, so its address takes the keyboard.
@@ -257,7 +258,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         self.url = canonical
         self.addressInput = canonical == url ? addressInput : nil
         faviconURL = nil
-        clearNavigationFailure()
+        failedNavigation = nil
         if prefersBundled, let bundled = Self.bundledChangelogURL(for: canonical) {
             pendingURL = nil
             pendingPrefersBundled = false
@@ -391,10 +392,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let bundled = current.flatMap(Self.bundledChangelogURL(for:))
         DiagnosticLog.record("tab[\(shortID)] reload() webURL=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) tabURL=\(DiagnosticLog.redacted(url, isPrivate: isPrivate)) hasBundled=\(bundled != nil) hasDrawn=\(hasDrawn)")
         if webView.url?.scheme?.lowercased() == ReleaseNotes.bundledScheme {
-            lastError = nil
             webView.reload()
         } else if let bundled {
-            lastError = nil
             webView.load(URLRequest(url: bundled))
         } else if webView.url != nil {
             webView.reload()
@@ -651,10 +650,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 guard stillCurrent() else { return }
                 if case .translating = translation { translation = .translated(request, showsNotice: true) }
             }
-        } catch is CancellationError {
         } catch {
             guard stillCurrent() else { return }
-            translation = .failed
+            let cancelled = error is CancellationError || (error as? CocoaError)?.code == .userCancelled
+            if #available(iOS 26.0, *), TranslationError.alreadyCancelled ~= error {
+                translation = .original
+            } else {
+                translation = cancelled ? .original : .failed
+            }
             restoreOriginalText()
         }
     }
@@ -728,17 +731,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func backFromFailure() {
         let previousPage = failedNavigation?.previousPage
         addressInput = nil
-        clearNavigationFailure()
+        failedNavigation = nil
         if let previousPage {
             url = previousPage
         } else {
             goBack()
         }
-    }
-
-    private func clearNavigationFailure() {
-        failedNavigation = nil
-        lastError = nil
     }
 
     private func showNavigationFailure(_ error: NSError, destination: URL?, provisional: Bool) {
@@ -749,11 +747,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         // WebKit cannot show this URL (101) or rejects its network port (103).
         let blockedAddress = error.domain == "WebKitErrorDomain" && [101, 103].contains(error.code)
         let canRetry = destination != nil && !invalidAddress && !blockedAddress
-        failedNavigation = FailedNavigation(destination: destination, previousPage: previous == destination ? nil : previous,
-                                            allowsRetry: canRetry)
         if let destination { url = destination }
+        failedNavigation = FailedNavigation(message: error.localizedDescription, destination: destination,
+                                            previousPage: previous == destination ? nil : previous, allowsRetry: canRetry)
         controls = .shown
-        lastError = error.localizedDescription
         uncover(waiting: false)
     }
 
@@ -925,7 +922,8 @@ extension BrowserTab: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         DiagnosticLog.record("tab[\(shortID)] didCommit url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) hasDrawn=\(hasDrawn)")
         clearPagePreview()
-        clearNavigationFailure()
+        failedNavigation = nil
+        url = webView.url.map(Self.publicURL)
         followsTap = false
         if linkPrompt?.concerns(webView.url.map(Self.publicURL)) == false { linkPrompt = nil }
         controls = .shown
@@ -944,7 +942,7 @@ extension BrowserTab: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         DiagnosticLog.record("tab[\(shortID)] didFinish url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) theme=\(DiagnosticLog.colorDesc(webView.themeColor)) under=\(DiagnosticLog.colorDesc(webView.underPageBackgroundColor))")
-        clearNavigationFailure()
+        failedNavigation = nil
         addressInput = nil
         guard let rawURL = webView.url else { return }
         let url = Self.publicURL(rawURL)
@@ -997,7 +995,7 @@ extension BrowserTab: WKNavigationDelegate {
         if let failedURL,
            failedURL.scheme?.lowercased() != ReleaseNotes.bundledScheme,
            let bundled = Self.bundledChangelogURL(for: failedURL) {
-            lastError = nil
+            failedNavigation = nil
             webView.load(URLRequest(url: bundled))
             return
         }
@@ -1097,7 +1095,7 @@ extension BrowserTab {
            let responseURL = http.url,
            responseURL.scheme?.lowercased() != ReleaseNotes.bundledScheme,
            let bundled = Self.bundledChangelogURL(for: responseURL) {
-            lastError = nil
+            failedNavigation = nil
             webView.load(URLRequest(url: bundled))
             return .cancel
         }

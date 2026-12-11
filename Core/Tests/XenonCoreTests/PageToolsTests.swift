@@ -49,17 +49,6 @@ struct PageToolsTests {
         for gone in ["Share this story", "Another story to read", "Home", "Save"] { #expect(!shown.contains(gone)) }
     }
 
-    @Test func leavingReaderReturnsToTheOriginalScrollPosition() async throws {
-        let view = await page("""
-        <article style="min-height:2000px"><p>A complete sentence, long enough to identify the article.</p></article>
-        """)
-        try await run("scrollTo(0, 180)", in: view)
-        #expect(try await run("scrollY", in: view) as? Int == 180)
-        #expect(try await run(PageTools.reader, in: view) as? Bool == true)
-        #expect(try await run(PageTools.reader, in: view) as? Bool == false)
-        #expect(try await run("scrollY", in: view) as? Int == 180)
-    }
-
     @Test func aDarkPageTurnsEachPictureBackOnceHoweverItStands() async throws {
         let red = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='60'%3E"
             + "%3Crect width='90' height='60' fill='red'/%3E%3C/svg%3E"

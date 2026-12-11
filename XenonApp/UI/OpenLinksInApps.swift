@@ -120,7 +120,7 @@ struct OpenLinksSettings: View {
             }
         }
         .task { browser.findInstalledApps() }
-        .confirmationDialog("Reset all app link settings?", isPresented: $confirmsReset, titleVisibility: .visible) {
+        .alert("Reset all app link settings?", isPresented: $confirmsReset) {
             Button("Reset All", role: .destructive) { browser.linkRules = LinkRules() }
             Button("Cancel", role: .cancel) {}
         } message: {
