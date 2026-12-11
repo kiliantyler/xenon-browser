@@ -6,6 +6,36 @@ import XenonCore
 
 @MainActor
 final class BrowserSessionTests: XCTestCase {
+    func testBulkCloseWritesOnlyTheFinalSessionAndTenMostRecentTabs() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let group = TabGroup(name: "Work")
+        let pages = try (0...21).map { index in
+            BrowserFixture.Tab(title: "Page \(index)", url: try XCTUnwrap(URL(string: "about:blank#page\(index)")),
+                               group: index == 0 ? nil : group.id, selected: index == 7 ? true : nil)
+        }
+        try fixture.write([group], key: "browser.groups.v1")
+        try fixture.write(pages, key: "browser.session.v1")
+        let browser = fixture.browser()
+        let survivor = browser.tabs[21]
+        browser.openInSplitView(survivor)
+        let sessionWrites = fixture.defaults.writeCount("browser.session.v1")
+        let recentWrites = fixture.defaults.writeCount("browser.recentlyClosed.v1")
+
+        browser.close(Set(browser.tabs[1...20].map(\.id)))
+        browser.noteLeaving()
+
+        XCTAssertEqual(browser.tabs.map(\.url), [pages[0].url, pages[21].url])
+        XCTAssertEqual(browser.selectedTab?.id, survivor.id)
+        XCTAssertNil(browser.splitTab)
+        XCTAssertEqual(browser.currentGroup, group.id)
+        XCTAssertEqual(browser.recentlyClosed.map(\.url), pages[11...20].reversed().compactMap(\.url))
+        XCTAssertEqual(fixture.defaults.writeCount("browser.session.v1") - sessionWrites, 1)
+        XCTAssertEqual(fixture.defaults.writeCount("browser.recentlyClosed.v1") - recentWrites, 1)
+        XCTAssertEqual(try fixture.read([BrowserFixture.Tab].self, key: "browser.session.v1").map(\.selected),
+                       [nil, true])
+    }
+
     func testOnlyDisplayedRestoredPagesLoadAndOnlyAnIntentionalVisitChangesHistory() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -33,6 +63,7 @@ final class BrowserSessionTests: XCTestCase {
             BrowserFixture.Tab(title: "Split", url: splitURL, group: nil, selected: nil)
         ], key: "browser.session.v1")
         let browser = fixture.browser()
+        defer { browser.noteLeaving() }
         let front = try XCTUnwrap(browser.selectedTab)
         let background = try XCTUnwrap(browser.tabs.first { $0.url == backgroundURL })
         let companion = try XCTUnwrap(browser.tabs.first { $0.url == splitURL })
@@ -109,11 +140,11 @@ struct BrowserFixture {
     }
 
     private let name = "XenonTests.\(UUID().uuidString)"
-    let defaults: UserDefaults
+    let defaults: RecordingDefaults
     let directory: URL
 
     init() throws {
-        defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defaults = try XCTUnwrap(RecordingDefaults(suiteName: name))
         directory = FileManager.default.temporaryDirectory.appending(path: name)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         defaults.set(Date.distantFuture.timeIntervalSince1970, forKey: "xenon.filters.checked")
@@ -135,5 +166,17 @@ struct BrowserFixture {
         defaults.removePersistentDomain(forName: name)
         try? FileManager.default.removeItem(at: directory)
     }
+}
+
+final class RecordingDefaults: UserDefaults, @unchecked Sendable {
+    private let lock = NSLock()
+    private var writes: [String: Int] = [:]
+
+    override func set(_ value: Any?, forKey defaultName: String) {
+        super.set(value, forKey: defaultName)
+        lock.withLock { writes[defaultName, default: 0] += 1 }
+    }
+
+    func writeCount(_ key: String) -> Int { lock.withLock { writes[key, default: 0] } }
 }
 #endif

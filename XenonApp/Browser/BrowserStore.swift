@@ -48,6 +48,9 @@ final class BrowserStore: ObservableObject {
     @Published private(set) var installedApps: Set<String> = []
     let downloads = DownloadStore()
     private let defaults: UserDefaults
+    private let snapshots: BrowserSnapshots
+    private var lastSavedTabs: [SavedTab]?
+    private var launchPictureRequest = UUID()
     private let launchPictureFile: URL
     private let websiteDataStore: WKWebsiteDataStore
 
@@ -77,6 +80,7 @@ final class BrowserStore: ObservableObject {
         websiteDataStore: WKWebsiteDataStore = .default()
     ) {
         self.defaults = defaults
+        self.snapshots = BrowserSnapshots(defaults: defaults)
         self.launchPictureFile = cachesDirectory.appending(path: "LaunchPicture.jpg")
         self.kagiToken = kagiToken
         self.websiteDataStore = websiteDataStore
@@ -228,38 +232,51 @@ final class BrowserStore: ObservableObject {
     }
 
     func close(_ ids: Set<UUID>) {
-        tabs.filter { ids.contains($0.id) }.forEach(close)
+        let closed = tabs.filter { ids.contains($0.id) }
+        guard !closed.isEmpty else { return }
+        let remaining = tabs.filter { !ids.contains($0.id) }
+        let recents = closed.reversed().compactMap { tab -> Bookmark? in
+            guard !tab.isPrivate, let url = tab.url else { return nil }
+            return Bookmark(title: tab.title, url: url)
+        }
+        let successor = selectedTabID.flatMap { selected in
+            ids.contains(selected) ? nextTab(closing: selected, excluding: ids) : selectedTab
+        }
+        let nextSplit = splitTabID.flatMap { id in
+            ids.contains(id) || successor == nil || id == successor?.id ? nil : id
+        }
+
+        tabs = remaining
+        if let successor, !successor.isPrivate, currentGroup != successor.group { currentGroup = successor.group }
+        if selectedTabID != successor?.id { selectedTabID = successor?.id }
+        if splitTabID != nextSplit { splitTabID = nextSplit }
+        if !recents.isEmpty {
+            recentlyClosed = Array((recents + recentlyClosed).prefix(10))
+            persist(recentlyClosed, key: Keys.recentlyClosed)
+        }
+        persistSession()
+    }
+
+    func close(_ tab: BrowserTab) { close([tab.id]) }
+
+    /// Keep the next tab on this overview page in front, or the previous one if it's the last.
+    private func nextTab(closing selected: UUID, excluding closed: Set<UUID>) -> BrowserTab? {
+        guard let index = tabs.firstIndex(where: { $0.id == selected }) else { return nil }
+        let survives = { (index: Int) in !closed.contains(self.tabs[index].id) }
+        if let next = TabSet.successor(closing: index, in: tabs.map(\.set), survives: survives) {
+            return tabs[next]
+        }
+        guard tabs[index].isPrivate, let lastPrivate = tabs.lastIndex(where: \.isPrivate) else { return nil }
+        // The closing private side hands back to the nearest surviving regular tab.
+        let next = tabs.indices.dropFirst(lastPrivate + 1).first(where: survives)
+            ?? tabs.indices.prefix(lastPrivate).last(where: survives)
+        return next.map { tabs[$0] }
     }
 
     func reopen(_ closed: Bookmark, in tab: BrowserTab) {
         recentlyClosed.removeAll { $0.id == closed.id }
         persist(recentlyClosed, key: Keys.recentlyClosed)
         tab.load(closed.url, prefersBundled: true)
-    }
-
-    func close(_ tab: BrowserTab) {
-        guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
-        let wasSelected = selectedTabID == tab.id
-        let successor = TabSet.successor(closing: index, in: tabs.map(\.set)).map { tabs[$0] }
-        if !tab.isPrivate, let url = tab.url {
-            recentlyClosed.insert(Bookmark(title: tab.title, url: url), at: 0)
-            recentlyClosed = Array(recentlyClosed.prefix(10))
-            persist(recentlyClosed, key: Keys.recentlyClosed)
-        }
-        tabs.remove(at: index)
-        if splitTabID == tab.id { splitTabID = nil }
-
-        if let successor {
-            if wasSelected { selectedTabID = successor.id }
-        } else if wasSelected {
-            // The last private tab hands over to a regular one. The last tab of a group, or of the window, hands
-            // over to none: no tab is opened that nobody asked for.
-            let next = tab.isPrivate && !tabs.isEmpty ? tabs[min(index, tabs.count - 1)] : nil
-            selectedTabID = next?.id
-            if let next { currentGroup = next.group }
-        }
-        if splitTabID == selectedTabID { splitTabID = nil }
-        persistSession()
     }
 
     func isFavorite(_ url: URL) -> Bool { shortcuts.contains { $0.address == url.absoluteString } }
@@ -535,20 +552,28 @@ final class BrowserStore: ObservableObject {
     /// has loaded again. A private tab leaves none, and neither does a tab with Tab Previews off.
     func noteLeaving() {
         persistSession()
+        // Complete writes before the scene can suspend. Navigation itself never waits on the writer.
+        snapshots.flush()
         forgetLaunchPicture()
         guard let tab = selectedTab, !tab.isPrivate, let url = tab.url, let webView = tab.loadedWebView else { return }
         let scroll = webView.scrollView
         let top = scroll.contentOffset.y + scroll.contentInset.top
+        let request = launchPictureRequest
+        let tabID = tab.id
         tab.capturePagePreview { [weak self] image in
-            guard let self, let data = image?.jpegData(compressionQuality: 0.8),
+            guard let self, launchPictureRequest == request, selectedTabID == tabID,
+                  let data = image?.jpegData(compressionQuality: 0.8),
                   (try? data.write(to: launchPictureFile,
                                    options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
             else { return }
-            persist(LaunchPicture(url: url, top: top), key: Keys.launchPicture)
+            if let value = try? JSONEncoder().encode(LaunchPicture(url: url, top: top)) {
+                defaults.set(value, forKey: Keys.launchPicture)
+            }
         }
     }
 
     private func forgetLaunchPicture() {
+        launchPictureRequest = UUID()
         defaults.removeObject(forKey: Keys.launchPicture)
         try? FileManager.default.removeItem(at: launchPictureFile)
     }
@@ -621,7 +646,8 @@ final class BrowserStore: ObservableObject {
         let url = Kagi.withoutToken(url)
         guard countsAsVisit, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
 
-        if let index = history.firstIndex(where: { normalizedURL($0.url) == normalizedURL(url) }) {
+        let key = normalizedURL(url)
+        if let index = history.firstIndex(where: { normalizedURL($0.url) == key }) {
             history[index].recordVisit(title: title)
             let entry = history.remove(at: index)
             history.insert(entry, at: 0)
@@ -689,6 +715,8 @@ final class BrowserStore: ObservableObject {
             return SavedTab(title: tab.title, url: tab.url, group: tab.group,
                             selected: tab.id == selectedTabID ? true : nil)
         }
+        guard saved != lastSavedTabs else { return }
+        lastSavedTabs = saved
         persist(saved, key: Keys.session)
     }
 
@@ -710,9 +738,8 @@ final class BrowserStore: ObservableObject {
         }
     }
 
-    private func persist<T: Encodable>(_ value: T, key: String) {
-        guard let data = try? JSONEncoder().encode(value) else { return }
-        defaults.set(data, forKey: key)
+    private func persist<T: Encodable & Sendable>(_ value: T, key: String) {
+        snapshots.save(value, key: key)
     }
 
     nonisolated private static func read<T: Decodable>(_ defaults: UserDefaults, _ type: T.Type, key: String) -> T? {
@@ -720,7 +747,7 @@ final class BrowserStore: ObservableObject {
         return try? JSONDecoder().decode(type, from: data)
     }
 
-    private struct SavedTab: Codable {
+    private struct SavedTab: Codable, Equatable, Sendable {
         let title: String
         let url: URL?
         var group: UUID?
@@ -747,8 +774,42 @@ final class BrowserStore: ObservableObject {
     }
 }
 
+/// Coalesces snapshots by key before encoding, and commits on one queue so a slow write can never
+/// win over a newer save or clear. UserDefaults supports concurrent reads while the queue writes.
+private final class BrowserSnapshots: @unchecked Sendable {
+    private let defaults: UserDefaults
+    private let queue = DispatchQueue(label: "dev.kil.xenon.snapshots", qos: .utility)
+    private let lock = NSLock()
+    private var pending: [String: @Sendable () -> Void] = [:]
+
+    init(defaults: UserDefaults) { self.defaults = defaults }
+
+    func save(_ value: some Encodable & Sendable, key: String) {
+        let schedule = lock.withLock {
+            let wasEmpty = pending.isEmpty
+            pending[key] = { [self] in
+                guard let data = try? JSONEncoder().encode(value) else { return }
+                defaults.set(data, forKey: key)
+            }
+            return wasEmpty
+        }
+        if schedule { queue.async { self.drain() } }
+    }
+
+    func flush() { queue.sync { drain() } }
+
+    private func drain() {
+        let writes = lock.withLock {
+            let writes = pending
+            pending.removeAll(keepingCapacity: true)
+            return writes
+        }
+        for write in writes.values { write() }
+    }
+}
+
 /// What a site is shown with, where it differs from the Website Settings defaults.
-struct SiteSettings: Codable, Equatable {
+struct SiteSettings: Codable, Equatable, Sendable {
     var zoom: Double?
     var darkPage: Bool?
     var desktop: Bool?

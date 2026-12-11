@@ -23,9 +23,12 @@ public struct TabSet: Hashable, Sendable {
     }
 
     /// The tab that takes over when the one at `index` closes: the next of its own set, else the one before.
-    public static func successor(closing index: Int, in sets: [TabSet]) -> Int? {
+    public static func successor(closing index: Int, in sets: [TabSet], survives: (Int) -> Bool = { _ in true }) -> Int? {
         guard sets.indices.contains(index) else { return nil }
-        let same = sets.indices.filter { $0 != index && sets[$0] == sets[index] }
-        return same.first { $0 > index } ?? same.last
+        let set = sets[index]
+        let following = sets.indices.dropFirst(index + 1)
+        let preceding = sets.indices.prefix(index).reversed()
+        return following.first { sets[$0] == set && survives($0) }
+            ?? preceding.first { sets[$0] == set && survives($0) }
     }
 }
