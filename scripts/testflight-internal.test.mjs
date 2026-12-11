@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import {
+  WHATS_NEW_LIMIT,
+  evaluateBuildReadiness,
   formatInternalWhatsNew,
   nextPatchVersion,
   selectInternalBuild,
@@ -103,5 +105,32 @@ test("formatInternalWhatsNew prefixes short SHA and falls back to commit subject
       notesText: "   ",
     }),
     "Internal build (6aa886b): fix: align controls"
+  );
+
+  const nearLimitNotes = Array.from({ length: 20 }, (_, i) => `- Change ${i + 1}: ${"x".repeat(186)}`).join("\n");
+  assert.ok(nearLimitNotes.length <= WHATS_NEW_LIMIT);
+  const capped = formatInternalWhatsNew({
+    sha: "6aa886b82ba381ff108eb4a645150c84164b8a27",
+    subject: "fix: align controls",
+    notesText: nearLimitNotes,
+  });
+  assert.ok(capped.startsWith("Internal build (6aa886b)\n\n"));
+  assert.ok(capped.endsWith("..."));
+  assert.ok(capped.length <= WHATS_NEW_LIMIT, `expected <= ${WHATS_NEW_LIMIT}, got ${capped.length}`);
+});
+
+test("evaluateBuildReadiness skips only non-expired VALID builds and lets incomplete uploads recover", () => {
+  assert.deepEqual(evaluateBuildReadiness([]), { ready: false, state: "MISSING" });
+  assert.deepEqual(
+    evaluateBuildReadiness([{ attributes: { processingState: "PROCESSING", expired: false } }]),
+    { ready: false, state: "PROCESSING" }
+  );
+  assert.deepEqual(
+    evaluateBuildReadiness([{ attributes: { processingState: "VALID", expired: true } }]),
+    { ready: false, state: "EXPIRED" }
+  );
+  assert.deepEqual(
+    evaluateBuildReadiness([{ attributes: { processingState: "VALID", expired: false } }]),
+    { ready: true, state: "VALID" }
   );
 });

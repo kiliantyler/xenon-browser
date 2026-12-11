@@ -1,9 +1,12 @@
 // Selects the target commit, next-patch marketing version, and TestFlight notes
 // for the internal-only TestFlight workflow (.github/workflows/testflight-internal.yml).
 import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createPrivateKey, randomBytes, sign as signData } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+
+const ASC_ORIGIN = "https://api.appstoreconnect.apple.com";
+export const WHATS_NEW_LIMIT = 4000;
 
 export const APP_PATHS = [
   "XenonApp",
@@ -43,18 +46,113 @@ export function nextPatchVersion(tags) {
   return { latestTag: best.tag, version, tag: `v${version}` };
 }
 
-export function formatInternalWhatsNew({ sha, subject = "", notesText = "" }) {
+function truncateToLimit(text, limit) {
+  if (text.length <= limit) return text;
+  if (limit <= 3) return text.slice(0, Math.max(0, limit));
+  const ellipsis = "...";
+  const maxBody = limit - ellipsis.length;
+  const lines = text.split("\n");
+  const kept = [];
+  let length = 0;
+  for (const line of lines) {
+    const addition = kept.length ? line.length + 1 : line.length;
+    if (length + addition > maxBody - 1) break;
+    kept.push(line);
+    length += addition;
+  }
+  if (kept.length) {
+    return `${kept.join("\n").trimEnd()}\n${ellipsis}`;
+  }
+  return `${text.slice(0, maxBody).trimEnd()}${ellipsis}`;
+}
+
+export function formatInternalWhatsNew({ sha, subject = "", notesText = "", limit = WHATS_NEW_LIMIT }) {
   const shortSha = String(sha ?? "").trim().slice(0, 7);
   const header = shortSha ? `Internal build (${shortSha})` : "Internal build";
   const trimmedNotes = String(notesText ?? "").trim();
   if (trimmedNotes) {
-    return `${header}\n\n${trimmedNotes}`;
+    const combined = `${header}\n\n${trimmedNotes}`;
+    if (combined.length <= limit) return combined;
+    const bodyBudget = limit - header.length - 2;
+    if (bodyBudget <= 3) return truncateToLimit(header, limit);
+    return `${header}\n\n${truncateToLimit(trimmedNotes, bodyBudget)}`;
   }
   const trimmedSubject = String(subject ?? "").trim();
   if (trimmedSubject) {
-    return `${header}: ${trimmedSubject}`;
+    return truncateToLimit(`${header}: ${trimmedSubject}`, limit);
   }
-  return header;
+  return truncateToLimit(header, limit);
+}
+
+export function evaluateBuildReadiness(builds) {
+  const rows = Array.isArray(builds) ? builds : [];
+  const valid = rows.find(
+    (row) => row?.attributes?.processingState === "VALID" && row?.attributes?.expired !== true
+  );
+  if (valid) return { ready: true, state: "VALID" };
+  if (rows.length === 0) return { ready: false, state: "MISSING" };
+  const expired = rows.find((row) => row?.attributes?.expired === true);
+  if (expired) return { ready: false, state: "EXPIRED" };
+  return { ready: false, state: rows[0]?.attributes?.processingState || "UNKNOWN" };
+}
+
+function createAscJwt({ keyId, issuerId, privateKey }) {
+  const pem = String(privateKey ?? "").trim().replace(/\\n/g, "\n");
+  const key = createPrivateKey(pem);
+  const now = Math.floor(Date.now() / 1000);
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const payload = `${encode({ alg: "ES256", kid: keyId, typ: "JWT" })}.${encode({
+    iss: issuerId,
+    iat: now - 30,
+    exp: now + 15 * 60,
+    aud: "appstoreconnect-v1",
+  })}`;
+  const signature = signData("sha256", Buffer.from(payload), {
+    key,
+    dsaEncoding: "ieee-p1363",
+  }).toString("base64url");
+  return `${payload}.${signature}`;
+}
+
+async function ascGet(location, params, token) {
+  const url = new URL(`${location}?${new URLSearchParams(params)}`, ASC_ORIGIN);
+  if (url.origin !== ASC_ORIGIN) {
+    throw new Error(`Refusing App Store Connect credentials for ${url.origin}.`);
+  }
+  const response = await fetch(url, {
+    method: "GET",
+    headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+    redirect: "error",
+    signal: AbortSignal.timeout(60_000),
+  });
+  const text = await response.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!response.ok) {
+    const detail = (data?.errors ?? []).map((e) => e.detail ?? e.title).join(" ");
+    throw new Error(`App Store Connect GET ${url.pathname} failed: HTTP ${response.status} ${detail}`.trim());
+  }
+  return data?.data ?? [];
+}
+
+export async function checkCompletedBuild({ bundleId, version, buildNumber, keyId, issuerId, privateKey }) {
+  const token = createAscJwt({ keyId, issuerId, privateKey });
+  const apps = await ascGet("/v1/apps", { "filter[bundleId]": bundleId, "fields[apps]": "bundleId" }, token);
+  const app = apps.find((row) => row?.attributes?.bundleId === bundleId);
+  if (!app) {
+    throw new Error(`App Store Connect has no app with bundle identifier ${bundleId}.`);
+  }
+  const builds = await ascGet(
+    "/v1/builds",
+    {
+      "filter[app]": app.id,
+      "filter[preReleaseVersion.version]": version,
+      "filter[preReleaseVersion.platform]": "IOS",
+      "filter[version]": buildNumber,
+      "fields[builds]": "version,processingState,expired",
+    },
+    token
+  );
+  return evaluateBuildReadiness(builds);
 }
 
 function runGit(args, cwd) {
@@ -163,8 +261,23 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         notesText,
       })}\n`
     );
+  } else if (command === "check-build") {
+    const result = await checkCompletedBuild({
+      bundleId: get("--bundle-id") ?? "",
+      version: get("--version") ?? "",
+      buildNumber: get("--build-number") ?? "",
+      keyId: process.env.APP_STORE_CONNECT_KEY_ID ?? "",
+      issuerId: process.env.APP_STORE_CONNECT_ISSUER_ID ?? "",
+      privateKey: process.env.APP_STORE_CONNECT_PRIVATE_KEY ?? "",
+    });
+    process.stdout.write(
+      formatGithubOutput({
+        ready: result.ready ? "true" : "false",
+        state: result.state,
+      })
+    );
   } else {
-    console.error("Usage: node scripts/testflight-internal.mjs <select|whats-new> [options]");
+    console.error("Usage: node scripts/testflight-internal.mjs <select|whats-new|check-build> [options]");
     process.exit(1);
   }
 }

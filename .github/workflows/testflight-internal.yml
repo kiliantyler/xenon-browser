@@ -69,11 +69,27 @@ jobs:
           app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+      - id: check-build
+        if: steps.select.outputs.has-changes == 'true' && steps.number.outputs.uploaded == 'true'
+        env:
+          BUNDLE_ID: ${{ env.BUNDLE_ID }}
+          VERSION: ${{ steps.select.outputs.version }}
+          BUILD: ${{ steps.number.outputs.build-number }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          node scripts/testflight-internal.mjs check-build \
+            --bundle-id "$BUNDLE_ID" \
+            --version "$VERSION" \
+            --build-number "$BUILD" >> "$GITHUB_OUTPUT"
       - id: decision
         env:
           HAS_CHANGES: ${{ steps.select.outputs.has-changes }}
           REASON: ${{ steps.select.outputs.reason }}
           UPLOADED: ${{ steps.number.outputs.uploaded }}
+          BUILD_READY: ${{ steps.check-build.outputs.ready }}
+          BUILD_STATE: ${{ steps.check-build.outputs.state }}
           VERSION: ${{ steps.select.outputs.version }}
           BUILD: ${{ steps.number.outputs.build-number }}
           SHORT_SHA: ${{ steps.select.outputs.short-sha }}
@@ -81,9 +97,12 @@ jobs:
           if [[ "$HAS_CHANGES" != "true" ]]; then
             echo "should-upload=false" >> "$GITHUB_OUTPUT"
             echo "Skipping internal TestFlight upload: $REASON" >> "$GITHUB_STEP_SUMMARY"
-          elif [[ "$UPLOADED" == "true" ]]; then
+          elif [[ "$UPLOADED" == "true" && "$BUILD_READY" == "true" ]]; then
             echo "should-upload=false" >> "$GITHUB_OUTPUT"
-            echo "Skipping internal TestFlight upload: $VERSION ($BUILD) from \`$SHORT_SHA\` is already uploaded." >> "$GITHUB_STEP_SUMMARY"
+            echo "Skipping internal TestFlight upload: $VERSION ($BUILD) from \`$SHORT_SHA\` is already processed on TestFlight." >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$UPLOADED" == "true" ]]; then
+            echo "should-upload=true" >> "$GITHUB_OUTPUT"
+            echo "Resuming internal TestFlight build $VERSION ($BUILD) from \`$SHORT_SHA\` (build state: $BUILD_STATE)." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "should-upload=true" >> "$GITHUB_OUTPUT"
             echo "Uploading internal TestFlight build $VERSION ($BUILD) from \`$SHORT_SHA\` ($REASON)." >> "$GITHUB_STEP_SUMMARY"
