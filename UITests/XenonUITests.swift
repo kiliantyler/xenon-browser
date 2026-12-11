@@ -2,6 +2,7 @@ import Network
 import XCTest
 
 final class XenonUITests: XCTestCase {
+    private static let readerFixtureScroll = 320
     private var app: XCUIApplication!
     private var listener: NWListener?
 
@@ -301,18 +302,10 @@ final class XenonUITests: XCTestCase {
 
     func testLeavingReaderRestoresTheOriginalPageScrollPosition() throws {
         let page = try openReadingFixture(path: "reader-scroll")
-        page.swipeUp()
         let prefix = "Scroll position "
         let position = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
-        let scrolled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            guard position.exists, let offset = Int(position.label.dropFirst(prefix.count)) else { return false }
-            return offset > 0
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [scrolled], timeout: 5), .completed,
-                       "The live page must scroll before entering Reader")
-        let collapsed = app.buttons["Show toolbars"]
-        if collapsed.exists { collapsed.tap() }
-        let savedPosition = position.label
+        let savedPosition = page.staticTexts[prefix + String(Self.readerFixtureScroll)]
+        XCTAssertTrue(savedPosition.waitForExistence(timeout: 5), "The live fixture must reach its starting scroll position")
 
         app.buttons["Xenon menu"].tap()
         app.buttons["Show Reader"].tap()
@@ -320,7 +313,7 @@ final class XenonUITests: XCTestCase {
         app.buttons["Xenon menu"].tap()
         app.buttons["Hide Reader"].tap()
 
-        XCTAssertTrue(page.staticTexts[savedPosition].waitForExistence(timeout: 5),
+        XCTAssertTrue(savedPosition.waitForExistence(timeout: 5),
                       "Reader must restore the original page’s scroll position")
     }
 
@@ -488,7 +481,12 @@ final class XenonUITests: XCTestCase {
           const position=document.createElement('p');
           position.style='position:fixed;top:70px;right:16px';
           document.body.append(position);
-          addEventListener('scroll',()=>position.textContent='Scroll position '+Math.round(scrollY));
+          const markPosition=()=>position.textContent='Scroll position '+Math.round(scrollY);
+          addEventListener('scroll',markPosition);
+          addEventListener('load',()=>requestAnimationFrame(()=>{
+            scrollTo({top:\(Self.readerFixtureScroll),behavior:'instant'});
+            markPosition();
+          }),{once:true});
         }
         measure();visualViewport.addEventListener('resize',measure);new ResizeObserver(measure).observe(document.getElementById('vh'))</script>
         """
