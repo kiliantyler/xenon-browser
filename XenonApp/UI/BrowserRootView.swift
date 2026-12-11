@@ -26,6 +26,9 @@ struct BrowserRootView: View {
     @State private var opensReleaseNotes = false
     @State private var opensFeedbackAfterSettings = false
     @State private var opensFeedbackAfterShields = false
+    @State private var feedbackPresentation: XenonFeedbackMode?
+    @State private var pageFeedbackTab: BrowserTab?
+    @State private var pageFeedbackSnapshot: Data?
     @State private var feedbackStore = XenonFeedbackStore.live(
         originString: Bundle.main.object(forInfoDictionaryKey: "XenonFeedbackOrigin") as? String
     )
@@ -167,40 +170,19 @@ struct BrowserRootView: View {
             .sheet(item: $sheet, onDismiss: {
                 if opensFeedbackAfterShields {
                     opensFeedbackAfterShields = false
-                    sheet = .feedbackPage
+                    presentPageFeedback(for: pageFeedbackTab ?? browser.selectedTab)
                 }
             }) { destination in
                 switch destination {
                 case .shields:
                     if let tab = browser.selectedTab {
                         SiteSettingsPanel(tab: tab) {
+                            pageFeedbackTab = tab
                             opensFeedbackAfterShields = true
                             sheet = nil
                         }
                         .presentationDetents([.medium, .large])
                         .presentationDragIndicator(.visible)
-                    }
-                case .feedbackPage:
-                    let tab = sheetTab ?? browser.selectedTab
-                    FeedbackSheet(
-                        store: feedbackStore,
-                        tab: tab,
-                        snapshotProvider: { diagnosticsSnapshot(for: tab, includePageState: true) }
-                    )
-                    .onAppear {
-                        let context = tab.map { XenonPageContext(url: $0.url, isPrivate: $0.isPrivate) }
-                        feedbackStore.open(mode: .pageProblem, pageContext: context)
-                    }
-                    .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
-                case .feedbackGeneral:
-                    FeedbackSheet(
-                        store: feedbackStore,
-                        tab: nil,
-                        snapshotProvider: { diagnosticsSnapshot(for: nil, includePageState: false) }
-                    )
-                    .onAppear {
-                        feedbackStore.open(mode: .general, pageContext: nil)
                     }
                 case .bookmarks, .history, .reading, .favorites:
                     LibraryView(selection: destination, tab: sheetTab)
@@ -229,6 +211,26 @@ struct BrowserRootView: View {
                     }
                 }
             }
+            .fullScreenCover(isPresented: Binding(
+                get: { feedbackPresentation != nil },
+                set: { if !$0 { feedbackPresentation = nil } }
+            ), onDismiss: {
+                pageFeedbackTab = nil
+                pageFeedbackSnapshot = nil
+            }) {
+                let mode = feedbackPresentation ?? .general
+                let tab = mode == .pageProblem ? (pageFeedbackTab ?? browser.selectedTab) : nil
+                FeedbackModalView(
+                    store: feedbackStore,
+                    tab: tab,
+                    capturedPageSnapshot: mode == .pageProblem ? pageFeedbackSnapshot : nil,
+                    snapshotProvider: { diagnosticsSnapshot(for: tab, includePageState: mode == .pageProblem) }
+                )
+                .onAppear {
+                    let context = mode == .pageProblem ? tab.map { XenonPageContext(url: $0.url, isPrivate: $0.isPrivate) } : nil
+                    feedbackStore.open(mode: mode, pageContext: context)
+                }
+            }
             .environment(\.showSheet) { asked, tab in
                 sheetTab = tab
                 sheet = asked
@@ -240,7 +242,7 @@ struct BrowserRootView: View {
                     browser.showReleaseNotes()
                 } else if opensFeedbackAfterSettings {
                     opensFeedbackAfterSettings = false
-                    sheet = .feedbackGeneral
+                    feedbackPresentation = .general
                 }
             }) {
                 SettingsView(
@@ -330,7 +332,23 @@ struct BrowserRootView: View {
         )
     }
 
+    private func presentPageFeedback(for tab: BrowserTab?) {
+        pageFeedbackTab = tab
+        pageFeedbackSnapshot = nil
+        guard let tab, !tab.isPrivate, tab.url != nil else {
+            feedbackPresentation = .pageProblem
+            return
+        }
+        Task {
+            pageFeedbackSnapshot = await tab.captureFeedbackSnapshot()
+            feedbackPresentation = .pageProblem
+        }
+    }
+
     private static func hardwareIdentifier() -> String {
+        if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] {
+            return simulated
+        }
         var systemInfo = utsname()
         uname(&systemInfo)
         return withUnsafePointer(to: &systemInfo.machine) { ptr in
@@ -388,7 +406,9 @@ struct BrowserRootView: View {
                 // The controls name the page and can share it, so a locked private tab goes without them.
                 BrowserChrome(tab: tab, sheet: $sheet, size: chrome.size, lane: lane, addressAtTop: atTop,
                               safeBottom: bleed.bottom, supportsSplit: supportsSplit, pinnedRight: pinnedRight,
-                              showTabs: showTabs) { showsSettings = true }
+                              showTabs: showTabs, openPageFeedback: {
+                                  presentPageFeedback(for: tab)
+                              }) { showsSettings = true }
             }
         }
         .frame(width: page.width, height: page.height, alignment: .topLeading)
@@ -476,7 +496,7 @@ private struct BrowserPage: View {
 }
 
 enum BrowserSheet: String, Identifiable {
-    case shields, feedbackPage, feedbackGeneral, bookmarks, history, reading, favorites, downloads, tabs, startPage
+    case shields, bookmarks, history, reading, favorites, downloads, tabs, startPage
     var id: Self { self }
 }
 

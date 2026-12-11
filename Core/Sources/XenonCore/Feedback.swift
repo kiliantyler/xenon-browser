@@ -19,16 +19,31 @@ public enum XenonPageProblem: String, Codable, CaseIterable, Identifiable, Senda
 
     public var label: String {
         switch self {
-        case .wontLoad: "Page won't load / blank"
-        case .blockerBrokePage: "Content blocker broke page"
-        case .adsGotThrough: "Ads or trackers got through"
-        case .darkPageWrong: "Dark Page looks wrong"
-        case .readerBroken: "Reader view broken"
-        case .translationIssue: "Translation issue"
-        case .controlsOrFold: "Controls / layout / Duo fold"
-        case .openInAppIssue: "Open in App link issue"
-        case .mediaOrDownloads: "Video, audio, or downloads"
+        case .wontLoad: "Won't load"
+        case .blockerBrokePage: "Content blocker"
+        case .adsGotThrough: "Ads or trackers"
+        case .darkPageWrong: "Dark Page"
+        case .readerBroken: "Reader"
+        case .translationIssue: "Translation"
+        case .controlsOrFold: "Layout / Duo fold"
+        case .openInAppIssue: "Open in App"
+        case .mediaOrDownloads: "Media / Downloads"
         case .other: "Other"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .wontLoad: "wifi.exclamationmark"
+        case .blockerBrokePage: "shield.slash"
+        case .adsGotThrough: "eye.slash"
+        case .darkPageWrong: "moon"
+        case .readerBroken: "doc.plaintext"
+        case .translationIssue: "translate"
+        case .controlsOrFold: "rectangle.split.2x1"
+        case .openInAppIssue: "arrow.up.forward.app"
+        case .mediaOrDownloads: "play.rectangle"
+        case .other: "ellipsis.circle"
         }
     }
 }
@@ -48,12 +63,24 @@ public enum XenonFeedbackArea: String, Codable, CaseIterable, Identifiable, Send
     public var label: String {
         switch self {
         case .tabsAndOverview: "Tabs & Overview"
-        case .addressAndSearch: "Address bar & Search"
+        case .addressAndSearch: "Address & Search"
         case .startPageAndLibrary: "Start Page & Library"
         case .blockersAndPrivacy: "Blockers & Privacy"
-        case .controlsAndDuo: "Controls & iPhone Duo"
+        case .controlsAndDuo: "Controls & Duo"
         case .downloadsAndSharing: "Downloads & Sharing"
         case .crashOrFreeze: "Crash or freeze"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .tabsAndOverview: "square.on.square"
+        case .addressAndSearch: "magnifyingglass"
+        case .startPageAndLibrary: "house"
+        case .blockersAndPrivacy: "shield"
+        case .controlsAndDuo: "rectangle.split.2x1"
+        case .downloadsAndSharing: "arrow.down.circle"
+        case .crashOrFreeze: "exclamationmark.triangle"
         }
     }
 }
@@ -220,6 +247,7 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
             self.areas = []
             self.title = ""
             self.notes = ""
+            self.images.removeAll { $0.contentType == FeedbackImageFormat.png.rawValue }
             if mode == .pageProblem {
                 self.kind = .bug
             }
@@ -348,13 +376,24 @@ public struct XenonDiagnosticsSnapshot: Equatable, Sendable {
     }
 
     public var formattedText: String {
+        var shieldFlags: [String] = []
+        if privacy.blockAds { shieldFlags.append("ads") }
+        if privacy.blockTrackers { shieldFlags.append("trackers") }
+        if privacy.blockThirdPartyCookies { shieldFlags.append("3p cookies") }
+        if privacy.blockFingerprinting { shieldFlags.append("fingerprinting") }
+        if privacy.blockScripts { shieldFlags.append("scripts") }
+        if privacy.upgradeConnections { shieldFlags.append("HTTPS upgrade") }
+        if privacy.sendGlobalPrivacyControl { shieldFlags.append("GPC") }
+        if privacy.sendDoNotTrack { shieldFlags.append("DNT") }
+        let shieldDetail = shieldFlags.isEmpty ? "none" : shieldFlags.joined(separator: ", ")
+
         var lines = [
             "\(appName) \(appVersion) (\(buildNumber))",
             "System: \(osVersion)",
             "Device: \(deviceModel)",
             "Viewport: \(viewportSummary)",
-            "Search engine: \(searchEngineName)",
-            "Shields: \(privacy.shieldLevel.rawValue) (ads=\(privacy.blockAds), trackers=\(privacy.blockTrackers), 3pCookies=\(privacy.blockThirdPartyCookies), fp=\(privacy.blockFingerprinting), scripts=\(privacy.blockScripts), https=\(privacy.upgradeConnections), gpc=\(privacy.sendGlobalPrivacyControl), dnt=\(privacy.sendDoNotTrack))",
+            "Search: \(searchEngineName)",
+            "Shields: \(privacy.shieldLevel.rawValue) (\(shieldDetail))",
             "Layout: \(layoutSummary)",
         ]
 

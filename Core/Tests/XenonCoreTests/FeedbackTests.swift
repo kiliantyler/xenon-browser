@@ -72,14 +72,14 @@ final class FeedbackTests: XCTestCase {
         draft.toggle(.darkPageWrong)
         XCTAssertTrue(draft.isComplete)
         XCTAssertEqual(draft.reportKind, .bug)
-        XCTAssertEqual(draft.reportTitle, "news.example.org: Dark Page looks wrong")
+        XCTAssertEqual(draft.reportTitle, "news.example.org: Dark Page")
         XCTAssertTrue(draft.reportBody.contains("Site: news.example.org"))
-        XCTAssertTrue(draft.reportBody.contains("Problem: Dark Page looks wrong, Other"))
+        XCTAssertTrue(draft.reportBody.contains("Problem: Dark Page, Other"))
         XCTAssertFalse(draft.reportBody.contains("/story/1"))
 
         // Switching to omit hides the site completely.
         draft.siteSharing = .omit
-        XCTAssertEqual(draft.reportTitle, "Page problem: Dark Page looks wrong")
+        XCTAssertEqual(draft.reportTitle, "Page problem: Dark Page")
         XCTAssertFalse(draft.reportBody.contains("news.example.org"))
     }
 
@@ -104,7 +104,7 @@ final class FeedbackTests: XCTestCase {
         )
         let text = snapshot.formattedText
         XCTAssertTrue(text.contains("Xenon Browser 1.2.0 (42)"))
-        XCTAssertTrue(text.contains("Search engine: Kagi"))
+        XCTAssertTrue(text.contains("Search: Kagi"))
         XCTAssertTrue(text.contains("Shields: aggressive"))
         XCTAssertTrue(text.contains("Filter lists: easylist=20261210, easyprivacy=20261211"))
         XCTAssertTrue(text.contains("Active page modes: Dark Page, Reader"))

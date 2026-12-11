@@ -295,7 +295,7 @@ final class XenonUITests: XCTestCase {
         reportButton.tap()
         XCTAssertTrue(app.navigationBars["Report a Problem"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Private tab: site address and page screenshot are omitted."].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["Dark Page looks wrong"].exists)
+        XCTAssertTrue(app.buttons["What went wrong?, Choose"].exists || app.staticTexts["What went wrong?"].exists)
         XCTAssertFalse(app.buttons["Attach Current Page Screenshot"].exists)
     }
 
@@ -308,7 +308,7 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Send Feedback"].waitForExistence(timeout: 3))
         app.buttons["Send Feedback"].tap()
         XCTAssertTrue(app.navigationBars["Send Feedback"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Controls & iPhone Duo"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Area"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.switches["Include Browser Diagnostics"].exists)
     }
 

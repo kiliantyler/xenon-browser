@@ -212,6 +212,7 @@ struct BrowserChrome: View {
     /// A pane beside another keeps its buttons on its outer edge.
     var pinnedRight: Bool?
     let showTabs: () -> Void
+    let openPageFeedback: () -> Void
     let openSettings: () -> Void
 
     @AppStorage(ToolbarOptions.rightKey) private var storedRight = true
@@ -502,7 +503,7 @@ struct BrowserChrome: View {
         case (.shields, .some):
             Button(item.title, systemImage: item.symbol) { sheet = .shields }
         case (.report, .some):
-            Button(item.title, systemImage: item.symbol) { sheet = .feedbackPage }
+            Button(item.title, systemImage: item.symbol, action: openPageFeedback)
         case (.hideToolbar, _):
             Button(item.title, systemImage: item.symbol) { tab.controls = .away }
         case (.tabActions, _):

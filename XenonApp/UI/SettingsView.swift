@@ -779,7 +779,7 @@ private struct AppIconSettings: View {
 private struct AboutSettings: View {
     /// Opens what changed in this version, in a tab behind Settings.
     let showNotes: () -> Void
-    /// Opens the in-app general feedback composer.
+    /// Dismisses Settings and opens the full-screen feedback composer.
     let sendFeedback: (() -> Void)?
     #if XENON_DEV
     @State private var copiedDiag = false
