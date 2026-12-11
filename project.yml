@@ -16,7 +16,7 @@ settings:
     APP_IDENTIFIER_SUFFIX: ""
     APP_DISPLAY_NAME: Xenon Browser
     APP_ICON_NAME: AppIcon
-    XENON_FEEDBACK_ORIGIN: ""
+    XENON_FEEDBACK_ORIGIN: "https://cheerful-zebra-124.convex.site"
 packages:
   FeedbackIntakeClient:
     url: https://github.com/MaudeCode/feedback-intake.git
