@@ -206,7 +206,7 @@ struct BrowserChrome: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserAnimation) private var motion
     @ObservedObject var tab: BrowserTab
-    @Binding var sheet: BrowserSheet?
+    @Environment(\.showSheet) private var showSheet
     let size: CGSize
     let lane: CGRect?
     let addressAtTop: Bool
@@ -471,8 +471,8 @@ struct BrowserChrome: View {
     private func perform(_ button: ToolbarButton) {
         switch button {
         case .search: tab.wantsAddressFocus = true
-        case .bookmarks: sheet = .bookmarks
-        case .history: sheet = .history
+        case .bookmarks: showSheet(.bookmarks, tab)
+        case .history: showSheet(.history, tab)
         case .newTab: browser.newTab(isPrivate: tab.isPrivate)
         case .newPrivateTab: browser.newTab(isPrivate: true)
         case .closeTab: browser.close(tab)
@@ -488,9 +488,9 @@ struct BrowserChrome: View {
         case .contentBlockers: browser.toggleShields(for: tab)
         case .hideToolbars: tab.controls = .away
         case .settings: openSettings()
-        case .favorites: sheet = .favorites
-        case .downloads: sheet = .downloads
-        case .siteSettings: sheet = .shields
+        case .favorites: showSheet(.favorites, tab)
+        case .downloads: showSheet(.downloads, tab)
+        case .siteSettings: showSheet(.shields, tab)
         case .backForward, .handle, .share, .tabs, .pageMenu: break
         }
     }
@@ -515,17 +515,17 @@ struct BrowserChrome: View {
     @ViewBuilder private func menuItem(_ item: PageMenuItem) -> some View {
         switch (item, tab.url) {
         case (.bookmarks, _):
-            Button(item.title, systemImage: item.symbol) { sheet = .bookmarks }
+            Button(item.title, systemImage: item.symbol) { showSheet(.bookmarks, tab) }
         case (.history, _):
-            Button(item.title, systemImage: item.symbol) { sheet = .history }
+            Button(item.title, systemImage: item.symbol) { showSheet(.history, tab) }
         case (.readingListOpen, _):
-            Button(item.title, systemImage: item.symbol) { sheet = .reading }
+            Button(item.title, systemImage: item.symbol) { showSheet(.reading, tab) }
         case (.favorites, _):
-            Button(item.title, systemImage: item.symbol) { sheet = .favorites }
+            Button(item.title, systemImage: item.symbol) { showSheet(.favorites, tab) }
         case (.downloads, _):
-            Button(item.title, systemImage: item.symbol) { sheet = .downloads }
+            Button(item.title, systemImage: item.symbol) { showSheet(.downloads, tab) }
         case (.shields, .some):
-            Button(item.title, systemImage: item.symbol) { sheet = .shields }
+            Button(item.title, systemImage: item.symbol) { showSheet(.shields, tab) }
         case (.report, .some):
             Button(item.title, systemImage: item.symbol, action: openPageFeedback)
         case (.hideToolbar, _):

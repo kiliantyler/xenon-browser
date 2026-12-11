@@ -76,7 +76,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     var onNavigation: ((BrowserTab, URL, String, Bool) -> Void)?
     /// A link asked for a tab of its own; the question it raised, if any, goes along.
-    var onOpenWindow: ((URL, LinkPrompt?) -> Void)?
+    var onOpenWindow: ((WKWebViewConfiguration, URL, LinkPrompt?) -> WKWebView?)?
+    var handLink: @MainActor (URL, LinkApp?) async -> Bool = LinkApp.hand
     /// Where a followed link goes; the store answers from Open Links in Apps.
     var linkVerdict: (URL) -> LinkVerdict = { _ in .stay }
     /// A site with no known app was taken by one.
@@ -145,6 +146,20 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             BundledChangelogSchemeHandler(tabShortID: String(id.uuidString.prefix(6)), isPrivate: isPrivate),
             forURLScheme: ReleaseNotes.bundledScheme
         )
+        return activate(configuration)
+    }
+
+    /// WebKit owns the initial navigation in a new window, including any form data.
+    func openWindow(_ configuration: WKWebViewConfiguration, url: URL, prompt: LinkPrompt?) -> WKWebView {
+        self.url = Self.publicURL(url)
+        linkPrompt = prompt
+        ownLoad = url
+        // Each tab applies its own per-site exceptions and scripts.
+        configuration.userContentController = WKUserContentController()
+        return activate(configuration)
+    }
+
+    private func activate(_ configuration: WKWebViewConfiguration) -> WKWebView {
         let webView = WKWebView(frame: .zero, configuration: configuration)
         loadedWebView = webView
         webView.navigationDelegate = self
@@ -1074,6 +1089,13 @@ extension BrowserTab: WKNavigationDelegate {
             linkPrompt = await route(url).prompt
             return (.cancel, preferences)
         }
+        // Decide external handoff while WebKit can still cancel the popup. Its UI delegate
+        // must return the new view synchronously and cannot wait for another app.
+        if navigationAction.targetFrame == nil, scheme.hasPrefix("http"),
+           url.host != webView.url?.host, !navigationAction.shouldPerformDownload,
+           await route(url).handed {
+            return (.cancel, preferences)
+        }
         if navigationAction.targetFrame?.isMainFrame == true, scheme.hasPrefix("http") {
             let currentHost = webView.url?.host?.lowercased()
             let onXenonSite = currentHost == "xenonbrowser.com" || currentHost == "www.xenonbrowser.com"
@@ -1119,7 +1141,7 @@ extension BrowserTab: WKNavigationDelegate {
         case .ask(let prompt):
             return (false, prompt)
         case .open(let app):
-            guard await LinkApp.hand(url, to: app) else { return (false, nil) }
+            guard await handLink(url, app) else { return (false, nil) }
             if app == nil { onAppFound?(url) }
             return (true, nil)
         }
@@ -1164,14 +1186,10 @@ extension BrowserTab: WKUIDelegate {
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
-            let sameSite = url.host == webView.url?.host
-            Task {
-                let (handed, prompt) = sameSite ? (false, nil) : await route(url)
-                if !handed { onOpenWindow?(url, prompt) }
-            }
-        }
-        return nil
+        guard navigationAction.targetFrame == nil, let url = navigationAction.request.url else { return nil }
+        var prompt: LinkPrompt?
+        if url.host != webView.url?.host, case .ask(let question) = linkVerdict(url) { prompt = question }
+        return onOpenWindow?(configuration, url, prompt)
     }
 }
 

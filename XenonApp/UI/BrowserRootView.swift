@@ -17,9 +17,7 @@ struct BrowserRootView: View {
     @State private var hasOpened = false
     /// A tab's page as it looked when the tab overview was asked for.
     @State private var pageShot: (tab: UUID, image: UIImage)?
-    @State private var sheet: BrowserSheet?
-    /// The tab a sheet was asked for from, where that is not the one in front: a start page in the other pane.
-    @State private var sheetTab: BrowserTab?
+    @State private var sheet: BrowserSheet.Presentation?
     @State private var showsSettings = false
     /// Deferred until the Settings sheet finishes dismissing so a freshly mounted `WKWebView`
     /// paints into an unoccluded window instead of stalling behind the sheet transition.
@@ -174,12 +172,13 @@ struct BrowserRootView: View {
             .sheet(item: $sheet, onDismiss: {
                 if opensFeedbackAfterShields {
                     opensFeedbackAfterShields = false
-                    presentPageFeedback(for: pageFeedbackTab ?? browser.selectedTab)
+                    if let tab = pageFeedbackTab { presentPageFeedback(for: tab) }
                 }
-            }) { destination in
-                switch destination {
+            }) { presentation in
+                let tab = presentation.tab
+                switch presentation.destination {
                 case .shields:
-                    if let tab = browser.selectedTab {
+                    if browser.tabs.contains(where: { $0 === tab }) {
                         SiteSettingsPanel(tab: tab) {
                             pageFeedbackTab = tab
                             opensFeedbackAfterShields = true
@@ -189,7 +188,7 @@ struct BrowserRootView: View {
                         .presentationDragIndicator(.visible)
                     }
                 case .bookmarks, .history, .reading, .favorites:
-                    LibraryView(selection: destination, tab: sheetTab)
+                    LibraryView(selection: presentation.destination, tab: tab)
                 case .downloads:
                     NavigationStack {
                         DownloadsList()
@@ -202,7 +201,7 @@ struct BrowserRootView: View {
                             }
                     }
                 case .tabs:
-                    TabList(showsPrivate: browser.selectedTab?.isPrivate == true) { sheet = nil }
+                    TabList(showsPrivate: tab.isPrivate) { sheet = nil }
                 case .startPage:
                     NavigationStack {
                         StartPageSettings()
@@ -223,7 +222,7 @@ struct BrowserRootView: View {
                 pageFeedbackSnapshot = nil
             }) {
                 let mode = feedbackPresentation ?? .general
-                let tab = mode == .pageProblem ? (pageFeedbackTab ?? browser.selectedTab) : nil
+                let tab = mode == .pageProblem ? pageFeedbackTab : nil
                 FeedbackModalView(
                     store: feedbackStore,
                     tab: tab,
@@ -235,11 +234,18 @@ struct BrowserRootView: View {
                     feedbackStore.open(mode: mode, pageContext: context)
                 }
             }
-            .environment(\.showSheet) { asked, tab in
-                sheetTab = tab
-                sheet = asked
+            .environment(\.showSheet) { destination, tab in
+                sheet = .init(destination: destination, tab: tab)
             }
-            .onChange(of: sheet) { _, shown in if shown == nil { sheetTab = nil } }
+            .onChange(of: browser.tabs.map(\.id)) { _, ids in
+                if let sheet, !ids.contains(sheet.tab.id) { self.sheet = nil }
+                if let tab = pageFeedbackTab, !ids.contains(tab.id) {
+                    pageFeedbackTab = nil
+                    opensFeedbackAfterShields = false
+                    feedbackPresentation = nil
+                    pageFeedbackSnapshot = nil
+                }
+            }
             .sheet(isPresented: $showsSettings, onDismiss: {
                 if opensReleaseNotes {
                     opensReleaseNotes = false
@@ -336,15 +342,18 @@ struct BrowserRootView: View {
         )
     }
 
-    private func presentPageFeedback(for tab: BrowserTab?) {
+    private func presentPageFeedback(for tab: BrowserTab) {
+        guard browser.tabs.contains(where: { $0 === tab }) else { return }
         pageFeedbackTab = tab
         pageFeedbackSnapshot = nil
-        guard let tab, !tab.isPrivate, tab.url != nil else {
+        guard !tab.isPrivate, let url = tab.url else {
             feedbackPresentation = .pageProblem
             return
         }
         Task {
-            pageFeedbackSnapshot = await tab.captureFeedbackSnapshot()
+            let snapshot = await tab.captureFeedbackSnapshot()
+            guard pageFeedbackTab === tab, browser.tabs.contains(where: { $0 === tab }) else { return }
+            pageFeedbackSnapshot = tab.url == url ? snapshot : nil
             feedbackPresentation = .pageProblem
         }
     }
@@ -401,7 +410,7 @@ struct BrowserRootView: View {
             if browser.isLocked(selected) { reveal(nil) } else { selected.capturePagePreview(shown: reveal) }
         }
         // The Tabs button can open a plain list; a pinch always spreads the cards out.
-        let showTabs = { if tabsOpen == ToolbarOptions.tabsOpen[1] { sheet = .tabs } else { showOverview() } }
+        let showTabs = { if tabsOpen == ToolbarOptions.tabsOpen[1] { sheet = .init(destination: .tabs, tab: tab) } else { showOverview() } }
         return ZStack(alignment: .topLeading) {
             if !controls {
                 BrowserPage(tab: tab, addressEdge: atTop ? .top : .bottom, addressInset: room, bleed: bleed,
@@ -410,7 +419,7 @@ struct BrowserRootView: View {
                             folded: compactWindow, showTabs: showOverview)
             } else if !browser.isLocked(tab) {
                 // The controls name the page and can share it, so a locked private tab goes without them.
-                BrowserChrome(tab: tab, sheet: $sheet, size: chrome.size, lane: lane, addressAtTop: atTop,
+                BrowserChrome(tab: tab, size: chrome.size, lane: lane, addressAtTop: atTop,
                               safeBottom: bleed.bottom, supportsSplit: supportsSplit, pinnedRight: pinnedRight,
                               showTabs: showTabs, openPageFeedback: {
                                   presentPageFeedback(for: tab)
@@ -560,6 +569,12 @@ private struct BrowserPage: View {
 }
 
 enum BrowserSheet: String, Identifiable {
+    struct Presentation: Identifiable {
+        let id = UUID()
+        let destination: BrowserSheet
+        let tab: BrowserTab
+    }
+
     case shields, bookmarks, history, reading, favorites, downloads, tabs, startPage
     var id: Self { self }
 }

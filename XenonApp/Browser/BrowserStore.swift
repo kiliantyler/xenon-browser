@@ -55,6 +55,7 @@ final class BrowserStore: ObservableObject {
     private let launchPictureFile: URL
     private let websiteDataStore: WKWebsiteDataStore
     private let siteIcons: SiteIcons
+    private let handLink: @MainActor (URL, LinkApp?) async -> Bool
     private let authenticateOwner: @MainActor (String) async -> Bool
 
     static let privateLockKey = "xenon.private.lock"
@@ -89,6 +90,7 @@ final class BrowserStore: ObservableObject {
         websiteDataStore: WKWebsiteDataStore = .default(),
         siteIcons: SiteIcons = .shared,
         filterLists: FilterLists? = nil,
+        handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = LinkApp.hand,
         authenticateOwner: @escaping @MainActor (String) async -> Bool = BrowserStore.authenticate
     ) {
         self.defaults = defaults
@@ -98,6 +100,7 @@ final class BrowserStore: ObservableObject {
         self.websiteDataStore = websiteDataStore
         self.siteIcons = siteIcons
         self.filterLists = filterLists ?? FilterLists(defaults: defaults)
+        self.handLink = handLink
         self.authenticateOwner = authenticateOwner
         preferences = Self.read(defaults, BrowserPreferences.self, key: Keys.preferences) ?? BrowserPreferences()
         bookmarks = Self.read(defaults, [Bookmark].self, key: Keys.bookmarks) ?? []
@@ -478,7 +481,7 @@ final class BrowserStore: ObservableObject {
     /// Opens the link a tab asked about, and with `always` every later link like it. False when
     /// no app took it.
     func open(_ prompt: LinkPrompt, in app: LinkApp?, always: Bool) async -> Bool {
-        guard await LinkApp.hand(prompt.url, to: app) else { return false }
+        guard await handLink(prompt.url, app) else { return false }
         if always { linkRules.remember(opens: true, in: app, for: prompt) }
         return true
     }
@@ -678,8 +681,16 @@ final class BrowserStore: ObservableObject {
         tab.onNavigation = { [weak self] tab, url, title, countsAsVisit in
             self?.recordNavigation(tab: tab, url: url, title: title, countsAsVisit: countsAsVisit)
         }
-        tab.onOpenWindow = { [weak self] url, prompt in
-            self?.newTab(isPrivate: isPrivate, url: url).linkPrompt = prompt
+        tab.handLink = handLink
+        tab.onOpenWindow = { [weak self, weak tab] configuration, url, prompt in
+            guard let self, let tab, tabs.contains(where: { $0 === tab }) else { return nil }
+            let child = makeTab(isPrivate: tab.isPrivate, group: tab.group)
+            let view = child.openWindow(configuration, url: url, prompt: prompt)
+            tabs.append(child)
+            if splitTabID == tab.id { splitTabID = child.id }
+            else if selectedTabID == tab.id { select(child) }
+            persistSession()
+            return view
         }
         tab.linkVerdict = { [weak self] url in
             guard let self else { return .stay }

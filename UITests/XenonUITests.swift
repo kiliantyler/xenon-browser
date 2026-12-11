@@ -373,6 +373,30 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["GNU GENERAL PUBLIC LICENSE Version 3, 29 June 2007"].waitForExistence(timeout: 3))
     }
 
+    func testSecondPaneWebsiteSettingsReportItsPrivatePage() throws {
+        let url = try readingFixture(title: "Companion fixture")
+        openPrivateTab()
+        app.textFields.firstMatch.typeText(url.absoluteString + "\n")
+        XCTAssertTrue(app.webViews.staticTexts["Long article"].waitForExistence(timeout: 5))
+        openTab(named: "New Tab")
+        app.textFields.firstMatch.typeText(url.absoluteString + "primary\n")
+        XCTAssertTrue(app.webViews.staticTexts["Primary page"].waitForExistence(timeout: 5))
+        app.buttons["Tabs"].firstMatch.tap()
+        app.scrollViews["browser.previewGrid"].swipeRight()
+        app.buttons["Private tab, Companion fixture"].firstMatch.press(forDuration: 1)
+        app.buttons["Open in Split View"].tap()
+        let right = app.buttons.matching(identifier: "Xenon menu").element(boundBy: 1)
+        XCTAssertTrue(right.waitForExistence(timeout: 5))
+        right.tap()
+        app.buttons["Website Settings"].tap()
+        XCTAssertTrue(app.navigationBars["Website Settings"].waitForExistence(timeout: 5))
+        let report = app.buttons["Report a Problem with This Page"]
+        for _ in 0..<2 where !report.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        report.tap()
+        XCTAssertTrue(app.navigationBars["Report a Problem"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Private tab: site address and page screenshot are omitted."].exists)
+    }
+
     func testWebsiteSettingsPanel() throws {
         _ = try openReadingFixture()
         app.buttons["Xenon menu"].tap()
@@ -490,7 +514,13 @@ final class XenonUITests: XCTestCase {
         }
         measure();visualViewport.addEventListener('resize',measure);new ResizeObserver(measure).observe(document.getElementById('vh'))</script>
         """
-        let response = Data("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(html.utf8.count)\r\nConnection: close\r\n\r\n\(html)".utf8)
+        func response(for html: String) -> Data {
+            Data("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(html.utf8.count)\r\nConnection: close\r\n\r\n\(html)".utf8)
+        }
+        let article = response(for: html)
+        let primary = html.replacingOccurrences(of: "<title>\(title)</title>", with: "<title>Primary fixture</title>")
+            .replacingOccurrences(of: "Long article", with: "Primary page</p><p><input value='Keep this note'>")
+        let primaryResponse = response(for: primary)
         listener.newConnectionHandler = { connection in
             connection.start(queue: queue)
             connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { request, _, _, _ in
@@ -498,7 +528,8 @@ final class XenonUITests: XCTestCase {
                     connection.cancel()
                     return
                 }
-                connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
+                let isPrimary = request?.starts(with: "GET /primary ".utf8) == true
+                connection.send(content: isPrimary ? primaryResponse : article, completion: .contentProcessed { _ in connection.cancel() })
             }
         }
         self.listener = listener

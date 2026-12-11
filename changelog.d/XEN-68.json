@@ -1,0 +1,8 @@
+{
+  "entries": [
+    {"category":"Fixed","summary":"In Split View, Website Settings now opens for the page you chose."},
+    {"category":"Fixed","summary":"Bookmarks, favorites, history and reading list links now open in the pane where you selected them."},
+    {"category":"Fixed","summary":"Reporting a page in Split View now uses that page’s details and respects its private browsing setting."},
+    {"category":"Fixed","summary":"Forms that open a new tab now send your entries once and keep the tab in the same group or private session."}
+  ]
+}

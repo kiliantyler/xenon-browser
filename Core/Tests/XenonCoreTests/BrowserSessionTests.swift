@@ -1,4 +1,5 @@
 #if !SWIFT_PACKAGE && os(iOS)
+import Combine
 import Foundation
 import WebKit
 import XCTest
@@ -7,6 +8,70 @@ import XenonCore
 
 @MainActor
 final class BrowserSessionTests: XCTestCase {
+    func testNewWindowSubmitsTheOriginalFormOnce() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { path in
+            let form = """
+            <form method="post" action="/receipt" target="_blank">
+            <input name="note" value="one+two"></form>
+            """
+            return ("text/html", Data((path == "/receipt" ? "<!doctype html><title>Receipt</title><p>Saved</p>" : form).utf8))
+        }
+        let browser = fixture.browser()
+        await browser.prepareContentRules()
+        browser.newGroup(named: "Source")
+        let source = try XCTUnwrap(browser.selectedTab)
+        let url = try local.url()
+        await completedNavigation(of: source) { source.load(url); _ = source.displayWebView() }
+        let view = try XCTUnwrap(source.loadedWebView)
+        view.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        let opened = expectation(description: "The new tab finished loading")
+        let titled = expectation(description: "WebKit published the receipt title")
+        var titleObserver: AnyCancellable?
+        let observer = browser.$tabs.dropFirst().sink { tabs in
+            guard let child = tabs.last else { return }
+            titleObserver = child.$title.first { $0 == "Receipt" }.sink { _ in titled.fulfill() }
+            let record = child.onNavigation
+            child.onNavigation = { tab, url, title, counts in
+                record?(tab, url, title, counts)
+                opened.fulfill()
+            }
+            _ = child.displayWebView()
+        }
+        defer { observer.cancel(); titleObserver?.cancel() }
+        _ = try await view.evaluateJavaScript("document.forms[0].submit()")
+        await fulfillment(of: [opened, titled], timeout: 15)
+        XCTAssertEqual(local.submissions("/receipt"), ["POST note=one%2Btwo"])
+        XCTAssertEqual(browser.selectedTab?.title, "Receipt")
+        XCTAssertEqual(browser.selectedTab?.group, source.group)
+        XCTAssertTrue(source.loadedWebView === view)
+    }
+
+    func testPrivateCompanionWindowKeepsItsStoreAndLeavesTheFrontPageAlone() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.browser()
+        await browser.prepareContentRules()
+        let primary = try XCTUnwrap(browser.selectedTab)
+        let source = browser.newTab(isPrivate: true, select: false)
+        browser.openInSplitView(source)
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Companion</title>".utf8)) }
+        let page = try local.url()
+        await completedNavigation(of: source) { source.load(page); _ = source.displayWebView() }
+        let configuration = try XCTUnwrap(source.loadedWebView?.configuration)
+        let child = try XCTUnwrap(source.onOpenWindow?(configuration, try local.url("/link"), nil))
+        let window = try XCTUnwrap(browser.splitTab)
+        XCTAssertTrue(window.isPrivate)
+        XCTAssertTrue(window.displayWebView() === child)
+        XCTAssertTrue(child.configuration.websiteDataStore === configuration.websiteDataStore)
+        XCTAssertFalse(child.configuration.userContentController === source.loadedWebView?.configuration.userContentController)
+        XCTAssertTrue(browser.selectedTab === primary)
+        browser.close(source)
+        XCTAssertNil(source.onOpenWindow?(configuration, page, nil))
+        XCTAssertTrue(browser.splitTab === window)
+    }
+
     func testPrivateLockNeedsOwnerConfirmationAndRelocksOnBackground() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -209,14 +274,15 @@ struct BrowserFixture {
         data: WKWebsiteDataStore = .nonPersistent(),
         filterLists: FilterLists? = nil,
         icons: SiteIcons? = nil,
-        authenticateOwner: @escaping @MainActor (String) async -> Bool = { _ in false }
+        authenticateOwner: @escaping @MainActor (String) async -> Bool = { _ in false },
+        handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = { _, _ in false }
     ) -> BrowserStore {
         BrowserStore(
             defaults: defaults, cachesDirectory: directory, kagiToken: nil, websiteDataStore: data,
             siteIcons: icons ?? SiteIcons(directory: directory.appending(path: "Icons"), fetch: { _ in nil }),
             filterLists: filterLists ?? FilterLists(defaults: defaults, directory: directory.appending(path: "Fetched"),
                                                      bundled: [:], store: ruleStore),
-            authenticateOwner: authenticateOwner
+            handLink: handLink, authenticateOwner: authenticateOwner
         )
     }
 
