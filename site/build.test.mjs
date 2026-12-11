@@ -4,7 +4,8 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { join, relative } from "node:path";
 import { tmpdir } from "node:os";
 
-import { build, buildAppBundle, parseReleaseBody, wantsBuild } from "./build.mjs";
+import { build, buildAppBundle, normalizeIntakeOrigin, parseReleaseBody, wantsBuild } from "./build.mjs";
+import { message as supportMessage, send as sendSupportReport } from "./src/support.js";
 
 function collectHtml(root, dir = root) {
   const files = [];
@@ -203,4 +204,102 @@ test("buildAppBundle caps at 4 releases, prepends the current release, copies ra
   assert.match(indexHtml, /id="v1\.1\.0"/u);
   assert.doesNotMatch(indexHtml, /id="v1\.0\.0"/u);
   assert.match(indexHtml, /Older releases on xenonbrowser\.com/u);
+});
+
+test("support page injects HTTPS intake origin and privacy policy documents feedback intake", () => {
+  assert.equal(normalizeIntakeOrigin("https://intake.convex.site/path"), "https://intake.convex.site");
+  assert.equal(normalizeIntakeOrigin("http://insecure.example.com"), "");
+  assert.equal(normalizeIntakeOrigin(""), "");
+
+  const dir = mkdtempSync(join(tmpdir(), "xenon-site-intake-"));
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  build(dir, { intakeOrigin: "https://demo-intake.convex.site" });
+
+  const supportHtml = readFileSync(join(dir, "support.html"), "utf8");
+  assert.match(supportHtml, /data-intake="https:\/\/demo-intake\.convex\.site"/u);
+  assert.match(supportHtml, /<script type="module" src="\/support\.js"><\/script>/u);
+  assert.match(supportHtml, /https:\/\/github\.com\/kiliantyler\/xenon-browser\/issues/u);
+
+  const privacyHtml = readFileSync(join(dir, "privacy.html"), "utf8");
+  assert.match(privacyHtml, /Apple App Attest/u);
+  assert.match(privacyHtml, /EXIF, GPS, and camera metadata are removed/u);
+  assert.match(privacyHtml, /MetricKit/u);
+  assert.match(privacyHtml, /7 days/u);
+  assert.match(privacyHtml, /30 days/u);
+});
+
+test("support.js posts to /v1/apps/xenon/feedback and handles honeypot, validation, rate limits, and errors", async () => {
+  const storageMap = new Map();
+  const storage = {
+    getItem: (k) => storageMap.get(k) ?? null,
+    setItem: (k, v) => storageMap.set(k, v),
+  };
+  let uuidCounter = 0;
+  const randomUUID = () => {
+    uuidCounter += 1;
+    return `11111111-1111-4111-8111-${String(uuidCounter).padStart(12, "0")}`;
+  };
+
+  // Honeypot trap succeeds silently without calling fetch.
+  let called = false;
+  const trap = await sendSupportReport(
+    { kind: "bug", title: "Spam", message: "Spam", website: "https://spam.invalid" },
+    {
+      origin: "https://demo-intake.convex.site",
+      fetch: async () => {
+        called = true;
+        throw new Error("should not be called");
+      },
+      storage,
+      randomUUID,
+    }
+  );
+  assert.deepEqual(trap, { status: "sent" });
+  assert.equal(called, false);
+
+  // Incomplete fields or unconfigured origin refuse locally.
+  assert.deepEqual(
+    await sendSupportReport({ kind: "bug", title: " ", message: "details" }, { origin: "https://demo-intake.convex.site", fetch: async () => { throw new Error(); }, storage, randomUUID }),
+    { status: "incomplete" }
+  );
+  assert.deepEqual(
+    await sendSupportReport({ kind: "bug", title: "Crash", message: "details" }, { origin: "", fetch: async () => { throw new Error(); }, storage, randomUUID }),
+    { status: "unconfigured" }
+  );
+
+  // Broken-site submission posts to /v1/apps/xenon/feedback and returns 8-char reference.
+  let postedUrl = "";
+  let postedBody = null;
+  const sent = await sendSupportReport(
+    { kind: "broken-site", site: "example.com", title: "Video blank", message: "Player stays black." },
+    {
+      origin: "https://demo-intake.convex.site",
+      fetch: async (url, init) => {
+        postedUrl = String(url);
+        postedBody = JSON.parse(init.body);
+        return new Response(JSON.stringify({ reportId: "abcdef1234567890" }), { status: 202 });
+      },
+      storage,
+      randomUUID,
+    }
+  );
+  assert.equal(postedUrl, "https://demo-intake.convex.site/v1/apps/xenon/feedback");
+  assert.equal(postedBody.kind, "bug");
+  assert.equal(postedBody.client.platform, "web");
+  assert.equal(postedBody.body, "Category: Broken site\nAffected site: example.com\n\nPlayer stays black.");
+  assert.deepEqual(sent, { status: "sent", reference: "abcdef12" });
+  assert.equal(supportMessage(sent), "Report sent. Reference abcdef12.");
+
+  // Rate limit parses Retry-After cleanly.
+  const limited = await sendSupportReport(
+    { kind: "feature", title: "Idea", message: "Add gesture" },
+    {
+      origin: "https://demo-intake.convex.site",
+      fetch: async () => new Response(null, { status: 429, headers: { "retry-after": "120" } }),
+      storage,
+      randomUUID,
+    }
+  );
+  assert.deepEqual(limited, { status: "rate-limited", retryAfter: 120 });
+  assert.equal(supportMessage(limited), "Too many reports from this connection. Try again in 2 minutes.");
 });

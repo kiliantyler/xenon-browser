@@ -1,17 +1,59 @@
     <section class="wrap hero plain">
       <h1>Support</h1>
-      <p class="lead">Report a bug, flag a broken site, or suggest a feature on <a href="https://github.com/kiliantyler/xenon-browser/issues">GitHub Issues</a>. Posting requires a free GitHub account.</p>
+      <p class="lead">Send a report below without an account, or use <a href="https://github.com/kiliantyler/xenon-browser/issues">GitHub Issues</a> for public discussion.</p>
     </section>
 <!--main-->
     <div class="wrap prose">
-      <section aria-labelledby="report">
-        <h2 id="report">Report a broken page</h2>
-        <p>Open the page menu on the affected page and choose Report a Problem with This Page. Xenon opens a new GitHub issue with the site's name filled in. Include what you expected and what happened instead.</p>
+      <section aria-labelledby="send-report">
+        <h2 id="send-report">Send a report</h2>
+        <form class="report-form" data-intake="{{intakeOrigin}}" novalidate>
+          <div class="report-row">
+            <div class="report-field">
+              <label for="report-kind">Type</label>
+              <select id="report-kind" name="kind">
+                <option value="bug">Bug</option>
+                <option value="broken-site">Broken site</option>
+                <option value="feature">Feature request</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+            <div class="report-field">
+              <label for="report-site">Affected site <span class="report-optional">(optional)</span></label>
+              <input id="report-site" name="site" type="text" inputmode="url" autocomplete="off" maxlength="200" placeholder="example.com">
+            </div>
+          </div>
+
+          <div class="report-field">
+            <label for="report-title">Title</label>
+            <input id="report-title" name="title" type="text" required maxlength="120" placeholder="Short summary">
+          </div>
+
+          <div class="report-field">
+            <label for="report-message">Details</label>
+            <textarea id="report-message" name="message" rows="5" required maxlength="8000" placeholder="What happened and what you expected"></textarea>
+          </div>
+
+          <div class="report-trap" aria-hidden="true">
+            <label for="report-website">Website</label>
+            <input id="report-website" name="website" type="text" tabindex="-1" autocomplete="off">
+          </div>
+
+          <div class="report-actions">
+            <button type="submit" class="cta-pill">Send report</button>
+            <p class="report-status" role="status" aria-live="polite"></p>
+          </div>
+        </form>
+        <script type="module" src="/support.js"></script>
+      </section>
+
+      <section aria-labelledby="in-app">
+        <h2 id="in-app">Report from Xenon</h2>
+        <p>On a broken page, open the page menu and choose Report a Problem with This Page. Choose whether to share the site's domain, the full address, or neither, and optionally attach a screenshot and browser diagnostics. For general feedback, open Settings &gt; About &gt; Send Feedback.</p>
       </section>
 
       <section aria-labelledby="blocking">
         <h2 id="blocking">Site not loading properly</h2>
-        <p>Content blocking can occasionally break a site's layout or scripts. Open Website Settings from the page menu, turn off Content Blockers for that site, and reload.</p>
+        <p>Content blocking can break a site's layout or scripts. Open Website Settings from the page menu, turn off Content Blockers for that site, and reload.</p>
       </section>
 
       <section aria-labelledby="requirements">
