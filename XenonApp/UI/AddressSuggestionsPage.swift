@@ -36,7 +36,7 @@ struct AddressSuggestionsPage: View {
         let resolved = BrowserAddressResolver(searchEngine: engine).resolveDetailed(typed)
         // An address typed in full is opened as it stands, so it is not also offered as a search.
         let address = resolved?.kind == .direct ? resolved?.url : nil
-        let sites = browser.sites(for: typed, limit: 6).filter { $0.url != address }
+        let sites = browser.sites(for: typed, in: tab, limit: 6).filter { $0.url != address }
         let tabs = matchingTabs
         let pages = matchingPages(besides: Set(sites.map(\.url) + tabs.compactMap(\.url) + [address].compactMap { $0 }))
         let searches = searches(leadingWithTyped: address == nil)
@@ -147,8 +147,8 @@ struct AddressSuggestionsPage: View {
 
     /// What was typed, then searches made before, then the search engine's.
     private func searches(leadingWithTyped: Bool) -> [(query: String, past: Bool)] {
-        let recalled = pastSearches && !tab.isPrivate
-            ? AddressSuggestions.matches(typed, in: browser.pastSearches, limit: 2) { [$0] } : []
+        let recalled = pastSearches
+            ? AddressSuggestions.matches(typed, in: browser.suggestedActivity(in: tab).searches, limit: 2) { [$0] } : []
         var found = leadingWithTyped ? [(query: start, past: false)] : []
         for query in recalled + remote where !found.contains(where: { $0.query.caseInsensitiveCompare(query) == .orderedSame }) {
             found.append((query, recalled.contains(query)))
@@ -158,8 +158,7 @@ struct AddressSuggestionsPage: View {
 
     private var matchingTabs: [BrowserTab] {
         guard openTabs else { return [] }
-        let others = browser.tabs.filter { $0.id != tab.id && $0.isPrivate == tab.isPrivate && $0.url != nil }
-        return AddressSuggestions.matches(typed, in: others, limit: 3) {
+        return AddressSuggestions.matches(typed, in: browser.suggestedTabs(in: tab), limit: 3) {
             [$0.title, $0.displayHost ?? "", $0.url?.absoluteString ?? ""]
         }
     }
@@ -167,7 +166,8 @@ struct AddressSuggestionsPage: View {
     /// Saved pages, then visited ones by how often and how lately, without those already listed above.
     private func matchingPages(besides listed: Set<URL>) -> [(title: String, url: URL, symbol: String)] {
         let now = Date()
-        let visited = browser.history.map { ($0, $0.weight(at: now)) }.sorted { $0.1 > $1.1 }.map(\.0)
+        let visited = browser.suggestedActivity(in: tab).visits.map { ($0, $0.weight(at: now)) }
+            .sorted { $0.1 > $1.1 }.map(\.0)
         let pages = browser.bookmarks.map { (title: $0.title, url: $0.url, symbol: "bookmark") }
             + visited.map { (title: $0.title, url: $0.url, symbol: "clock") }
         var seen = listed

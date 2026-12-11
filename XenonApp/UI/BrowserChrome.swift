@@ -289,16 +289,19 @@ struct BrowserChrome: View {
             if hidden {
                 // Scrolled away, the address is a small pill with the domain; a tap brings the controls back.
                 Button { tab.controls = .shown } label: {
-                    Text(tab.displayHost ?? "")
+                    HStack(spacing: 5) {
+                        if tab.isPrivate { Image(systemName: "hand.raised.fill") }
+                        Text(tab.displayHost ?? "").lineLimit(1)
+                    }
                         .font(.footnote.weight(.medium))
-                        .lineLimit(1)
                         .padding(.horizontal, 22)
                         .frame(height: 30)
                         .floatingBrowserControl()
                 }
                 .buttonStyle(.plain)
                 .frame(maxWidth: rest.width)
-                .accessibilityLabel("Show toolbars")
+                .accessibilityLabel(tab.isPrivate ? "Show toolbars, Private Browsing" : "Show toolbars")
+                .accessibilityIdentifier("Show toolbars")
                 .help("Show toolbars")
                 .position(x: alone.midX, y: (addressAtTop ? alone.minY + 15 : alone.maxY - 5) + band)
                 .transition(.opacity)
@@ -620,8 +623,14 @@ struct AddressField<Leading: View>: View {
                         .labelStyle(.iconOnly)
                         .buttonStyle(BrowserIconButtonStyle())
                         .frame(width: 44)
+                } else if tab.isPrivate {
+                    Image(systemName: "hand.raised.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(.tint)
+                        .frame(width: 34)
+                        .accessibilityHidden(true)
                 }
-                editor.padding(.leading, isEditing ? 16 : 0)
+                editor.padding(.leading, isEditing && !tab.isPrivate ? 16 : 0)
                 // The trailing slot keeps its width, so the domain stays centred in the pill.
                 Group {
                     if isEditing && !text.isEmpty {
@@ -672,7 +681,8 @@ struct AddressField<Leading: View>: View {
             filled = nil
             // Typing the start of a known address fills in the rest, selected so the next key replaces it.
             if typedForward, fillIn, #available(iOS 18.0, *),
-               let whole = AddressSuggestions.completion(for: new, hosts: browser.sites(for: new, limit: 3).map(\.host)) {
+               let whole = AddressSuggestions.completion(for: new,
+                                                         hosts: browser.sites(for: new, in: tab, limit: 3).map(\.host)) {
                 filled = whole
                 text = whole
             }
@@ -717,7 +727,7 @@ struct AddressField<Leading: View>: View {
 
     private var editor: some View {
         field
-            .accessibilityLabel("Address")
+            .accessibilityLabel(tab.isPrivate ? "Address, Private Browsing" : "Address")
             .font(isEditing ? .subheadline : .subheadline.weight(.medium))
             .multilineTextAlignment(isEditing ? .leading : .center)
             .textInputAutocapitalization(.never)

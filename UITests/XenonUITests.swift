@@ -10,7 +10,8 @@ final class XenonUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         app = XCUIApplication()
         // The scrolling test reads the default hiding mode, whatever an earlier session chose.
-        app.launchArguments += ["-xenon.toolbars.hide", "When scrolling down", "-xenon.toolbars.hide.open", "When scrolling down"]
+        app.launchArguments += ["-xenon.toolbars.hide", "When scrolling down", "-xenon.toolbars.hide.open", "When scrolling down",
+                                "-xenon.search.suggestions", "NO"]
         // No test meets an offer of what changed that an earlier build left owed. This pair stays last.
         app.launchArguments += ["-xenon.notes.owed", "NO"]
         app.launch()
@@ -242,6 +243,38 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Wikipedia, wikipedia.org"].waitForExistence(timeout: 5))
     }
 
+    func testPrivateAddressSuggestionsOmitRegularVisits() throws {
+        let title = "Regular suggestion fixture"
+        let url = try readingFixture(title: title)
+        openTab(named: "New Tab")
+        app.textFields.firstMatch.typeText(url.absoluteString + "\n")
+        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].waitForExistence(timeout: 5))
+        app.buttons["Xenon menu"].tap()
+        app.buttons["Tab Actions"].tap()
+        app.buttons["Close Tab"].tap()
+        openTab(named: "New Tab")
+        app.textFields.firstMatch.typeText(title)
+        let visit = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@",
+                                                     title, "127.0.0.1")).firstMatch
+        XCTAssertTrue(visit.waitForExistence(timeout: 5), "The regular visit is offered in a regular tab")
+
+        let cancel = app.buttons["Cancel"]
+        cancel.tap()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
+        openPrivateTab()
+        app.textFields.firstMatch.typeText(title)
+        XCTAssertTrue(app.buttons[title + ", Search"].waitForExistence(timeout: 5))
+        XCTAssertFalse(visit.exists, "The regular visit must never be offered in a private tab")
+    }
+
+    func testPrivateAddressKeepsItsAccessibleStateWhileTyping() {
+        openPrivateTab()
+        let address = app.textFields.firstMatch
+        address.typeText("wikip")
+        XCTAssertTrue((address.value as? String)?.hasPrefix("wikip") == true)
+        XCTAssertEqual(address.label, "Address, Private Browsing")
+    }
+
     func testTheStartPageStaysInUseWhileTheAddressHasTheKeyboard() {
         // A new tab opens with the keyboard up, and nothing lies over its start page.
         openPrivateTab()
@@ -352,12 +385,16 @@ final class XenonUITests: XCTestCase {
     }
 
     private func openPrivateTab() {
-        app.buttons["Xenon menu"].tap()
-        app.buttons["Tab Actions"].tap()
-        app.buttons["New Private Tab"].tap()
+        openTab(named: "New Private Tab")
     }
 
-    private func readingFixture() throws -> URL {
+    private func openTab(named title: String) {
+        app.buttons["Xenon menu"].tap()
+        app.buttons["Tab Actions"].tap()
+        app.buttons[title].tap()
+    }
+
+    private func readingFixture(title: String = "Reading fixture") throws -> URL {
         // A real, scrollable document exercises WebKit's pan gesture and viewport.
         // Bind to loopback so the test owns its page on every simulator.
         let parameters = NWParameters.tcp
@@ -368,7 +405,7 @@ final class XenonUITests: XCTestCase {
         listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
         let html = """
         <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-        <title>Reading fixture</title><main style="height:400vh;padding-top:20vh">
+        <title>\(title)</title><main style="height:400vh;padding-top:20vh">
         <p>Long article</p><p id="height"></p><p id="screen"></p><p id="vhHeight"></p><i id="vh" style="position:absolute;height:100vh"></i></main>
         <script>function measure(){document.getElementById('height').textContent='Viewport '+Math.round(visualViewport.height)
         document.getElementById('screen').textContent='Screen '+Math.round(document.getElementById('vh').offsetHeight-innerHeight)+' at '+Math.round(visualViewport.scale*100)+'%'
