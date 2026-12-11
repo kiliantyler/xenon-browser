@@ -64,7 +64,7 @@ struct NewTabView: View {
     }
 
     @ViewBuilder
-    private func section(_ section: StartSection, visits: [HistoryEntry], closed: [Bookmark]) -> some View {
+    private func section(_ section: StartSection, visits: [HistoryEntry], closed: [BrowserStore.ClosedTab]) -> some View {
         switch section {
         case .favorites:
             StartHeading(section.title, all: browser.shortcuts.isEmpty ? nil : { show(.favorites, tab) })
@@ -91,8 +91,10 @@ struct NewTabView: View {
         case .recent:
             cards(section, visits, all: .history) { visit in card(visit.title, visit.url) { open(visit.url) } }
         case .recentlyClosed:
-            cards(section, closed) { closed in
-                card(closed.title, closed.url) { browser.reopen(closed, in: tab) }
+            cards(section, closed, all: .recentlyClosed) { closed in
+                if let url = closed.url {
+                    card(closed.title, url) { browser.reopen(closed, in: tab) }
+                }
             }
         case .readingList:
             cards(section, browser.readingList, all: .reading) { page in card(page.title, page.url) { open(page.url) } }
@@ -106,7 +108,7 @@ struct NewTabView: View {
     @ViewBuilder
     private func cards<Page: Identifiable, Card: View>(_ section: StartSection, _ pages: [Page],
                                                        all: BrowserSheet? = nil,
-                                                       card: @escaping (Page) -> Card) -> some View {
+                                                       @ViewBuilder card: @escaping (Page) -> Card) -> some View {
         if !pages.isEmpty {
             // A folded Duo and a phone hold two cards side by side; anything wider holds three.
             let columns = width == .compact ? 2 : 3

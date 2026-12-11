@@ -29,6 +29,7 @@ struct TabOverview: View {
     @State private var selection: Set<UUID>?
     @State private var namesGroup = false
     @State private var groupName = ""
+    @State private var showsClosed = false
     @State private var asksToCloseAll = false
 
     nonisolated fileprivate static let space = "browser.tabOverview"
@@ -100,6 +101,9 @@ struct TabOverview: View {
             // ponytail: a flying page whose card is too far down the grid to exist yet fades in after a beat.
             if flying != nil { try? await Task.sleep(for: .milliseconds(250)) }
             arrive(at: nil)
+        }
+        .sheet(isPresented: $showsClosed) {
+            LibraryView(selection: .recentlyClosed, didRecover: close)
         }
         .alert("New Tab Group", isPresented: $namesGroup) {
             TextField("Name", text: $groupName)
@@ -187,6 +191,18 @@ struct TabOverview: View {
                         if set.isPrivate {
                             Text("Private tabs stay out of your history, and their cookies go when you close them.")
                         }
+                    } actions: {
+                        if !set.isPrivate {
+                            if !browser.undoTabs.isEmpty {
+                                UndoCloseButton(finish: close)
+                            } else if let last = browser.recentlyClosed.first {
+                                BrowserControl(title: "Reopen last closed tab", symbol: "arrow.uturn.backward") {
+                                    browser.reopen(last)
+                                    close()
+                                }
+                                .floatingBrowserControl()
+                            }
+                        }
                     }
                     .transition(.opacity)
                 }
@@ -236,6 +252,9 @@ struct TabOverview: View {
         let group = browser.groups.first { $0.id == regular.group }?.name
         let empty = tabs(on: page).isEmpty
         return ZStack(alignment: .bottom) {
+            if !showsPrivate && !empty {
+                UndoCloseButton(finish: close).padding(.bottom, 62)
+            }
             options
                 .labelStyle(.iconOnly)
                 .buttonStyle(BrowserIconButtonStyle(size: CGSize(width: 52, height: 52)))
@@ -325,6 +344,9 @@ struct TabOverview: View {
                 .disabled(selection.isEmpty)
                 Button("Done Selecting", systemImage: "checkmark") { self.selection = nil }
             } else {
+                if !showsPrivate {
+                    Button("Recently Closed", systemImage: "arrow.uturn.backward.square") { showsClosed = true }
+                }
                 Button("New Tab Group", systemImage: "plus.square.on.square") {
                     groupName = ""
                     namesGroup = true
@@ -436,10 +458,28 @@ private struct TabPreview: View {
     }
 }
 
+struct UndoCloseButton: View {
+    @EnvironmentObject private var browser: BrowserStore
+    var finish: () -> Void = {}
+
+    var body: some View {
+        let count = browser.undoTabs.count
+        if count > 0 {
+            BrowserControl(title: count == 1 ? "Undo close tab" : "Undo close \(count) tabs",
+                           symbol: "arrow.uturn.backward") {
+                browser.undoClose()
+                finish()
+            }
+            .floatingBrowserControl()
+        }
+    }
+}
+
 /// The open tabs as a plain list, for a Tabs button set to open one.
 struct TabList: View {
     @EnvironmentObject private var browser: BrowserStore
     @State var showsPrivate: Bool
+    @State private var showsClosed = false
     let close: () -> Void
 
     private var tabs: [BrowserTab] {
@@ -466,14 +506,25 @@ struct TabList: View {
                     .foregroundStyle(.primary)
                     .listRowSeparator(.hidden)
                 }
-                .onDelete { offsets in browser.close(Set(offsets.map { tabs[$0].id })) }
+                .onDelete { [tabs] offsets in browser.close(Set(offsets.map { tabs[$0].id })) }
             }
             .overlay { if showsPrivate, browser.privateIsLocked { PrivateLock() } }
+            .safeAreaInset(edge: .bottom) {
+                if !showsPrivate { UndoCloseButton(finish: close) }
+            }
+            .sheet(isPresented: $showsClosed) {
+                LibraryView(selection: .recentlyClosed, didRecover: close)
+            }
             .navigationTitle(showsPrivate ? "Private Tabs" : "Tabs")
             .navigationBarTitleDisplayMode(.inline)
             .statusClusterInCorner()
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItemGroup(placement: .cancellationAction) {
+                    if !showsPrivate {
+                        BrowserControl(title: "Recently Closed", symbol: "arrow.uturn.backward.square") {
+                            showsClosed = true
+                        }
+                    }
                     BrowserControl(title: showsPrivate ? "Show regular tabs" : "Show private tabs",
                                    symbol: showsPrivate ? "hand.raised.fill" : "hand.raised") { showsPrivate.toggle() }
                 }

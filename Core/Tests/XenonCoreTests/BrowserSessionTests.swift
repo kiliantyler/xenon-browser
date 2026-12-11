@@ -69,6 +69,32 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertTrue(browser.listedTabs(private: true).isEmpty)
     }
 
+    func testReopeningFromStartPageKeepsTheCurrentTabAndRestoresTheGroupPosition() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.browser()
+        let start = try XCTUnwrap(browser.selectedTab)
+        browser.newGroup(named: "Work")
+        let group = try XCTUnwrap(browser.currentGroup)
+        let url = try XCTUnwrap(URL(string: "https://closed.example/"))
+        let page = browser.newTab(url: url)
+        let neighbor = browser.newTab()
+        browser.close(page)
+        browser.select(start)
+        browser.noteLeaving()
+
+        let relaunched = fixture.browser()
+        let original = try XCTUnwrap(relaunched.selectedTab)
+        let recent = try XCTUnwrap(relaunched.recentlyClosed.first)
+        relaunched.reopen(recent, in: original)
+        relaunched.noteLeaving()
+        XCTAssertEqual(relaunched.currentGroup, group)
+        XCTAssertEqual(relaunched.selectedTab?.url, url)
+        XCTAssertNil(original.url)
+        XCTAssertEqual(relaunched.tabs(inGroup: group).map(\.url), [nil, url, neighbor.url])
+        XCTAssertTrue(fixture.browser().recentlyClosed.isEmpty)
+    }
+
     func testBulkCloseWritesOnlyTheFinalSessionAndTenMostRecentTabs() throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -97,6 +123,18 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(fixture.defaults.writeCount("browser.recentlyClosed.v1") - recentWrites, 1)
         XCTAssertEqual(try fixture.read([BrowserFixture.Tab].self, key: "browser.session.v1").map(\.selected),
                        [nil, true])
+
+        let removed = try XCTUnwrap(browser.recentlyClosed.first)
+        browser.removeClosed([removed.id])
+        browser.noteLeaving()
+        XCTAssertEqual(fixture.browser().recentlyClosed.map(\.url), pages[11...19].reversed().compactMap(\.url))
+        browser.clearClosed()
+        browser.undoClose()
+        browser.reopen(removed)
+        browser.noteLeaving()
+        let restored = fixture.browser()
+        XCTAssertEqual(restored.tabs.map(\.url), [pages[0].url, pages[21].url])
+        XCTAssertTrue(restored.recentlyClosed.isEmpty)
     }
 
     func testOnlyDisplayedRestoredPagesLoadAndOnlyAnIntentionalVisitChangesHistory() async throws {

@@ -165,6 +165,17 @@ struct BrowserRootView: View {
                     .allowsHitTesting(!showsTabOverview)
                     .accessibilityHidden(showsTabOverview)
             }
+            .overlay(alignment: .bottom) {
+                if !showsTabOverview, browser.selectedTab?.isPrivate == false {
+                    UndoCloseButton()
+                        .padding(.bottom, 90)
+                        .task(id: browser.undoTabs.first?.id) {
+                            guard !browser.undoTabs.isEmpty else { return }
+                            do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                            browser.dismissUndo()
+                        }
+                }
+            }
             // The overview that came up for want of a tab leaves like one that was asked for.
             .onChange(of: browser.selectedTabID == nil) { _, none in
                 guard none, !showsTabOverview else { return }
@@ -188,7 +199,7 @@ struct BrowserRootView: View {
                         .presentationDetents([.medium, .large])
                         .presentationDragIndicator(.visible)
                     }
-                case .bookmarks, .history, .reading, .favorites:
+                case .bookmarks, .history, .reading, .recentlyClosed, .favorites:
                     LibraryView(selection: destination, tab: sheetTab)
                 case .downloads:
                     NavigationStack {
@@ -202,7 +213,10 @@ struct BrowserRootView: View {
                             }
                     }
                 case .tabs:
-                    TabList(showsPrivate: browser.selectedTab?.isPrivate == true) { sheet = nil }
+                    TabList(showsPrivate: browser.selectedTab?.isPrivate == true) {
+                        sheet = nil
+                        if browser.selectedTab != nil { showsTabOverview = false }
+                    }
                 case .startPage:
                     NavigationStack {
                         StartPageSettings()
@@ -560,7 +574,7 @@ private struct BrowserPage: View {
 }
 
 enum BrowserSheet: String, Identifiable {
-    case shields, bookmarks, history, reading, favorites, downloads, tabs, startPage
+    case shields, bookmarks, history, reading, recentlyClosed, favorites, downloads, tabs, startPage
     var id: Self { self }
 }
 
