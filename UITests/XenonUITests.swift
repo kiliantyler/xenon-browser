@@ -11,6 +11,8 @@ final class XenonUITests: XCTestCase {
         app = XCUIApplication()
         // The scrolling test reads the default hiding mode, whatever an earlier session chose.
         app.launchArguments += ["-xenon.toolbars.hide", "When scrolling down", "-xenon.toolbars.hide.open", "When scrolling down"]
+        // The UI suite uses only bundled rules and its loopback fixtures.
+        app.launchArguments += ["-xenon.filters.checked", String(Date.distantFuture.timeIntervalSince1970)]
         // No test meets an offer of what changed that an earlier build left owed. This pair stays last.
         app.launchArguments += ["-xenon.notes.owed", "NO"]
         app.launch()

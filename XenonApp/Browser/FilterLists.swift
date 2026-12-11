@@ -58,8 +58,7 @@ enum FilterLists {
 
     /// Fetch newer editions of the lists, at most once a day. True when one replaced what was there; a list
     /// that does not arrive or does not compile leaves blocking as it was.
-    static func refresh() async -> Bool {
-        let defaults = UserDefaults.standard
+    static func refresh(defaults: UserDefaults) async -> Bool {
         guard Date.now.timeIntervalSince1970 - defaults.double(forKey: checkedKey) > 86_400 else { return false }
         defaults.set(Date.now.timeIntervalSince1970, forKey: checkedKey)
         var changed = false

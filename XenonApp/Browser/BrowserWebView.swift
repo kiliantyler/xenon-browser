@@ -26,7 +26,7 @@ struct BrowserWebView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(tab: tab) }
 
     func makeUIView(context: Context) -> PageHost {
-        let webView = tab.webView
+        let webView = tab.displayWebView()
         DiagnosticLog.record("tab[\(tab.shortID)] BrowserWebView.makeUIView webView.superview=\(webView.superview != nil) win=\(webView.window != nil)")
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.scrollView.delegate = context.coordinator
@@ -39,13 +39,13 @@ struct BrowserWebView: UIViewRepresentable {
 
     static func dismantleUIView(_ host: PageHost, coordinator: Coordinator) {
         DiagnosticLog.record("tab[\(coordinator.tab.shortID)] BrowserWebView.dismantleUIView")
-        let webView = coordinator.tab.webView
+        guard let webView = coordinator.tab.loadedWebView else { return }
         coordinator.tab.capturePagePreview()
         if webView.scrollView.delegate === coordinator { webView.scrollView.delegate = nil }
     }
 
     func updateUIView(_ host: PageHost, context: Context) {
-        let webView = tab.webView
+        guard let webView = tab.loadedWebView else { return }
         context.coordinator.onPinchClosed = onPinchClosed
         context.coordinator.folded = folded
         let style: UIUserInterfaceStyle = context.environment.colorScheme == .dark ? .dark : .light

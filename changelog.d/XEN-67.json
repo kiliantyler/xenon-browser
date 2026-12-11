@@ -1,0 +1,8 @@
+{
+  "entries": [
+    {"category": "Fixed", "summary": "All your regular tabs come back when you reopen Xenon, even if you had more than 20 open."},
+    {"category": "Fixed", "summary": "Xenon reopens on the tab you were using."},
+    {"category": "Changed", "summary": "Restored background tabs wait until you open them or show them in Split View before loading their pages."},
+    {"category": "Fixed", "summary": "Restoring a page no longer adds a visit to your browsing history."}
+  ]
+}
