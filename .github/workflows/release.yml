@@ -111,84 +111,17 @@ jobs:
     needs: [preflight, freeze, ios]
     # A skipped ios job means CI already passed the suite on this commit; a failed one stops the release.
     if: ${{ !failure() && !cancelled() }}
-    runs-on: xcode-27
-    timeout-minutes: 90
-    environment: testflight
-    concurrency: { group: testflight, cancel-in-progress: false }
-    env:
-      BUNDLE_ID: dev.kil.xenon
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.preflight.outputs.sha }}
-          persist-credentials: false
-      - uses: ./.github/actions/setup-ci
-      - uses: ./.github/actions/setup-ios
-      - name: Select the Apple marketing version
-        # App Store Connect takes only numeric versions, so v1.2.0-rc.1 ships as 1.2.0.
-        env:
-          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
-        run: echo "VERSION=${RELEASE_VERSION%%-*}" >> "$GITHUB_ENV"
-      - name: Bundle offline changelog pages
-        # Populates the Changelog folder reference right before archiving (after setup-ios verifies
-        # Xenon.xcodeproj) with the release being archived plus the 3 newest prior releases.
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.preflight.outputs.tag }}
-          PRERELEASE: ${{ needs.preflight.outputs.prerelease }}
-          NOTES: ${{ needs.preflight.outputs.notes-markdown }}
-        run: |
-          printf '%s\n' "$NOTES" > "$RUNNER_TEMP/release-notes.md"
-          node site/build.mjs --app-bundle XenonApp/Resources/Changelog \
-            --version "$VERSION" \
-            --tag "$TAG" \
-            --notes-file "$RUNNER_TEMP/release-notes.md" \
-            --prerelease "$PRERELEASE" \
-            --limit 4
-      - id: number
-        uses: MaudeCode/.github/actions/ios-build-number@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
-        with:
-          bundle-id: ${{ env.BUNDLE_ID }}
-          version: ${{ env.VERSION }}
-          commit: ${{ needs.preflight.outputs.sha }}
-          app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
-      - id: signing
-        uses: MaudeCode/.github/actions/ios-signing@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
-        with:
-          bundle-ids: ${{ env.BUNDLE_ID }}
-          certificate-p12-base64: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
-          certificate-password: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
-          app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
-      # APP_PROFILE_SPECIFIER reaches only the Xenon target (project.yml); the XenonCore framework takes no profile.
-      - name: Archive Xenon
-        env:
-          TEAM: ${{ steps.signing.outputs.team-id }}
-          APP_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles)[env.BUNDLE_ID] }}
-          BUILD: ${{ steps.number.outputs.build-number }}
-        run: |
-          xcodebuild archive -project Xenon.xcodeproj -scheme Xenon -configuration Release \
-            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Xenon.xcarchive" \
-            DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" \
-            APP_PROFILE_SPECIFIER="$APP_PROFILE" \
-            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD"
-      # This pin sends a note Apple refuses for a symbol again in ASCII, so a note cannot fail an uploaded build.
-      - uses: MaudeCode/.github/actions/ios-publish@94f95784980893e3fd9f1080b7ca96f1fef1f5ac
-        with:
-          archive: ${{ runner.temp }}/Xenon.xcarchive
-          export-options: ${{ steps.signing.outputs.export-options }}
-          bundle-id: ${{ env.BUNDLE_ID }}
-          version: ${{ env.VERSION }}
-          build-number: ${{ steps.number.outputs.build-number }}
-          commit: ${{ steps.number.outputs.commit }}
-          upload: true
-          whats-new: ${{ needs.preflight.outputs.notes-text }}
-          app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+    uses: ./.github/workflows/ios-publish.yml
+    with:
+      ref: ${{ needs.preflight.outputs.sha }}
+      version: ${{ needs.preflight.outputs.version }}
+      tag: ${{ needs.preflight.outputs.tag }}
+      prerelease: ${{ needs.preflight.outputs.prerelease == 'true' }}
+      notes-markdown: ${{ needs.preflight.outputs.notes-markdown }}
+      whats-new: ${{ needs.preflight.outputs.notes-text }}
+      internal-only: false
+      verify-project: true
+    secrets: inherit
 
   release:
     name: Tag and Release

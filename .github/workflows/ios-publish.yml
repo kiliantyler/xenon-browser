@@ -1,0 +1,143 @@
+name: iOS TestFlight Publish
+
+# Shared TestFlight archive, signing, and upload job used by release.yml and testflight-internal.yml.
+# Both callers share the `testflight` concurrency group here so App Store Connect build numbers never race.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Full commit SHA to archive and upload.
+        required: true
+        type: string
+      version:
+        description: Release version such as 1.0.1 or 1.2.0-rc.1 (prerelease suffix is stripped for Apple).
+        required: true
+        type: string
+      tag:
+        description: Tag label for the bundled offline changelog, such as v1.0.1.
+        required: true
+        type: string
+      prerelease:
+        description: Mark the bundled offline changelog entry as a prerelease.
+        required: false
+        default: false
+        type: boolean
+      notes-markdown:
+        description: Markdown release notes for the bundled offline changelog.
+        required: false
+        default: ""
+        type: string
+      whats-new:
+        description: Plain-text TestFlight "What to Test" notes.
+        required: false
+        default: ""
+        type: string
+      internal-only:
+        description: Export for internal TestFlight testers only and isolate its upload variant from releases.
+        required: false
+        default: false
+        type: boolean
+      verify-project:
+        description: Run setup-ci and setup-ios checks before archiving (used by formal releases).
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish to TestFlight
+    runs-on: xcode-27
+    timeout-minutes: 90
+    environment: testflight
+    concurrency:
+      group: testflight
+      cancel-in-progress: false
+    env:
+      BUNDLE_ID: dev.kil.xenon
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - if: inputs.verify-project
+        uses: ./.github/actions/setup-ci
+      - if: inputs.verify-project
+        uses: ./.github/actions/setup-ios
+      - if: ${{ !inputs.verify-project }}
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90
+        with:
+          xcode-version: '27.2'
+      - if: ${{ !inputs.verify-project }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Select the Apple marketing version
+        # App Store Connect takes only numeric versions, so v1.2.0-rc.1 ships as 1.2.0.
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: echo "VERSION=${RELEASE_VERSION%%-*}" >> "$GITHUB_ENV"
+      - name: Bundle offline changelog pages
+        # Populates the Changelog folder reference right before archiving (after setup-ios verifies
+        # Xenon.xcodeproj for releases) with the version being archived plus the 3 newest prior releases.
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          NOTES: ${{ inputs.notes-markdown }}
+        run: |
+          printf '%s\n' "$NOTES" > "$RUNNER_TEMP/release-notes.md"
+          node site/build.mjs --app-bundle XenonApp/Resources/Changelog \
+            --version "$VERSION" \
+            --tag "$TAG" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            --prerelease "$PRERELEASE" \
+            --limit 4
+      - id: number
+        uses: MaudeCode/.github/actions/ios-build-number@a7e8acfb59c4c4305f9ffaa5eebd8074873031a1
+        with:
+          bundle-id: ${{ env.BUNDLE_ID }}
+          version: ${{ env.VERSION }}
+          commit: ${{ inputs.ref }}
+          variant: ${{ inputs.internal-only && 'internal' || '' }}
+          app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+      - id: signing
+        uses: MaudeCode/.github/actions/ios-signing@a7e8acfb59c4c4305f9ffaa5eebd8074873031a1
+        with:
+          bundle-ids: ${{ env.BUNDLE_ID }}
+          internal-testing-only: ${{ inputs.internal-only }}
+          certificate-p12-base64: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
+          certificate-password: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+          app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+      # APP_PROFILE_SPECIFIER reaches only the Xenon target (project.yml); the XenonCore framework takes no profile.
+      - name: Archive Xenon
+        env:
+          TEAM: ${{ steps.signing.outputs.team-id }}
+          APP_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles)[env.BUNDLE_ID] }}
+          BUILD: ${{ steps.number.outputs.build-number }}
+        run: |
+          xcodebuild archive -project Xenon.xcodeproj -scheme Xenon -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Xenon.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" \
+            APP_PROFILE_SPECIFIER="$APP_PROFILE" \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD"
+      - uses: MaudeCode/.github/actions/ios-publish@a7e8acfb59c4c4305f9ffaa5eebd8074873031a1
+        with:
+          archive: ${{ runner.temp }}/Xenon.xcarchive
+          export-options: ${{ steps.signing.outputs.export-options }}
+          bundle-id: ${{ env.BUNDLE_ID }}
+          version: ${{ env.VERSION }}
+          build-number: ${{ steps.number.outputs.build-number }}
+          commit: ${{ steps.number.outputs.commit }}
+          variant: ${{ inputs.internal-only && 'internal' || '' }}
+          upload: true
+          whats-new: ${{ inputs.whats-new }}
+          app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
