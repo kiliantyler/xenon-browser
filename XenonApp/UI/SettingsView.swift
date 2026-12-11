@@ -253,17 +253,7 @@ private struct PrivateBrowsingSettings: View {
             }
             Section {
                 Toggle("Lock with " + PrivateLock.method.name, isOn: Binding { locks } set: { on in
-                    // Turning the lock on leaves the tabs open for now. Only the device's owner turns it off.
-                    if on {
-                        locks = true
-                        browser.privateUnlocked = true
-                    } else {
-                        Task {
-                            guard await browser.confirmOwner("Turn off the private browsing lock") else { return }
-                            locks = false
-                            browser.privateUnlocked = true
-                        }
-                    }
+                    Task { await browser.setPrivateLock(on) }
                 })
             } footer: {
                 Text("Private tabs stay hidden until you unlock them, each time Xenon comes back to the screen.")

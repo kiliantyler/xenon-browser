@@ -5,6 +5,8 @@
     {"category": "Changed", "summary": "Restored background tabs wait until you open them or show them in Split View before loading their pages."},
     {"category": "Fixed", "summary": "Restoring a page no longer adds a visit to your browsing history."},
     {"category": "Changed", "summary": "Opening pages stays more responsive when you have a large browsing history."},
-    {"category": "Changed", "summary": "Closing many tabs at once is more responsive."}
+    {"category": "Changed", "summary": "Closing many tabs at once is more responsive."},
+    {"category": "Fixed", "summary": "The tab overview’s close menu stays anchored to the Done button."},
+    {"category": "Security", "summary": "Locked private tabs keep page errors, link prompts, and loading indicators hidden, including in Split View."}
   ]
 }

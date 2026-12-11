@@ -17,6 +17,7 @@ struct BrowserControl: View {
     @Environment(\.browserAnimation) private var motion
     let title: String
     let symbol: String
+    var menuAction: UIAction?
     let action: () -> Void
 
     var body: some View {
@@ -28,6 +29,47 @@ struct BrowserControl: View {
         .buttonStyle(BrowserIconButtonStyle())
         .accessibilityLabel(title)
         .help(title)
+        .overlay {
+            if let menuAction {
+                BrowserControlMenu(item: menuAction, tap: action)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+/// Hosts the context interaction on its own UIKit view, inside the SwiftUI hierarchy.
+private struct BrowserControlMenu: UIViewRepresentable {
+    let item: UIAction
+    let tap: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        let coordinator = context.coordinator
+        view.addInteraction(UIContextMenuInteraction(delegate: coordinator))
+        view.addGestureRecognizer(UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.tapped)))
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.item = item
+        context.coordinator.tap = tap
+    }
+
+    final class Coordinator: NSObject, UIContextMenuInteractionDelegate {
+        var item: UIAction?
+        var tap: (() -> Void)?
+
+        @objc func tapped() { tap?() }
+
+        func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint
+        ) -> UIContextMenuConfiguration? {
+            guard let item else { return nil }
+            return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: [item]) })
+        }
     }
 }
 

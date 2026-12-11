@@ -6,6 +6,42 @@ import XenonCore
 
 @MainActor
 final class BrowserSessionTests: XCTestCase {
+    func testPrivateLockNeedsOwnerConfirmationAndRelocksOnBackground() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var ownerResults = [false, false, true]
+        let browser = fixture.browser { _ in ownerResults.removeFirst() }
+        defer { browser.noteLeaving() }
+        await browser.setPrivateLock(true)
+        let regular = try XCTUnwrap(browser.selectedTab)
+        let privateTab = browser.newTab(isPrivate: true)
+        browser.openInSplitView(regular)
+
+        browser.noteBackgrounding()
+        XCTAssertTrue(browser.isLocked(privateTab))
+        XCTAssertFalse(browser.isLocked(regular))
+        XCTAssertEqual(browser.splitTab?.id, regular.id)
+        XCTAssertEqual(browser.listedTabs(private: false).map(\.id), [regular.id])
+        XCTAssertTrue(browser.listedTabs(private: true).isEmpty)
+
+        await browser.unlockPrivate()
+        await browser.setPrivateLock(false)
+        XCTAssertTrue(browser.isLocked(privateTab))
+        XCTAssertTrue(fixture.defaults.bool(forKey: BrowserStore.privateLockKey))
+        XCTAssertTrue(browser.listedTabs(private: true).isEmpty)
+
+        await browser.unlockPrivate()
+        XCTAssertFalse(browser.isLocked(privateTab))
+        XCTAssertEqual(browser.listedTabs(private: true).map(\.id), [privateTab.id])
+
+        browser.select(regular)
+        XCTAssertEqual(browser.splitTab?.id, privateTab.id)
+        browser.noteBackgrounding()
+        XCTAssertTrue(browser.isLocked(try XCTUnwrap(browser.splitTab)))
+        XCTAssertTrue(browser.listedTabs(private: true).isEmpty)
+        XCTAssertFalse(browser.isLocked(regular))
+    }
+
     func testBulkCloseWritesOnlyTheFinalSessionAndTenMostRecentTabs() throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -150,8 +186,8 @@ struct BrowserFixture {
         defaults.set(Date.distantFuture.timeIntervalSince1970, forKey: "xenon.filters.checked")
     }
 
-    func browser() -> BrowserStore {
-        BrowserStore(defaults: defaults, cachesDirectory: directory, kagiToken: nil)
+    func browser(authenticateOwner: @escaping @MainActor (String) async -> Bool = { _ in false }) -> BrowserStore {
+        BrowserStore(defaults: defaults, cachesDirectory: directory, kagiToken: nil, authenticateOwner: authenticateOwner)
     }
 
     func write(_ value: some Encodable, key: String) throws {

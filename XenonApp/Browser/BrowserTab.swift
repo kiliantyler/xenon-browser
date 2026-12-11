@@ -321,14 +321,18 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let backdrop = bandColour
         let covered = pinsItsTop ? band : 0
         webView.takeSnapshot(with: configuration) { [weak self] snapshot, _ in
-            guard let self, previewRequest == request, self.url == expectedURL, let snapshot else {
-                shown?(nil)
-                return
+            // WebKit can reply inline as SwiftUI dismantles the pane. Publish the completed image
+            // after that update, while still taking the snapshot while the pane is mounted.
+            Task { @MainActor in
+                guard let self, self.previewRequest == request, self.url == expectedURL, let snapshot else {
+                    shown?(nil)
+                    return
+                }
+                let image = snapshot.over(backdrop, band: covered * snapshot.size.width / pane.width)
+                let card = CGSize(width: small, height: small * pane.height / pane.width)
+                self.pagePreview = shown == nil ? image : image.preparingThumbnail(of: card) ?? image
+                shown?(image)
             }
-            let image = snapshot.over(backdrop, band: covered * snapshot.size.width / pane.width)
-            let card = CGSize(width: small, height: small * pane.height / pane.width)
-            pagePreview = shown == nil ? image : image.preparingThumbnail(of: card) ?? image
-            shown?(image)
         }
     }
 

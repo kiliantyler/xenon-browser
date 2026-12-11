@@ -31,7 +31,7 @@ struct TabOverview: View {
     @State private var groupName = ""
     @State private var asksToCloseAll = false
 
-    fileprivate static let space = "browser.tabOverview"
+    nonisolated fileprivate static let space = "browser.tabOverview"
 
     private var pages: [TabSet] {
         [TabSet(isPrivate: true, group: nil), TabSet(isPrivate: false, group: nil)]
@@ -274,7 +274,10 @@ struct TabOverview: View {
                 // A page with no tabs has nothing to go back to.
                 if !empty {
                     let closeAll = closeAllTitle
-                    BrowserControl(title: "Close tab overview", symbol: "checkmark") {
+                    let menuAction = UIAction(
+                        title: closeAll, image: UIImage(systemName: "xmark"), attributes: .destructive
+                    ) { _ in asksToCloseAll = true }
+                    BrowserControl(title: "Close tab overview", symbol: "checkmark", menuAction: menuAction) {
                         // With no tab in front, the first on this page comes forward.
                         if browser.selectedTab == nil, let first = tabs(on: page).first { browser.select(first) }
                         leave(for: browser.selectedTab, shape)
@@ -282,15 +285,7 @@ struct TabOverview: View {
                     .frame(width: 52, height: 52)
                     .foregroundStyle(.white)
                     .background(.tint, in: Circle())
-                    .contentShape(.contextMenuPreview, Circle())
-                    // A long press offers to close every tab on the page that is up.
-                    .contextMenu {
-                        Button(closeAll, systemImage: "xmark", role: .destructive) { asksToCloseAll = true }
-                    }
                     .accessibilityAction(named: closeAll) { asksToCloseAll = true }
-                    .confirmationDialog(closeAll + "?", isPresented: $asksToCloseAll, titleVisibility: .visible) {
-                        Button(closeAll, role: .destructive) { browser.close(Set(tabs(on: page).map(\.id))) }
-                    }
                     .transition(.scale.combined(with: .opacity))
                 }
             }
@@ -299,6 +294,9 @@ struct TabOverview: View {
         }
         .padding(.horizontal, 25)
         .padding(.bottom, 8)
+        .confirmationDialog(closeAllTitle + "?", isPresented: $asksToCloseAll, titleVisibility: .visible) {
+            Button(closeAllTitle, role: .destructive) { browser.close(Set(tabs(on: page).map(\.id))) }
+        }
     }
 
     private var closeAllTitle: String {

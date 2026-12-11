@@ -34,7 +34,7 @@ final class BrowserStore: ObservableObject {
     /// Per-site choices, by host without its "www.".
     @Published private(set) var siteSettings: [String: SiteSettings]
     /// Whether a locked private side has been opened since the app last left the screen.
-    @Published var privateUnlocked = false
+    @Published private(set) var privateUnlocked = false
     /// The login token of the saved Kagi Session Link. Private tabs sign in to Kagi with it.
     @Published private(set) var kagiToken: String?
     /// The answers behind Open Links in Apps.
@@ -53,6 +53,7 @@ final class BrowserStore: ObservableObject {
     private var launchPictureRequest = UUID()
     private let launchPictureFile: URL
     private let websiteDataStore: WKWebsiteDataStore
+    private let authenticateOwner: @MainActor (String) async -> Bool
 
     static let privateLockKey = "xenon.private.lock"
     static let privateBlockingKey = "xenon.private.block"
@@ -77,13 +78,15 @@ final class BrowserStore: ObservableObject {
         defaults: UserDefaults = .standard,
         cachesDirectory: URL = .cachesDirectory,
         kagiToken: String? = KagiSession.token,
-        websiteDataStore: WKWebsiteDataStore = .default()
+        websiteDataStore: WKWebsiteDataStore = .default(),
+        authenticateOwner: @escaping @MainActor (String) async -> Bool = BrowserStore.authenticate
     ) {
         self.defaults = defaults
         self.snapshots = BrowserSnapshots(defaults: defaults)
         self.launchPictureFile = cachesDirectory.appending(path: "LaunchPicture.jpg")
         self.kagiToken = kagiToken
         self.websiteDataStore = websiteDataStore
+        self.authenticateOwner = authenticateOwner
         preferences = Self.read(defaults, BrowserPreferences.self, key: Keys.preferences) ?? BrowserPreferences()
         bookmarks = Self.read(defaults, [Bookmark].self, key: Keys.bookmarks) ?? []
         // A first launch starts with Xenon's own site as a favorite, under the site's icon from the app itself
@@ -470,8 +473,20 @@ final class BrowserStore: ObservableObject {
         if await confirmOwner("Show your private tabs") { privateUnlocked = true }
     }
 
-    /// Whether the device's owner is at the device. A device with no way to ask answers yes.
-    func confirmOwner(_ reason: String) async -> Bool {
+    func noteBackgrounding() { privateUnlocked = false }
+
+    func setPrivateLock(_ enabled: Bool) async {
+        if !enabled {
+            guard await confirmOwner("Turn off the private browsing lock") else { return }
+        }
+        defaults.set(enabled, forKey: Self.privateLockKey)
+        privateUnlocked = true
+    }
+
+    func confirmOwner(_ reason: String) async -> Bool { await authenticateOwner(reason) }
+
+    /// A device with no way to ask answers yes.
+    private static func authenticate(_ reason: String) async -> Bool {
         let context = LAContext()
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return true }
         return (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) == true
