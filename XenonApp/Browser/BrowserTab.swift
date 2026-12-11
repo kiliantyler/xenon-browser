@@ -11,6 +11,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     let isPrivate: Bool
     /// The tab group a regular tab belongs to; `nil` is the ungrouped set.
     var group: UUID?
+    var isPinned = false
     private(set) var loadedWebView: WKWebView?
     private let regularWebsiteDataStore: WKWebsiteDataStore
 

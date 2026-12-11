@@ -30,6 +30,7 @@ final class BrowserStore: ObservableObject {
         let url: URL?
         var group: UUID?
         var position: Int?
+        var pinned: Bool?
         var selected: Bool?
     }
 
@@ -141,7 +142,7 @@ final class BrowserStore: ObservableObject {
         let restored = session.map { saved in
             makeTab(url: saved.url, title: saved.title, isPrivate: false,
                     group: groups.contains { $0.id == saved.group } ? saved.group : nil,
-                    prefersBundled: true, restoring: true)
+                    pinned: saved.pinned == true, prefersBundled: true, restoring: true)
         }
         tabs = restored.isEmpty ? [makeTab()] : restored
         let front = zip(session, restored).first { $0.0.selected == true }?.1 ?? tabs.first
@@ -210,7 +211,10 @@ final class BrowserStore: ObservableObject {
         guard tabs.contains(where: { $0.id == tab.id }) else { return }
         if splitTabID == tab.id { splitTabID = selectedTabID }
         selectedTabID = tab.id
-        if !tab.isPrivate { currentGroup = tab.group }
+        if !tab.isPrivate {
+            currentGroup = tab.group
+            persistSession()
+        }
     }
 
     /// The tabs `tab` shares its overview page and swipe order with, itself included.
@@ -221,8 +225,43 @@ final class BrowserStore: ObservableObject {
     /// The tabs a tab view lists: one side at a time, and none of the private side while it is locked, so
     /// their titles reach neither the screen nor VoiceOver.
     func listedTabs(private showsPrivate: Bool) -> [BrowserTab] {
-        guard showsPrivate else { return tabs(inGroup: currentGroup) }
-        return privateIsLocked ? [] : tabs.filter(\.isPrivate)
+        listedTabs(in: TabSet(isPrivate: showsPrivate, group: currentGroup))
+    }
+
+    func listedTabs(in set: TabSet, matching text: String = "") -> [BrowserTab] {
+        if set.isPrivate && privateIsLocked { return [] }
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if query.isEmpty { return tabs.filter { $0.set == set } }
+        let names = Dictionary(uniqueKeysWithValues: groups.map { ($0.id, $0.name) })
+        return tabs.filter { tab in
+            tab.isPrivate == set.isPrivate && set.includes(tab.set, query: query, title: tab.title,
+                                                        host: tab.url?.host, groupName: tab.group.flatMap { names[$0] })
+        }
+    }
+
+    private func orderedByPin(_ items: [BrowserTab]) -> [BrowserTab] {
+        items.filter(\.isPinned) + items.filter { !$0.isPinned }
+    }
+
+    func togglePin(_ tab: BrowserTab) {
+        guard !tab.isPrivate, tabs.contains(where: { $0.id == tab.id }) else { return }
+        tab.isPinned.toggle()
+        tabs = orderedByPin(tabs)
+        persistSession()
+    }
+
+    /// A drop and an accessibility move both target another tab, never a filtered offset.
+    @discardableResult
+    func reorder(_ id: UUID, onto target: UUID) -> Bool {
+        guard id != target, let from = tabs.firstIndex(where: { $0.id == id }),
+              let to = tabs.firstIndex(where: { $0.id == target }),
+              tabs[from].set == tabs[to].set, tabs[from].isPinned == tabs[to].isPinned,
+              !isLocked(tabs[from]) else { return false }
+        var reordered = tabs
+        reordered.insert(reordered.remove(at: from), at: to)
+        tabs = reordered
+        persistSession()
+        return true
     }
 
     func newGroup(named name: String) {
@@ -260,6 +299,11 @@ final class BrowserStore: ObservableObject {
     }
 
     func close(_ ids: Set<UUID>) {
+        close(ids, includingPinned: false)
+    }
+
+    private func close(_ requested: Set<UUID>, includingPinned: Bool) {
+        let ids = includingPinned ? requested : requested.subtracting(tabs.filter(\.isPinned).map(\.id))
         let closed = tabs.filter { ids.contains($0.id) }
         guard !closed.isEmpty else { return }
         let remaining = tabs.filter { !ids.contains($0.id) }
@@ -270,7 +314,8 @@ final class BrowserStore: ObservableObject {
             positions[tab.set] = position + 1
             guard ids.contains(tab.id) else { return nil }
             return ClosedTab(id: tab.id, title: tab.title, url: tab.url.map(Kagi.withoutToken),
-                             group: tab.group, position: position, selected: tab.id == selectedTabID)
+                             group: tab.group, position: position, pinned: tab.isPinned,
+                             selected: tab.id == selectedTabID)
         }
         let recents = undoTabs.reversed().filter { $0.url != nil }
         let successor = selectedTabID.flatMap { selected in
@@ -291,7 +336,7 @@ final class BrowserStore: ObservableObject {
         persistSession()
     }
 
-    func close(_ tab: BrowserTab) { close([tab.id]) }
+    func close(_ tab: BrowserTab) { close([tab.id], includingPinned: true) }
 
     /// Keep the next tab on this overview page in front, or the previous one if it's the last.
     private func nextTab(closing selected: UUID, excluding closed: Set<UUID>) -> BrowserTab? {
@@ -333,13 +378,14 @@ final class BrowserStore: ObservableObject {
         var front: BrowserTab?
         for entry in entries {
             let group = groups.first { $0.id == entry.group }?.id
-            let tab = makeTab(url: entry.url, title: entry.title, group: group, prefersBundled: true)
+            let tab = makeTab(url: entry.url, title: entry.title, group: group,
+                              pinned: entry.pinned == true, prefersBundled: true)
             let members = restored.indices.filter { restored[$0].set == tab.set }
             let position = entry.position ?? members.count
             restored.insert(tab, at: members.indices.contains(position) ? members[position] : restored.endIndex)
             if front == nil || entry.selected == true { front = tab }
         }
-        tabs = restored
+        tabs = orderedByPin(restored)
         removeClosed(Set(entries.map(\.id)))
         if let front { select(front) }
         persistSession()
@@ -720,11 +766,13 @@ final class BrowserStore: ObservableObject {
         title: String = BrowserTab.startTitle,
         isPrivate: Bool = false,
         group: UUID? = nil,
+        pinned: Bool = false,
         prefersBundled: Bool = false,
         restoring: Bool = false
     ) -> BrowserTab {
         let tab = BrowserTab(url: url, title: title, isPrivate: isPrivate, group: group,
                              prefersBundled: prefersBundled, restoring: restoring, websiteDataStore: websiteDataStore)
+        tab.isPinned = pinned && !isPrivate
         tab.onNavigation = { [weak self] tab, url, title, countsAsVisit in
             self?.recordNavigation(tab: tab, url: url, title: title, countsAsVisit: countsAsVisit)
         }
@@ -828,7 +876,7 @@ final class BrowserStore: ObservableObject {
     private func persistSession() {
         let saved = tabs.compactMap { tab -> SavedTab? in
             guard !tab.isPrivate else { return nil }
-            return SavedTab(title: tab.title, url: tab.url, group: tab.group,
+            return SavedTab(title: tab.title, url: tab.url, group: tab.group, pinned: tab.isPinned ? true : nil,
                             selected: tab.id == selectedTabID ? true : nil)
         }
         guard saved != lastSavedTabs else { return }
@@ -867,6 +915,7 @@ final class BrowserStore: ObservableObject {
         let title: String
         let url: URL?
         var group: UUID?
+        var pinned: Bool?
         /// Set on the tab in front, which a cold start opens on.
         var selected: Bool?
     }

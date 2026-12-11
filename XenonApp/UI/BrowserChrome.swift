@@ -437,8 +437,19 @@ struct BrowserChrome: View {
         case .share:
             ShareLink(item: tab.url ?? URL(filePath: "/")).disabled(tab.url == nil).help(button.title)
         case .tabs:
-            Button("Tabs", systemImage: button.symbol, action: showTabs)
-                .accessibilityValue(String(browser.siblings(of: tab).count))
+            let count = String(browser.siblings(of: tab).count)
+            Button(action: showTabs) {
+                Image(systemName: button.symbol)
+                    .overlay(alignment: .bottomTrailing) {
+                        Text(count).font(.caption2.bold().monospacedDigit())
+                            .minimumScaleFactor(0.6).lineLimit(1)
+                            .frame(minWidth: 15, maxWidth: 25, minHeight: 15)
+                            .background(.background, in: Capsule())
+                            .offset(x: 6, y: 5)
+                    }
+            }
+                .accessibilityLabel("Tabs")
+                .accessibilityValue(count)
                 .help(button.title)
         case .pageMenu:
             pageMenu.foregroundStyle(.primary)

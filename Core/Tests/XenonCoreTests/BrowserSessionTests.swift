@@ -95,6 +95,62 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertTrue(fixture.browser().recentlyClosed.isEmpty)
     }
 
+    func testClosingASetAfterRelaunchPreservesItsPinnedTabsAndTheirSelection() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let group = TabGroup(name: "Reading")
+        let keep = try XCTUnwrap(URL(string: "https://keep.example/"))
+        let close = try XCTUnwrap(URL(string: "https://close.example/"))
+        try fixture.write([group], key: "browser.groups.v1")
+        try fixture.write([
+            BrowserFixture.Tab(title: "Article", url: keep, group: group.id, selected: true, pinned: true),
+            BrowserFixture.Tab(title: "Article", url: close, group: group.id, selected: nil)
+        ], key: "browser.session.v1")
+        let browser = fixture.browser()
+        browser.close(Set(browser.listedTabs(private: false).map(\.id)))
+        browser.noteLeaving()
+        XCTAssertEqual(browser.tabs.map(\.url), [keep])
+        XCTAssertEqual(browser.recentlyClosed.map(\.url), [close])
+        let restored = fixture.browser()
+        XCTAssertEqual(restored.selectedTab?.url, keep)
+        XCTAssertEqual(restored.currentGroup, group.id)
+    }
+
+    func testSearchAndReorderUseTabIdentityWithinTheUnlockedSide() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.browser()
+        let main = try XCTUnwrap(browser.selectedTab)
+        browser.newGroup(named: "Weekends")
+        let blank = try XCTUnwrap(browser.selectedTab)
+        let first = browser.newTab(url: URL(string: "https://news.example/one"))
+        let second = browser.newTab(url: URL(string: "https://news.example/two"))
+        first.title = "Travel"
+        second.title = "Travel"
+        let secret = browser.newTab(isPrivate: true, url: first.url)
+        secret.title = first.title
+        let found = browser.listedTabs(in: main.set, matching: "travel")
+        XCTAssertEqual(found.map(\.id), [first.id, second.id])
+        XCTAssertEqual(browser.listedTabs(in: main.set, matching: "NEWS.example").map(\.id), [first.id, second.id])
+        XCTAssertEqual(browser.listedTabs(in: main.set, matching: "weekend").map(\.id), [blank.id, first.id, second.id])
+        XCTAssertEqual(browser.listedTabs(in: secret.set, matching: "Travel").map(\.id), [secret.id])
+        fixture.defaults.set(true, forKey: BrowserStore.privateLockKey)
+        XCTAssertTrue(browser.listedTabs(in: secret.set, matching: "Travel").isEmpty)
+        XCTAssertFalse(browser.reorder(secret.id, onto: first.id))
+        browser.select(found[1])
+        XCTAssertEqual(browser.currentGroup, first.group)
+        XCTAssertTrue(browser.reorder(second.id, onto: first.id))
+        browser.togglePin(first)
+        XCTAssertFalse(browser.reorder(second.id, onto: first.id))
+        XCTAssertEqual(browser.siblings(of: first).map(\.id), [first.id, blank.id, second.id])
+        browser.togglePin(first)
+        XCTAssertTrue(browser.reorder(second.id, onto: blank.id))
+        browser.noteLeaving()
+        let restored = fixture.browser()
+        XCTAssertEqual(restored.listedTabs(private: false).map(\.url), [first.url, second.url, nil])
+        XCTAssertEqual(restored.selectedTab?.url, second.url)
+    }
+
     func testBulkCloseWritesOnlyTheFinalSessionAndTenMostRecentTabs() throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -227,6 +283,7 @@ struct BrowserFixture {
         let url: URL?
         let group: UUID?
         let selected: Bool?
+        var pinned: Bool?
     }
 
     private let name = "XenonTests.\(UUID().uuidString)"

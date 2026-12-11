@@ -3,6 +3,10 @@
     {"category": "Added", "summary": "Undo closing a tab or a set of tabs, even after closing the last one."},
     {"category": "Fixed", "summary": "Reopening a page restores its place in its tab group without replacing the page you’re on."},
     {"category": "Added", "summary": "Open Recently Closed from the tab overview, tab list or Start Page to see your last ten closed pages."},
-    {"category": "Added", "summary": "Remove individual pages from Recently Closed or clear the whole list."}
+    {"category": "Added", "summary": "Remove individual pages from Recently Closed or clear the whole list."},
+    {"category": "Added", "summary": "Find open tabs by title, website or group name, with separate results for private browsing."},
+    {"category": "Added", "summary": "Pin regular tabs to keep them at the front of their group and out of bulk closes."},
+    {"category": "Added", "summary": "Reorder tabs by dragging them in the grid or list, or choose Move Earlier or Move Later."},
+    {"category": "Changed", "summary": "The Tabs button shows how many tabs are in the current group or private session."}
   ]
 }

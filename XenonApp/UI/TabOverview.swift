@@ -29,6 +29,7 @@ struct TabOverview: View {
     @State private var selection: Set<UUID>?
     @State private var namesGroup = false
     @State private var groupName = ""
+    @State private var tools = TabTools()
     @State private var showsClosed = false
     @State private var asksToCloseAll = false
 
@@ -44,7 +45,7 @@ struct TabOverview: View {
     /// The tabs on a page, and none of the private page while it is locked.
     private func tabs(on set: TabSet?) -> [BrowserTab] {
         guard let set else { return [] }
-        return set.isPrivate ? browser.listedTabs(private: true) : browser.tabs(inGroup: set.group)
+        return browser.listedTabs(in: set, matching: set == page ? tools.query : "")
     }
 
     var body: some View {
@@ -71,6 +72,7 @@ struct TabOverview: View {
                 .onAppear { settle(pager) }
                 .onChange(of: proxy.size) { settle(pager) }
             }
+            .safeAreaInset(edge: .top) { TabSearch(tools: $tools) }
             .overlay(alignment: .bottom) { bar(shape) }
             .opacity(1 - zoom)
             .blur(radius: 12 * zoom)
@@ -96,7 +98,8 @@ struct TabOverview: View {
         // VoiceOver keeps to the overview while it stands over the browser.
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
-        .onChange(of: page) { selection = nil }
+        .onChange(of: page) { selection = nil; tools = TabTools() }
+        .onChange(of: browser.privateIsLocked) { if showsPrivate { selection = nil; tools = TabTools() } }
         .task {
             // ponytail: a flying page whose card is too far down the grid to exist yet fades in after a beat.
             if flying != nil { try? await Task.sleep(for: .milliseconds(250)) }
@@ -155,7 +158,7 @@ struct TabOverview: View {
 
     private func panel(_ set: TabSet, _ shape: PageShape) -> some View {
         let tabs = tabs(on: set)
-        let title = set.isPrivate ? "Private" : browser.groups.first { $0.id == set.group }?.name
+        let title = !tools.query.isEmpty && set == page ? nil : set.isPrivate ? "Private" : browser.groups.first { $0.id == set.group }?.name
         let heading = title.map { Text($0).font(.largeTitle.bold()).lineLimit(1).accessibilityAddTraits(.isHeader) }
         // One tab gets a single large card; more share a grid of two columns on a phone and three on a
         // wider display.
@@ -182,6 +185,8 @@ struct TabOverview: View {
             ZStack {
                 if set.isPrivate, browser.privateIsLocked {
                     PrivateLock()
+                } else if tabs.isEmpty && set == page && !tools.query.isEmpty {
+                    ContentUnavailableView.search(text: tools.query)
                 } else if tabs.isEmpty {
                     // A page with no tabs says so; the private one says what it is for.
                     ContentUnavailableView {
@@ -229,13 +234,14 @@ struct TabOverview: View {
     }
 
     private func card(_ tab: BrowserTab, _ shape: PageShape) -> some View {
-        TabCard(tab: tab, shape: shape, supportsSplit: supportsSplit, marked: selection?.contains(tab.id),
+        TabCard(tab: tab, shape: shape, supportsSplit: supportsSplit, sorting: tools.sorting, marked: selection?.contains(tab.id),
                 flying: flying?.id == tab.id, finish: { leave(for: nil, shape) }) { frame in
             cards.frames[tab.id] = frame
             guard flying?.id == tab.id, frame.intersects(shape.screen) else { return }
             // The grid scrolls to the card after it first says where it is, so a page shrinking into it follows.
             if arriving { arrive(at: frame) } else if zoom == 0 { card = frame }
         } select: {
+            if tools.sorting { return }
             if selection != nil {
                 selection?.formSymmetricDifference([tab.id])
             } else {
@@ -293,7 +299,7 @@ struct TabOverview: View {
                 // A page with no tabs has nothing to go back to.
                 if !empty {
                     let closeAll = closeAllTitle
-                    let menuAction = UIAction(
+                    let menuAction = closable.isEmpty ? nil : UIAction(
                         title: closeAll, image: UIImage(systemName: "xmark"), attributes: .destructive
                     ) { _ in asksToCloseAll = true }
                     BrowserControl(title: "Close tab overview", symbol: "checkmark", menuAction: menuAction) {
@@ -304,7 +310,9 @@ struct TabOverview: View {
                     .frame(width: 52, height: 52)
                     .foregroundStyle(.white)
                     .background(.tint, in: Circle())
-                    .accessibilityAction(named: closeAll) { asksToCloseAll = true }
+                    .accessibilityActions {
+                        if !closable.isEmpty { Button(closeAll) { asksToCloseAll = true } }
+                    }
                     .transition(.scale.combined(with: .opacity))
                 }
             }
@@ -314,12 +322,16 @@ struct TabOverview: View {
         .padding(.horizontal, 25)
         .padding(.bottom, 8)
         .confirmationDialog(closeAllTitle + "?", isPresented: $asksToCloseAll, titleVisibility: .visible) {
-            Button(closeAllTitle, role: .destructive) { browser.close(Set(tabs(on: page).map(\.id))) }
+            Button(closeAllTitle, role: .destructive) { browser.close(closable) }
         }
     }
 
+    private var closable: Set<UUID> {
+        Set(tabs(on: page).filter { !$0.isPinned }.map(\.id))
+    }
+
     private var closeAllTitle: String {
-        let count = tabs(on: page).count
+        let count = closable.count
         let kind = showsPrivate ? "Private " : ""
         return count == 1 ? "Close \(kind)Tab" : "Close All \(count) \(kind)Tabs"
     }
@@ -328,10 +340,12 @@ struct TabOverview: View {
         Menu("Tab options", systemImage: "ellipsis") {
             if let selection {
                 Section(selection.count == 1 ? "1 Tab Selected" : "\(selection.count) Tabs Selected") {
-                    Button("Close Tabs", systemImage: "xmark", role: .destructive) {
-                        browser.close(selection)
+                    let eligible = selection.intersection(closable)
+                    Button("Close \(eligible.count) Tabs", systemImage: "xmark", role: .destructive) {
+                        browser.close(eligible)
                         self.selection = nil
                     }
+                    .disabled(eligible.isEmpty)
                     if !showsPrivate {
                         Menu("Move to Tab Group", systemImage: "square.on.square") {
                             Button("Tabs") { move(selection, to: nil) }
@@ -344,6 +358,7 @@ struct TabOverview: View {
                 .disabled(selection.isEmpty)
                 Button("Done Selecting", systemImage: "checkmark") { self.selection = nil }
             } else {
+                if !showsPrivate || !browser.privateIsLocked { OrganizeTabs(tools: $tools) }
                 if !showsPrivate {
                     Button("Recently Closed", systemImage: "arrow.uturn.backward.square") { showsClosed = true }
                 }
@@ -366,7 +381,7 @@ struct TabOverview: View {
                         show(pages[1])
                     }
                 }
-                Button("Select Tabs", systemImage: "checkmark.circle") { selection = [] }
+                Button("Select Tabs", systemImage: "checkmark.circle") { tools.sorting = false; selection = [] }
             }
         }
     }
@@ -458,6 +473,105 @@ private struct TabPreview: View {
     }
 }
 
+/// Search is scoped to the side that opened it. Reordering is explicit so a drag never dismisses a card.
+private struct TabTools {
+    var search: String?
+    var sorting = false
+    var query: String { search?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+}
+
+private struct TabSearch: View {
+    @Binding var tools: TabTools
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        if tools.search != nil {
+            HStack {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search tabs", text: Binding { tools.search ?? "" } set: { tools.search = $0 })
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .focused($focused)
+                BrowserControl(title: "End tab search", symbol: "xmark") { tools.search = nil }
+            }
+            .padding(.leading, 16)
+            .floatingBrowserControl()
+            .frame(maxWidth: 500)
+            .padding(.horizontal)
+            .onAppear { focused = true }
+        }
+    }
+}
+
+private struct OrganizeTabs: View {
+    @Binding var tools: TabTools
+    var body: some View {
+        Button("Search Tabs", systemImage: "magnifyingglass") {
+            tools.search = ""
+            tools.sorting = false
+        }
+        Button(tools.sorting ? "Done Reordering" : "Reorder Tabs", systemImage: "arrow.up.arrow.down") {
+            tools.sorting.toggle()
+        }
+    }
+}
+
+private struct TabActions: ViewModifier {
+    @EnvironmentObject private var browser: BrowserStore
+    let tab: BrowserTab
+    let sorting: Bool
+    var supportsSplit = false
+    let finish: () -> Void
+
+    func body(content: Content) -> some View {
+        Group {
+            if sorting {
+                content
+                    .overlay(alignment: .topTrailing) {
+                        Image(systemName: "line.3.horizontal").padding(8)
+                            .background(.regularMaterial, in: Circle()).accessibilityHidden(true)
+                    }
+                    .draggable(tab.id.uuidString) {
+                        Image(systemName: "square.on.square").padding().background(.regularMaterial, in: Circle())
+                    }
+                    .dropDestination(for: String.self) { items, _ in
+                        guard let value = items.first, let id = UUID(uuidString: value) else { return false }
+                        return browser.reorder(id, onto: tab.id)
+                    }
+            } else {
+                content.contextMenu {
+                    if !tab.isPrivate {
+                        Button(tab.isPinned ? "Unpin Tab" : "Pin Tab", systemImage: tab.isPinned ? "pin.slash" : "pin") {
+                            browser.togglePin(tab)
+                        }
+                    }
+                    if supportsSplit {
+                        Button("Open in Split View", systemImage: "rectangle.split.2x1") {
+                            browser.openInSplitView(tab)
+                            finish()
+                        }
+                    }
+                    moves
+                    Button("Close Tab", systemImage: "xmark") { browser.close(tab) }
+                }
+            }
+        }
+        .accessibilityActions { moves }
+    }
+
+    @ViewBuilder private var moves: some View {
+        let peers = browser.siblings(of: tab).filter { $0.isPinned == tab.isPinned }
+        if let index = peers.firstIndex(where: { $0.id == tab.id }) {
+            if index > 0 {
+                Button("Move Earlier", systemImage: "arrow.up") { browser.reorder(tab.id, onto: peers[index - 1].id) }
+            }
+            if index + 1 < peers.count {
+                Button("Move Later", systemImage: "arrow.down") { browser.reorder(tab.id, onto: peers[index + 1].id) }
+            }
+        }
+    }
+}
+
 struct UndoCloseButton: View {
     @EnvironmentObject private var browser: BrowserStore
     var finish: () -> Void = {}
@@ -479,11 +593,12 @@ struct UndoCloseButton: View {
 struct TabList: View {
     @EnvironmentObject private var browser: BrowserStore
     @State var showsPrivate: Bool
+    @State private var tools = TabTools()
     @State private var showsClosed = false
     let close: () -> Void
 
     private var tabs: [BrowserTab] {
-        browser.listedTabs(private: showsPrivate)
+        browser.listedTabs(in: TabSet(isPrivate: showsPrivate, group: browser.currentGroup), matching: tools.query)
     }
 
     var body: some View {
@@ -491,6 +606,7 @@ struct TabList: View {
             List {
                 ForEach(tabs) { tab in
                     Button {
+                        guard !tools.sorting else { return }
                         browser.select(tab)
                         close()
                     } label: {
@@ -500,15 +616,25 @@ struct TabList: View {
                                 Text(tab.displayHost ?? "Start Page").font(.caption).foregroundStyle(.secondary)
                             }
                         } icon: {
-                            Image(systemName: tab.id == browser.selectedTabID ? "checkmark" : tab.url == nil ? "house" : "globe")
+                            Image(systemName: tab.isPinned ? "pin.fill" : tab.id == browser.selectedTabID ? "checkmark" : tab.url == nil ? "house" : "globe")
                         }
                     }
                     .foregroundStyle(.primary)
                     .listRowSeparator(.hidden)
+                    .modifier(TabActions(tab: tab, sorting: tools.sorting, finish: close))
+                    .deleteDisabled(tools.sorting)
                 }
-                .onDelete { [tabs] offsets in browser.close(Set(offsets.map { tabs[$0].id })) }
+                .onDelete { [tabs] offsets in
+                    if let index = offsets.first { browser.close(tabs[index]) }
+                }
             }
-            .overlay { if showsPrivate, browser.privateIsLocked { PrivateLock() } }
+            .overlay {
+                if showsPrivate, browser.privateIsLocked { PrivateLock() }
+                else if tabs.isEmpty && !tools.query.isEmpty { ContentUnavailableView.search(text: tools.query) }
+            }
+            .safeAreaInset(edge: .top) { TabSearch(tools: $tools) }
+            .onChange(of: showsPrivate) { tools = TabTools() }
+            .onChange(of: browser.privateIsLocked) { if showsPrivate { tools = TabTools() } }
             .safeAreaInset(edge: .bottom) {
                 if !showsPrivate { UndoCloseButton(finish: close) }
             }
@@ -520,11 +646,13 @@ struct TabList: View {
             .statusClusterInCorner()
             .toolbar {
                 ToolbarItemGroup(placement: .cancellationAction) {
-                    if !showsPrivate {
-                        BrowserControl(title: "Recently Closed", symbol: "arrow.uturn.backward.square") {
-                            showsClosed = true
+                    Menu("Tab options", systemImage: "ellipsis") {
+                        if !showsPrivate || !browser.privateIsLocked { OrganizeTabs(tools: $tools) }
+                        if !showsPrivate {
+                            Button("Recently Closed", systemImage: "arrow.uturn.backward.square") { showsClosed = true }
                         }
                     }
+                    .help("Tab options")
                     BrowserControl(title: showsPrivate ? "Show regular tabs" : "Show private tabs",
                                    symbol: showsPrivate ? "hand.raised.fill" : "hand.raised") { showsPrivate.toggle() }
                 }
@@ -546,6 +674,7 @@ private struct TabCard: View {
     @ObservedObject var tab: BrowserTab
     let shape: PageShape
     let supportsSplit: Bool
+    let sorting: Bool
     /// Whether the card is picked while tabs are being selected; `nil` outside that mode.
     let marked: Bool?
     /// Whether the tab's page is in flight between the screen and this card, which stays empty meanwhile.
@@ -591,6 +720,7 @@ private struct TabCard: View {
                     .opacity(flying ? 0 : 1)
                     .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(TabOverview.space)) }, action: place)
                 HStack(spacing: 6) {
+                    if tab.isPinned { Image(systemName: "pin.fill").foregroundStyle(.tint) }
                     favicon.frame(width: 16, height: 16).accessibilityHidden(true)
                     Text(title).font(.footnote.weight(.medium)).lineLimit(1)
                 }
@@ -599,10 +729,11 @@ private struct TabCard: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(tab.isPrivate ? "Private tab, " + title : title)
+        .accessibilityValue(tab.isPinned ? "Pinned" : "")
         .accessibilityAddTraits(marked ?? (tab.id == browser.selectedTabID) ? .isSelected : [])
         .help(title)
         .onGeometryChange(for: CGSize.self, of: \.size) { size = $0 }
-        .swipedAway(enabled: marked == nil, swiped)
+        .swipedAway(enabled: marked == nil && !sorting, swiped)
         .overlay(alignment: .topTrailing) {
             if let marked {
                 Image(systemName: marked ? "checkmark.circle.fill" : "circle")
@@ -610,19 +741,11 @@ private struct TabCard: View {
                     .foregroundStyle(marked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                     .frame(width: 44, height: 44)
                     .accessibilityHidden(true)
-            } else {
+            } else if !sorting {
                 closeButton
             }
         }
-        .contextMenu {
-            if supportsSplit {
-                Button("Open in Split View", systemImage: "rectangle.split.2x1") {
-                    browser.openInSplitView(tab)
-                    finish()
-                }
-            }
-            Button("Close Tab", systemImage: "xmark") { browser.close(tab) }
-        }
+        .modifier(TabActions(tab: tab, sorting: sorting, supportsSplit: supportsSplit, finish: finish))
         // Held at the top, the top goes first; held at the bottom, the bottom; held in the middle, it stays level.
         .rotationEffect(.degrees(15 * swipe / size.width * (1 - 2 * grip.y)), anchor: grip)
         .offset(x: swipe)

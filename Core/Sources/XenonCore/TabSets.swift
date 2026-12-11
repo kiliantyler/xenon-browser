@@ -22,6 +22,13 @@ public struct TabSet: Hashable, Sendable {
         self.group = isPrivate ? nil : group
     }
 
+    /// With a search term, look across groups on this side of the browser.
+    public func includes(_ candidate: TabSet, query: String, title: String, host: String?, groupName: String?) -> Bool {
+        guard isPrivate == candidate.isPrivate else { return false }
+        if query.isEmpty { return self == candidate }
+        return [title, host, groupName].compactMap { $0 }.contains { $0.localizedStandardContains(query) }
+    }
+
     /// The tab that takes over when the one at `index` closes: the next of its own set, else the one before.
     public static func successor(closing index: Int, in sets: [TabSet], survives: (Int) -> Bool = { _ in true }) -> Int? {
         guard sets.indices.contains(index) else { return nil }
