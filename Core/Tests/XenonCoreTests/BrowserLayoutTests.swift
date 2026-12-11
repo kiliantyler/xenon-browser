@@ -209,51 +209,76 @@ struct BrowserLayoutTests {
     @Test func pageTopFillsWindowUnlessAPinnedBarClearsTheBand() {
         // A page with no pinned bar fills the window and starts inset, even with clear-camera on.
         let unpinned = BrowserLayout.pageTop(
-            top: 82, shownTop: 82, controlsShown: true, keepsBarsBelowTop: true, pinsItsTop: false,
+            top: 82, previousShownTop: 0, controlsShown: true, keepsBarsBelowTop: true, pinsItsTop: false,
             previousBand: 0, previousInset: 0, offset: 0, mounted: false
         )
-        #expect(unpinned == BrowserLayout.PageTop(band: 0, inset: 82, clipsToBounds: false, offset: -82))
+        #expect(unpinned == BrowserLayout.PageTop(band: 0, inset: 82, shownTop: 82, clipsToBounds: false, offset: -82))
 
         // Hiding the toolbars leaves an unpinned page's height, inset and scroll untouched.
         let unpinnedHidden = BrowserLayout.pageTop(
-            top: 0, shownTop: 82, controlsShown: false, keepsBarsBelowTop: true, pinsItsTop: false,
+            top: 0, previousShownTop: 82, controlsShown: false, keepsBarsBelowTop: true, pinsItsTop: false,
             previousBand: 0, previousInset: 82, offset: -20, mounted: true
         )
-        #expect(unpinnedHidden == BrowserLayout.PageTop(band: 0, inset: 82, clipsToBounds: false, offset: -20))
+        #expect(unpinnedHidden == BrowserLayout.PageTop(band: 0, inset: 82, shownTop: 82, clipsToBounds: false, offset: -20))
+
+        // When controls return while UIKit still reports `top == 0` for a frame before the status bar
+        // reappears, keep the last non-zero `shownTop` so `contentInset.top` never dips to 0 and jumps the scroll.
+        let controlsReturningBeforeSafeArea = BrowserLayout.pageTop(
+            top: 0, previousShownTop: 82, controlsShown: true, keepsBarsBelowTop: false, pinsItsTop: false,
+            previousBand: 0, previousInset: 82, offset: -17, mounted: true
+        )
+        #expect(controlsReturningBeforeSafeArea
+                == BrowserLayout.PageTop(band: 0, inset: 82, shownTop: 82, clipsToBounds: false, offset: -17))
+
+        // Once the status bar's safe area comes back, the scroll still stays where the user dragged it.
+        let statusBarReturned = BrowserLayout.pageTop(
+            top: 82, previousShownTop: controlsReturningBeforeSafeArea.shownTop, controlsShown: true,
+            keepsBarsBelowTop: false, pinsItsTop: false, previousBand: 0,
+            previousInset: controlsReturningBeforeSafeArea.inset,
+            offset: controlsReturningBeforeSafeArea.offset, mounted: true
+        )
+        #expect(statusBarReturned == BrowserLayout.PageTop(band: 0, inset: 82, shownTop: 82, clipsToBounds: false, offset: -17))
+
+        // The lower pane of a horizontal split does not touch the top edge and takes no top inset.
+        let lowerSplitPane = BrowserLayout.pageTop(
+            top: 0, atWindowTop: false, previousShownTop: 82, controlsShown: true, keepsBarsBelowTop: false,
+            pinsItsTop: false, previousBand: 0, previousInset: 82, offset: -82, mounted: true
+        )
+        #expect(lowerSplitPane == BrowserLayout.PageTop(band: 0, inset: 0, shownTop: 0, clipsToBounds: false, offset: 0))
 
         // A pinned bar moves below the band without jumping the scrolled document on screen.
         let pinnedFromScrolled = BrowserLayout.pageTop(
-            top: 82, shownTop: 82, controlsShown: true, keepsBarsBelowTop: true, pinsItsTop: true,
+            top: 82, previousShownTop: 82, controlsShown: true, keepsBarsBelowTop: true, pinsItsTop: true,
             previousBand: 0, previousInset: 82, offset: 200, mounted: true
         )
-        #expect(pinnedFromScrolled == BrowserLayout.PageTop(band: 82, inset: 0, clipsToBounds: true, offset: 282))
+        #expect(pinnedFromScrolled == BrowserLayout.PageTop(band: 82, inset: 0, shownTop: 82, clipsToBounds: true, offset: 282))
 
         // Hiding and showing controls on a pinned page slides the band while keeping scrolled text still,
         // and keeps a page at its top anchored to the top.
         let pinnedTucked = BrowserLayout.pageTop(
-            top: 0, shownTop: 82, controlsShown: false, keepsBarsBelowTop: true, pinsItsTop: true,
+            top: 0, previousShownTop: 82, controlsShown: false, keepsBarsBelowTop: true, pinsItsTop: true,
             previousBand: 82, previousInset: 0, offset: 282, mounted: true
         )
-        #expect(pinnedTucked == BrowserLayout.PageTop(band: 0, inset: 0, clipsToBounds: true, offset: 200))
+        #expect(pinnedTucked == BrowserLayout.PageTop(band: 0, inset: 0, shownTop: 82, clipsToBounds: true, offset: 200))
 
         let pinnedAtTopReturned = BrowserLayout.pageTop(
-            top: 82, shownTop: 82, controlsShown: true, keepsBarsBelowTop: true, pinsItsTop: true,
+            top: 82, previousShownTop: 82, controlsShown: true, keepsBarsBelowTop: true, pinsItsTop: true,
             previousBand: 0, previousInset: 0, offset: 0, mounted: true
         )
-        #expect(pinnedAtTopReturned == BrowserLayout.PageTop(band: 82, inset: 0, clipsToBounds: true, offset: 0))
+        #expect(pinnedAtTopReturned == BrowserLayout.PageTop(band: 82, inset: 0, shownTop: 82, clipsToBounds: true, offset: 0))
 
         // Returning to a scrolled tab on a fresh host preserves its scroll position without shifting by band.
         let returningTab = BrowserLayout.pageTop(
-            top: 82, shownTop: 82, controlsShown: true, keepsBarsBelowTop: true, pinsItsTop: true,
+            top: 82, previousShownTop: 82, controlsShown: true, keepsBarsBelowTop: true, pinsItsTop: true,
             previousBand: 0, previousInset: 0, offset: 282, mounted: false
         )
-        #expect(returningTab == BrowserLayout.PageTop(band: 82, inset: 0, clipsToBounds: true, offset: 282))
+        #expect(returningTab == BrowserLayout.PageTop(band: 82, inset: 0, shownTop: 82, clipsToBounds: true, offset: 282))
 
         // With clear-camera off, even a pinned-bar page fills the window and starts inset.
         let clearOff = BrowserLayout.pageTop(
-            top: 82, shownTop: 82, controlsShown: true, keepsBarsBelowTop: false, pinsItsTop: true,
+            top: 82, previousShownTop: 0, controlsShown: true, keepsBarsBelowTop: false, pinsItsTop: true,
             previousBand: 0, previousInset: 0, offset: 0, mounted: false
         )
-        #expect(clearOff == BrowserLayout.PageTop(band: 0, inset: 82, clipsToBounds: false, offset: -82))
+        #expect(clearOff == BrowserLayout.PageTop(band: 0, inset: 82, shownTop: 82, clipsToBounds: false, offset: -82))
     }
 }

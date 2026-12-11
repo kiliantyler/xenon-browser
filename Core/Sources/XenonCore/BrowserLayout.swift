@@ -119,12 +119,14 @@ public struct BrowserLayout {
     public struct PageTop: Equatable, Sendable {
         public let band: CGFloat
         public let inset: CGFloat
+        public let shownTop: CGFloat
         public let clipsToBounds: Bool
         public let offset: CGFloat
 
-        public init(band: CGFloat, inset: CGFloat, clipsToBounds: Bool, offset: CGFloat) {
+        public init(band: CGFloat, inset: CGFloat, shownTop: CGFloat, clipsToBounds: Bool, offset: CGFloat) {
             self.band = band
             self.inset = inset
+            self.shownTop = shownTop
             self.clipsToBounds = clipsToBounds
             self.offset = offset
         }
@@ -132,7 +134,8 @@ public struct BrowserLayout {
 
     public static func pageTop(
         top: CGFloat,
-        shownTop: CGFloat,
+        atWindowTop: Bool = true,
+        previousShownTop: CGFloat,
         controlsShown: Bool,
         keepsBarsBelowTop: Bool,
         pinsItsTop: Bool,
@@ -141,6 +144,10 @@ public struct BrowserLayout {
         offset: CGFloat,
         mounted: Bool
     ) -> PageTop {
+        // When the controls return after hiding the status bar, UIKit can report `top == 0` for a frame
+        // before the status bar's safe area comes back. Keep the last non-zero top band while the pane
+        // still touches the top edge so `contentInset.top` never dips to 0 and jumps the scroll.
+        let shownTop = !atWindowTop ? 0 : (controlsShown && top > 0 ? top : previousShownTop)
         let clearsTop = keepsBarsBelowTop && pinsItsTop
         let band = clearsTop ? (controlsShown ? top : 0) : 0
         let inset = clearsTop ? 0 : shownTop
@@ -155,7 +162,7 @@ public struct BrowserLayout {
             // Keep the visible document fixed on screen when the web view's own frame moves.
             nextOffset = max(-inset, offset + band - previousBand)
         }
-        return PageTop(band: band, inset: inset, clipsToBounds: clearsTop, offset: nextOffset)
+        return PageTop(band: band, inset: inset, shownTop: shownTop, clipsToBounds: clearsTop, offset: nextOffset)
     }
 
     public let primary: CGRect

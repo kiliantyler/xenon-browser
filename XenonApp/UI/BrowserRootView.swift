@@ -254,7 +254,8 @@ struct BrowserRootView: View {
         return ZStack(alignment: .topLeading) {
             if !controls {
                 BrowserPage(tab: tab, addressEdge: atTop ? .top : .bottom, addressInset: room, bleed: bleed,
-                            chromeSize: chrome.size, defaultZoom: compactWindow ? foldedZoom : openZoom,
+                            atWindowTop: page.minY == 0, chromeSize: chrome.size,
+                            defaultZoom: compactWindow ? foldedZoom : openZoom,
                             folded: compactWindow, showTabs: showOverview)
             } else if !browser.isLocked(tab) {
                 // The controls name the page and can share it, so a locked private tab goes without them.
@@ -274,6 +275,7 @@ private struct BrowserPage: View {
     /// The room Xenon's own pages leave for an address pill; none when it sits in the status band.
     let addressInset: CGFloat
     let bleed: EdgeInsets
+    let atWindowTop: Bool
     let chromeSize: CGSize
     let defaultZoom: Double
     let folded: Bool
@@ -299,7 +301,7 @@ private struct BrowserPage: View {
                     // Pinching Xenon's own page closed spreads the tabs out, as it does on a website.
                     .simultaneousGesture(MagnifyGesture().onEnded { if $0.magnification < 0.8 { showTabs() } })
             } else {
-                BrowserWebView(tab: tab, top: bleed.top,
+                BrowserWebView(tab: tab, top: bleed.top, atWindowTop: atWindowTop,
                                keepsBarsBelowTop: browser.site(for: tab.url).clearCamera
                                    ?? (folded ? clearsCameraFolded : clearsCameraOpen),
                                defaultZoom: defaultZoom, folded: folded, onPinchClosed: showTabs)

@@ -6,6 +6,8 @@ struct BrowserWebView: UIViewRepresentable {
     @ObservedObject var tab: BrowserTab
     /// The status band above the page, which the page takes while the controls are hidden.
     let top: CGFloat
+    /// Whether this pane touches the top edge of the window (false for the lower half of a horizontal split).
+    let atWindowTop: Bool
     /// Whether the page stays below that band, with its own fixed bars clear of the status icons, or fills
     /// the window and starts inset, so that it scrolls up under them.
     let keepsBarsBelowTop: Bool
@@ -52,13 +54,11 @@ struct BrowserWebView: UIViewRepresentable {
         if webView.allowsLinkPreview != linkPreviews { webView.allowsLinkPreview = linkPreviews }
         let scroll = webView.scrollView
         if scroll.bounces != bounces { scroll.bounces = bounces }
-        // The band's height as last shown: on a screen with no camera in it the window reports none once
-        // the status bar hides, and a page that fills the window keeps its top inset from when they showed.
-        if tab.controls == .shown { context.coordinator.shownTop = top }
         let from = scroll.contentOffset.y
         let layout = BrowserLayout.pageTop(
             top: top,
-            shownTop: context.coordinator.shownTop,
+            atWindowTop: atWindowTop,
+            previousShownTop: context.coordinator.shownTop,
             controlsShown: tab.controls == .shown,
             keepsBarsBelowTop: keepsBarsBelowTop,
             pinsItsTop: tab.pinsItsTop,
@@ -67,6 +67,7 @@ struct BrowserWebView: UIViewRepresentable {
             offset: from,
             mounted: host.window != nil
         )
+        context.coordinator.shownTop = layout.shownTop
         let bandChanged = host.band != layout.band
         let insetChanged = scroll.contentInset.top != layout.inset
         if bandChanged || insetChanged {
