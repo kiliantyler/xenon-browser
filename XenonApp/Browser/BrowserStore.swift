@@ -222,7 +222,7 @@ final class BrowserStore: ObservableObject {
     func reopen(_ closed: Bookmark, in tab: BrowserTab) {
         recentlyClosed.removeAll { $0.id == closed.id }
         persist(recentlyClosed, key: Keys.recentlyClosed)
-        tab.load(closed.url)
+        tab.load(closed.url, prefersBundled: true)
     }
 
     func close(_ tab: BrowserTab) {
@@ -334,17 +334,33 @@ final class BrowserStore: ObservableObject {
             pastSearches = Array(([query] + pastSearches.filter { $0 != query }).prefix(30))
             persist(pastSearches, key: Keys.searches)
         }
-        tab.load(resolved.url)
+        tab.load(resolved.url, prefersBundled: true)
     }
 
-    /// Opens what changed in the running version, which settles the offer of it: in `tab` when the offer was
-    /// taken up on that tab's start page, which in a split view need not be the tab in front.
+    /// Opens what changed in the running version offline-first from the bundled changelog when present,
+    /// settling the offer: in `tab` when taken up on that tab's start page, which in a split view need not be
+    /// the tab in front. Kept separate from `open(_:)` so incoming system links always load directly from the site.
     func showReleaseNotes(in tab: BrowserTab? = nil) {
         owesNotes = false
         let page = ReleaseNotes.page(Self.version)
-        guard let tab else { return open(page) }
-        tab.wantsAddressFocus = false
-        tab.load(page)
+        let target: BrowserTab
+        let source: String
+        if let tab {
+            target = tab
+            source = "explicitTab"
+        } else if let selected = selectedTab, selected.url == nil, !selected.isPrivate {
+            target = selected
+            source = "reusedStartTab"
+        } else {
+            target = newTab()
+            source = "newTab"
+        }
+        let privacy = preferences.privacy
+        let darkChoice = UserDefaults.standard.string(forKey: BrowserTab.darkPagesKey) ?? "Off"
+        let clearCamera = UserDefaults.standard.object(forKey: ToolbarOptions.clearCameraKey) as? Bool ?? true
+        DiagnosticLog.record("showReleaseNotes source=\(source) tab[\(target.shortID)] tabs=\(tabs.count) split=\(splitTabID != nil) shields=\(privacy.shieldLevel.rawValue) blockScripts=\(privacy.blockScripts) darkPages=\(darkChoice) clearCamera=\(clearCamera) excepted=\(isExcepted("xenonbrowser.com")) siteSettings=\(site(for: page))")
+        target.wantsAddressFocus = false
+        target.load(page, prefersBundled: true)
     }
 
     /// A web link handed to Xenon by the system opens in a regular tab, in place of an empty start page.
@@ -620,7 +636,7 @@ final class BrowserStore: ObservableObject {
                     self.configure(tab, ruleList: list, preferences: preferences)
                 }
                 self.privacyError = nil
-                tabToReload?.webView.reload()
+                tabToReload?.reload()
             } catch is CancellationError {
                 return
             } catch {

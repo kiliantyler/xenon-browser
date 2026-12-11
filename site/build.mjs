@@ -2,8 +2,8 @@
 // static changelog pages (/changelog, /changelog/<version>, /changelog/latest, /changelog/index.json),
 // beside the other files in src/.
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO = "kiliantyler/xenon-browser";
@@ -156,10 +156,10 @@ export function parseReleaseBody(body) {
 
 function normalizeReleases(raw) {
   return (Array.isArray(raw) ? raw : [])
-    .filter((r) => r && !r.draft && normalizeVersion(r.tag_name || r.tag))
+    .filter((r) => r && !r.draft && normalizeVersion(r.version || r.tag_name || r.tag))
     .map((r) => {
-      const tag = String(r.tag_name || r.tag);
-      const version = normalizeVersion(tag);
+      const tag = String(r.tag_name || r.tag || `v${normalizeVersion(r.version)}`);
+      const version = normalizeVersion(r.version || tag);
       const publishedAt = r.published_at || r.publishedAt || "";
       const parsed = parseReleaseBody(r.body);
       return {
@@ -204,7 +204,7 @@ function renderReleaseSections(release) {
   return parts.join("\n");
 }
 
-function renderChangelogIndex(releases) {
+function renderChangelogIndex(releases, { hasMore = false } = {}) {
   const hero =
     `    <section class="wrap hero plain">\n` +
     `      <h1>Changelog</h1>\n` +
@@ -237,7 +237,10 @@ function renderChangelogIndex(releases) {
         .join("\n")
     : `    <p class="cl-empty">No releases published yet.</p>`;
 
-  const content = `    <div class="wrap cl-feed">\n${entries}\n    </div>`;
+  const moreLink = hasMore
+    ? `\n    <div class="cl-links">\n      <a href="${SITE_ORIGIN}/changelog">Older releases on xenonbrowser.com</a>\n    </div>`
+    : "";
+  const content = `    <div class="wrap cl-feed">\n${entries}${moreLink}\n    </div>`;
   return {
     title: "Changelog · Xenon Browser",
     description: "Release notes and version history for Xenon Browser on iPhone, iPad, and iPhone Duo.",
@@ -384,12 +387,91 @@ export function build(output, options = {}) {
   writeFileSync(join(changelogDir, "index.json"), JSON.stringify(manifest, null, 2) + "\n");
 }
 
+function stylesheetAssets(css) {
+  const assets = new Set();
+  for (const match of css.matchAll(/url\(\s*["']?\/([^"')]+)["']?\s*\)/gu)) {
+    assets.add(match[1]);
+  }
+  return [...assets].sort();
+}
+
+function prepareAppBundleHtml(html) {
+  return html
+    .replace(/\s*<link rel="(?:icon|apple-touch-icon)" href="\/icon\.png">\n?/gu, "\n")
+    .replace(/\s*<link rel="preload" href="\/fonts\/Unbounded\.woff2"[^>]*>\n?/gu, "\n")
+    .replace(/\s*<script src="\/site\.js" defer><\/script>\n?/gu, "\n")
+    .replace(/(<a\b[^>]*\bhref=")\/([^"]*)"/gu, `$1${SITE_ORIGIN}/$2"`);
+}
+
+/**
+ * Builds the offline changelog bundle copied into the iOS app: raw `style.css`, its referenced
+ * static assets (font and SVGs), `icon.png`, the `/changelog` index, and up to `limit` (default 4)
+ * version pages. When `current` is passed (for a release not yet tagged on GitHub), it is
+ * prepended as the newest release.
+ */
+export function buildAppBundle(output, options = {}) {
+  const limit = Number.isInteger(options.limit) && options.limit > 0 ? options.limit : 4;
+  mkdirSync(output, { recursive: true });
+  for (const entry of readdirSync(output)) {
+    if (entry === "README.md") continue;
+    rmSync(join(output, entry), { recursive: true, force: true });
+  }
+
+  let allReleases = normalizeReleases(options.releases ?? loadFallbackReleases());
+  if (options.current) {
+    const current = normalizeReleases([
+      {
+        version: options.current.version,
+        tag_name: options.current.tag || `v${normalizeVersion(options.current.version)}`,
+        published_at: options.current.publishedAt || new Date().toISOString(),
+        prerelease: Boolean(options.current.prerelease),
+        body: options.current.body ?? "",
+      },
+    ])[0];
+    if (current) {
+      allReleases = [current, ...allReleases.filter((rel) => rel.version !== current.version)];
+    }
+  }
+
+  const bundled = allReleases.slice(0, limit);
+  const layout = readFileSync(source("layout.html"), "utf8");
+  const css = readFileSync(source("style.css"), "utf8");
+  writeFileSync(join(output, "style.css"), css);
+  cpSync(source("icon.png"), join(output, "icon.png"));
+  for (const asset of stylesheetAssets(css)) {
+    const dest = join(output, asset);
+    mkdirSync(dirname(dest), { recursive: true });
+    cpSync(source(asset), dest);
+  }
+
+  const indexPage = renderChangelogIndex(bundled, { hasMore: allReleases.length > bundled.length });
+  writeFileSync(
+    join(output, "index.html"),
+    prepareAppBundleHtml(wrapLayout(layout, { ...indexPage, current: "changelog" }))
+  );
+
+  for (let i = 0; i < bundled.length; i++) {
+    const rel = bundled[i];
+    const page = renderReleasePage(rel, i, allReleases);
+    writeFileSync(
+      join(output, `${rel.version}.html`),
+      prepareAppBundleHtml(wrapLayout(layout, { ...page, current: "changelog" }))
+    );
+  }
+}
+
 // Run as a command, not when tests import it.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  const argValue = (flag) => {
+    const idx = args.indexOf(flag);
+    return idx !== -1 ? args[idx + 1] : undefined;
+  };
+
   // `--ignore` is Vercel's Ignored Build Step: exit 0 skips the build, 1 runs it. A push that leaves site/ alone
   // needs none. The release workflow's deploy hook does: it builds main's head, whatever that commit touched, to
   // publish a release's notes, and Vercel does not say which of the two started a build. Not knowing builds.
-  if (process.argv[2] === "--ignore") {
+  if (args[0] === "--ignore") {
     let wanted = true;
     try {
       const changed = spawnSync("git", ["diff", "--quiet", "HEAD^", "HEAD", "--", "."]).status !== 0;
@@ -403,6 +485,36 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     }
     process.exit(wanted ? 1 : 0);
   }
+
+  const appBundleDir = argValue("--app-bundle");
+  if (appBundleDir) {
+    let releases = loadFallbackReleases();
+    if (process.env.FETCH_RELEASES !== "0") {
+      try {
+        const live = await fetchReleases();
+        if (Array.isArray(live) && live.length > 0) releases = live;
+      } catch (err) {
+        console.warn(`[site/build] Falling back to src/releases.json: ${err.message}`);
+      }
+    }
+    const version = argValue("--version");
+    const tag = argValue("--tag");
+    const notesFile = argValue("--notes-file");
+    const limitArg = argValue("--limit");
+    const limit = limitArg ? Number.parseInt(limitArg, 10) : 4;
+    const current =
+      version || tag
+        ? {
+            version: version || normalizeVersion(tag),
+            tag: tag || `v${normalizeVersion(version)}`,
+            prerelease: argValue("--prerelease") === "true",
+            body: notesFile ? readFileSync(notesFile, "utf8") : "",
+          }
+        : undefined;
+    buildAppBundle(appBundleDir, { releases, current, limit });
+    process.exit(0);
+  }
+
   let releases = loadFallbackReleases();
   if (process.env.VERCEL || process.env.FETCH_RELEASES === "1") {
     try {

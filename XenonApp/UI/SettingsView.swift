@@ -9,6 +9,7 @@ struct SettingsView: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
+    var onShowReleaseNotes: (() -> Void)?
 
     static let appearanceKey = "xenon.appearance.theme"
     static let appearances = ["Automatic", "Light", "Dark"]
@@ -50,8 +51,12 @@ struct SettingsView: View {
                 Section {
                     page("About", "info.circle") {
                         AboutSettings {
-                            browser.showReleaseNotes()
-                            dismiss()
+                            if let onShowReleaseNotes {
+                                onShowReleaseNotes()
+                            } else {
+                                browser.showReleaseNotes()
+                                dismiss()
+                            }
                         }
                     }
                 }
@@ -770,6 +775,10 @@ private struct AppIconSettings: View {
 private struct AboutSettings: View {
     /// Opens what changed in this version, in a tab behind Settings.
     let showNotes: () -> Void
+    #if XENON_DEV
+    @State private var copiedDiag = false
+    @State private var diagCount = DiagnosticLog.count
+    #endif
 
     var body: some View {
         Form {
@@ -787,7 +796,28 @@ private struct AboutSettings: View {
                 // The licence asks an app for a plain way to its notices; this row is it.
                 NavigationLink("License") { LicenseText().settingsPage("License") }
             }
+            #if XENON_DEV
+            Section("Dev Diagnostics") {
+                Button {
+                    UIPasteboard.general.string = DiagnosticLog.text
+                    diagCount = DiagnosticLog.count
+                    copiedDiag = true
+                } label: {
+                    Label(copiedDiag ? "Copied Diagnostic Log (\(diagCount))" : "Copy Diagnostic Log (\(diagCount))",
+                          systemImage: copiedDiag ? "checkmark" : "doc.on.doc")
+                }
+                Button("Clear Diagnostic Log", role: .destructive) {
+                    DiagnosticLog.clear()
+                    diagCount = DiagnosticLog.count
+                    copiedDiag = false
+                }
+                .disabled(diagCount == 0)
+            }
+            #endif
         }
+        #if XENON_DEV
+        .onAppear { diagCount = DiagnosticLog.count }
+        #endif
     }
 }
 
