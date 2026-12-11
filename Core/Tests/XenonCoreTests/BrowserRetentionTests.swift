@@ -1,0 +1,200 @@
+#if !SWIFT_PACKAGE && os(iOS)
+import Foundation
+import WebKit
+import XCTest
+@testable import Xenon
+import XenonCore
+
+@MainActor
+final class BrowserRetentionTests: XCTestCase {
+    func testPrivateTabsDiscardBrowsingStateAndHandBackToARegularTab() async throws {
+        try await usingPersistentWebData { data in
+            let fixture = try BrowserFixture()
+            defer { fixture.remove() }
+            let local = try LocalPageFixture { path in
+                if path == "/icon.png" { return ("image/png", LocalPageFixture.pixel) }
+                let html = "<title>Fixture \(path)</title><link rel='apple-touch-icon' href='/icon.png'>"
+                return ("text/html", Data(html.utf8))
+            }
+            let regularURL = try local.url("/regular")
+            let privateURL = try local.url("/only-private")
+            try fixture.write([BrowserFixture.Tab(title: "Regular", url: regularURL, group: nil, selected: true)],
+                              key: "browser.session.v1")
+            let browser = fixture.browser(data: data)
+            await browser.prepareContentRules()
+            let regular = try XCTUnwrap(browser.selectedTab)
+            await completedNavigation(of: regular) { _ = regular.displayWebView() }
+            await completedNavigation(of: regular) { regular.load(regularURL) }
+            let regularData = try XCTUnwrap(regular.loadedWebView).configuration.websiteDataStore
+            XCTAssertTrue(regularData.isPersistent)
+            await regularData.httpCookieStore.setCookie(try cookie("regular", domain: "first.test"))
+
+            let privateTab = browser.newTab(isPrivate: true, url: privateURL)
+            await completedNavigation(of: privateTab) { _ = privateTab.displayWebView() }
+            let privateData = try XCTUnwrap(privateTab.loadedWebView).configuration.websiteDataStore
+            XCTAssertFalse(privateData.isPersistent)
+            await privateData.httpCookieStore.setCookie(try cookie("private", domain: "first.test"))
+            let privateCookies = await privateData.httpCookieStore.allCookies()
+            XCTAssertEqual(privateCookies.map(\.name), ["private"])
+
+            browser.openInSplitView(regular)
+            XCTAssertEqual(browser.splitTab?.id, regular.id)
+            browser.toggleBookmark(for: privateTab)
+            let unshown = browser.newTab(isPrivate: true, select: false)
+            browser.navigate("private fixture query", in: unshown)
+            XCTAssertNil(unshown.loadedWebView)
+            browser.noteLeaving()
+            XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.directory.appending(path: "LaunchPicture.jpg").path))
+            XCTAssertNil(fixture.defaults.data(forKey: "browser.launchPicture.v1"))
+
+            browser.close([privateTab.id, unshown.id])
+            browser.noteLeaving()
+            XCTAssertEqual(browser.selectedTab?.id, regular.id)
+            XCTAssertNil(browser.splitTab)
+
+            let reopened = fixture.browser(data: data)
+            XCTAssertEqual(reopened.tabs.map(\.url), [regularURL])
+            XCTAssertEqual(reopened.history.map(\.url), [regularURL])
+            XCTAssertTrue(reopened.pastSearches.isEmpty)
+            XCTAssertTrue(reopened.recentlyClosed.isEmpty)
+            XCTAssertEqual(reopened.bookmarks.map(\.url), [privateURL])
+            let regularCookies = await data.httpCookieStore.allCookies()
+            XCTAssertEqual(regularCookies.map(\.name), ["regular"])
+            let freshPrivate = reopened.newTab(isPrivate: true)
+            let freshCookies = await freshPrivate.displayWebView().configuration.websiteDataStore.httpCookieStore.allCookies()
+            XCTAssertTrue(freshCookies.isEmpty)
+            reopened.noteLeaving()
+        }
+    }
+
+    func testHistoryClearCannotBeUndoneByQueuedSavesOrAnOutstandingIcon() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = try XCTUnwrap(URL(string: "https://first.test/"))
+        let second = try XCTUnwrap(URL(string: "https://second.test/"))
+        let bookmark = Bookmark(title: "Saved for later", url: second)
+        try fixture.write([HistoryEntry(title: "First", url: first), HistoryEntry(title: "Second", url: second)],
+                          key: "browser.history.v1")
+        try fixture.write(["regular query"], key: "browser.searches.v1")
+        try fixture.write([bookmark], key: "browser.readingList.v1")
+        try fixture.write([bookmark], key: "browser.bookmarks.v1")
+        try fixture.write([QuickLink(title: "Favorite", address: first.absoluteString)], key: "browser.shortcuts.v1")
+        let preview = fixture.directory.appending(path: "LaunchPicture.jpg")
+        try LocalPageFixture.pixel.write(to: preview)
+        let download = fixture.directory.appending(path: "explicit-download.txt")
+        try Data("saved download".utf8).write(to: download)
+
+        let started = expectation(description: "The icon request started")
+        let response = AsyncStream<Data>.makeStream()
+        let iconDirectory = fixture.directory.appending(path: "Icons")
+        let icons = SiteIcons(directory: iconDirectory) { url in
+            if url == first { return LocalPageFixture.pixel }
+            started.fulfill()
+            var iterator = response.stream.makeAsyncIterator()
+            return await iterator.next()
+        }
+        let browser = fixture.browser(icons: icons)
+        let control = await icons.keep(from: first, for: "first.test", since: icons.generation)
+        XCTAssertNotNil(control)
+        XCTAssertNotNil(icons.kept(for: "first.test"))
+        let pending = Task { await icons.keep(from: second, for: "second.test", since: icons.generation) }
+        await fulfillment(of: [started], timeout: 15)
+        browser.deleteHistory(at: IndexSet(integer: 0))
+        browser.clearHistory()
+        response.continuation.yield(LocalPageFixture.pixel)
+        response.continuation.finish()
+        let late = await pending.value
+        XCTAssertNil(late)
+        browser.noteLeaving()
+
+        let reopened = fixture.browser()
+        XCTAssertTrue(reopened.history.isEmpty)
+        XCTAssertTrue(reopened.pastSearches.isEmpty)
+        XCTAssertNil(SiteIcons(directory: iconDirectory).kept(for: "first.test"))
+        XCTAssertNil(SiteIcons(directory: iconDirectory).kept(for: "second.test"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: preview.path))
+        XCTAssertEqual(reopened.bookmarks, [bookmark])
+        XCTAssertEqual(reopened.readingList, [bookmark])
+        XCTAssertEqual(reopened.shortcuts.map(\.address), [first.absoluteString])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: download.path))
+    }
+
+    func testWebsiteDataDeletionDistinguishesHistoryOneSiteAndAllSites() async throws {
+        try await usingPersistentWebData { data in
+            let fixture = try BrowserFixture()
+            defer { fixture.remove() }
+            let browser = fixture.browser(data: data)
+            let mode = data.httpCookieStore
+            await mode.setCookie(try cookie("one", domain: "first.test"))
+            await mode.setCookie(try cookie("two", domain: "second.test"))
+            let all = await browser.websiteData()
+            XCTAssertEqual(Set(all.map(\.displayName)), ["first.test", "second.test"])
+            browser.clearHistory()
+            let afterHistory = await mode.allCookies()
+            XCTAssertEqual(Set(afterHistory.map(\.name)), ["one", "two"])
+
+            let first = try XCTUnwrap(all.first { $0.displayName == "first.test" })
+            await browser.clearWebsiteData(for: [first])
+            let afterOneSite = await browser.websiteData()
+            XCTAssertEqual(afterOneSite.map(\.displayName), ["second.test"])
+            let survivors = await mode.allCookies()
+            XCTAssertEqual(survivors.map(\.name), ["two"])
+
+            await browser.clearWebsiteData()
+            let reopened = fixture.browser(data: data)
+            let afterAllSites = await reopened.websiteData()
+            let cookies = await mode.allCookies()
+            XCTAssertTrue(afterAllSites.isEmpty)
+            XCTAssertTrue(cookies.isEmpty)
+        }
+    }
+
+    func testHistoryPreservesWebsiteStorageAndCachesUntilWebsiteDataIsCleared() async throws {
+        try await usingPersistentWebData { data in
+            let fixture = try BrowserFixture()
+            defer { fixture.remove() }
+            let local = try LocalPageFixture { _ in ("text/html", Data("<title>Storage fixture</title>".utf8)) }
+            let browser = fixture.browser(data: data)
+            await browser.prepareContentRules()
+            let tab = browser.newTab(url: try local.url("/storage"))
+            await completedNavigation(of: tab) { _ = tab.displayWebView() }
+            let view = try XCTUnwrap(tab.loadedWebView)
+            let written = try await view.callAsyncJavaScript("""
+                localStorage.setItem("fixture", "kept");
+                const cache = await caches.open("fixture");
+                await cache.put("/cached", new Response("kept"));
+                return localStorage.getItem("fixture") + ":" + await (await cache.match("/cached")).text();
+                """, contentWorld: .page)
+            XCTAssertEqual(written as? String, "kept:kept")
+            browser.clearHistory()
+            let records = await browser.websiteData()
+            let types = records.reduce(into: Set<String>()) { $0.formUnion($1.dataTypes) }
+            XCTAssertTrue(types.contains(WKWebsiteDataTypeLocalStorage))
+            XCTAssertTrue(types.contains(WKWebsiteDataTypeFetchCache))
+
+            await browser.clearWebsiteData()
+            let reopened = fixture.browser(data: data)
+            let after = await reopened.websiteData()
+            XCTAssertFalse(after.contains { $0.dataTypes.contains(WKWebsiteDataTypeLocalStorage) })
+            XCTAssertFalse(after.contains { $0.dataTypes.contains(WKWebsiteDataTypeFetchCache) })
+        }
+    }
+
+    private func cookie(_ name: String, domain: String) throws -> HTTPCookie {
+        try XCTUnwrap(HTTPCookie(properties: [
+            .name: name, .value: "fixture", .domain: domain, .path: "/", .expires: Date.distantFuture
+        ]))
+    }
+
+    private func usingPersistentWebData(_ test: (WKWebsiteDataStore) async throws -> Void) async throws {
+        let id = UUID()
+        addTeardownBlock { @MainActor in
+            await WKWebsiteDataStore(forIdentifier: id)
+                .removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+            // WebKit removes the empty directory once its web content process has detached.
+            try? await WKWebsiteDataStore.remove(forIdentifier: id)
+        }
+        try await test(WKWebsiteDataStore(forIdentifier: id))
+    }
+}
+#endif

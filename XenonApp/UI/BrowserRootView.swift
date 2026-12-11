@@ -74,7 +74,7 @@ struct BrowserRootView: View {
                 if browser.privateIsLocked { pageShot = nil }
             } else if phase == .active {
                 browser.findInstalledApps()
-                browser.refreshFilters()
+                Task { await browser.refreshFilters() }
                 if let left = leftAt, startPageAfter > 0, Date.now.timeIntervalSince(left) >= Double(startPageAfter) * 60,
                    browser.selectedTab?.url != nil {
                     browser.newTab()
@@ -82,7 +82,10 @@ struct BrowserRootView: View {
                 leftAt = nil
             }
         }
-        .task { browser.findInstalledApps() }
+        .task {
+            browser.findInstalledApps()
+            await browser.refreshFilters()
+        }
         .background {
             Color.clear
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
@@ -321,7 +324,7 @@ struct BrowserRootView: View {
             viewportSummary: viewport,
             searchEngineName: browser.preferences.searchEngine.displayName,
             privacy: browser.preferences.privacy,
-            filterListVersions: FilterLists.compiledVersions(),
+            filterListVersions: browser.filterLists.compiledVersions(),
             privacyError: browser.privacyError,
             layoutSummary: layoutSummary,
             siteShieldsEnabled: siteShields,

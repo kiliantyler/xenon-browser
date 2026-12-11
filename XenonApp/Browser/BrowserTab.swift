@@ -71,6 +71,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// The stored choices for a page's site; the store answers.
     var siteSettings: (URL?) -> SiteSettings = { _ in SiteSettings() }
     weak var downloads: DownloadStore?
+    var siteIcons = SiteIcons.shared
     /// The saved Kagi login token, if there is one; the store answers.
     var kagiToken: () -> String? = { nil }
     /// Whether the reader has turned blocking off for the site at an address; the store answers.
@@ -822,6 +823,8 @@ extension BrowserTab: WKNavigationDelegate {
         if UserDefaults.standard.bool(forKey: Self.cookiePopupsKey) { Task { _ = await run(Self.cookiePopupScript) } }
         if hasDrawn { capturePagePreview() }
         guard rawURL.scheme?.lowercased() != ReleaseNotes.bundledScheme else { return }
+        let iconGeneration = siteIcons.generation
+        let document = documents
         Task {
             // The icon a site offers for a home screen, and the one it shows in a tab.
             let script = """
@@ -831,14 +834,15 @@ extension BrowserTab: WKNavigationDelegate {
             let links = ((try? await webView.evaluateJavaScript(script)) as? [String] ?? []).map { link in
                 URL(string: link).flatMap { ["http", "https"].contains($0.scheme?.lowercased() ?? "") ? $0 : nil }
             }
+            guard documents == document else { return }
             let large = links.first ?? nil, small = links.last ?? nil
             if let small { faviconURL = small }
             // A visit keeps the site's icon for the start page and the suggestions, the largest it can
             // find. A private one keeps nothing.
-            guard !isPrivate, let site = AddressSuggestions.site(of: url),
-                  SiteIcons.kept(for: site) == nil else { return }
+            guard countsAsVisit, !isPrivate, let site = AddressSuggestions.site(of: url),
+                  siteIcons.kept(for: site) == nil else { return }
             for icon in [large, IconTile.siteIcon(host: url.host), small].compactMap({ $0 }) {
-                if await SiteIcons.keep(from: icon, for: site) != nil { break }
+                if await siteIcons.keep(from: icon, for: site, since: iconGeneration) != nil { break }
             }
         }
     }

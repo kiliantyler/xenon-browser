@@ -265,10 +265,9 @@ private struct PrivateBrowsingSettings: View {
 
 /// What sites have stored on this device, removable site by site.
 private struct WebsiteDataSettings: View {
+    @EnvironmentObject private var browser: BrowserStore
     @State private var records: [WKWebsiteDataRecord] = []
     @State private var loaded = false
-    private let types = WKWebsiteDataStore.allWebsiteDataTypes()
-
     var body: some View {
         List {
             ForEach(records, id: \.displayName) { record in
@@ -277,7 +276,7 @@ private struct WebsiteDataSettings: View {
             .onDelete { offsets in
                 let removed = offsets.map { records[$0] }
                 records.remove(atOffsets: offsets)
-                Task { await WKWebsiteDataStore.default().removeData(ofTypes: types, for: removed) }
+                Task { await browser.clearWebsiteData(for: removed) }
             }
         }
         .overlay {
@@ -287,8 +286,7 @@ private struct WebsiteDataSettings: View {
             }
         }
         .task {
-            records = await WKWebsiteDataStore.default().dataRecords(ofTypes: types)
-                .sorted { $0.displayName < $1.displayName }
+            records = await browser.websiteData().sorted { $0.displayName < $1.displayName }
             loaded = true
         }
     }

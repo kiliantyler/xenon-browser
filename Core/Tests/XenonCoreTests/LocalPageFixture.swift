@@ -6,6 +6,7 @@ import XCTest
 /// An HTTP origin owned by the test. Only complete request headers count as requests.
 final class LocalPageFixture: @unchecked Sendable {
     typealias Response = (mime: String, body: Data)
+    static let pixel = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aG1sAAAAASUVORK5CYII=")!
 
     private let listener: NWListener
     private let queue = DispatchQueue(label: "XenonTests.LocalPage")

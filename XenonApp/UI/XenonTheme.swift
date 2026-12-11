@@ -81,7 +81,8 @@ struct IconTile: View {
     let initial: String
     let size: CGFloat
     /// The icon a fetch brought back, and the site it is for: the tile is reused as the site changes.
-    @State private var fetched: (site: String, icon: UIImage)?
+    @State private var fetched: (site: String, icon: UIImage, generation: Int)?
+    @ObservedObject private var icons = SiteIcons.shared
 
     /// Where a site keeps the icon it offers for a home screen. Asking for it tells the site it was asked.
     static func siteIcon(host: String?) -> URL? {
@@ -90,7 +91,8 @@ struct IconTile: View {
 
     var body: some View {
         Group {
-            if let icon = SiteIcons.kept(for: site) ?? (fetched?.site == site ? fetched?.icon : nil) {
+            let shown = fetched?.site == site && fetched?.generation == icons.generation ? fetched?.icon : nil
+            if let icon = icons.kept(for: site) ?? shown {
                 Image(uiImage: icon).resizable().scaledToFill()
             } else {
                 AsyncImage(url: site == nil ? url : nil) { image in
@@ -107,20 +109,28 @@ struct IconTile: View {
         .clipShape(RoundedRectangle(cornerRadius: size * 0.23))
         .accessibilityHidden(true)
         .task(id: url) {
-            guard let site, let url, SiteIcons.kept(for: site) == nil else { return }
-            fetched = await SiteIcons.keep(from: url, for: site).map { (site, $0) }
+            guard let site, let url, icons.kept(for: site) == nil else { return }
+            let generation = icons.generation
+            fetched = await icons.keep(from: url, for: site, since: generation).map { (site, $0, generation) }
         }
     }
 }
 
 /// Site icons kept on the device, so that a tile shows one at once and asks the site for it once.
-@MainActor enum SiteIcons {
-    private static let store = SiteIconStore(directory: URL.cachesDirectory.appending(path: "SiteIcons"))
-    private static let shown = NSCache<NSString, UIImage>()
-    /// How many times the icons have been cleared, so that an answer still on its way then is not kept.
-    private static var clears = 0
+@MainActor final class SiteIcons: ObservableObject {
+    static let shared = SiteIcons(directory: URL.cachesDirectory.appending(path: "SiteIcons"))
+    private let store: SiteIconStore
+    private let shown = NSCache<NSString, UIImage>()
+    private let fetch: (URL) async -> Data?
+    /// An answer that arrives after its history was cleared is discarded.
+    @Published private(set) var generation = 0
 
-    static func kept(for site: String?) -> UIImage? {
+    init(directory: URL, fetch: @escaping (URL) async -> Data? = { await SiteIcons.picture(from: $0) }) {
+        self.store = SiteIconStore(directory: directory)
+        self.fetch = fetch
+    }
+
+    func kept(for site: String?) -> UIImage? {
         guard let site else { return nil }
         if let icon = shown.object(forKey: site as NSString) { return icon }
         guard let icon = store.data(for: site).flatMap(UIImage.init(data:)) else { return nil }
@@ -131,9 +141,9 @@ struct IconTile: View {
     // ponytail: an icon is kept until the history is cleared and never asked for again. Ask again by age
     // if sites changing their icons matters.
     /// Asks `url` for a site's icon and keeps what comes back, if it is a picture.
-    @discardableResult static func keep(from url: URL, for site: String) async -> UIImage? {
-        let clears = clears
-        guard let data = await picture(from: url), clears == Self.clears, let icon = UIImage(data: data) else {
+    @discardableResult func keep(from url: URL, for site: String, since started: Int) async -> UIImage? {
+        guard started == generation, let data = await fetch(url), started == generation,
+              let icon = UIImage(data: data) else {
             return nil
         }
         store.keep(data, for: site)
@@ -155,8 +165,8 @@ struct IconTile: View {
         return data
     }
 
-    static func clear() {
-        clears += 1
+    func clear() {
+        generation += 1
         store.clear()
         shown.removeAllObjects()
     }

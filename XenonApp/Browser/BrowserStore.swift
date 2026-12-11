@@ -16,7 +16,7 @@ final class BrowserStore: ObservableObject {
     @Published var preferences: BrowserPreferences {
         didSet {
             persist(preferences, key: Keys.preferences)
-            schedulePrivacyUpdate()
+            if preferences.privacy != oldValue.privacy { schedulePrivacyUpdate() }
         }
     }
     @Published private(set) var bookmarks: [Bookmark]
@@ -35,6 +35,7 @@ final class BrowserStore: ObservableObject {
     @Published private(set) var siteSettings: [String: SiteSettings]
     /// Whether a locked private side has been opened since the app last left the screen.
     @Published private(set) var privateUnlocked = false
+    private var privateLockGeneration = 0
     /// The login token of the saved Kagi Session Link. Private tabs sign in to Kagi with it.
     @Published private(set) var kagiToken: String?
     /// The answers behind Open Links in Apps.
@@ -53,16 +54,23 @@ final class BrowserStore: ObservableObject {
     private var launchPictureRequest = UUID()
     private let launchPictureFile: URL
     private let websiteDataStore: WKWebsiteDataStore
+    private let siteIcons: SiteIcons
     private let authenticateOwner: @MainActor (String) async -> Bool
 
     static let privateLockKey = "xenon.private.lock"
     static let privateBlockingKey = "xenon.private.block"
 
+    let filterLists: FilterLists
+    private var initialFiltersTask: Task<Void, Never>?
     private var privacyUpdateTask: Task<Void, Never>?
+    private var privacyUpdateNeeded = false
+    private var reloadAfterPrivacy: Set<UUID> = []
     private var currentRuleList: WKContentRuleList?
+    private var currentRuleJSON: String?
+    private var filtersReady = false
+    private var rulesReady = false
     /// The maintained filter lists as compiled, which block beside the built-in rules.
     private var filters: [FilterLists.Source: [WKContentRuleList]] = [:]
-    private var filterTask: Task<Void, Never>?
 
     var selectedTab: BrowserTab? {
         guard let selectedTabID else { return nil }
@@ -79,6 +87,8 @@ final class BrowserStore: ObservableObject {
         cachesDirectory: URL = .cachesDirectory,
         kagiToken: String? = KagiSession.token,
         websiteDataStore: WKWebsiteDataStore = .default(),
+        siteIcons: SiteIcons = .shared,
+        filterLists: FilterLists? = nil,
         authenticateOwner: @escaping @MainActor (String) async -> Bool = BrowserStore.authenticate
     ) {
         self.defaults = defaults
@@ -86,6 +96,8 @@ final class BrowserStore: ObservableObject {
         self.launchPictureFile = cachesDirectory.appending(path: "LaunchPicture.jpg")
         self.kagiToken = kagiToken
         self.websiteDataStore = websiteDataStore
+        self.siteIcons = siteIcons
+        self.filterLists = filterLists ?? FilterLists(defaults: defaults)
         self.authenticateOwner = authenticateOwner
         preferences = Self.read(defaults, BrowserPreferences.self, key: Keys.preferences) ?? BrowserPreferences()
         bookmarks = Self.read(defaults, [Bookmark].self, key: Keys.bookmarks) ?? []
@@ -127,38 +139,34 @@ final class BrowserStore: ObservableObject {
            let image = UIImage(contentsOfFile: launchPictureFile.path) {
             front.showAtLaunch(image, scrolledTo: picture.top)
         }
-        filterTask = Task {
-            // The filter lists compiled on an earlier launch are at hand at once, and the first pages load
-            // with them. Compiling them the first time takes seconds, which no page waits for.
-            await loadFilters(compiling: false)
-            schedulePrivacyUpdate()
-            await loadFilters(compiling: true)
-        }
-        refreshFilters()
     }
 
-    /// Fetch newer filter lists if a day has passed, after whatever is compiling now. The app asks each time
-    /// it comes to the front, since it can stay open for days.
-    func refreshFilters() {
-        filterTask = Task { [filterTask] in
-            await filterTask?.value
-            if await FilterLists.refresh(defaults: defaults) { await loadFilters(compiling: true) }
+    /// The first page waits for local rules, while the start page and browser controls can appear at once.
+    func prepareContentRules() async {
+        if initialFiltersTask == nil {
+            initialFiltersTask = Task { [weak self] in
+                guard let self else { return }
+                filters = await filterLists.load()
+                guard !Task.isCancelled else { return }
+                filtersReady = true
+                schedulePrivacyUpdate()
+            }
         }
+        await initialFiltersTask?.value
+        await privacyUpdateTask?.value
     }
 
-    /// Put the filter lists on every tab that has its rules.
-    private func loadFilters(compiling: Bool) async {
-        var changed = false
-        for source in FilterLists.Source.allCases where compiling || filters[source] == nil {
-            let lists = await FilterLists.lists(source, compiling: compiling)
-            changed = changed || lists != filters[source] ?? []
-            filters[source] = lists
-        }
-        guard changed, let currentRuleList else { return }
-        for tab in tabs { configure(tab, ruleList: currentRuleList, preferences: preferences) }
+    /// A daily refresh never holds a page that can already open with the local edition.
+    func refreshFilters() async {
+        await prepareContentRules()
+        let changed = await filterLists.refresh()
+        guard !changed.isEmpty else { return }
+        filters.merge(changed) { _, new in new }
+        if rulesReady { applyPrivacyToTabs() }
     }
 
     deinit {
+        initialFiltersTask?.cancel()
         privacyUpdateTask?.cancel()
     }
 
@@ -171,7 +179,6 @@ final class BrowserStore: ObservableObject {
             tab.wantsAddressFocus = url == nil
         }
         persistSession()
-        if currentRuleList == nil { schedulePrivacyUpdate() }
         return tab
     }
 
@@ -473,7 +480,10 @@ final class BrowserStore: ObservableObject {
         if await confirmOwner("Show your private tabs") { privateUnlocked = true }
     }
 
-    func noteBackgrounding() { privateUnlocked = false }
+    func noteBackgrounding() {
+        privateLockGeneration += 1
+        privateUnlocked = false
+    }
 
     func setPrivateLock(_ enabled: Bool) async {
         if !enabled {
@@ -483,7 +493,10 @@ final class BrowserStore: ObservableObject {
         privateUnlocked = true
     }
 
-    func confirmOwner(_ reason: String) async -> Bool { await authenticateOwner(reason) }
+    private func confirmOwner(_ reason: String) async -> Bool {
+        let generation = privateLockGeneration
+        return await authenticateOwner(reason) && generation == privateLockGeneration
+    }
 
     /// A device with no way to ask answers yes.
     private static func authenticate(_ reason: String) async -> Bool {
@@ -604,15 +617,20 @@ final class BrowserStore: ObservableObject {
         persist(history, key: Keys.history)
         pastSearches.removeAll()
         persist(pastSearches, key: Keys.searches)
-        SiteIcons.clear()
+        siteIcons.clear()
+        snapshots.flush()
     }
 
-    func clearWebsiteData() async {
+    func websiteData() async -> [WKWebsiteDataRecord] {
+        await websiteDataStore.dataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes())
+    }
+
+    func clearWebsiteData(for records: [WKWebsiteDataRecord]? = nil) async {
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
-        await withCheckedContinuation { continuation in
-            websiteDataStore.removeData(ofTypes: types, modifiedSince: .distantPast) {
-                continuation.resume()
-            }
+        if let records {
+            await websiteDataStore.removeData(ofTypes: types, for: records)
+        } else {
+            await websiteDataStore.removeData(ofTypes: types, modifiedSince: .distantPast)
         }
     }
 
@@ -644,14 +662,13 @@ final class BrowserStore: ObservableObject {
         }
         tab.siteSettings = { [weak self] url in self?.site(for: url) ?? SiteSettings() }
         tab.downloads = downloads
+        tab.siteIcons = siteIcons
         tab.kagiToken = { [weak self] in self?.kagiToken }
         tab.isExcepted = { [weak self] url in
             guard let self, let host = normalizedHost(url.host) else { return false }
             return isExcepted(host)
         }
-        if let currentRuleList {
-            configure(tab, ruleList: currentRuleList, preferences: preferences)
-        }
+        if rulesReady { configure(tab) }
         return tab
     }
 
@@ -674,50 +691,53 @@ final class BrowserStore: ObservableObject {
     }
 
     private func schedulePrivacyUpdate(reload tabToReload: BrowserTab? = nil) {
-        privacyUpdateTask?.cancel()
-        let preferences = preferences
-        let exceptions = Array(shieldExceptions)
+        if let tabToReload, tabToReload.loadedWebView != nil { reloadAfterPrivacy.insert(tabToReload.id) }
+        privacyUpdateNeeded = true
+        guard filtersReady, privacyUpdateTask == nil else { return }
         privacyUpdateTask = Task { [weak self] in
-            do {
-                let json = try ContentBlockerRuleGenerator.makeJSON(
-                    preferences: preferences,
-                    exceptions: exceptions
-                )
-                let list = try await WKContentRuleListStore.default().compileContentRuleList(
-                    forIdentifier: "dev.kil.xenon.shields",
-                    encodedContentRuleList: json
-                )
-                guard !Task.isCancelled, let self else { return }
-                self.currentRuleList = list
-                for tab in self.tabs {
-                    self.configure(tab, ruleList: list, preferences: preferences)
-                }
-                self.privacyError = nil
-                tabToReload?.reload(countsAsVisit: false)
-            } catch is CancellationError {
-                return
-            } catch {
-                guard let self else { return }
-                self.currentRuleList = nil
-                self.privacyError = error.localizedDescription
-                for tab in self.tabs {
-                    self.configure(tab, ruleList: nil, preferences: preferences)
-                }
-            }
+            await self?.applyPendingPrivacyUpdates()
         }
     }
 
-    private func configure(
-        _ tab: BrowserTab,
-        ruleList: WKContentRuleList?,
-        preferences: BrowserPreferences
-    ) {
+    private func applyPendingPrivacyUpdates() async {
+        defer { privacyUpdateTask = nil }
+        while privacyUpdateNeeded, !Task.isCancelled {
+            privacyUpdateNeeded = false
+            let settings = preferences.privacy
+            let exceptions = Array(shieldExceptions)
+            do {
+                let json = try await Task.detached(priority: .utility) {
+                    try ContentBlockerRuleGenerator.makeJSON(settings: settings, exceptions: exceptions)
+                }.value
+                if currentRuleJSON != json {
+                    currentRuleList = try await filterLists.builtInRules(json)
+                    currentRuleJSON = json
+                }
+                if privacyError != nil { privacyError = nil }
+            } catch {
+                if !Task.isCancelled { privacyError = error.localizedDescription }
+            }
+            guard !Task.isCancelled else { return }
+            guard !privacyUpdateNeeded else { continue }
+            rulesReady = true
+            applyPrivacyToTabs()
+            let reload = reloadAfterPrivacy
+            reloadAfterPrivacy.removeAll()
+            for tab in tabs where reload.contains(tab.id) { tab.reload(countsAsVisit: false) }
+        }
+    }
+
+    private func applyPrivacyToTabs() {
+        for tab in tabs { configure(tab) }
+    }
+
+    private func configure(_ tab: BrowserTab) {
         // Private tabs can browse without the content blocker.
         let blocksInPrivate = defaults.object(forKey: Self.privateBlockingKey) as? Bool ?? true
         let blocks = !(tab.isPrivate && !blocksInPrivate)
         let privacy = preferences.privacy
         tab.configurePrivacy(
-            ruleList: blocks ? ruleList : nil,
+            ruleList: blocks ? currentRuleList : nil,
             filters: !blocks || privacy.shieldLevel == .off ? []
                 : (privacy.blockAds ? filters[.ads] ?? [] : []) + (privacy.blockTrackers ? filters[.trackers] ?? [] : []),
             settings: privacy

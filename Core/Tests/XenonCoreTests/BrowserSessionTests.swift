@@ -1,5 +1,6 @@
 #if !SWIFT_PACKAGE && os(iOS)
 import Foundation
+import WebKit
 import XCTest
 @testable import Xenon
 import XenonCore
@@ -40,6 +41,32 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertTrue(browser.isLocked(try XCTUnwrap(browser.splitTab)))
         XCTAssertTrue(browser.listedTabs(private: true).isEmpty)
         XCTAssertFalse(browser.isLocked(regular))
+    }
+
+    func testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let started = expectation(description: "Owner confirmation is waiting")
+        let policy = AsyncStream<Bool>.makeStream()
+        let browser = fixture.browser { _ in
+            started.fulfill()
+            var results = policy.stream.makeAsyncIterator()
+            return await results.next() == true
+        }
+        await browser.setPrivateLock(true)
+        let tab = browser.newTab(isPrivate: true)
+        browser.noteBackgrounding()
+
+        let unlock = Task { await browser.unlockPrivate() }
+        await fulfillment(of: [started], timeout: 15)
+        browser.noteBackgrounding()
+        policy.continuation.yield(true)
+        policy.continuation.finish()
+        await unlock.value
+        browser.noteLeaving()
+
+        XCTAssertTrue(browser.isLocked(tab))
+        XCTAssertTrue(browser.listedTabs(private: true).isEmpty)
     }
 
     func testBulkCloseWritesOnlyTheFinalSessionAndTenMostRecentTabs() throws {
@@ -100,6 +127,7 @@ final class BrowserSessionTests: XCTestCase {
         ], key: "browser.session.v1")
         let browser = fixture.browser()
         defer { browser.noteLeaving() }
+        await browser.prepareContentRules()
         let front = try XCTUnwrap(browser.selectedTab)
         let background = try XCTUnwrap(browser.tabs.first { $0.url == backgroundURL })
         let companion = try XCTUnwrap(browser.tabs.first { $0.url == splitURL })
@@ -125,18 +153,6 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(browser.history.first?.visitCount, 4)
         XCTAssertEqual(browser.history.first?.url, backgroundURL)
         XCTAssertEqual(browser.history.last, seeded.last)
-    }
-
-    private func completedNavigation(of tab: BrowserTab, action: () -> Void) async {
-        let finished = expectation(description: "The browser processed the page's navigation")
-        let record = tab.onNavigation
-        tab.onNavigation = { tab, url, title, countsAsVisit in
-            record?(tab, url, title, countsAsVisit)
-            finished.fulfill()
-        }
-        action()
-        await fulfillment(of: [finished], timeout: 15)
-        tab.onNavigation = record
     }
 
     func testRestoresAllRegularTabsAndKeepsTheFrontTab() throws {
@@ -178,16 +194,30 @@ struct BrowserFixture {
     private let name = "XenonTests.\(UUID().uuidString)"
     let defaults: RecordingDefaults
     let directory: URL
+    let ruleStore: WKContentRuleListStore
 
     init() throws {
         defaults = try XCTUnwrap(RecordingDefaults(suiteName: name))
         directory = FileManager.default.temporaryDirectory.appending(path: name)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        let rules = directory.appending(path: "Compiled")
+        try FileManager.default.createDirectory(at: rules, withIntermediateDirectories: true)
+        ruleStore = try XCTUnwrap(WKContentRuleListStore(url: rules))
         defaults.set(Date.distantFuture.timeIntervalSince1970, forKey: "xenon.filters.checked")
     }
 
-    func browser(authenticateOwner: @escaping @MainActor (String) async -> Bool = { _ in false }) -> BrowserStore {
-        BrowserStore(defaults: defaults, cachesDirectory: directory, kagiToken: nil, authenticateOwner: authenticateOwner)
+    func browser(
+        data: WKWebsiteDataStore = .nonPersistent(),
+        filterLists: FilterLists? = nil,
+        icons: SiteIcons? = nil,
+        authenticateOwner: @escaping @MainActor (String) async -> Bool = { _ in false }
+    ) -> BrowserStore {
+        BrowserStore(
+            defaults: defaults, cachesDirectory: directory, kagiToken: nil, websiteDataStore: data,
+            siteIcons: icons ?? SiteIcons(directory: directory.appending(path: "Icons"), fetch: { _ in nil }),
+            filterLists: filterLists ?? FilterLists(defaults: defaults, directory: directory.appending(path: "Fetched"),
+                                                     bundled: [:], store: ruleStore),
+            authenticateOwner: authenticateOwner
+        )
     }
 
     func write(_ value: some Encodable, key: String) throws {
@@ -204,9 +234,34 @@ struct BrowserFixture {
     }
 }
 
+extension XCTestCase {
+    @MainActor func completedNavigation(of tab: BrowserTab, action: @escaping @MainActor () -> Void) async {
+        let finished = expectation(description: "The browser processed the page's navigation")
+        let record = tab.onNavigation
+        tab.onNavigation = { tab, url, title, countsAsVisit in
+            record?(tab, url, title, countsAsVisit)
+            finished.fulfill()
+        }
+        action()
+        await fulfillment(of: [finished], timeout: 15)
+        tab.onNavigation = record
+    }
+}
+
 final class RecordingDefaults: UserDefaults, @unchecked Sendable {
     private let lock = NSLock()
     private var writes: [String: Int] = [:]
+    private let fixtureName: String
+
+    init?(suiteName: String) {
+        fixtureName = suiteName
+        super.init(suiteName: suiteName)
+    }
+
+    override func double(forKey key: String) -> Double {
+        // The scheme's argument domain applies to the hosted app only.
+        (persistentDomain(forName: fixtureName)?[key] as? NSNumber)?.doubleValue ?? 0
+    }
 
     override func set(_ value: Any?, forKey defaultName: String) {
         super.set(value, forKey: defaultName)

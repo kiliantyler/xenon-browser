@@ -139,7 +139,7 @@ struct DownloadsList: View {
                         previewed = $0
                     }
                     .swipeActions {
-                        Button("Delete", systemImage: "trash", role: .destructive) { downloads.delete(file) }
+                        Button("Delete", systemImage: "trash", role: .destructive) { Task { await downloads.delete(file) } }
                         ShareLink(item: file)
                     }
                 }
@@ -153,7 +153,7 @@ struct DownloadsList: View {
                                            description: Text("Files you download are kept here and in Files."))
                 }
             }
-            .onAppear(perform: downloads.refresh)
+            .task { await downloads.refresh() }
         }
     }
 }
