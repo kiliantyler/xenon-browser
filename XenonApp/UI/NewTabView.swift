@@ -37,7 +37,8 @@ struct NewTabView: View {
                         }
                         .padding(.top, 14)
                 }
-                ForEach(StartSection.named(sections)) { section($0) }
+                let activity = browser.suggestedActivity(in: tab)
+                ForEach(StartSection.named(sections)) { section($0, visits: activity.visits, closed: activity.closed) }
                 BrowserControl(title: "Customize start page", symbol: "slider.horizontal.3") { show(.startPage, tab) }
                     .foregroundStyle(.secondary)
                     .floatingBrowserControl()
@@ -59,11 +60,11 @@ struct NewTabView: View {
         }
         .safeAreaInset(edge: controlsEdge, spacing: 0) { Color.clear.frame(height: controlsHeight) }
         .background { StartGround() }
-        .sheet(item: $edited) { FavoriteEditor(favorite: $0, isPrivate: tab.isPrivate) }
+        .sheet(item: $edited) { FavoriteEditor(favorite: $0, tab: tab) }
     }
 
     @ViewBuilder
-    private func section(_ section: StartSection) -> some View {
+    private func section(_ section: StartSection, visits: [HistoryEntry], closed: [Bookmark]) -> some View {
         switch section {
         case .favorites:
             StartHeading(section.title, all: browser.shortcuts.isEmpty ? nil : { show(.favorites, tab) })
@@ -88,12 +89,9 @@ struct NewTabView: View {
                     .frame(maxHeight: .infinity, alignment: .top)
             }
         case .recent:
-            // A private tab shows nothing of where the regular ones have been.
-            if !tab.isPrivate {
-                cards(section, browser.history, all: .history) { visit in card(visit.title, visit.url) { open(visit.url) } }
-            }
+            cards(section, visits, all: .history) { visit in card(visit.title, visit.url) { open(visit.url) } }
         case .recentlyClosed:
-            cards(section, browser.recentlyClosed) { closed in
+            cards(section, closed) { closed in
                 card(closed.title, closed.url) { browser.reopen(closed, in: tab) }
             }
         case .readingList:
@@ -145,8 +143,8 @@ private struct FavoriteEditor: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
     @State var favorite: QuickLink
-    /// A private tab asks no site for its icon and is not offered the regular tabs' pages.
-    let isPrivate: Bool
+    let tab: BrowserTab
+    private var isPrivate: Bool { tab.isPrivate }
     @State private var offers: [FavoriteOffers] = []
     @State private var photo: PhotosPickerItem?
     /// Whether a chosen photo is still on its way, as one kept in iCloud can be for a while.
@@ -196,7 +194,7 @@ private struct FavoriteEditor: View {
             }
         }
         .presentationDetents(isNew && offers.isEmpty ? [.medium, .large] : [.large])
-        .onAppear { offers = browser.favoriteOffers(isPrivate: isPrivate) }
+        .onAppear { offers = browser.favoriteOffers(in: tab) }
         .onChange(of: photo) { _, chosen in
             Task {
                 awaitsPhoto = true

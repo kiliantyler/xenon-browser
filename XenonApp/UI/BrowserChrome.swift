@@ -1,5 +1,6 @@
 import SwiftUI
 import Translation
+import WebKit
 import XenonCore
 
 /// The address pill sits at the top or the bottom, chosen separately for the folded and the open display.
@@ -289,16 +290,19 @@ struct BrowserChrome: View {
             if hidden {
                 // Scrolled away, the address is a small pill with the domain; a tap brings the controls back.
                 Button { tab.controls = .shown } label: {
-                    Text(tab.displayHost ?? "")
+                    HStack(spacing: 5) {
+                        if tab.isPrivate { Image(systemName: "hand.raised.fill") }
+                        Text(tab.displayHost ?? "").lineLimit(1)
+                    }
                         .font(.footnote.weight(.medium))
-                        .lineLimit(1)
                         .padding(.horizontal, 22)
                         .frame(height: 30)
                         .floatingBrowserControl()
                 }
                 .buttonStyle(.plain)
                 .frame(maxWidth: rest.width)
-                .accessibilityLabel("Show toolbars")
+                .accessibilityLabel(tab.isPrivate ? "Show toolbars, Private Browsing" : "Show toolbars")
+                .accessibilityIdentifier("Show toolbars")
                 .help("Show toolbars")
                 .position(x: alone.midX, y: (addressAtTop ? alone.minY + 15 : alone.maxY - 5) + band)
                 .transition(.opacity)
@@ -426,10 +430,9 @@ struct BrowserChrome: View {
         case .handle:
             handle
         case .backForward:
-            Button("Back", systemImage: "chevron.backward", action: tab.goBack)
-                .disabled(!tab.canGoBack).help("Back")
+            historyButton(backwards: true)
             if tab.canGoForward {
-                Button("Forward", systemImage: "chevron.forward", action: tab.goForward).help("Forward")
+                historyButton(backwards: false)
             }
         case .share:
             ShareLink(item: tab.url ?? URL(filePath: "/")).disabled(tab.url == nil).help(button.title)
@@ -444,6 +447,24 @@ struct BrowserChrome: View {
                    systemImage: button == .reload && tab.isLoading ? "xmark" : button.symbol) { perform(button) }
                 .disabled(button.needsPage && tab.url == nil)
                 .help(button.title)
+        }
+    }
+
+    private func historyButton(backwards: Bool) -> some View {
+        let title = backwards ? "Back" : "Forward"
+        return Button(title, systemImage: backwards ? "chevron.backward" : "chevron.forward") {
+            if backwards { tab.goBack() } else { tab.goForward() }
+        }
+        .disabled(backwards ? !tab.canGoBack : !tab.canGoForward)
+        .help(title)
+        .contextMenu { historyMenu(backwards: backwards) }
+    }
+
+    private func historyMenu(backwards: Bool) -> some View {
+        let entries = tab.navigationHistory(backwards: backwards)
+        return ForEach(entries.indices, id: \.self) { index in
+            let item = entries[index]
+            Button(tab.historyTitle(item)) { tab.go(to: item) }
         }
     }
 
@@ -555,7 +576,13 @@ struct BrowserChrome: View {
                 let language = BrowserTab.translationTarget(translateInto)
                 let code = language.languageCode?.identifier ?? "en"
                 let name = Locale.current.localizedString(forLanguageCode: code) ?? code
-                Button(tab.isTranslated ? "Show Original" : "Translate to " + name,
+                let title = switch tab.translation {
+                case .translating: "Cancel Translation"
+                case .translated: "Show Original"
+                case .failed: "Retry Translation"
+                case .original: "Translate to " + name
+                }
+                Button(title,
                        systemImage: item.symbol, action: tab.toggleTranslation)
             }
         // Kagi's page tools open beside the page, in the same kind of tab, while Kagi is the search engine.
@@ -571,14 +598,8 @@ struct BrowserChrome: View {
             let blocking = browser.shieldsAreEnabled(for: url)
             Button(blocking ? "Turn Off Content Blockers" : "Turn On Content Blockers",
                    systemImage: blocking ? "shield.slash" : "shield") { browser.toggleShields(for: tab) }
-        case (.connection, let url?):
-            let encrypted = url.scheme == "https"
-            Button {} label: {
-                Text(item.title)
-                Text(encrypted ? "Encrypted" : "Not Encrypted")
-                Image(systemName: encrypted ? "lock" : "lock.open")
-            }
-            .disabled(true)
+        case (.connection, .some):
+            Button(tab.connection.title, systemImage: tab.connection.symbol) {}.disabled(true)
         case (.desktopSite, .some):
             Button(tab.isDesktopSite ? "Request Mobile Website" : item.title, systemImage: item.symbol,
                    action: tab.toggleDesktopSite)
@@ -607,6 +628,7 @@ struct AddressField<Leading: View>: View {
     @ViewBuilder let leading: () -> Leading
     @FocusState private var isFocused: Bool
     @State private var text = ""
+    @State private var showsConnection = false
     /// The text as Xenon last set it, so its own changes are not read as typing.
     @State private var filled: String?
     @AppStorage(ToolbarOptions.fillInKey) private var fillIn = true
@@ -620,8 +642,15 @@ struct AddressField<Leading: View>: View {
                         .labelStyle(.iconOnly)
                         .buttonStyle(BrowserIconButtonStyle())
                         .frame(width: 44)
+                } else if tab.isPrivate {
+                    Image(systemName: "hand.raised.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(.tint)
+                        .frame(width: 34)
+                        .accessibilityHidden(true)
                 }
-                editor.padding(.leading, isEditing ? 16 : 0)
+                editor.padding(.leading, isEditing && !tab.isPrivate ? 16 : 0)
+                if !isEditing { connectionControl }
                 // The trailing slot keeps its width, so the domain stays centred in the pill.
                 Group {
                     if isEditing && !text.isEmpty {
@@ -672,7 +701,8 @@ struct AddressField<Leading: View>: View {
             filled = nil
             // Typing the start of a known address fills in the rest, selected so the next key replaces it.
             if typedForward, fillIn, #available(iOS 18.0, *),
-               let whole = AddressSuggestions.completion(for: new, hosts: browser.sites(for: new, limit: 3).map(\.host)) {
+               let whole = AddressSuggestions.completion(for: new,
+                                                         hosts: browser.sites(for: new, in: tab, limit: 3).map(\.host)) {
                 filled = whole
                 text = whole
             }
@@ -692,7 +722,7 @@ struct AddressField<Leading: View>: View {
             if !editing { isFocused = false }
             if editing { tab.controls = .shown }
             typed = ""
-            text = editing ? (tab.url?.absoluteString ?? "") : displayedAddress
+            text = editing ? tab.editableAddress : displayedAddress
             filled = text
         }
         .onChange(of: isFocused) { _, focused in
@@ -717,7 +747,7 @@ struct AddressField<Leading: View>: View {
 
     private var editor: some View {
         field
-            .accessibilityLabel("Address")
+            .accessibilityLabel(tab.isPrivate ? "Address, Private Browsing" : "Address")
             .font(isEditing ? .subheadline : .subheadline.weight(.medium))
             .multilineTextAlignment(isEditing ? .leading : .center)
             .textInputAutocapitalization(.never)
@@ -730,6 +760,36 @@ struct AddressField<Leading: View>: View {
                 browser.navigate(text, in: tab)
                 isEditing = false
                 isFocused = false
+            }
+            .contextMenu {
+                if !isEditing {
+                    if let url = tab.url {
+                        Button("Copy URL", systemImage: "doc.on.doc") { UIPasteboard.general.url = url }
+                        ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+                    }
+                    Button("Paste and Go", systemImage: "arrow.up.forward") {
+                        if let pasted = pastedAddress { browser.navigate(pasted, in: tab) }
+                    }
+                    Button("Paste and Search", systemImage: "magnifyingglass") {
+                        if let pasted = pastedAddress { browser.search(pasted, in: tab) }
+                    }
+                }
+            }
+    }
+
+    private var pastedAddress: String? {
+        let pasteboard = UIPasteboard.general
+        return pasteboard.string ?? pasteboard.url?.absoluteString
+    }
+
+    private var connectionControl: some View {
+        let connection = tab.connection
+        return BrowserControl(title: connection.title, symbol: connection.symbol) { showsConnection = true }
+            .popover(isPresented: $showsConnection) {
+                Label(connection.title, systemImage: connection.symbol)
+                    .labelStyle(.titleAndIcon)
+                    .padding()
+                    .presentationCompactAdaptation(.popover)
             }
     }
 
@@ -775,8 +835,8 @@ private struct PageTranslation: ViewModifier {
             content
                 // The session lasts as long as the page is shown translated, for the text the page adds, and
                 // starts over for another tab that is shown translated.
-                .onChange(of: [tab.id, tab.isTranslated] as [AnyHashable], initial: true) {
-                    if !tab.isTranslated {
+                .onChange(of: tab.translation.request, initial: true) {
+                    if tab.translation.request == nil {
                         configuration = nil
                     } else if configuration == nil {
                         configuration = TranslationSession.Configuration(target: BrowserTab.translationTarget(into))
@@ -784,7 +844,10 @@ private struct PageTranslation: ViewModifier {
                         configuration?.invalidate()
                     }
                 }
-                .translationTask(configuration) { session in await tab.translate(with: session) }
+                .translationTask(configuration) { [request = tab.translation.request] session in
+                    guard let request else { return }
+                    await tab.translate(with: session, request: request)
+                }
         }
     }
 }

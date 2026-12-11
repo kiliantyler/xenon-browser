@@ -4,6 +4,28 @@ import Testing
 
 @Suite("Address resolution")
 struct AddressResolutionTests {
+    @Test func changingTheTextRetiresThePreviousProviderActions() throws {
+        let first = try #require(SearchEngine.duckDuckGo.suggestionsURL(for: "cats"))
+        let second = try #require(SearchEngine.duckDuckGo.suggestionsURL(for: "dogs"))
+        var results = AddressSuggestions.ProviderResults()
+        let request = results.begin(for: first)
+        results.receive(["cats in space"], from: request)
+        #expect(results.rows(for: first) == ["cats in space"])
+
+        #expect(results.rows(for: second).isEmpty)
+        #expect(results.rows(for: nil).isEmpty)
+    }
+
+    @Test func anOlderAnswerCannotReplaceTheCurrentRequestsResult() throws {
+        let url = try #require(SearchEngine.duckDuckGo.suggestionsURL(for: "cats"))
+        var results = AddressSuggestions.ProviderResults()
+        let older = results.begin(for: url)
+        let current = results.begin(for: url)
+        results.receive(["cats in space"], from: current)
+        results.receive(["cats in hats"], from: older)
+        #expect(results.rows(for: url) == ["cats in space"])
+    }
+
     @Test func emptyInputHasNoDestination() {
         #expect(BrowserAddressResolver().resolve("  \n ") == nil)
     }

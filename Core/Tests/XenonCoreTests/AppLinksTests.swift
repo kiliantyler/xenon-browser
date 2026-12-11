@@ -70,6 +70,40 @@ struct AppLinksTests {
         #expect(rules.verdict(for: URL(string: "unknown://x")!, catalog: catalog, installed: []) == .stay)
     }
 
+    @Test func aSavedSiteCanAskWithOtherSitesDenied() throws {
+        var rules = LinkRules()
+        rules.otherSites = .deny
+        rules.sites["reddit.com"] = LinkRule(opens: false, app: "Reddit")
+        rules.setSiteChoice(.ask, for: "reddit.com")
+
+        let saved = try JSONDecoder().decode(LinkRules.self, from: JSONEncoder().encode(rules))
+        let prompt = LinkPrompt(url: post, key: "reddit.com", isScheme: false, apps: [reddit])
+        #expect(saved.verdict(for: post, catalog: catalog, installed: ["Reddit"]) == .ask(prompt))
+    }
+
+    @Test func aSavedSchemeCanAskWithOtherSchemesAllowed() throws {
+        var rules = LinkRules()
+        rules.otherSchemes = .allow
+        let address = try #require(URL(string: "itms-apps://apps.apple.com/app/id1"))
+        rules.setSchemeChoice(.deny, for: "itms-apps")
+        rules.setSchemeChoice(.ask, for: "itms-apps")
+
+        let saved = try JSONDecoder().decode(LinkRules.self, from: JSONEncoder().encode(rules))
+        let prompt = LinkPrompt(url: address, key: "itms-apps", isScheme: true, apps: [store])
+        #expect(saved.verdict(for: address, catalog: catalog, installed: []) == .ask(prompt))
+    }
+
+    @Test func olderSavedLinkChoicesKeepTheirAnswers() throws {
+        let data = Data("""
+        {"sites":{"reddit.com":{"opens":true,"app":"Reddit"}},"schemes":{"itms-apps":false},
+         "otherSites":"deny","otherSchemes":"allow","offered":{}}
+        """.utf8)
+        let rules = try JSONDecoder().decode(LinkRules.self, from: data)
+        let address = try #require(URL(string: "itms-apps://apps.apple.com/app/id1"))
+        #expect(rules.verdict(for: post, catalog: catalog, installed: []) == .open(reddit))
+        #expect(rules.verdict(for: address, catalog: catalog, installed: []) == .stay)
+    }
+
     @Test func anAppThatClaimsNoSiteOpensByItsOwnAddress() {
         #expect(apollo.address(for: post).absoluteString == "apollo://www.reddit.com/r/swift/comments/1")
         #expect(reddit.address(for: post) == post)

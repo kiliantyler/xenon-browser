@@ -21,11 +21,21 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var estimatedProgress = 0.0
     @Published var controls = ControlsVisibility.shown
     @Published var isLoading = false
-    @Published var lastError: String?
+    private struct FailedNavigation {
+        let message: String
+        let destination: URL?
+        let previousPage: URL?
+        let allowsRetry: Bool
+    }
+    @Published private var failedNavigation: FailedNavigation?
+    var lastError: String? { failedNavigation?.message }
+    private var addressInput: String?
     @Published var faviconURL: URL?
     /// Set when the user opens a fresh tab, so its address takes the keyboard.
     @Published var wantsAddressFocus = false
     @Published private(set) var isReader = false
+    @Published var readerUnavailable = false
+    private var changingReader = false
     @Published private(set) var isDarkPage = false
     /// The page's own background before Dark Page overrides `underPageBackgroundColor`.
     private var naturalUnderPage: UIColor?
@@ -39,9 +49,18 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// This tab's own zoom; `nil` follows the Website Settings default for the display.
     @Published var zoom: Double? { didSet { applyZoom() } }
     var defaultZoom = 1.0 { didSet { if zoom == nil, defaultZoom != oldValue { applyZoom() } } }
-    /// Bumped by the page menu; the chrome owns the translation session that answers it.
-    /// Whether the page is being shown translated, new text and all, until this is turned off or the page goes.
-    @Published private(set) var isTranslated = false
+    enum TranslationState: Equatable {
+        case original, translating(UUID), translated(UUID, showsNotice: Bool), failed
+
+        var request: UUID? {
+            switch self {
+            case .translating(let request), .translated(let request, _): request
+            default: nil
+            }
+        }
+    }
+    @Published private(set) var translation = TranslationState.original
+    private var translationCleanup: Task<Void, Never>?
     nonisolated static let previewSettingKey = "xenon.appearance.showTabPreviews"
     @Published private(set) var pagePreview: UIImage?
     /// Whether the web view has drawn a page. Until it has it is blank white, whatever the page or the
@@ -246,19 +265,20 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     var shortID: String { String(id.uuidString.prefix(6)) }
 
-    func load(_ url: URL, prefersBundled: Bool = false) {
-        queueLoad(url, prefersBundled: prefersBundled, countsAsVisit: true)
+    func load(_ url: URL, prefersBundled: Bool = false, addressInput: String? = nil) {
+        queueLoad(url, prefersBundled: prefersBundled, countsAsVisit: true, addressInput: addressInput)
     }
 
-    private func queueLoad(_ url: URL, prefersBundled: Bool, countsAsVisit: Bool) {
+    private func queueLoad(_ url: URL, prefersBundled: Bool, countsAsVisit: Bool, addressInput: String? = nil) {
         followsTap = false
         clearPagePreview()
         let canonical = Self.publicURL(url)
         if canonical != self.url { launchPicture = nil }
         controls = .shown
         self.url = canonical
+        self.addressInput = canonical == url ? addressInput : nil
         faviconURL = nil
-        lastError = nil
+        failedNavigation = nil
         pendingLoad = PendingLoad(url: url, prefersBundled: prefersBundled, countsAsVisit: countsAsVisit)
         if let webView = loadedWebView { startPendingLoad(in: webView) }
     }
@@ -290,6 +310,41 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var displayHost: String? {
         guard let host = url?.host(percentEncoded: false) else { return nil }
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+
+    var editableAddress: String {
+        (lastError == nil ? nil : addressInput ?? failedNavigation?.destination?.absoluteString)
+            ?? url?.absoluteString ?? ""
+    }
+
+    enum Connection {
+        case none, http, https, mixed
+
+        var title: String {
+            switch self {
+            case .none: "No website connection"
+            case .http: "HTTP connection"
+            case .https: "Secure HTTPS connection"
+            case .mixed: "HTTPS with unsecured content"
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .none: "info.circle"
+            case .http, .mixed: "lock.open"
+            case .https: "lock"
+            }
+        }
+    }
+
+    var connection: Connection {
+        guard lastError == nil, let webView = loadedWebView else { return .none }
+        switch webView.url?.scheme?.lowercased() {
+        case "http": return .http
+        case "https": return webView.hasOnlySecureContent ? .https : .mixed
+        default: return .none
+        }
     }
 
     /// Keep a small image of the page as its pane shows it with this tab, in memory only. `shown` gets that
@@ -359,14 +414,16 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Reloads the current page, keeping bundled offline changelog pages offline instead of hitting the network.
     func reload(countsAsVisit: Bool = true) {
         guard let webView = loadedWebView else { return }
+        if failedNavigation != nil {
+            retryFailedNavigation(countsAsVisit: countsAsVisit)
+            return
+        }
         let current = webView.url.map(Self.publicURL) ?? url
         let bundled = current.flatMap(Self.bundledChangelogURL(for:))
         let navigation: WKNavigation?
         if webView.url?.scheme?.lowercased() == ReleaseNotes.bundledScheme {
-            lastError = nil
             navigation = webView.reload()
         } else if let bundled {
-            lastError = nil
             navigation = webView.load(URLRequest(url: bundled))
         } else if webView.url != nil {
             navigation = webView.reload()
@@ -424,16 +481,49 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func toggleTranslation() {
-        isTranslated.toggle()
-        if !isTranslated { Task { _ = await run(PageTools.endTranslation) } }
+        guard !changingReader else { return }
+        if translation.request == nil {
+            translation = .translating(UUID())
+        } else {
+            translation = .original
+            restoreOriginalText()
+        }
+    }
+
+    func dismissTranslationNotice() {
+        switch translation {
+        case .translated(let request, _): translation = .translated(request, showsNotice: false)
+        case .failed: translation = .original
+        default: break
+        }
+    }
+
+    private func restoreOriginalText() {
+        let document = documents
+        translationCleanup = Task { [weak self] in
+            guard let self, documents == document else { return }
+            _ = await run(PageTools.endTranslation)
+        }
     }
 
     func toggleReader() {
+        guard !changingReader else { return }
+        readerUnavailable = false
+        let document = documents
+        let wasReading = isReader
+        let resumesTranslation = translation.request != nil
+        // Reader copies the page’s own words. Restart translation on the resulting page body.
+        if resumesTranslation { toggleTranslation() }
+        changingReader = true
         Task {
-            // The reader copies the page's text, so it copies the page's own words; a page shown translated
-            // is translated again from there, and Show Original still has the words to put back.
-            if isTranslated { _ = await run(PageTools.endTranslation) }
-            isReader = await run(PageTools.reader) as? Bool ?? false
+            await translationCleanup?.value
+            guard document == documents else { return }
+            let reads = await run(PageTools.reader) as? Bool
+            guard document == documents else { return }
+            changingReader = false
+            if let reads { isReader = reads }
+            readerUnavailable = reads == nil || (!wasReading && !isReader)
+            if resumesTranslation && translation.request == nil { toggleTranslation() }
         }
     }
 
@@ -567,11 +657,19 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// Shows the page's text translated, a batch at a time, and goes on to what the page adds, until cancelled.
     @available(iOS 18.0, *)
-    func translate(with session: TranslationSession) async {
+    func translate(with session: TranslationSession, request: UUID) async {
         guard let webView = loadedWebView else { return }
+        let document = documents
+        func stillCurrent() -> Bool {
+            translation.request == request && documents == document && !Task.isCancelled
+        }
+        await translationCleanup?.value
         do {
-            while !Task.isCancelled {
-                guard let texts = await run(PageTools.textsToTranslate) as? [[String]], !texts.isEmpty else {
+            while stillCurrent() {
+                let texts = await run(PageTools.textsToTranslate) as? [[String]] ?? []
+                guard stillCurrent() else { return }
+                if texts.isEmpty {
+                    if case .translating = translation { throw TranslationError.nothingToTranslate }
                     try await Task.sleep(for: .seconds(1))
                     continue
                 }
@@ -579,15 +677,24 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 for try await answer in session.translate(batch: texts.map({
                     TranslationSession.Request(sourceText: $0[1], clientIdentifier: $0[0])
                 })) {
+                    guard stillCurrent() else { return }
                     answers.append([answer.clientIdentifier ?? "", answer.targetText])
                 }
-                _ = try? await webView.callAsyncJavaScript(
+                guard stillCurrent() else { return }
+                _ = try await webView.callAsyncJavaScript(
                     PageTools.putTranslations, arguments: ["answers": answers], contentWorld: .defaultClient)
+                guard stillCurrent() else { return }
+                if case .translating = translation { translation = .translated(request, showsNotice: true) }
             }
-        } catch is CancellationError {
         } catch {
-            lastError = error.localizedDescription
-            if isTranslated { toggleTranslation() }
+            guard stillCurrent() else { return }
+            let cancelled = error is CancellationError || (error as? CocoaError)?.code == .userCancelled
+            if #available(iOS 26.0, *), TranslationError.alreadyCancelled ~= error {
+                translation = .original
+            } else {
+                translation = cancelled ? .original : .failed
+            }
+            restoreOriginalText()
         }
     }
 
@@ -634,6 +741,55 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func goForward() {
         guard let webView = loadedWebView, webView.canGoForward else { return }
         webView.goForward()
+    }
+
+    func navigationHistory(backwards: Bool) -> [WKBackForwardListItem] {
+        guard let history = loadedWebView?.backForwardList else { return [] }
+        return backwards ? Array(history.backList.reversed()) : history.forwardList
+    }
+
+    func historyTitle(_ item: WKBackForwardListItem) -> String {
+        item.title?.nilIfEmpty ?? Self.publicURL(item.url).absoluteString
+    }
+
+    func go(to item: WKBackForwardListItem) {
+        loadedWebView?.go(to: item)
+    }
+
+    var canRetryFailedNavigation: Bool { failedNavigation?.allowsRetry == true }
+    var canGoBackFromFailure: Bool { failedNavigation?.previousPage != nil || canGoBack }
+
+    func retryFailedNavigation() { retryFailedNavigation(countsAsVisit: true) }
+
+    private func retryFailedNavigation(countsAsVisit: Bool) {
+        guard canRetryFailedNavigation, let destination = failedNavigation?.destination else { return }
+        queueLoad(destination, prefersBundled: true, countsAsVisit: countsAsVisit, addressInput: addressInput)
+    }
+
+    func backFromFailure() {
+        let previousPage = failedNavigation?.previousPage
+        addressInput = nil
+        failedNavigation = nil
+        if let previousPage {
+            url = previousPage
+        } else {
+            goBack()
+        }
+    }
+
+    private func showNavigationFailure(_ error: NSError, destination: URL?, provisional: Bool) {
+        let destination = destination.map(Self.publicURL)
+        let previous = provisional ? loadedWebView?.backForwardList.currentItem.map { Self.publicURL($0.url) } : nil
+        let invalidAddress = error.domain == NSURLErrorDomain
+            && [NSURLErrorBadURL, NSURLErrorUnsupportedURL].contains(error.code)
+        // WebKit cannot show this URL (101) or rejects its network port (103).
+        let blockedAddress = error.domain == "WebKitErrorDomain" && [101, 103].contains(error.code)
+        let canRetry = destination != nil && !invalidAddress && !blockedAddress
+        if let destination { url = destination }
+        failedNavigation = FailedNavigation(message: error.localizedDescription, destination: destination,
+                                            previousPage: previous == destination ? nil : previous, allowsRetry: canRetry)
+        controls = .shown
+        uncover(waiting: false)
     }
 
     /// Put this tab's rule lists on its web view for a page at `page`. The built-in list carries the reader's
@@ -690,7 +846,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                     // A login token never reaches the address field, the share sheet or a saved session.
                     if let self {
                         DiagnosticLog.record("tab[\(self.shortID)] KVO url=\(DiagnosticLog.redacted(webView.url, isPrivate: self.isPrivate))")
-                        self.url = webView.url.map(Self.publicURL)
+                        if self.failedNavigation == nil { self.url = webView.url.map(Self.publicURL) }
                     }
                 }
             },
@@ -717,6 +873,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             },
             webView.observe(\.canGoForward, options: [.new]) { [weak self] webView, _ in
                 Task { @MainActor in self?.canGoForward = webView.canGoForward }
+            },
+            webView.observe(\.hasOnlySecureContent, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor in self?.objectWillChange.send() }
             },
             webView.observe(\.estimatedProgress, options: [.new]) { [weak self] webView, _ in
                 Task { @MainActor in self?.estimatedProgress = webView.estimatedProgress }
@@ -795,11 +954,17 @@ extension BrowserTab: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         DiagnosticLog.record("tab[\(shortID)] didCommit url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) hasDrawn=\(hasDrawn)")
         clearPagePreview()
+        failedNavigation = nil
+        url = webView.url.map(Self.publicURL)
         followsTap = false
         if linkPrompt?.concerns(webView.url.map(Self.publicURL)) == false { linkPrompt = nil }
         controls = .shown
         isReader = false
-        isTranslated = false
+        readerUnavailable = false
+        changingReader = false
+        translation = .original
+        translationCleanup?.cancel()
+        translationCleanup = nil
         documents += 1
         setDarkPage(false)
         pinsItsTop = false
@@ -809,7 +974,8 @@ extension BrowserTab: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         DiagnosticLog.record("tab[\(shortID)] didFinish url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) theme=\(DiagnosticLog.colorDesc(webView.themeColor)) under=\(DiagnosticLog.colorDesc(webView.underPageBackgroundColor))")
-        lastError = nil
+        failedNavigation = nil
+        addressInput = nil
         guard let rawURL = webView.url else { return }
         let url = Self.publicURL(rawURL)
         let resolvedTitle = webView.title?.nilIfEmpty ?? url.host ?? url.absoluteString
@@ -870,13 +1036,12 @@ extension BrowserTab: WKNavigationDelegate {
         if let failedURL,
            failedURL.scheme?.lowercased() != ReleaseNotes.bundledScheme,
            let bundled = Self.bundledChangelogURL(for: failedURL) {
-            lastError = nil
+            failedNavigation = nil
             let fallback = webView.load(URLRequest(url: bundled))
             if restoring { reconstruction = fallback }
             return
         }
-        lastError = error.localizedDescription
-        uncover(waiting: false)
+        showNavigationFailure(error, destination: failedURL, provisional: true)
     }
 
     func webView(
@@ -888,8 +1053,8 @@ extension BrowserTab: WKNavigationDelegate {
         let nsErr = error as NSError
         DiagnosticLog.record("tab[\(shortID)] didFail domain=\(nsErr.domain) code=\(nsErr.code) msg=\(nsErr.localizedDescription)")
         guard nsErr.code != NSURLErrorCancelled else { return }
-        lastError = error.localizedDescription
-        uncover(waiting: false)
+        let failedURL = nsErr.userInfo[NSURLErrorFailingURLErrorKey] as? URL ?? url
+        showNavigationFailure(nsErr, destination: failedURL, provisional: false)
     }
 
     func webView(
@@ -973,8 +1138,9 @@ extension BrowserTab {
            let responseURL = http.url,
            responseURL.scheme?.lowercased() != ReleaseNotes.bundledScheme,
            let bundled = Self.bundledChangelogURL(for: responseURL) {
-            lastError = nil
-            webView.load(URLRequest(url: bundled))
+            failedNavigation = nil
+            let fallback = webView.load(URLRequest(url: bundled))
+            if reconstruction != nil { reconstruction = fallback }
             return .cancel
         }
         let disposition = (navigationResponse.response as? HTTPURLResponse)?
