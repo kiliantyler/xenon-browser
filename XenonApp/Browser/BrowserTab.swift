@@ -26,6 +26,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var wantsAddressFocus = false
     @Published private(set) var isReader = false
     @Published private(set) var isDarkPage = false
+    /// The page's own background before Dark Page overrides `underPageBackgroundColor`.
+    private var naturalUnderPage: UIColor?
     /// Whether the page holds something of its own at the top of the screen, such as a site's bar.
     @Published private(set) var pinsItsTop = false
     private var pinCheck: Task<Void, Never>?
@@ -315,8 +317,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             return PageColour(red: red, green: green, blue: blue)
         }
         // Left alone, WebKit reports the page's own background here.
-        let band = PageColour.band(named: webView.themeColor.map(page),
-                                   own: page(webView.underPageBackgroundColor ?? .systemBackground), dark: isDarkPage)
+        let own = (isDarkPage ? naturalUnderPage : nil) ?? webView.underPageBackgroundColor ?? .systemBackground
+        let band = PageColour.band(named: webView.themeColor.map(page), own: page(own), dark: isDarkPage)
         return UIColor(red: band.red, green: band.green, blue: band.blue, alpha: 1)
     }
 
@@ -465,14 +467,26 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         Task { await turnDark(onlyIfBright: false) }
     }
 
-    /// The page counts as dark once it has drawn that way, so that the band over it changes colour with the
-    /// page and not a few frames ahead of it.
+    /// Updates `isDarkPage` and `underPageBackgroundColor` as soon as the dark stylesheet applies so the
+    /// status band switches with the page instead of lagging frames behind it.
     private func turnDark(onlyIfBright: Bool) async {
         let document = documents
         let dark = await run(PageTools.darkPage(onlyIfBright: onlyIfBright)) as? Bool ?? false
-        await drawn()
         // A document that replaced this one in the meantime has started bright again.
-        if documents == document { isDarkPage = dark }
+        if documents == document { setDarkPage(dark) }
+    }
+
+    private func setDarkPage(_ dark: Bool) {
+        if dark {
+            if !isDarkPage { naturalUnderPage = webView.underPageBackgroundColor ?? .systemBackground }
+            isDarkPage = true
+            webView.underPageBackgroundColor = bandColour
+        } else {
+            let wasDark = isDarkPage
+            isDarkPage = false
+            naturalUnderPage = nil
+            if wasDark { webView.underPageBackgroundColor = nil }
+        }
     }
 
     /// Bright pages turn dark as they load where the site, private browsing or Website Settings says so.
@@ -655,6 +669,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 Task { @MainActor in
                     if let self {
                         DiagnosticLog.record("tab[\(self.shortID)] KVO themeColor=\(DiagnosticLog.colorDesc(webView.themeColor))")
+                        if self.isDarkPage { webView.underPageBackgroundColor = self.bandColour }
                         self.objectWillChange.send()
                     }
                 }
@@ -748,7 +763,7 @@ extension BrowserTab: WKNavigationDelegate {
         isReader = false
         isTranslated = false
         documents += 1
-        isDarkPage = false
+        setDarkPage(false)
         pinsItsTop = false
         uncover(waiting: true)
         applyZoom()

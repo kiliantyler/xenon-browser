@@ -1,0 +1,16 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Pages without a fixed top bar now use the full screen height, scroll cleanly under the status icons, and glide up smoothly when you hide the toolbars."
+    },
+    {
+      "category": "Fixed",
+      "summary": "Dark Page now switches the top status band together with the page and keeps text in embedded forms like App Store Connect sign-in readable."
+    },
+    {
+      "category": "Changed",
+      "summary": "Move Buttons Clear of Camera in Settings > Toolbars > Layout can now be set separately for Folded and Unfolded displays, defaulting on when folded and off when unfolded."
+    }
+  ]
+}

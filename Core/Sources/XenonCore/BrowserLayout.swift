@@ -110,6 +110,65 @@ public struct BrowserLayout {
                 address.offsetBy(dx: 0, dy: -size.height - 8))
     }
 
+    /// How a page sits under the top status band and where its scroll lands after a change.
+    ///
+    /// Only a page with a fixed or sticky bar of its own (`pinsItsTop`) is held below the band when
+    /// `keepsBarsBelowTop` is on. Every other page fills the window and starts inset by `shownTop`, so
+    /// `100vh`/`100svh` keeps the full height and scrolls cleanly into the band without jumping when
+    /// the toolbars hide or return.
+    public struct PageTop: Equatable, Sendable {
+        public let band: CGFloat
+        public let inset: CGFloat
+        public let shownTop: CGFloat
+        public let clipsToBounds: Bool
+        public let offset: CGFloat
+
+        public init(band: CGFloat, inset: CGFloat, shownTop: CGFloat, clipsToBounds: Bool, offset: CGFloat) {
+            self.band = band
+            self.inset = inset
+            self.shownTop = shownTop
+            self.clipsToBounds = clipsToBounds
+            self.offset = offset
+        }
+    }
+
+    public static func pageTop(
+        top: CGFloat,
+        atWindowTop: Bool = true,
+        previousShownTop: CGFloat,
+        controls: ControlsVisibility,
+        dragging: Bool = false,
+        keepsBarsBelowTop: Bool,
+        pinsItsTop: Bool,
+        previousBand: CGFloat,
+        previousInset: CGFloat,
+        offset: CGFloat,
+        mounted: Bool
+    ) -> PageTop {
+        let controlsShown = controls == .shown
+        // When the controls return after hiding the status bar, UIKit can report `top == 0` for a frame
+        // before the status bar's safe area comes back. Keep the last non-zero top band while the pane
+        // still touches the top edge so `contentInset.top` never dips to 0 and jumps the scroll.
+        let shownTop = !atWindowTop ? 0 : (controlsShown && top > 0 ? top : previousShownTop)
+        let clearsTop = keepsBarsBelowTop && pinsItsTop
+        let band = clearsTop ? (controlsShown ? top : 0) : 0
+        // Hiding the controls explicitly (`.away`, when not mid-drag) drops the top inset so the page
+        // glides up to fill the freed status band, and restores it smoothly when controls return.
+        let inset = clearsTop ? 0 : (controls == .away && !dragging ? 0 : shownTop)
+        let atTop = offset <= -previousInset
+        let nextOffset: CGFloat
+        if !mounted {
+            // A tab joining a fresh host keeps its scroll; a brand-new tab at its top seats at `-inset`.
+            nextOffset = previousInset != inset && atTop ? -inset : offset
+        } else if atTop {
+            nextOffset = -inset
+        } else {
+            // Keep the visible document fixed on screen when the web view's own frame moves.
+            nextOffset = max(-inset, offset + band - previousBand)
+        }
+        return PageTop(band: band, inset: inset, shownTop: shownTop, clipsToBounds: clearsTop, offset: nextOffset)
+    }
+
     public let primary: CGRect
     public let companion: CGRect?
     public let supportsSplit: Bool

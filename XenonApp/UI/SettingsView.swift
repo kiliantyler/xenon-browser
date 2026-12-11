@@ -373,7 +373,8 @@ private struct ToolbarSettings: View {
     @AppStorage(ToolbarOptions.rightKey) private var onRight = true
     @AppStorage(ToolbarOptions.bottomKey) private var atBottom = false
     @AppStorage(ToolbarOptions.besideKey) private var beside = true
-    @AppStorage(ToolbarOptions.clearCameraKey) private var clearsCamera = true
+    @AppStorage(ToolbarOptions.clearCameraKey) private var clearsCameraFolded = ToolbarOptions.clearCameraFoldedDefault
+    @AppStorage(ToolbarOptions.clearCameraOpenKey) private var clearsCameraOpen = ToolbarOptions.clearCameraOpenDefault
     @AppStorage(ToolbarOptions.tabsOpenKey) private var tabsOpen = ToolbarOptions.tabsOpen[0]
     @AppStorage(AddressPosition.foldedKey) private var foldedAddress = AddressPosition.foldedDefault
     @AppStorage(AddressPosition.openKey) private var openAddress = AddressPosition.openDefault
@@ -399,7 +400,7 @@ private struct ToolbarSettings: View {
                     PageMenuSettings().settingsPage("Page Menu")
                 }
             }
-            Section("Layout") {
+            Section {
                 Picker("Layout", selection: $folded) {
                     Text("Folded").tag(true)
                     Text("Unfolded").tag(false)
@@ -407,19 +408,19 @@ private struct ToolbarSettings: View {
                 .pickerStyle(.segmented)
                 choice("Address", folded ? $foldedAddress : $openAddress, AddressPosition.choices)
                 choice("Hide Toolbars", folded ? $hideFolded : $hideOpen, ToolbarHiding.allCases.map(\.rawValue))
+                Toggle("Move Buttons Clear of Camera", isOn: folded ? $clearsCameraFolded : $clearsCameraOpen)
                 if !folded {
                     Toggle("Address Beside Buttons", isOn: $beside).disabled(!atBottom)
                 }
+            } header: {
+                Text("Layout")
+            } footer: {
+                Text("Move Buttons Clear of Camera keeps a site's fixed top bar below the status icons while they "
+                     + "show instead of sliding under them. When the toolbars hide, it takes the whole screen. "
+                     + "Website Settings can change this for one site.")
             }
             Section {
                 choice("Show Tabs Opens", $tabsOpen, ToolbarOptions.tabsOpen)
-            }
-            Section {
-                Toggle("Move Buttons Clear of Camera", isOn: $clearsCamera)
-            } footer: {
-                Text("A site's own bar and its buttons stay below the status icons while they show instead of "
-                     + "sliding under them. When the toolbars hide, the page takes the whole screen. "
-                     + "Website Settings can change this for one site.")
             }
         }
     }

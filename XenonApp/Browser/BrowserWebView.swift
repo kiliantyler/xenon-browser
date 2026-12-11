@@ -6,6 +6,8 @@ struct BrowserWebView: UIViewRepresentable {
     @ObservedObject var tab: BrowserTab
     /// The status band above the page, which the page takes while the controls are hidden.
     let top: CGFloat
+    /// Whether this pane touches the top edge of the window (false for the lower half of a horizontal split).
+    let atWindowTop: Bool
     /// Whether the page stays below that band, with its own fixed bars clear of the status icons, or fills
     /// the window and starts inset, so that it scrolls up under them.
     let keepsBarsBelowTop: Bool
@@ -52,28 +54,34 @@ struct BrowserWebView: UIViewRepresentable {
         if webView.allowsLinkPreview != linkPreviews { webView.allowsLinkPreview = linkPreviews }
         let scroll = webView.scrollView
         if scroll.bounces != bounces { scroll.bounces = bounces }
-        // Hiding the controls hides the status bar. A page with a bar of its own then takes the band, so that
-        // the bar slides to the top of the screen, and gives it back when the controls return. Any other page
-        // shows through the band as it is, and is never moved.
-        let band = tab.controls == .shown ? top : 0
-        // The band's height as last shown: on a screen with no camera in it the window reports none once
-        // the status bar hides, and a page that is not to move keeps the room it had.
-        if tab.controls == .shown { context.coordinator.shownTop = top }
-        // A page below the band is as tall as the room there, which is what `vh` measures. One that slides
-        // its bars under the band fills the window and starts inset.
-        let room = !keepsBarsBelowTop ? 0 : tab.pinsItsTop ? band : context.coordinator.shownTop
-        if host.band != room {
-            // What the page shows stays where it is on the screen: it scrolls by as much as its web view
-            // moves. A page at its top stays at its top, and a tab coming back to the screen is where it was
-            // left: its web view has not moved, only joined a new host.
-            let from = scroll.contentOffset.y
-            let offset = from <= 0 || host.window == nil ? from : max(0, from + room - host.band)
-            host.band = room
+        let from = scroll.contentOffset.y
+        let layout = BrowserLayout.pageTop(
+            top: top,
+            atWindowTop: atWindowTop,
+            previousShownTop: context.coordinator.shownTop,
+            controls: tab.controls,
+            dragging: scroll.isDragging,
+            keepsBarsBelowTop: keepsBarsBelowTop,
+            pinsItsTop: tab.pinsItsTop,
+            previousBand: host.band,
+            previousInset: scroll.contentInset.top,
+            offset: from,
+            mounted: host.window != nil
+        )
+        context.coordinator.shownTop = layout.shownTop
+        let bandChanged = host.band != layout.band
+        let insetChanged = scroll.contentInset.top != layout.inset
+        if bandChanged || insetChanged {
+            host.band = layout.band
             // That scroll is the web view's, not the finger's, and is not to hide or show the controls.
-            context.coordinator.anchor += offset - from
+            context.coordinator.anchor += layout.offset - from
             let settle = {
-                host.layoutIfNeeded()
-                if scroll.contentOffset.y != offset { scroll.contentOffset.y = offset }
+                if insetChanged {
+                    scroll.contentInset.top = layout.inset
+                    scroll.verticalScrollIndicatorInsets.top = layout.inset
+                }
+                if bandChanged { host.layoutIfNeeded() }
+                if scroll.contentOffset.y != layout.offset { scroll.contentOffset.y = layout.offset }
             }
             if host.window != nil, context.environment.browserAnimation != nil {
                 UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction],
@@ -83,16 +91,10 @@ struct BrowserWebView: UIViewRepresentable {
             }
         }
         // A page is cut off at the band only below a bar of its own, which nothing is to show above. One
-        // with no bar scrolls up through the band, behind the status icons.
-        if scroll.clipsToBounds != tab.pinsItsTop { scroll.clipsToBounds = tab.pinsItsTop }
+        // with no bar fills the window and scrolls up through its top inset, behind the status icons.
+        if scroll.clipsToBounds != layout.clipsToBounds { scroll.clipsToBounds = layout.clipsToBounds }
         let backdrop = tab.bandColour
         if host.backgroundColor != backdrop { host.backgroundColor = backdrop }
-        let inset = keepsBarsBelowTop ? 0 : band
-        guard scroll.contentInset.top != inset else { return }
-        let atTop = scroll.contentOffset.y <= -scroll.contentInset.top
-        scroll.contentInset.top = inset
-        scroll.verticalScrollIndicatorInsets.top = inset
-        if atTop { scroll.contentOffset.y = -inset }
     }
 
     /// The window a pane's page fills, with the web view held `band` below its top edge.
