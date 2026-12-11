@@ -1,0 +1,631 @@
+import FeedbackIntakeClient
+import Foundation
+import Observation
+
+/// Browser-specific quick problem chips offered in Page Problem feedback mode.
+public enum XenonPageProblem: String, Codable, CaseIterable, Identifiable, Sendable {
+    case wontLoad
+    case blockerBrokePage
+    case adsGotThrough
+    case darkPageWrong
+    case readerBroken
+    case translationIssue
+    case controlsOrFold
+    case openInAppIssue
+    case mediaOrDownloads
+    case other
+
+    public var id: String { rawValue }
+
+    public var label: String {
+        switch self {
+        case .wontLoad: "Page won't load / blank"
+        case .blockerBrokePage: "Content blocker broke page"
+        case .adsGotThrough: "Ads or trackers got through"
+        case .darkPageWrong: "Dark Page looks wrong"
+        case .readerBroken: "Reader view broken"
+        case .translationIssue: "Translation issue"
+        case .controlsOrFold: "Controls / layout / Duo fold"
+        case .openInAppIssue: "Open in App link issue"
+        case .mediaOrDownloads: "Video, audio, or downloads"
+        case .other: "Other"
+        }
+    }
+}
+
+/// Optional browser area chips offered in General Feedback mode.
+public enum XenonFeedbackArea: String, Codable, CaseIterable, Identifiable, Sendable {
+    case tabsAndOverview
+    case addressAndSearch
+    case startPageAndLibrary
+    case blockersAndPrivacy
+    case controlsAndDuo
+    case downloadsAndSharing
+    case crashOrFreeze
+
+    public var id: String { rawValue }
+
+    public var label: String {
+        switch self {
+        case .tabsAndOverview: "Tabs & Overview"
+        case .addressAndSearch: "Address bar & Search"
+        case .startPageAndLibrary: "Start Page & Library"
+        case .blockersAndPrivacy: "Blockers & Privacy"
+        case .controlsAndDuo: "Controls & iPhone Duo"
+        case .downloadsAndSharing: "Downloads & Sharing"
+        case .crashOrFreeze: "Crash or freeze"
+        }
+    }
+}
+
+/// Controls how much of the current page's address is shared in Page Problem mode.
+public enum XenonSiteSharingMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case domainOnly
+    case fullURL
+    case omit
+
+    public var id: String { rawValue }
+
+    public var label: String {
+        switch self {
+        case .domainOnly: "Domain only"
+        case .fullURL: "Full URL"
+        case .omit: "Omit site"
+        }
+    }
+}
+
+/// Privacy-safe summary of the tab from which Page Problem feedback was opened.
+/// Private tabs strip both `url` and `host` on construction so they can never be pre-filled or captured.
+public struct XenonPageContext: Codable, Equatable, Sendable {
+    public let url: URL?
+    public let host: String?
+    public let isPrivate: Bool
+
+    public init(url: URL?, isPrivate: Bool) {
+        self.isPrivate = isPrivate
+        if isPrivate {
+            self.url = nil
+            self.host = nil
+        } else {
+            self.url = url
+            self.host = url?.host.flatMap { raw in
+                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                return trimmed.isEmpty ? nil : trimmed
+            }
+        }
+    }
+
+    public var defaultSharingMode: XenonSiteSharingMode {
+        (!isPrivate && host != nil) ? .domainOnly : .omit
+    }
+
+    public func sharedSiteValue(for mode: XenonSiteSharingMode) -> String? {
+        guard !isPrivate else { return nil }
+        switch mode {
+        case .domainOnly:
+            return host
+        case .fullURL:
+            return url?.absoluteString ?? host
+        case .omit:
+            return nil
+        }
+    }
+}
+
+/// Whether the feedback composer is reporting a problem on a specific page or general app feedback.
+public enum XenonFeedbackMode: String, Codable, Equatable, Sendable {
+    case pageProblem
+    case general
+}
+
+/// Device-local Xenon feedback draft.
+public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
+    public static let titleLimit = 120
+    public static let bodyLimit = 8_000
+    public static let maxImages = 3
+
+    public var requestId: UUID
+    public var mode: XenonFeedbackMode
+    public var kind: FeedbackKind
+    public var title: String
+    public var notes: String
+    public var includeDiagnostics: Bool
+    public var pageContext: XenonPageContext?
+    public var siteSharing: XenonSiteSharingMode
+    public var problems: [XenonPageProblem]
+    public var areas: [XenonFeedbackArea]
+    public var images: [PreparedFeedbackImage]
+
+    public init(
+        requestId: UUID = UUID(),
+        mode: XenonFeedbackMode = .general,
+        kind: FeedbackKind = .bug,
+        title: String = "",
+        notes: String = "",
+        includeDiagnostics: Bool = true,
+        pageContext: XenonPageContext? = nil,
+        siteSharing: XenonSiteSharingMode? = nil,
+        problems: [XenonPageProblem] = [],
+        areas: [XenonFeedbackArea] = [],
+        images: [PreparedFeedbackImage] = []
+    ) {
+        self.requestId = requestId
+        self.mode = mode
+        self.kind = kind
+        self.title = title
+        self.notes = notes
+        self.includeDiagnostics = includeDiagnostics
+        self.pageContext = pageContext
+        self.siteSharing = siteSharing ?? pageContext?.defaultSharingMode ?? .omit
+        self.problems = problems
+        self.areas = areas
+        self.images = images
+    }
+
+    private var trimmedNotes: String {
+        notes.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public var sharedSite: String? {
+        guard mode == .pageProblem else { return nil }
+        return pageContext?.sharedSiteValue(for: siteSharing)
+    }
+
+    private var headerLines: [String] {
+        var lines: [String] = []
+        switch mode {
+        case .pageProblem:
+            if let site = sharedSite {
+                lines.append("Site: \(site)")
+            } else if pageContext?.isPrivate == true {
+                lines.append("Site: (omitted from Private tab)")
+            }
+            if !problems.isEmpty {
+                lines.append("Problem: " + problems.map(\.label).joined(separator: ", "))
+            }
+        case .general:
+            if !areas.isEmpty {
+                lines.append("Area: " + areas.map(\.label).joined(separator: ", "))
+            }
+        }
+        return lines
+    }
+
+    public func picks(_ problem: XenonPageProblem) -> Bool {
+        problems.contains(problem)
+    }
+
+    public mutating func toggle(_ problem: XenonPageProblem) {
+        let chosen = Set(problems).symmetricDifference([problem])
+        problems = XenonPageProblem.allCases.filter(chosen.contains)
+    }
+
+    public func picks(_ area: XenonFeedbackArea) -> Bool {
+        areas.contains(area)
+    }
+
+    public mutating func toggle(_ area: XenonFeedbackArea) {
+        let chosen = Set(areas).symmetricDifference([area])
+        areas = XenonFeedbackArea.allCases.filter(chosen.contains)
+    }
+
+    public mutating func open(mode: XenonFeedbackMode, pageContext: XenonPageContext?) {
+        let normalizedContext = mode == .pageProblem ? pageContext : nil
+        if self.mode != mode || self.pageContext != normalizedContext {
+            self.mode = mode
+            self.pageContext = normalizedContext
+            self.siteSharing = normalizedContext?.defaultSharingMode ?? .omit
+            self.problems = []
+            self.areas = []
+            self.title = ""
+            self.notes = ""
+            if mode == .pageProblem {
+                self.kind = .bug
+            }
+        }
+    }
+
+    public var validationError: String? {
+        if title.utf16.count > Self.titleLimit {
+            return "Title must be \(Self.titleLimit) characters or fewer."
+        }
+        let headerOverhead = headerLines.isEmpty ? 0 : headerLines.joined(separator: "\n").utf16.count + 2
+        let available = max(0, Self.bodyLimit - headerOverhead)
+        if notes.utf16.count > available {
+            let label = mode == .pageProblem ? "Notes" : "Details"
+            return "\(label) must be \(available.formatted()) characters or fewer."
+        }
+        return nil
+    }
+
+    public var isComplete: Bool {
+        guard validationError == nil else { return false }
+        switch mode {
+        case .pageProblem:
+            return !trimmedNotes.isEmpty || problems.contains { $0 != .other }
+        case .general:
+            return !trimmedNotes.isEmpty
+        }
+    }
+
+    public var reportKind: FeedbackKind {
+        mode == .pageProblem ? .bug : kind
+    }
+
+    public var reportTitle: String {
+        let typed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !typed.isEmpty {
+            return typed.utf16Prefix(Self.titleLimit).trimmingCharacters(in: .whitespaces)
+        }
+        let firstLine = notes
+            .split(whereSeparator: \.isNewline)
+            .lazy
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty } ?? ""
+
+        switch mode {
+        case .pageProblem:
+            let named = problems.filter { $0 != .other }.map(\.label)
+            let problemSummary = named.isEmpty ? firstLine : named.joined(separator: ", ")
+            let prefix = sharedSite ?? "Page problem"
+            let combined = problemSummary.isEmpty ? prefix : "\(prefix): \(problemSummary)"
+            return combined.utf16Prefix(Self.titleLimit).trimmingCharacters(in: .whitespaces)
+        case .general:
+            return firstLine.utf16Prefix(Self.titleLimit).trimmingCharacters(in: .whitespaces)
+        }
+    }
+
+    public var reportBody: String {
+        var parts = headerLines
+        if !trimmedNotes.isEmpty {
+            if !parts.isEmpty { parts.append("") }
+            parts.append(trimmedNotes)
+        }
+        return parts.joined(separator: "\n")
+    }
+}
+
+/// Strictly allowlisted diagnostics snapshot formatted before send.
+/// Structurally excludes browsing history, cookies, open tabs, and Kagi session tokens.
+public struct XenonDiagnosticsSnapshot: Equatable, Sendable {
+    public static let characterLimit = 16_384
+
+    public var appName: String
+    public var appVersion: String
+    public var buildNumber: String
+    public var osVersion: String
+    public var deviceModel: String
+    public var viewportSummary: String
+    public var searchEngineName: String
+    public var privacy: PrivacySettings
+    public var filterListVersions: [String: String]
+    public var privacyError: String?
+    public var layoutSummary: String
+    public var siteShieldsEnabled: Bool?
+    public var siteOverridesSummary: String?
+    public var activePageModes: [String]
+    public var lastPageError: String?
+    public var metricKitReportCount: Int
+    public var devDiagnosticLogTail: String?
+
+    public init(
+        appName: String = "Xenon Browser",
+        appVersion: String,
+        buildNumber: String,
+        osVersion: String,
+        deviceModel: String,
+        viewportSummary: String,
+        searchEngineName: String,
+        privacy: PrivacySettings,
+        filterListVersions: [String: String] = [:],
+        privacyError: String? = nil,
+        layoutSummary: String,
+        siteShieldsEnabled: Bool? = nil,
+        siteOverridesSummary: String? = nil,
+        activePageModes: [String] = [],
+        lastPageError: String? = nil,
+        metricKitReportCount: Int = 0,
+        devDiagnosticLogTail: String? = nil
+    ) {
+        self.appName = appName
+        self.appVersion = appVersion
+        self.buildNumber = buildNumber
+        self.osVersion = osVersion
+        self.deviceModel = deviceModel
+        self.viewportSummary = viewportSummary
+        self.searchEngineName = searchEngineName
+        self.privacy = privacy
+        self.filterListVersions = filterListVersions
+        self.privacyError = privacyError
+        self.layoutSummary = layoutSummary
+        self.siteShieldsEnabled = siteShieldsEnabled
+        self.siteOverridesSummary = siteOverridesSummary
+        self.activePageModes = activePageModes
+        self.lastPageError = lastPageError
+        self.metricKitReportCount = metricKitReportCount
+        self.devDiagnosticLogTail = devDiagnosticLogTail
+    }
+
+    public var formattedText: String {
+        var lines = [
+            "\(appName) \(appVersion) (\(buildNumber))",
+            "System: \(osVersion)",
+            "Device: \(deviceModel)",
+            "Viewport: \(viewportSummary)",
+            "Search engine: \(searchEngineName)",
+            "Shields: \(privacy.shieldLevel.rawValue) (ads=\(privacy.blockAds), trackers=\(privacy.blockTrackers), 3pCookies=\(privacy.blockThirdPartyCookies), fp=\(privacy.blockFingerprinting), scripts=\(privacy.blockScripts), https=\(privacy.upgradeConnections), gpc=\(privacy.sendGlobalPrivacyControl), dnt=\(privacy.sendDoNotTrack))",
+            "Layout: \(layoutSummary)",
+        ]
+
+        if !filterListVersions.isEmpty {
+            let formatted = filterListVersions.keys.sorted().map { "\($0)=\(filterListVersions[$0] ?? "")" }.joined(separator: ", ")
+            lines.append("Filter lists: \(formatted)")
+        }
+        if let privacyError, !privacyError.isEmpty {
+            lines.append("Privacy rule error: \(privacyError)")
+        }
+        if let siteShieldsEnabled {
+            lines.append("Site blockers: \(siteShieldsEnabled ? "on" : "off")")
+        }
+        if let siteOverridesSummary, !siteOverridesSummary.isEmpty {
+            lines.append("Site overrides: \(siteOverridesSummary)")
+        }
+        if !activePageModes.isEmpty {
+            lines.append("Active page modes: \(activePageModes.joined(separator: ", "))")
+        }
+        if let lastPageError, !lastPageError.isEmpty {
+            lines.append("Last page error: \(lastPageError)")
+        }
+        if metricKitReportCount > 0 {
+            lines.append("MetricKit crash/hang reports attached: \(metricKitReportCount)")
+        }
+        if let devLog = devDiagnosticLogTail?.trimmingCharacters(in: .whitespacesAndNewlines), !devLog.isEmpty {
+            lines.append("--- Dev Diagnostic Log ---")
+            lines.append(devLog)
+        }
+
+        return lines.joined(separator: "\n").utf16Prefix(Self.characterLimit)
+    }
+}
+
+/// Manages Xenon's persistent feedback draft, staged images, MetricKit summaries, and idempotent delivery.
+@MainActor
+@Observable
+public final class XenonFeedbackStore {
+    public static let appId = "xenon"
+    public static let storageKey = "xenon.feedback.draft.v1"
+    public static let installKey = "xenon.feedback.installId.v1"
+
+    public private(set) var draft: XenonFeedbackDraft
+    public private(set) var pendingBody: Data?
+    public private(set) var isSending = false
+    public private(set) var error: String?
+    public private(set) var imageError: String?
+    public private(set) var confirmation: FeedbackConfirmation?
+
+    private var refused: Bool
+    private let client: FeedbackClient?
+    private let attestor: FeedbackAttestor?
+    private let defaults: UserDefaults
+    private let directory: URL
+    private let diagnosticStore: FeedbackDiagnosticStore
+    private let nowProvider: @Sendable () -> Date
+
+    private struct StoredState: Codable {
+        var draft: XenonFeedbackDraft
+        var pendingBody: Data?
+        var refused: Bool
+    }
+
+    public nonisolated static var defaultDirectory: URL {
+        URL.applicationSupportDirectory.appending(path: "XenonFeedback", directoryHint: .isDirectory)
+    }
+
+    public init(
+        endpoint: FeedbackEndpoint?,
+        transport: @escaping FeedbackClient.Transport = FeedbackClient.defaultTransport,
+        device: any DeviceAttestation = AppleDeviceAttestation(),
+        defaults: UserDefaults = .standard,
+        directory: URL = XenonFeedbackStore.defaultDirectory,
+        diagnosticStore: FeedbackDiagnosticStore = .shared,
+        nowProvider: @escaping @Sendable () -> Date = { .now }
+    ) {
+        let client = endpoint.map { FeedbackClient(endpoint: $0, transport: transport) }
+        self.client = client
+        self.attestor = client.map {
+            FeedbackAttestor(device: device, client: $0, keyStore: UserDefaultsFeedbackKeyStore(defaults: defaults))
+        }
+        self.defaults = defaults
+        self.directory = directory
+        self.diagnosticStore = diagnosticStore
+        self.nowProvider = nowProvider
+
+        let stored = defaults.data(forKey: Self.storageKey).flatMap { try? JSONDecoder().decode(StoredState.self, from: $0) }
+        var loadedDraft = stored?.draft ?? XenonFeedbackDraft()
+        if stored?.pendingBody == nil {
+            loadedDraft.images.removeAll { !FileManager.default.fileExists(atPath: directory.appending(path: $0.fileName).path) }
+        }
+        self.draft = loadedDraft
+        self.pendingBody = stored?.pendingBody
+        self.refused = stored?.refused ?? false
+        if pendingBody != nil {
+            self.error = FeedbackClient.unconfirmedGuidance
+        }
+    }
+
+    public static func live(originString: String?) -> XenonFeedbackStore {
+        XenonFeedbackStore(endpoint: FeedbackEndpoint.parse(origin: originString, appId: Self.appId))
+    }
+
+    public var isAvailable: Bool { client != nil }
+    public var isLocked: Bool { pendingBody != nil }
+    public var isEditable: Bool { !isSending && !isLocked }
+    public var canSend: Bool { isAvailable && !isSending && (isLocked || draft.isComplete) }
+
+    public var metricKitReportCount: Int {
+        diagnosticStore.recent(now: nowProvider()).count
+    }
+
+    public var installId: UUID {
+        if let saved = defaults.string(forKey: Self.installKey).flatMap(UUID.init(uuidString:)) {
+            return saved
+        }
+        let id = UUID()
+        defaults.set(id.uuidString, forKey: Self.installKey)
+        return id
+    }
+
+    public func imageURL(for image: PreparedFeedbackImage) -> URL {
+        directory.appending(path: image.fileName)
+    }
+
+    public func open(mode: XenonFeedbackMode, pageContext: XenonPageContext?) {
+        confirmation = nil
+        imageError = nil
+        guard isEditable else { return }
+        edit { $0.open(mode: mode, pageContext: pageContext) }
+    }
+
+    public func edit(_ mutate: (inout XenonFeedbackDraft) -> Void) {
+        guard isEditable else { return }
+        var updated = draft
+        mutate(&updated)
+        guard updated != draft else { return }
+        if refused {
+            updated.requestId = UUID()
+            refused = false
+            error = nil
+        }
+        draft = updated
+        persist()
+    }
+
+    public func addImage(_ data: Data, format: FeedbackImageFormat = .jpeg) async {
+        guard isEditable else { return }
+        guard draft.images.count < XenonFeedbackDraft.maxImages else {
+            imageError = "Attach up to \(XenonFeedbackDraft.maxImages) images."
+            return
+        }
+        imageError = nil
+        let prepared = await Task.detached { FeedbackImagePreparer.prepare(data, format: format) }.value
+        guard let prepared else {
+            imageError = "This image could not be used."
+            return
+        }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try prepared.data.write(to: imageURL(for: prepared.image), options: .atomic)
+            edit { $0.images.append(prepared.image) }
+        } catch {
+            imageError = "This image could not be saved."
+        }
+    }
+
+    public func removeImage(_ id: UUID) {
+        guard isEditable, let removed = draft.images.first(where: { $0.id == id }) else { return }
+        edit { $0.images.removeAll { $0.id == id } }
+        try? FileManager.default.removeItem(at: imageURL(for: removed))
+    }
+
+    public func dismissConfirmation() {
+        confirmation = nil
+    }
+
+    public func diagnosticsPreview(snapshot: XenonDiagnosticsSnapshot?) -> String? {
+        if let pendingBody {
+            return (try? JSONSerialization.jsonObject(with: pendingBody) as? [String: Any])?["diagnostics"] as? String
+        }
+        guard draft.includeDiagnostics else { return nil }
+        return snapshot?.formattedText
+    }
+
+    public func buildPayload(snapshot: XenonDiagnosticsSnapshot?) -> FeedbackSubmissionPayload {
+        let diagReports = draft.includeDiagnostics
+            ? diagnosticStore.recent(now: nowProvider()).map(\.report)
+            : []
+        var effectiveSnapshot = snapshot
+        effectiveSnapshot?.metricKitReportCount = diagReports.count
+        let diagnosticsText = draft.includeDiagnostics ? effectiveSnapshot?.formattedText : nil
+
+        return FeedbackSubmissionPayload(
+            requestId: draft.requestId,
+            installId: installId,
+            kind: draft.reportKind,
+            title: draft.reportTitle,
+            body: draft.reportBody,
+            client: FeedbackClientMetadata(
+                platform: "ios",
+                appVersion: snapshot?.appVersion,
+                osVersion: snapshot?.osVersion,
+                deviceModel: snapshot?.deviceModel,
+                diagnosticReports: diagReports.isEmpty ? nil : diagReports
+            ),
+            diagnostics: diagnosticsText,
+            attachments: draft.images.isEmpty ? nil : draft.images.map(\.manifest)
+        )
+    }
+
+    public func send(snapshot: XenonDiagnosticsSnapshot?) async {
+        guard canSend, let client, let attestor else { return }
+        isSending = true
+        error = nil
+        defer { isSending = false }
+
+        let body = pendingBody ?? buildPayload(snapshot: snapshot).encoded()
+        let wasLocked = isLocked
+        if pendingBody == nil {
+            pendingBody = body
+            persist()
+        }
+
+        let attachmentData = draft.images.compactMap { try? Data(contentsOf: imageURL(for: $0)) }
+        let outcome = await client.deliver(
+            body: body,
+            attachments: attachmentData,
+            attestor: attestor,
+            previouslyUnconfirmed: wasLocked
+        )
+
+        switch outcome {
+        case .confirmed(let sent):
+            draft = XenonFeedbackDraft()
+            pendingBody = nil
+            refused = false
+            error = nil
+            imageError = nil
+            defaults.removeObject(forKey: Self.storageKey)
+            try? FileManager.default.removeItem(at: directory)
+            confirmation = sent
+        case .conflict:
+            pendingBody = nil
+            draft.requestId = UUID()
+            error = FeedbackClient.userMessage(for: FeedbackRefusal.conflict)
+            persist()
+        case .refused(let refusal, let unconfirmed):
+            if unconfirmed {
+                error = FeedbackClient.userMessage(for: refusal) + "\n" + FeedbackClient.unconfirmedGuidance
+            } else {
+                pendingBody = nil
+                refused = true
+                error = FeedbackClient.userMessage(for: refusal)
+            }
+            persist()
+        case .unconfirmed(let underlying):
+            if !wasLocked && underlying is FeedbackAttestor.UnsupportedError {
+                pendingBody = nil
+                error = FeedbackClient.userMessage(for: underlying)
+            } else {
+                error = FeedbackClient.unconfirmedGuidance
+            }
+            persist()
+        }
+    }
+
+    private func persist() {
+        let state = StoredState(draft: draft, pendingBody: pendingBody, refused: refused)
+        if let data = try? JSONEncoder().encode(state) {
+            defaults.set(data, forKey: Self.storageKey)
+        }
+    }
+}

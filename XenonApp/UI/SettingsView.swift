@@ -10,6 +10,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
     var onShowReleaseNotes: (() -> Void)?
+    var onSendFeedback: (() -> Void)?
 
     static let appearanceKey = "xenon.appearance.theme"
     static let appearances = ["Automatic", "Light", "Dark"]
@@ -50,14 +51,17 @@ struct SettingsView: View {
                 }
                 Section {
                     page("About", "info.circle") {
-                        AboutSettings {
-                            if let onShowReleaseNotes {
-                                onShowReleaseNotes()
-                            } else {
-                                browser.showReleaseNotes()
-                                dismiss()
-                            }
-                        }
+                        AboutSettings(
+                            showNotes: {
+                                if let onShowReleaseNotes {
+                                    onShowReleaseNotes()
+                                } else {
+                                    browser.showReleaseNotes()
+                                    dismiss()
+                                }
+                            },
+                            sendFeedback: onSendFeedback
+                        )
                     }
                 }
             }
@@ -775,6 +779,8 @@ private struct AppIconSettings: View {
 private struct AboutSettings: View {
     /// Opens what changed in this version, in a tab behind Settings.
     let showNotes: () -> Void
+    /// Opens the in-app general feedback composer.
+    let sendFeedback: (() -> Void)?
     #if XENON_DEV
     @State private var copiedDiag = false
     @State private var diagCount = DiagnosticLog.count
@@ -786,6 +792,9 @@ private struct AboutSettings: View {
                 LabeledContent("Engine", value: "Apple WebKit")
                 LabeledContent("Version", value: BrowserStore.version)
                 Button(action: showNotes) { Label("What’s New", systemImage: "sparkles") }
+                if let sendFeedback {
+                    Button(action: sendFeedback) { Label("Send Feedback", systemImage: "exclamationmark.bubble") }
+                }
                 Link(destination: URL(string: "https://github.com/kiliantyler/xenon-browser")!) {
                     Label {
                         Text("Xenon Browser source code")

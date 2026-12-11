@@ -6,6 +6,7 @@ struct SiteSettingsPanel: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var tab: BrowserTab
+    var onReportProblem: (() -> Void)?
     @State private var showsDetails = false
 
     private var site: SiteSettings { browser.site(for: tab.url) }
@@ -56,6 +57,15 @@ struct SiteSettingsPanel: View {
                     } label: {
                         Label("Protection details", systemImage: "slider.horizontal.3")
                             .accessibilityLabel("Show protection details")
+                    }
+                }
+                if let onReportProblem {
+                    Section {
+                        Button {
+                            onReportProblem()
+                        } label: {
+                            Label("Report a Problem with This Page", systemImage: "exclamationmark.bubble")
+                        }
                     }
                 }
             }

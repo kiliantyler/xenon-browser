@@ -735,6 +735,14 @@ extension BrowserTab: WKNavigationDelegate {
         DiagnosticLog.record("tab[\(shortID)] didStartProvisional url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate))")
     }
 
+    /// Captures a PNG snapshot of the current regular tab for feedback attachment.
+    /// Private tabs and start pages return `nil`.
+    func captureFeedbackSnapshot() async -> Data? {
+        guard !isPrivate, url != nil else { return nil }
+        guard let image = try? await webView.takeSnapshot(configuration: nil) else { return nil }
+        return image.pngData()
+    }
+
     func webView(_ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!) {
         DiagnosticLog.record("tab[\(shortID)] didRedirect url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate))")
     }

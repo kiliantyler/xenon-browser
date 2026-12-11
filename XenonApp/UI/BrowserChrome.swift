@@ -501,13 +501,8 @@ struct BrowserChrome: View {
             Button(item.title, systemImage: item.symbol) { sheet = .downloads }
         case (.shields, .some):
             Button(item.title, systemImage: item.symbol) { sheet = .shields }
-        case (.report, let url?):
-            // The report is an issue on Xenon's own tracker, opened for the user to finish and send.
-            Button(item.title, systemImage: item.symbol) {
-                var issue = URLComponents(string: "https://github.com/kiliantyler/xenon-browser/issues/new")!
-                issue.queryItems = [URLQueryItem(name: "title", value: "Problem with " + (url.host ?? "a page"))]
-                browser.newTab(url: issue.url)
-            }
+        case (.report, .some):
+            Button(item.title, systemImage: item.symbol) { sheet = .feedbackPage }
         case (.hideToolbar, _):
             Button(item.title, systemImage: item.symbol) { tab.controls = .away }
         case (.tabActions, _):
