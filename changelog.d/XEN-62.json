@@ -2,7 +2,11 @@
   "entries": [
     {
       "category": "Fixed",
-      "summary": "Pages without a fixed top bar now use the full screen height and scroll cleanly under the status icons, so forms like App Store Connect stay reachable on an unfolded Duo."
+      "summary": "Pages without a fixed top bar now use the full screen height, scroll cleanly under the status icons, and glide up smoothly when you hide the toolbars."
+    },
+    {
+      "category": "Fixed",
+      "summary": "Dark Page now switches the top status band together with the page and keeps text in embedded forms like App Store Connect sign-in readable."
     },
     {
       "category": "Changed",

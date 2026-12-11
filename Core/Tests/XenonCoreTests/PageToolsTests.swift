@@ -61,6 +61,8 @@ struct PageToolsTests {
         <div id="sheet" class="photo"><img id="within" src="\(red)"></div>
         <div id="icon" class="photo" style="width:16px;height:16px"></div>
         <div id="ground" class="photo" style="width:auto;height:auto">\(String(repeating: "Words of a page. ", count: 12))</div>
+        <iframe id="formFrame"></iframe>
+        <iframe id="videoFrame" allowfullscreen></iframe>
         """)
         // How often each is turned: by itself and by everything it stands in. Twice is the right way round.
         let turns = """
@@ -73,16 +75,19 @@ struct PageToolsTests {
         #expect(try await run(PageTools.darkPage(onlyIfBright: true), in: view) as? Bool == true)
         #expect(try await run(turns, in: view) as? [String: Int] == [
             "text": 1, "plain": 2, "pictured": 2, "inline": 2, "sheet": 2, "within": 2, "icon": 1, "ground": 1,
+            "formFrame": 1, "videoFrame": 2,
         ])
         // A picture the page adds later is turned back as well.
         try await run("document.body.insertAdjacentHTML('beforeend', '<div id=late class=photo></div>')", in: view)
         #expect(try await run(turns, in: view) as? [String: Int] == [
-            "text": 1, "plain": 2, "pictured": 2, "inline": 2, "sheet": 2, "within": 2, "icon": 1, "ground": 1, "late": 2,
+            "text": 1, "plain": 2, "pictured": 2, "inline": 2, "sheet": 2, "within": 2, "icon": 1, "ground": 1,
+            "formFrame": 1, "videoFrame": 2, "late": 2,
         ])
         // Turned off, the page is as it was, with the filter it gave its own picture.
         #expect(try await run(PageTools.darkPage(onlyIfBright: false), in: view) as? Bool == false)
         #expect(try await run(turns, in: view) as? [String: Int] == [
-            "text": 0, "plain": 1, "pictured": 0, "inline": 0, "sheet": 0, "within": 0, "icon": 0, "ground": 0, "late": 0,
+            "text": 0, "plain": 1, "pictured": 0, "inline": 0, "sheet": 0, "within": 0, "icon": 0, "ground": 0,
+            "formFrame": 0, "videoFrame": 0, "late": 0,
         ])
         // A box that has stopped being a picture turns with the page the next time.
         try await run("document.getElementById('inline').style.backgroundImage = 'none'", in: view)

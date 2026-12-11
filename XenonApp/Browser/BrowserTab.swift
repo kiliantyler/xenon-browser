@@ -467,12 +467,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         Task { await turnDark(onlyIfBright: false) }
     }
 
-    /// The page counts as dark once it has drawn that way, so that the band over it changes colour with the
-    /// page and not a few frames ahead of it.
+    /// Updates `isDarkPage` and `underPageBackgroundColor` as soon as the dark stylesheet applies so the
+    /// status band switches with the page instead of lagging frames behind it.
     private func turnDark(onlyIfBright: Bool) async {
         let document = documents
         let dark = await run(PageTools.darkPage(onlyIfBright: onlyIfBright)) as? Bool ?? false
-        await drawn()
         // A document that replaced this one in the meantime has started bright again.
         if documents == document { setDarkPage(dark) }
     }

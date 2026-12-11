@@ -136,7 +136,8 @@ public struct BrowserLayout {
         top: CGFloat,
         atWindowTop: Bool = true,
         previousShownTop: CGFloat,
-        controlsShown: Bool,
+        controls: ControlsVisibility,
+        dragging: Bool = false,
         keepsBarsBelowTop: Bool,
         pinsItsTop: Bool,
         previousBand: CGFloat,
@@ -144,13 +145,16 @@ public struct BrowserLayout {
         offset: CGFloat,
         mounted: Bool
     ) -> PageTop {
+        let controlsShown = controls == .shown
         // When the controls return after hiding the status bar, UIKit can report `top == 0` for a frame
         // before the status bar's safe area comes back. Keep the last non-zero top band while the pane
         // still touches the top edge so `contentInset.top` never dips to 0 and jumps the scroll.
         let shownTop = !atWindowTop ? 0 : (controlsShown && top > 0 ? top : previousShownTop)
         let clearsTop = keepsBarsBelowTop && pinsItsTop
         let band = clearsTop ? (controlsShown ? top : 0) : 0
-        let inset = clearsTop ? 0 : shownTop
+        // Hiding the controls explicitly (`.away`, when not mid-drag) drops the top inset so the page
+        // glides up to fill the freed status band, and restores it smoothly when controls return.
+        let inset = clearsTop ? 0 : (controls == .away && !dragging ? 0 : shownTop)
         let atTop = offset <= -previousInset
         let nextOffset: CGFloat
         if !mounted {

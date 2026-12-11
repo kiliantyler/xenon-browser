@@ -29,7 +29,7 @@ public enum PageTools {
       // A picture is turned back once, however it stands: alone, in a `picture`, or in a box that is itself
       // a picture. The page's own filters on a picture give way, or it would stay turned.
       const turn = 'filter:invert(1) hue-rotate(180deg)';
-      const pictures = 'img,video,canvas,iframe,embed,object,svg image,[data-xenon-picture]';
+      const pictures = 'img,video,canvas,iframe[allowfullscreen],iframe[allow*="fullscreen" i],embed,object,svg image,[data-xenon-picture]';
       const sheet = new CSSStyleSheet();
       sheet.replaceSync(`html{${turn};background:#fff}
         :is(${pictures}){${turn} !important}

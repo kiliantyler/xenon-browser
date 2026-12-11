@@ -59,7 +59,8 @@ struct BrowserWebView: UIViewRepresentable {
             top: top,
             atWindowTop: atWindowTop,
             previousShownTop: context.coordinator.shownTop,
-            controlsShown: tab.controls == .shown,
+            controls: tab.controls,
+            dragging: scroll.isDragging,
             keepsBarsBelowTop: keepsBarsBelowTop,
             pinsItsTop: tab.pinsItsTop,
             previousBand: host.band,
@@ -82,7 +83,7 @@ struct BrowserWebView: UIViewRepresentable {
                 if bandChanged { host.layoutIfNeeded() }
                 if scroll.contentOffset.y != layout.offset { scroll.contentOffset.y = layout.offset }
             }
-            if bandChanged, host.window != nil, context.environment.browserAnimation != nil {
+            if host.window != nil, context.environment.browserAnimation != nil {
                 UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction],
                                animations: settle)
             } else {
