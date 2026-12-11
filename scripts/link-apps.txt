@@ -7,8 +7,8 @@
 # schemes  the app's own URL schemes. The first also tells Xenon the app is installed; mark it with "!" to put it
 #          in the 50 schemes iOS lets an app ask about.
 # rewrite  for an app that claims no site: the address it is opened with, "{rest}" being the link after "https://".
-# bundle   the app's bundle identifier, where the site's file names the wrong app first or, for Apple's own
-#          apps, where there is no file. It is kept without the lookup.
+# bundle   the app's bundle identifier, where the site's file names the wrong app first or where there is no
+#          site lookup (Apple's own apps and rewrite apps). It is kept without the lookup.
 9GAG | 9gag.com
 ABC News | abcnews.go.com
 Airbnb | airbnb.com | airbnb!
@@ -19,7 +19,7 @@ Amazon | amazon.com, amazon.co.uk, amazon.de, amazon.ca, amazon.fr, amazon.it, a
 Amazon Music | music.amazon.com
 American Airlines | aa.com
 AP News | apnews.com
-Apollo | reddit.com, redd.it | apollo! | apollo://{rest}
+Apollo | reddit.com, redd.it | apollo! | apollo://{rest} | com.christianselig.Apollo
 App Store | apps.apple.com | itms-apps!, itms-appss | itms-apps://{rest} | com.apple.AppStore
 Apple Books | books.apple.com | ibooks |  | com.apple.iBooks
 Apple Maps | maps.apple.com | maps |  | com.apple.Maps
