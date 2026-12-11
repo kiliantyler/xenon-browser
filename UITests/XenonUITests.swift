@@ -296,6 +296,32 @@ final class XenonUITests: XCTestCase {
         screenshot.name = "Xenon iPad website settings"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+
+        // Opening Page Problem feedback from a Private tab omits site sharing and page screenshot.
+        let reportButton = app.buttons["Report a Problem with This Page"]
+        let sheetList = app.collectionViews.firstMatch
+        for _ in 0..<2 where !reportButton.exists {
+            sheetList.swipeUp()
+        }
+        XCTAssertTrue(reportButton.waitForExistence(timeout: 3))
+        reportButton.tap()
+        XCTAssertTrue(app.navigationBars["Report a Problem"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Private tab: site address and page screenshot are omitted."].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["What went wrong?, Choose"].exists || app.staticTexts["What went wrong?"].exists)
+        XCTAssertFalse(app.buttons["Attach Current Page Screenshot"].exists)
+    }
+
+    func testSettingsAboutOpensGeneralFeedbackSheet() {
+        app.buttons["Xenon menu"].tap()
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 3))
+        app.buttons["Privacy & Security"].swipeUp()
+        app.buttons["About"].tap()
+        XCTAssertTrue(app.buttons["Send Feedback"].waitForExistence(timeout: 3))
+        app.buttons["Send Feedback"].tap()
+        XCTAssertTrue(app.navigationBars["Send Feedback"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Area"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.switches["Include Browser Diagnostics"].exists)
     }
 
     private func assertVHMatchesWindow(in page: XCUIElement, zoom: Int, file: StaticString = #filePath,

@@ -1,3 +1,5 @@
+import Darwin
+import FeedbackIntakeClient
 import SwiftUI
 import XenonCore
 
@@ -22,16 +24,30 @@ struct BrowserRootView: View {
     /// Deferred until the Settings sheet finishes dismissing so a freshly mounted `WKWebView`
     /// paints into an unoccluded window instead of stalling behind the sheet transition.
     @State private var opensReleaseNotes = false
+    @State private var opensFeedbackAfterSettings = false
+    @State private var opensFeedbackAfterShields = false
+    @State private var feedbackPresentation: XenonFeedbackMode?
+    @State private var pageFeedbackTab: BrowserTab?
+    @State private var pageFeedbackSnapshot: Data?
+    @State private var feedbackStore = XenonFeedbackStore.live(
+        originString: Bundle.main.object(forInfoDictionaryKey: "XenonFeedbackOrigin") as? String
+    )
+    @State private var viewportSize = CGSize.zero
+    @State private var hasActiveFold = false
     @State private var compactWindow = true
     @State private var leftAt: Date?
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
     @AppStorage(BrowserRootView.startPageAfterKey) private var startPageAfter = 0
     @AppStorage(BrowserTab.zoomFoldedKey) private var foldedZoom = 1.0
     @AppStorage(BrowserTab.zoomOpenKey) private var openZoom = 1.0
+    @AppStorage(ToolbarOptions.rightKey) private var pillOnRight = true
     @AppStorage(ToolbarOptions.bottomKey) private var buttonsAtBottom = false
     @AppStorage(ToolbarOptions.tabsOpenKey) private var tabsOpen = ToolbarOptions.tabsOpen[0]
     @AppStorage(AddressPosition.foldedKey) private var foldedAddress = AddressPosition.foldedDefault
     @AppStorage(AddressPosition.openKey) private var openAddress = AddressPosition.openDefault
+    @AppStorage(ToolbarHiding.key) private var hideFolded = ToolbarHiding.onScroll.rawValue
+    @AppStorage(ToolbarHiding.openKey) private var hideOpen = ToolbarHiding.onScroll.rawValue
 
     /// Minutes away after which Xenon comes back on a start page; 0 never does.
     static let startPageAfterKey = "xenon.features.startPageAfter"
@@ -68,8 +84,10 @@ struct BrowserRootView: View {
         .task { browser.findInstalledApps() }
         .background {
             Color.clear
-                .onGeometryChange(for: Bool.self) { BrowserLayout.usesCompactToolbar(in: $0.size) }
-                    action: { compactWindow = $0 }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                    viewportSize = size
+                    compactWindow = BrowserLayout.usesCompactToolbar(in: size)
+                }
                 .ignoresSafeArea()
         }
     }
@@ -149,13 +167,22 @@ struct BrowserRootView: View {
                 pageShot = nil
                 showsTabOverview = true
             }
-            .sheet(item: $sheet) { destination in
+            .sheet(item: $sheet, onDismiss: {
+                if opensFeedbackAfterShields {
+                    opensFeedbackAfterShields = false
+                    presentPageFeedback(for: pageFeedbackTab ?? browser.selectedTab)
+                }
+            }) { destination in
                 switch destination {
                 case .shields:
                     if let tab = browser.selectedTab {
-                        SiteSettingsPanel(tab: tab)
-                            .presentationDetents([.medium, .large])
-                            .presentationDragIndicator(.visible)
+                        SiteSettingsPanel(tab: tab) {
+                            pageFeedbackTab = tab
+                            opensFeedbackAfterShields = true
+                            sheet = nil
+                        }
+                        .presentationDetents([.medium, .large])
+                        .presentationDragIndicator(.visible)
                     }
                 case .bookmarks, .history, .reading, .favorites:
                     LibraryView(selection: destination, tab: sheetTab)
@@ -184,6 +211,26 @@ struct BrowserRootView: View {
                     }
                 }
             }
+            .fullScreenCover(isPresented: Binding(
+                get: { feedbackPresentation != nil },
+                set: { if !$0 { feedbackPresentation = nil } }
+            ), onDismiss: {
+                pageFeedbackTab = nil
+                pageFeedbackSnapshot = nil
+            }) {
+                let mode = feedbackPresentation ?? .general
+                let tab = mode == .pageProblem ? (pageFeedbackTab ?? browser.selectedTab) : nil
+                FeedbackModalView(
+                    store: feedbackStore,
+                    tab: tab,
+                    capturedPageSnapshot: mode == .pageProblem ? pageFeedbackSnapshot : nil,
+                    snapshotProvider: { diagnosticsSnapshot(for: tab, includePageState: mode == .pageProblem) }
+                )
+                .onAppear {
+                    let context = mode == .pageProblem ? tab.map { XenonPageContext(url: $0.url, isPrivate: $0.isPrivate) } : nil
+                    feedbackStore.open(mode: mode, pageContext: context)
+                }
+            }
             .environment(\.showSheet) { asked, tab in
                 sheetTab = tab
                 sheet = asked
@@ -193,12 +240,21 @@ struct BrowserRootView: View {
                 if opensReleaseNotes {
                     opensReleaseNotes = false
                     browser.showReleaseNotes()
+                } else if opensFeedbackAfterSettings {
+                    opensFeedbackAfterSettings = false
+                    feedbackPresentation = .general
                 }
             }) {
-                SettingsView {
-                    opensReleaseNotes = true
-                    showsSettings = false
-                }
+                SettingsView(
+                    onShowReleaseNotes: {
+                        opensReleaseNotes = true
+                        showsSettings = false
+                    },
+                    onSendFeedback: {
+                        opensFeedbackAfterSettings = true
+                        showsSettings = false
+                    }
+                )
             }
         }
         .background(XenonTheme.window.ignoresSafeArea())
@@ -207,9 +263,99 @@ struct BrowserRootView: View {
 
     private func division(in proxy: GeometryProxy) -> CGRect? {
         if #available(iOS 27.1, *) {
-            return proxy.reservedRegions(kind: .division, layoutDirectionBehavior: .fixed).first?.frame
+            let region = proxy.reservedRegions(kind: .division, layoutDirectionBehavior: .fixed).first?.frame
+            let folded = region != nil
+            if folded != hasActiveFold {
+                DispatchQueue.main.async { hasActiveFold = folded }
+            }
+            return region
         }
         return nil
+    }
+
+    private func diagnosticsSnapshot(for tab: BrowserTab?, includePageState: Bool) -> XenonDiagnosticsSnapshot {
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        let device = UIDevice.current
+        let osVersion = "\(device.systemName) \(device.systemVersion)"
+        let toolbarPos = buttonsAtBottom ? "Bottom" : (pillOnRight ? "Right" : "Left")
+        let addrPos = compactWindow ? foldedAddress : openAddress
+        let hiding = compactWindow ? hideFolded : hideOpen
+        let foldLabel = hasActiveFold ? "duo-fold" : (compactWindow ? "compact" : "wide")
+        let splitLabel = browser.splitTab != nil ? "split" : "single"
+        let viewport = "\(Int(viewportSize.width.rounded()))x\(Int(viewportSize.height.rounded())) (\(foldLabel), \(splitLabel))"
+        let layoutSummary = "Toolbar: \(toolbarPos), Address: \(addrPos), Hide: \(hiding), Appearance: \(appearance)"
+
+        var siteShields: Bool?
+        var siteOverrides: String?
+        var activeModes: [String] = []
+        var lastError: String?
+
+        if includePageState, let tab {
+            if !tab.isPrivate, let url = tab.url {
+                siteShields = browser.shieldsAreEnabled(for: url)
+                let site = browser.site(for: url)
+                let parts = [
+                    site.darkPage.map { "Dark Page=\($0 ? "on" : "off")" },
+                    site.zoom.map { "Zoom=\($0.formatted(.percent))" },
+                    site.desktop == true ? "Desktop=on" : nil,
+                    site.clearCamera.map { "ClearCamera=\($0 ? "on" : "off")" },
+                ].compactMap { $0 }
+                if !parts.isEmpty { siteOverrides = parts.joined(separator: ", ") }
+            }
+            if tab.isDarkPage { activeModes.append("Dark Page") }
+            if tab.isReader { activeModes.append("Reader") }
+            if tab.isTranslated { activeModes.append("Translated") }
+            if tab.isDesktopSite { activeModes.append("Desktop") }
+            if tab.isPrivate { activeModes.append("Private") }
+            lastError = tab.lastError
+        }
+
+        let devTail: String? = DiagnosticLog.isEnabled ? String(DiagnosticLog.text.suffix(4_000)) : nil
+
+        return XenonDiagnosticsSnapshot(
+            appVersion: BrowserStore.version,
+            buildNumber: build,
+            osVersion: osVersion,
+            deviceModel: Self.hardwareIdentifier(),
+            viewportSummary: viewport,
+            searchEngineName: browser.preferences.searchEngine.displayName,
+            privacy: browser.preferences.privacy,
+            filterListVersions: FilterLists.compiledVersions(),
+            privacyError: browser.privacyError,
+            layoutSummary: layoutSummary,
+            siteShieldsEnabled: siteShields,
+            siteOverridesSummary: siteOverrides,
+            activePageModes: activeModes,
+            lastPageError: lastError,
+            metricKitReportCount: feedbackStore.metricKitReportCount,
+            devDiagnosticLogTail: devTail
+        )
+    }
+
+    private func presentPageFeedback(for tab: BrowserTab?) {
+        pageFeedbackTab = tab
+        pageFeedbackSnapshot = nil
+        guard let tab, !tab.isPrivate, tab.url != nil else {
+            feedbackPresentation = .pageProblem
+            return
+        }
+        Task {
+            pageFeedbackSnapshot = await tab.captureFeedbackSnapshot()
+            feedbackPresentation = .pageProblem
+        }
+    }
+
+    private static func hardwareIdentifier() -> String {
+        if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] {
+            return simulated
+        }
+        var systemInfo = utsname()
+        uname(&systemInfo)
+        return withUnsafePointer(to: &systemInfo.machine) { ptr in
+            ptr.withMemoryRebound(to: CChar.self, capacity: Int(_SYS_NAMELEN)) {
+                String(cString: $0)
+            }
+        }
     }
 
     /// The free status band above a pane that touches the top of the window, in the pane's coordinates.
@@ -261,7 +407,9 @@ struct BrowserRootView: View {
                 // The controls name the page and can share it, so a locked private tab goes without them.
                 BrowserChrome(tab: tab, sheet: $sheet, size: chrome.size, lane: lane, addressAtTop: atTop,
                               safeBottom: bleed.bottom, supportsSplit: supportsSplit, pinnedRight: pinnedRight,
-                              showTabs: showTabs) { showsSettings = true }
+                              showTabs: showTabs, openPageFeedback: {
+                                  presentPageFeedback(for: tab)
+                              }) { showsSettings = true }
             }
         }
         .frame(width: page.width, height: page.height, alignment: .topLeading)

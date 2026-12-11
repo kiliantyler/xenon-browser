@@ -24,6 +24,17 @@ enum FilterLists {
 
     private static let checkedKey = "xenon.filters.checked"
 
+    /// Compiled filter list editions currently stored in WebKit, keyed by source name (`easylist`, `easyprivacy`).
+    static func compiledVersions() -> [String: String] {
+        var versions: [String: String] = [:]
+        for source in Source.allCases {
+            if let version = UserDefaults.standard.stringArray(forKey: source.compiledKey)?.first, !version.isEmpty {
+                versions[source.rawValue] = version
+            }
+        }
+        return versions
+    }
+
     /// The source's rule lists: those already in WebKit's store, else with `compiling` compiled now from the
     /// newest copy on the device, which takes seconds. Empty when there are none, and the built-in rules then
     /// block alone.

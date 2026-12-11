@@ -16,12 +16,19 @@ settings:
     APP_IDENTIFIER_SUFFIX: ""
     APP_DISPLAY_NAME: Xenon Browser
     APP_ICON_NAME: AppIcon
+    XENON_FEEDBACK_ORIGIN: ""
+packages:
+  FeedbackIntakeClient:
+    url: https://github.com/MaudeCode/feedback-intake.git
+    revision: e2cbc5a5f487eddc5b6f1c3322fb38ea44d2e507
 targets:
   XenonCore:
     type: framework
     platform: iOS
     sources:
       - path: Core/Sources/XenonCore
+    dependencies:
+      - package: FeedbackIntakeClient
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.kil.xenon.core
@@ -45,6 +52,7 @@ targets:
         buildPhase: resources
     dependencies:
       - target: XenonCore
+      - package: FeedbackIntakeClient
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.kil.xenon$(APP_IDENTIFIER_SUFFIX)
@@ -70,6 +78,7 @@ targets:
       - path: Core/Tests/XenonCoreTests
     dependencies:
       - target: XenonCore
+      - package: FeedbackIntakeClient
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.kil.xenon.tests
