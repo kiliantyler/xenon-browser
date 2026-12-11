@@ -576,7 +576,13 @@ struct BrowserChrome: View {
                 let language = BrowserTab.translationTarget(translateInto)
                 let code = language.languageCode?.identifier ?? "en"
                 let name = Locale.current.localizedString(forLanguageCode: code) ?? code
-                Button(tab.isTranslated ? "Show Original" : "Translate to " + name,
+                let title = switch tab.translation {
+                case .translating: "Cancel Translation"
+                case .translated: "Show Original"
+                case .failed: "Retry Translation"
+                case .original: "Translate to " + name
+                }
+                Button(title,
                        systemImage: item.symbol, action: tab.toggleTranslation)
             }
         // Kagi's page tools open beside the page, in the same kind of tab, while Kagi is the search engine.
@@ -829,8 +835,8 @@ private struct PageTranslation: ViewModifier {
             content
                 // The session lasts as long as the page is shown translated, for the text the page adds, and
                 // starts over for another tab that is shown translated.
-                .onChange(of: [tab.id, tab.isTranslated] as [AnyHashable], initial: true) {
-                    if !tab.isTranslated {
+                .onChange(of: tab.translation.request, initial: true) {
+                    if tab.translation.request == nil {
                         configuration = nil
                     } else if configuration == nil {
                         configuration = TranslationSession.Configuration(target: BrowserTab.translationTarget(into))
@@ -838,7 +844,10 @@ private struct PageTranslation: ViewModifier {
                         configuration?.invalidate()
                     }
                 }
-                .translationTask(configuration) { session in await tab.translate(with: session) }
+                .translationTask(configuration) { [request = tab.translation.request] session in
+                    guard let request else { return }
+                    await tab.translate(with: session, request: request)
+                }
         }
     }
 }

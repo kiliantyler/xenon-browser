@@ -76,6 +76,7 @@ struct LinkPromptCard: View {
 /// Settings: which links leave Xenon for another app.
 struct OpenLinksSettings: View {
     @EnvironmentObject private var browser: BrowserStore
+    @State private var confirmsReset = false
 
     var body: some View {
         Form {
@@ -83,7 +84,8 @@ struct OpenLinksSettings: View {
             Section {
                 ForEach(browser.linkRules.sites.keys.sorted(), id: \.self) { site in
                     let rule = browser.linkRules.sites[site]
-                    answer(site, opens: Binding { rule?.opens == true } set: { browser.linkRules.sites[site]?.opens = $0 },
+                    answer(site, choice: Binding { browser.linkRules.sites[site]?.choice ?? .ask }
+                           set: { browser.linkRules.setSiteChoice($0, for: site) },
                            yes: "Open in \(rule?.app ?? "App")", no: "Open in Xenon")
                 }
                 .onDelete { rows in
@@ -99,8 +101,8 @@ struct OpenLinksSettings: View {
             Section {
                 ForEach(browser.linkRules.schemes.keys.sorted(), id: \.self) { scheme in
                     answer("\(scheme)://",
-                           opens: Binding { browser.linkRules.schemes[scheme] == true }
-                               set: { browser.linkRules.schemes[scheme] = $0 },
+                           choice: Binding { browser.linkRules.schemes[scheme] ?? .ask }
+                               set: { browser.linkRules.setSchemeChoice($0, for: scheme) },
                            yes: "Allow", no: "Deny")
                 }
                 .onDelete { rows in
@@ -113,15 +115,24 @@ struct OpenLinksSettings: View {
             } footer: {
                 Text(Self.note(browser.linkRules.otherSchemes, asks: "before a page opens another app"))
             }
-            Button("Reset All App Link Settings", role: .destructive) { browser.linkRules = LinkRules() }
+            Button("Reset All App Link Settings", systemImage: "arrow.counterclockwise", role: .destructive) {
+                confirmsReset = true
+            }
         }
         .task { browser.findInstalledApps() }
+        .confirmationDialog("Reset all app link settings?", isPresented: $confirmsReset, titleVisibility: .visible) {
+            Button("Reset All", role: .destructive) { browser.linkRules = LinkRules() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Saved site and scheme choices and manual app offers will be removed.")
+        }
     }
 
-    private func answer(_ title: String, opens: Binding<Bool>, yes: String, no: String) -> some View {
-        Picker(title, selection: opens) {
-            Text(yes).tag(true)
-            Text(no).tag(false)
+    private func answer(_ title: String, choice: Binding<LinkChoice>, yes: String, no: String) -> some View {
+        Picker(title, selection: choice) {
+            Text("Ask").tag(LinkChoice.ask)
+            Text(yes).tag(LinkChoice.allow)
+            Text(no).tag(LinkChoice.deny)
         }
     }
 
@@ -155,11 +166,20 @@ private struct AppsToOffer: View {
             Section {
                 // An app that only names a scheme, like Mail, has no site to be offered for.
                 ForEach(LinkApp.catalog.filter { !$0.sites.isEmpty && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)) }) { app in
+                    let detected = browser.installedApps.contains(app.name)
                     Toggle(isOn: Binding { browser.linkRules.offers(app, installed: browser.installedApps) } set: { on in
                         // The same as what iOS reports needs no note of its own.
-                        browser.linkRules.offered[app.name] = on == browser.installedApps.contains(app.name) ? nil : on
+                        browser.linkRules.offered[app.name] = on == detected ? nil : on
                     }) {
-                        Label { Text(app.name) } icon: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(app.name)
+                                Text(detected ? "Detected" : browser.linkRules.offered[app.name] == true
+                                     ? "Manually offered" : "Not detected")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        } icon: {
                             IconTile(url: app.icon, initial: app.name.prefix(1).uppercased(), size: 32)
                         }
                     }

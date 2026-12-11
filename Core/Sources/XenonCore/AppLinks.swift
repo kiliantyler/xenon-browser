@@ -41,17 +41,34 @@ public enum LinkChoice: String, Codable, CaseIterable, Identifiable, Sendable {
     case ask, allow, deny
     public var id: Self { self }
     public var title: String { rawValue.capitalized }
+
+    public init(from decoder: any Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        // Remembered schemes were stored as booleans before they could explicitly ask.
+        if let opens = try? value.decode(Bool.self) {
+            self = opens ? .allow : .deny
+        } else {
+            let rawValue = try value.decode(String.self)
+            guard let choice = Self(rawValue: rawValue) else {
+                throw DecodingError.dataCorruptedError(in: value, debugDescription: "Unknown app link choice")
+            }
+            self = choice
+        }
+    }
 }
 
 /// What was answered for a site: whether its links leave Xenon, and for which app.
 public struct LinkRule: Codable, Equatable, Sendable {
-    public var opens: Bool
+    public var choice: LinkChoice
     public var app: String?
 
     public init(opens: Bool, app: String? = nil) {
-        self.opens = opens
+        choice = opens ? .allow : .deny
         self.app = app
     }
+
+    // The same key also decodes older boolean choices.
+    private enum CodingKeys: String, CodingKey { case choice = "opens", app }
 }
 
 /// The question a link raises: whether it, and the links like it, open in another app.
@@ -82,8 +99,8 @@ public enum LinkVerdict: Equatable, Sendable {
 public struct LinkRules: Codable, Equatable, Sendable {
     /// By site, written as `LinkApp.sites` are.
     public var sites: [String: LinkRule] = [:]
-    /// By scheme: whether its links open.
-    public var schemes: [String: Bool] = [:]
+    /// The explicit choice for a link scheme.
+    public var schemes: [String: LinkChoice] = [:]
     public var otherSites = LinkChoice.ask
     public var otherSchemes = LinkChoice.ask
     /// Apps switched on or off by hand; the rest are offered when iOS reports them installed.
@@ -95,11 +112,19 @@ public struct LinkRules: Codable, Equatable, Sendable {
         offered[app.name] ?? installed.contains(app.name)
     }
 
+    public mutating func setSiteChoice(_ choice: LinkChoice, for site: String) {
+        sites[site]?.choice = choice
+    }
+
+    public mutating func setSchemeChoice(_ choice: LinkChoice, for scheme: String) {
+        schemes[scheme] = choice
+    }
+
     /// Where a link the user followed goes.
     public func verdict(for url: URL, catalog: [LinkApp], installed: Set<String>) -> LinkVerdict {
         guard let scheme = url.scheme?.lowercased() else { return .stay }
         guard ["http", "https"].contains(scheme) else {
-            switch schemes[scheme].map({ $0 ? LinkChoice.allow : .deny }) ?? otherSchemes {
+            switch schemes[scheme] ?? otherSchemes {
             case .allow: return .open(nil)
             case .deny: return .stay
             case .ask:
@@ -107,18 +132,19 @@ public struct LinkRules: Codable, Equatable, Sendable {
                 return .ask(LinkPrompt(url: url, key: scheme, isScheme: true, apps: apps))
             }
         }
-        if let key = sites.keys.filter({ Self.covers($0, url) }).max(by: { $0.count < $1.count }),
-           let rule = sites[key] {
-            return rule.opens ? .open(catalog.first { $0.name == rule.app }) : .stay
-        }
+        let site = sites.keys.filter { Self.covers($0, url) }.max { $0.count < $1.count }
+        let rule = site.flatMap { sites[$0] }
+        let choice = rule?.choice ?? otherSites
+        if choice == .deny { return .stay }
+        if let rule, choice == .allow { return .open(catalog.first { $0.name == rule.app }) }
         // An app that claims no site was added on purpose, so it comes before the site's own app.
         let claiming = catalog.filter { offers($0, installed: installed) && $0.site(covering: url) != nil }
         let apps = claiming.filter { $0.rewrite != nil } + claiming.filter { $0.rewrite == nil }
-        switch otherSites {
+        switch choice {
         case .deny: return .stay
         case .allow: return .open(apps.first)
         case .ask:
-            guard let key = apps.first?.site(covering: url) else { return .stay }
+            guard let key = site ?? apps.first?.site(covering: url) else { return .stay }
             return .ask(LinkPrompt(url: url, key: key, isScheme: false, apps: apps))
         }
     }
@@ -126,7 +152,7 @@ public struct LinkRules: Codable, Equatable, Sendable {
     /// Keeps an answer for the prompt's site or scheme.
     public mutating func remember(opens: Bool, in app: LinkApp?, for prompt: LinkPrompt) {
         if prompt.isScheme {
-            schemes[prompt.key] = opens
+            setSchemeChoice(opens ? .allow : .deny, for: prompt.key)
         } else {
             sites[prompt.key] = LinkRule(opens: opens, app: app?.name)
         }

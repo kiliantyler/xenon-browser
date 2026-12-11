@@ -70,6 +70,7 @@ public enum PageTools {
         document.adoptedStyleSheets = shown.adopted;
         shown.disabled.forEach(sheet => sheet.disabled = false);
         globalThis.__xenonReader = null;
+        scrollTo({left:shown.x,top:shown.y,behavior:'instant'});
         return false;
       }
       const text = element => element.textContent.trim();
@@ -179,6 +180,7 @@ public enum PageTools {
         }
       }
       body.append(...page.childNodes);
+      const x = scrollX, y = scrollY;
       const disabled = Array.from(document.styleSheets).filter(sheet => !sheet.disabled);
       disabled.forEach(sheet => sheet.disabled = true);
       const sheet = new CSSStyleSheet();
@@ -186,7 +188,7 @@ public enum PageTools {
         body{font:19px/1.6 ui-serif,Georgia,serif;max-width:42em;margin:0 auto;padding:24px 22px 140px}
         img,video,figure{max-width:100%;height:auto;margin-inline:0}h1{font-size:1.6em;line-height:1.2}
         .byline{color:GrayText;font-size:.85em}a{color:LinkText}pre{overflow:auto}`);
-      globalThis.__xenonReader = { body: document.body, adopted: [...document.adoptedStyleSheets], disabled };
+      globalThis.__xenonReader = { body: document.body, adopted: [...document.adoptedStyleSheets], disabled, x, y };
       document.adoptedStyleSheets = [sheet];
       document.body.replaceWith(body);
       scrollTo(0, 0);

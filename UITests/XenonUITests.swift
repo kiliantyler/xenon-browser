@@ -288,6 +288,33 @@ final class XenonUITests: XCTestCase {
         XCTAssertEqual(app.textFields.firstMatch.value as? String, url.absoluteString)
     }
 
+    func testReaderExplainsWhenThePageHasNoArticle() throws {
+        let page = try openReadingFixture()
+        app.buttons["Xenon menu"].tap()
+        app.buttons["Show Reader"].tap()
+
+        XCTAssertTrue(app.staticTexts["Reader isn’t available for this page."].waitForExistence(timeout: 5))
+        XCTAssertTrue(page.staticTexts["Long article"].exists)
+    }
+
+    func testTranslationFailureLeavesThePageAndFormAvailable() throws {
+        let url = try readingFixture(onlyAForm: true)
+        openPrivateTab()
+        app.textFields.firstMatch.typeText(url.absoluteString + "\n")
+        let page = app.webViews.firstMatch
+        let note = page.textFields["Fixture note"]
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
+        XCTAssertEqual(note.value as? String, "Keep this note")
+        app.buttons["Xenon menu"].tap()
+        let translate = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Translate to ")).firstMatch
+        translate.tap()
+
+        XCTAssertTrue(app.staticTexts["Couldn’t translate page"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Retry Translation"].exists)
+        XCTAssertTrue(note.isHittable)
+        XCTAssertEqual(note.value as? String, "Keep this note")
+    }
+
     func testTheStartPageStaysInUseWhileTheAddressHasTheKeyboard() {
         // A new tab opens with the keyboard up, and nothing lies over its start page.
         openPrivateTab()
@@ -407,7 +434,7 @@ final class XenonUITests: XCTestCase {
         app.buttons[title].tap()
     }
 
-    private func readingFixture(title: String = "Reading fixture") throws -> URL {
+    private func readingFixture(title: String = "Reading fixture", onlyAForm: Bool = false) throws -> URL {
         // A real, scrollable document exercises WebKit's pan gesture and viewport.
         // Bind to loopback so the test owns its page on every simulator.
         let parameters = NWParameters.tcp
@@ -416,7 +443,12 @@ final class XenonUITests: XCTestCase {
         let ready = expectation(description: "Reading fixture is listening")
         let queue = DispatchQueue(label: "XenonUITests.readingPage")
         listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
-        let html = """
+        let html = onlyAForm ? """
+        <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+        <main style="padding:64px 20px">
+          <input aria-label="Fixture note" type="text" value="Keep this note">
+        </main>
+        """ : """
         <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
         <title>\(title)</title><main style="height:400vh;padding-top:20vh">
         <p>Long article</p><p id="height"></p><p id="screen"></p><p id="vhHeight"></p><i id="vh" style="position:absolute;height:100vh"></i></main>

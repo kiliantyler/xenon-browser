@@ -304,7 +304,7 @@ struct BrowserRootView: View {
             }
             if tab.isDarkPage { activeModes.append("Dark Page") }
             if tab.isReader { activeModes.append("Reader") }
-            if tab.isTranslated { activeModes.append("Translated") }
+            if case .translated = tab.translation { activeModes.append("Translated") }
             if tab.isDesktopSite { activeModes.append("Desktop") }
             if tab.isPrivate { activeModes.append("Private") }
             lastError = tab.lastError
@@ -494,6 +494,8 @@ private struct BrowserPage: View {
                 LinkPromptCard(tab: tab, prompt: prompt)
                     .id(prompt.id)
                     .transition(.move(edge: addressEdge == .top ? .bottom : .top).combined(with: .opacity))
+            } else if !locked {
+                pageToolNotice
             }
         }
         .animation(motion, value: tab.linkPrompt)
@@ -504,6 +506,48 @@ private struct BrowserPage: View {
                     .accessibilityLabel("Loading page")
             }
         }
+    }
+
+    @ViewBuilder private var pageToolNotice: some View {
+        if tab.readerUnavailable {
+            toolNotice {
+                Label("Reader isn’t available for this page.", systemImage: "doc.plaintext")
+                BrowserControl(title: "Dismiss Reader notice", symbol: "xmark") { tab.readerUnavailable = false }
+            }
+        } else {
+            switch tab.translation {
+            case .translating:
+                toolNotice {
+                    ProgressView().accessibilityHidden(true)
+                    Text("Translating page")
+                    BrowserControl(title: "Cancel Translation", symbol: "xmark", action: tab.toggleTranslation)
+                }
+            case .translated(_, showsNotice: true):
+                toolNotice {
+                    Label("Page translated", systemImage: "checkmark")
+                    BrowserControl(title: "Show Original", symbol: "arrow.uturn.backward", action: tab.toggleTranslation)
+                    BrowserControl(title: "Dismiss Translation notice", symbol: "xmark", action: tab.dismissTranslationNotice)
+                }
+            case .failed:
+                toolNotice {
+                    Label("Couldn’t translate page", systemImage: "exclamationmark.circle")
+                    BrowserControl(title: "Retry Translation", symbol: "arrow.clockwise", action: tab.toggleTranslation)
+                    BrowserControl(title: "Dismiss Translation notice", symbol: "xmark", action: tab.dismissTranslationNotice)
+                }
+            default:
+                EmptyView()
+            }
+        }
+    }
+
+    private func toolNotice<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 4, content: content)
+            .font(.subheadline)
+            .labelStyle(.titleAndIcon)
+            .padding(.leading, 14)
+            .padding(.trailing, 4)
+            .floatingBrowserControl()
+            .padding(12)
     }
 }
 

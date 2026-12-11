@@ -1,0 +1,20 @@
+{
+  "entries": [
+    {"category": "Fixed", "summary": "Regular browsing history and recently closed pages stay out of the private Start Page, address suggestions, and address completion."},
+    {"category": "Changed", "summary": "The private browsing symbol stays visible while you type or when the toolbars tuck away."},
+    {"category": "Changed", "summary": "Matching open tabs appear above search suggestions so you can switch to a page you already have open."},
+    {"category": "Fixed", "summary": "Search suggestions from earlier edits disappear as soon as you change the address field."},
+    {"category": "Added", "summary": "Remove individual past searches from the suggestions list."},
+    {"category": "Added", "summary": "Hold the address to copy or share its URL, or paste and open or search for text."},
+    {"category": "Added", "summary": "Hold the Back or Forward arrow to jump directly to a page in that tab’s history."},
+    {"category": "Added", "summary": "Check whether the current page has an encrypted connection from the address field."},
+    {"category": "Changed", "summary": "When a page fails to open, you can retry, edit the address you entered, or return to the previous page when available."},
+    {"category": "Added", "summary": "Set a saved site or link scheme to Ask even when other links open automatically or stay in Xenon."},
+    {"category": "Changed", "summary": "Apps to Offer shows which apps were detected and which ones you offered manually."},
+    {"category": "Changed", "summary": "Resetting app link settings asks for confirmation before clearing your choices."},
+    {"category": "Changed", "summary": "Reader tells you when a page has no readable article."},
+    {"category": "Fixed", "summary": "Leaving Reader returns you to where you were on the original page."},
+    {"category": "Changed", "summary": "Page translation shows its progress and lets you cancel or retry without losing your place."},
+    {"category": "Fixed", "summary": "A translation failure leaves the original page available and never replaces it with a page load error."}
+  ]
+}

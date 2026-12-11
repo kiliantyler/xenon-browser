@@ -32,6 +32,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Set when the user opens a fresh tab, so its address takes the keyboard.
     @Published var wantsAddressFocus = false
     @Published private(set) var isReader = false
+    @Published var readerUnavailable = false
+    private var changingReader = false
     @Published private(set) var isDarkPage = false
     /// The page's own background before Dark Page overrides `underPageBackgroundColor`.
     private var naturalUnderPage: UIColor?
@@ -45,9 +47,18 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// This tab's own zoom; `nil` follows the Website Settings default for the display.
     @Published var zoom: Double? { didSet { applyZoom() } }
     var defaultZoom = 1.0 { didSet { if zoom == nil, defaultZoom != oldValue { applyZoom() } } }
-    /// Bumped by the page menu; the chrome owns the translation session that answers it.
-    /// Whether the page is being shown translated, new text and all, until this is turned off or the page goes.
-    @Published private(set) var isTranslated = false
+    enum TranslationState: Equatable {
+        case original, translating(UUID), translated(UUID, showsNotice: Bool), failed
+
+        var request: UUID? {
+            switch self {
+            case .translating(let request), .translated(let request, _): request
+            default: nil
+            }
+        }
+    }
+    @Published private(set) var translation = TranslationState.original
+    private var translationCleanup: Task<Void, Never>?
     nonisolated static let previewSettingKey = "xenon.appearance.showTabPreviews"
     @Published private(set) var pagePreview: UIImage?
     /// Whether the web view has drawn a page. Until it has it is blank white, whatever the page or the
@@ -438,16 +449,49 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func toggleTranslation() {
-        isTranslated.toggle()
-        if !isTranslated { Task { _ = await run(PageTools.endTranslation) } }
+        guard !changingReader else { return }
+        if translation.request == nil {
+            translation = .translating(UUID())
+        } else {
+            translation = .original
+            restoreOriginalText()
+        }
+    }
+
+    func dismissTranslationNotice() {
+        switch translation {
+        case .translated(let request, _): translation = .translated(request, showsNotice: false)
+        case .failed: translation = .original
+        default: break
+        }
+    }
+
+    private func restoreOriginalText() {
+        let document = documents
+        translationCleanup = Task { [weak self] in
+            guard let self, documents == document else { return }
+            _ = await run(PageTools.endTranslation)
+        }
     }
 
     func toggleReader() {
+        guard !changingReader else { return }
+        readerUnavailable = false
+        let document = documents
+        let wasReading = isReader
+        let resumesTranslation = translation.request != nil
+        // Reader copies the page’s own words. Restart translation on the resulting page body.
+        if resumesTranslation { toggleTranslation() }
+        changingReader = true
         Task {
-            // The reader copies the page's text, so it copies the page's own words; a page shown translated
-            // is translated again from there, and Show Original still has the words to put back.
-            if isTranslated { _ = await run(PageTools.endTranslation) }
-            isReader = await run(PageTools.reader) as? Bool ?? false
+            await translationCleanup?.value
+            guard document == documents else { return }
+            let reads = await run(PageTools.reader) as? Bool
+            guard document == documents else { return }
+            changingReader = false
+            if let reads { isReader = reads }
+            readerUnavailable = reads == nil || (!wasReading && !isReader)
+            if resumesTranslation && translation.request == nil { toggleTranslation() }
         }
     }
 
@@ -579,10 +623,18 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// Shows the page's text translated, a batch at a time, and goes on to what the page adds, until cancelled.
     @available(iOS 18.0, *)
-    func translate(with session: TranslationSession) async {
+    func translate(with session: TranslationSession, request: UUID) async {
+        let document = documents
+        func stillCurrent() -> Bool {
+            translation.request == request && documents == document && !Task.isCancelled
+        }
+        await translationCleanup?.value
         do {
-            while !Task.isCancelled {
-                guard let texts = await run(PageTools.textsToTranslate) as? [[String]], !texts.isEmpty else {
+            while stillCurrent() {
+                let texts = await run(PageTools.textsToTranslate) as? [[String]] ?? []
+                guard stillCurrent() else { return }
+                if texts.isEmpty {
+                    if case .translating = translation { throw TranslationError.nothingToTranslate }
                     try await Task.sleep(for: .seconds(1))
                     continue
                 }
@@ -590,15 +642,20 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 for try await answer in session.translate(batch: texts.map({
                     TranslationSession.Request(sourceText: $0[1], clientIdentifier: $0[0])
                 })) {
+                    guard stillCurrent() else { return }
                     answers.append([answer.clientIdentifier ?? "", answer.targetText])
                 }
-                _ = try? await webView.callAsyncJavaScript(
+                guard stillCurrent() else { return }
+                _ = try await webView.callAsyncJavaScript(
                     PageTools.putTranslations, arguments: ["answers": answers], contentWorld: .defaultClient)
+                guard stillCurrent() else { return }
+                if case .translating = translation { translation = .translated(request, showsNotice: true) }
             }
         } catch is CancellationError {
         } catch {
-            lastError = error.localizedDescription
-            if isTranslated { toggleTranslation() }
+            guard stillCurrent() else { return }
+            translation = .failed
+            restoreOriginalText()
         }
     }
 
@@ -687,7 +744,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func showNavigationFailure(_ error: NSError, destination: URL?, provisional: Bool) {
         let destination = destination.map(Self.publicURL)
         let previous = provisional ? (webView.backForwardList.currentItem?.url).map(Self.publicURL) : nil
-        let canRetry = destination != nil && ![NSURLErrorBadURL, NSURLErrorUnsupportedURL].contains(error.code)
+        let invalidAddress = error.domain == NSURLErrorDomain
+            && [NSURLErrorBadURL, NSURLErrorUnsupportedURL].contains(error.code)
+        // WebKit cannot show this URL (101) or rejects its network port (103).
+        let blockedAddress = error.domain == "WebKitErrorDomain" && [101, 103].contains(error.code)
+        let canRetry = destination != nil && !invalidAddress && !blockedAddress
         failedNavigation = FailedNavigation(destination: destination, previousPage: previous == destination ? nil : previous,
                                             allowsRetry: canRetry)
         if let destination { url = destination }
@@ -869,7 +930,11 @@ extension BrowserTab: WKNavigationDelegate {
         if linkPrompt?.concerns(webView.url.map(Self.publicURL)) == false { linkPrompt = nil }
         controls = .shown
         isReader = false
-        isTranslated = false
+        readerUnavailable = false
+        changingReader = false
+        translation = .original
+        translationCleanup?.cancel()
+        translationCleanup = nil
         documents += 1
         setDarkPage(false)
         pinsItsTop = false
