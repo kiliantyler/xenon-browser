@@ -29,6 +29,7 @@ private final class BrowserApplication: NSObject, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didDiscardSceneSessions sessions: Set<UISceneSession>) {
         for session in sessions where session.role == .windowApplication {
+            BrowserScene.disconnected.removeValue(forKey: session.persistentIdentifier)
             Self.profile.discard(sceneID: session.persistentIdentifier)
         }
     }
@@ -42,10 +43,20 @@ private final class BrowserApplication: NSObject, UIApplicationDelegate {
 }
 
 private final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
+    /// Keep the workspace, including private panes, in memory only while UIKit has no scene for it.
+    static var disconnected: [String: BrowserStore] = [:]
     @Published private(set) var browser: BrowserStore?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         browser = BrowserApplication.profile.connect(session.persistentIdentifier)
+        Self.disconnected.removeValue(forKey: session.persistentIdentifier)
+    }
+
+    func sceneDidDisconnect(_ scene: UIScene) {
+        guard let browser, browser.profile.windows.contains(browser) else { return }
+        browser.noteBackgrounding()
+        Self.disconnected[scene.session.persistentIdentifier] = browser
+        self.browser = nil
     }
 }
 

@@ -124,9 +124,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var recovering = false
     private var committed = false
     private var finished = false
-    var hasUnfinishedNavigation: Bool {
-        loadedWebView != nil && (pendingLoad != nil || (currentNavigation != nil && !finished))
-    }
     private let clock: any Clock<Duration>
 
     private struct PendingLoad {
@@ -235,6 +232,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     func restoreScroll(_ top: Double) { launchScroll = top }
 
+    func clearLaunchPicture() {
+        launchScroll = 0
+        if launchPicture != nil { launchPicture = nil }
+    }
+
     func showAtLaunch(_ picture: UIImage, scrolledTo top: Double) {
         guard !hasDrawn, !isPrivate, previewsEnabled else { return }
         launchPicture = picture
@@ -253,8 +255,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         guard navigation !== currentNavigation else { return }
         if currentNavigation != nil {
             retireNavigation()
-            launchPicture = nil
-            launchScroll = 0
+            clearLaunchPicture()
         }
         currentNavigation = navigation
         finished = false
@@ -302,9 +303,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         coverTimeout = nil
         guard !hasDrawn else { return }
         if failedNavigation == nil { restorePosition() }
-        launchScroll = 0
         hasDrawn = true
-        launchPicture = nil
+        clearLaunchPicture()
         if failedNavigation == nil, loadedWebView?.isLoading == false { capturePagePreview() }
         #if XENON_DEV
         Task { @MainActor [weak self] in
@@ -378,11 +378,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         committed = false
         attemptedBundledRecovery = false
         recovering = false
-        launchScroll = 0
+        clearLaunchPicture()
         followsTap = false
         clearPagePreview()
         let canonical = Self.publicURL(url)
-        launchPicture = nil
         controls = .shown
         self.url = canonical
         self.addressInput = canonical == url ? addressInput : nil

@@ -137,16 +137,14 @@ final class BrowserStore: ObservableObject {
 
         func connect(_ sceneID: String) -> BrowserStore {
             let id = storageID(sceneID)
-            if !supportsMultipleScenes { defaults.set(sceneID, forKey: Keys.singleScene) }
             if defaults.string(forKey: Keys.originalScene) == nil { defaults.set(id, forKey: Keys.originalScene) }
-            if sceneIDs.insert(id).inserted { defaults.set(Array(sceneIDs), forKey: Keys.scenes) }
             let session = session(for: id)
-            // A snapshot cannot carry unmerged edits or an in-flight WebKit visit.
-            // Reconnecting to the live owner lets each complete exactly once.
-            if let current = windows.allObjects.first(where: { $0.session.tabs == session.tabs }),
-               current.restoreSession != nil || current.tabs.contains(where: \.hasUnfinishedNavigation) {
+            if supportsMultipleScenes || defaults.string(forKey: Keys.singleScene) == sceneID,
+               let current = windows.allObjects.first(where: { $0.session.tabs == session.tabs }) {
                 return current
             }
+            if !supportsMultipleScenes { defaults.set(sceneID, forKey: Keys.singleScene) }
+            if sceneIDs.insert(id).inserted { defaults.set(Array(sceneIDs), forKey: Keys.scenes) }
             retireOwner(of: session)
             return BrowserStore(session: session, profile: self)
         }
@@ -175,10 +173,19 @@ final class BrowserStore: ObservableObject {
         func invalidateHistory() {
             for window in windows.allObjects {
                 window.launchPictureRequest = UUID()
+                for tab in window.tabs { tab.clearLaunchPicture() }
                 window.invalidateUndo(for: Keys.history)
             }
             // The system can reconnect a window that hasn't opened since the previous launch.
-            for id in sceneIDs { forgetPicture(for: session(for: id)) }
+            for id in sceneIDs { snapshots.remove(session(for: id).picture) }
+            // Include files left by an interrupted discard, after any queued captures.
+            snapshots.updatePicture { [cachesDirectory] in
+                let files = (try? FileManager.default.contentsOfDirectory(at: cachesDirectory,
+                                                                          includingPropertiesForKeys: nil)) ?? []
+                for file in files where file.lastPathComponent.hasPrefix("LaunchPicture.") && file.pathExtension == "jpg" {
+                    try? FileManager.default.removeItem(at: file)
+                }
+            }
         }
 
         fileprivate func forgetPicture(for session: Session) {
@@ -835,8 +842,10 @@ final class BrowserStore: ObservableObject {
         persist(self[keyPath: list], key: key)
         offerUndo(for: key, message: old == nil ? message : "Changes saved", action: action) { store in
             guard let index = store[keyPath: list].firstIndex(of: item) else { return }
-            if let old { store[keyPath: list][index] = old }
-            else { store[keyPath: list].remove(at: index) }
+            if let old {
+                guard !store.hasNewerCopy(of: old, in: store[keyPath: list]) else { return }
+                store[keyPath: list][index] = old
+            } else { store[keyPath: list].remove(at: index) }
             store.persist(store[keyPath: list], key: key)
         }
     }
@@ -848,10 +857,21 @@ final class BrowserStore: ObservableObject {
         let item = self[keyPath: list].remove(at: index)
         persist(self[keyPath: list], key: key)
         offerUndo(for: key, message: message, action: "Undo removal") { store in
-            guard !store[keyPath: list].contains(where: { $0.id == id }) else { return }
+            guard !store[keyPath: list].contains(where: { $0.id == id }),
+                  !store.hasNewerCopy(of: item, in: store[keyPath: list]) else { return }
             store[keyPath: list].insert(item, at: min(index, store[keyPath: list].count))
             store.persist(store[keyPath: list], key: key)
         }
+    }
+
+    /// A different window can save the same destination under a new identity.
+    private func hasNewerCopy<Item>(of item: Item, in list: [Item]) -> Bool {
+        if let page = item as? Bookmark, let pages = list as? [Bookmark] {
+            return pages.contains { $0.id != page.id && savedDestination($0.url) == savedDestination(page.url) }
+        }
+        if let link = item as? QuickLink, let url = AddressResolver.resolve(link.address),
+           let saved = favorite(at: url) { return saved.id != link.id }
+        return false
     }
 
     func moveFavorite(_ id: UUID, to index: Int) {
@@ -1134,12 +1154,11 @@ final class BrowserStore: ObservableObject {
     /// Opens the link a tab asked about, and with `always` every later link like it. False when
     /// no app took it.
     func open(_ prompt: LinkPrompt, in app: LinkApp?, always: Bool) async -> Bool {
-        let before = linkRules
+        let before = linkRules.policy(for: prompt.url)
         guard !retired, await handLink(prompt.url, app) else { return false }
-        let unchanged = prompt.isScheme
-            ? before.schemes[prompt.key] == linkRules.schemes[prompt.key]
-            : before.sites[prompt.key] == linkRules.sites[prompt.key]
-        if always, !retired, unchanged { linkRules.remember(opens: true, in: app, for: prompt) }
+        if always, !retired, before == linkRules.policy(for: prompt.url) {
+            linkRules.remember(opens: true, in: app, for: prompt)
+        }
         return true
     }
 

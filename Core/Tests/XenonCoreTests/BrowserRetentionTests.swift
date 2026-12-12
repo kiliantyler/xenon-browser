@@ -7,6 +7,24 @@ import XenonCore
 
 @MainActor
 final class BrowserRetentionTests: XCTestCase {
+    func testHistoryClearRemovesAnotherWindowsVisibleLaunchPictureAndOrphanedFiles() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = await fixture.browser()
+        let second = fixture.launch(sceneID: "other", sharing: first)
+        await second.finishRestoration()
+        let tab = try XCTUnwrap(second.selectedTab)
+        tab.showAtLaunch(UIImage(), scrolledTo: 320)
+        XCTAssertNotNil(tab.launchPicture)
+        // An earlier process stopped between unregistering a discarded scene and deleting its file.
+        let orphan = fixture.directory.appending(path: "LaunchPicture.discarded.jpg")
+        try LocalPageFixture.pixel.write(to: orphan)
+        first.clearHistory()
+        XCTAssertNil(tab.launchPicture)
+        await first.noteLeaving().value
+        XCTAssertFalse(FileManager.default.fileExists(atPath: orphan.path))
+    }
+
     func testPrivateTabsDiscardBrowsingStateAndHandBackToARegularTab() async throws {
         try await usingPersistentWebData { data in
             let fixture = try BrowserFixture()

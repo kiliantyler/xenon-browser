@@ -9,6 +9,44 @@ import XenonCore
 
 @MainActor
 final class BrowserSessionTests: XCTestCase {
+    func testReconnectingASettledWindowKeepsItsPrivatePaneInMemoryOnly() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = await fixture.browser()
+        let main = try XCTUnwrap(first.selectedTab)
+        let secret = first.newTab(isPrivate: true, select: false, url: URL(string: "about:blank#private"))
+        first.openInSplitView(secret)
+        await first.setPrivateLock(true)
+        first.noteBackgrounding()
+        await first.noteLeaving().value
+        let next = fixture.launch(sharing: first)
+        await next.finishRestoration()
+        XCTAssertTrue(next.selectedTab === main)
+        XCTAssertTrue(next.splitTab === secret)
+        XCTAssertTrue(next.isLocked(secret))
+        let cold = await fixture.browser()
+        XCTAssertEqual(cold.tabs.map(\.url), [nil])
+        XCTAssertNil(cold.splitTab)
+    }
+
+    func testUndoKeepsTheNewerBookmarkForTheSameDestination() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = await fixture.browser()
+        let second = fixture.launch(sceneID: "second", sharing: first)
+        await second.finishRestoration()
+        let page = URL(string: "https://saved.example/page#part")!
+        first.toggleBookmark("Original", page)
+        first.toggleBookmark("Original", page)
+        let pending = try XCTUnwrap(first.notice)
+        second.toggleBookmark("Newer", page)
+        let newer = try XCTUnwrap(second.bookmarks.first)
+        pending.perform(first)
+        await first.noteLeaving().value
+        let reopened = await fixture.browser()
+        XCTAssertEqual(reopened.bookmarks, [newer])
+    }
+
     func testReconnectWhileWebKitIsLoadingRecordsTheVisitOnce() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -110,18 +148,19 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertTrue(reopened.bookmarks.isEmpty)
     }
 
-    func testReconnectTakesPendingGroupsTabsAndClosuresAwayFromTheOldStore() async throws {
+    func testFallbackReplacementTakesPendingGroupsTabsAndClosuresAwayFromTheOldStore() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let old = await fixture.browser()
+        let old = fixture.launch(sceneID: "original", supportsMultipleScenes: false)
+        await old.finishRestoration()
         old.newGroup(named: "Work")
         let group = try XCTUnwrap(old.currentGroup)
         let page = URL(string: "https://work.example/")!
         let closed = URL(string: "https://closed.example/")!
         old.newTab(url: page)
         old.close(old.newTab(select: false, url: closed))
-        // Reconnect before yielding to the writer. The retiring store can outlive its scene.
-        let replacement = fixture.launch(sharing: old)
+        // A different system session inherits the single-window slot before the writer runs.
+        let replacement = fixture.launch(sceneID: "replacement", sharing: old)
         await replacement.finishRestoration()
         XCTAssertEqual(replacement.currentGroup, group)
         XCTAssertEqual(replacement.groups.map(\.id), [group])
