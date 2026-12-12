@@ -53,7 +53,7 @@ body {
 body:not(:has(.stage)) {
   background:
     var(--top-cap),
-    url("/warp.svg") right calc(var(--focus) - var(--reach) / 2) top calc(10rem - var(--reach) / 2) / var(--reach) no-repeat,
+    var(--subpage-burst, url("/warp.svg")) right calc(var(--focus) - var(--reach) / 2) top calc(10rem - var(--reach) / 2) / var(--reach) no-repeat,
     url("/stars.svg") top center / 60rem 60rem repeat,
     var(--field);
   background-color: #0f1d52;
@@ -1183,10 +1183,13 @@ main p { color: var(--haze); }
   transform: scale(0.65);
   pointer-events: none;
 }
-.emblem-warp {
+.emblem-warp,
+.tip-emblem::before {
   position: absolute;
-  inset: -42%;
   background: url("/warp.svg") center / contain no-repeat;
+}
+.emblem-warp {
+  inset: -42%;
   opacity: 0.8;
   animation: emblem-drift 28s linear infinite;
   transition: opacity 360ms ease, filter 360ms ease;
@@ -1467,8 +1470,20 @@ body:has(.xe-radio:not(#xe-0):checked) .show .media::before {
 }
 main:has(.tips) { padding-top: 0; }
 .tip-emblem {
+  display: none;
   width: 9.25rem;
   pointer-events: none;
+}
+/* When the logo is visible, center the rays on its square instead of the viewport. */
+@media (width > 56rem) and (height > 28rem) {
+  body:has(.tip-emblem) { --subpage-burst: none; isolation: isolate; }
+  .tip-emblem { display: grid; isolation: auto; }
+  .tip-emblem::before {
+    content: "";
+    inset: calc(50% - var(--reach) / 2);
+    mask-image: linear-gradient(transparent calc(50% - 12rem), black 50%);
+    z-index: -1;
+  }
 }
 .tip-emblem .emblem-glow { inset: -28%; }
 
@@ -1996,7 +2011,6 @@ main:has(.tips) { padding-top: 0; }
 /* Responsive adjustments down to iPhone Duo outer portrait (382px) and outer landscape (594x368). */
 @media (max-width: 56rem) {
   .tip-hero { grid-template-columns: minmax(0, 1fr); }
-  .tip-emblem { display: none; }
   .tip-section,
   .tip-section-once {
     grid-template-columns: minmax(0, 1fr);
@@ -2091,7 +2105,6 @@ main:has(.tips) { padding-top: 0; }
   .hero .lead { margin-top: 0.85rem; font-size: 1rem; }
   .hero-actions { margin-top: 1.1rem; }
   .stage { margin-top: 1.75rem; }
-  .tip-emblem { display: none; }
   .tip-section { padding-block: 1.35rem; gap: 0.9rem; }
   .tip-cadences { gap: 1rem; }
 }
