@@ -77,6 +77,15 @@ struct NewTabView: View {
                     }
                     .help(favorite.title)
                     .favoriteActions(favorite, tab: tab)
+                    .draggable(favorite.id.uuidString) {
+                        FavoriteIcon(favorite: favorite, fetches: false)
+                    }
+                    .dropDestination(for: String.self) { items, _ in
+                        guard let source = items.first.flatMap(UUID.init(uuidString:)),
+                              let index = browser.shortcuts.firstIndex(where: { $0.id == favorite.id }) else { return false }
+                        browser.moveFavorite(source, to: index)
+                        return true
+                    }
                 }
                 BrowserControl(title: "Add favorite", symbol: "plus") { edited = QuickLink(title: "", address: "") }
                     .frame(width: 60, height: 60)

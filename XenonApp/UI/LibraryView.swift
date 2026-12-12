@@ -130,13 +130,6 @@ private struct PageActions: ViewModifier {
         }
         if let favorite {
             row
-                .draggable(favorite.id.uuidString)
-                .dropDestination(for: String.self) { items, _ in
-                    guard let source = items.first.flatMap(UUID.init(uuidString:)),
-                          let index = position(favorite) else { return false }
-                    browser.moveFavorite(source, to: index)
-                    return true
-                }
                 .accessibilityActions { moves(favorite) }
                 .sheet(isPresented: $editing) {
                     if let tab { FavoriteEditor(favorite: favorite, tab: tab) }
@@ -245,6 +238,7 @@ struct LibraryList: View {
     var finish: () -> Void = {}
     var recovered: () -> Void = {}
     let open: (URL) -> Void
+    @State private var sorting = false
     @State private var clearing = false
     @State private var read: Bool?
     @State private var filtering = false
@@ -340,11 +334,14 @@ struct LibraryList: View {
             case .recentlyClosed:
                 let entries = browser.recentlyClosed
                 ForEach(entries) { entry in
-                    LibraryRow(title: Text(entry.title), detail: entry.url?.host ?? entry.url?.absoluteString,
+                    let row = LibraryRow(title: Text(entry.title), detail: entry.url?.host ?? entry.url?.absoluteString,
                                symbol: "arrow.uturn.backward") {
                         browser.reopen(entry)
                         recovered()
                     }
+                    if let url = entry.url, let tab {
+                        row.pageActions(entry.title, url, tab: tab, finish: finish)
+                    } else { row }
                 }
                 .onDelete { offsets in browser.removeClosed(Set(offsets.map { entries[$0].id })) }
                 if entries.isEmpty { ContentUnavailableView("No recently closed tabs", systemImage: "arrow.uturn.backward") }
@@ -357,7 +354,15 @@ struct LibraryList: View {
                         LibraryRow(title: item.title, url: url, symbol: "star", open: open)
                             .favoriteActions(item, tab: tab, finish: finish)
                             .swipeActions { delete { browser.removeShortcut(item) } }
+                            .moveDisabled(!sorting)
                     }
+                }
+                .onMove { [favorites] offsets, destination in
+                    guard let source = offsets.first else { return }
+                    let target = destination > source ? destination - 1 : destination
+                    guard favorites.indices.contains(target),
+                          let index = browser.shortcuts.firstIndex(where: { $0.id == favorites[target].id }) else { return }
+                    browser.moveFavorite(favorites[source].id, to: index)
                 }
                 if favorites.isEmpty { empty("No favorites", "star") }
             default:
@@ -374,6 +379,8 @@ struct LibraryList: View {
                 if pages.isEmpty, !query.isEmpty || children.isEmpty { empty("No bookmarks", "bookmark") }
             }
         }
+        .environment(\.editMode, .constant(sorting ? .active : .inactive))
+        .onChange(of: kind) { sorting = false }
         .safeAreaInset(edge: .bottom) { LibraryNotice() }
         .safeAreaInset(edge: .top) {
             if !query.isEmpty || (read != nil && kind == .reading) {
@@ -395,6 +402,12 @@ struct LibraryList: View {
                 .disabled(trimmed.isEmpty || children.contains(folder + [Bookmark.Folder(trimmed)]))
         }
         .toolbar {
+            if kind == .favorites && (sorting || browser.shortcuts.count > 1) {
+                ToolbarItem(placement: .primaryAction) {
+                    BrowserControl(title: sorting ? "Done Reordering" : "Reorder Favorites",
+                                   symbol: sorting ? "checkmark" : "arrow.up.arrow.down") { sorting.toggle() }
+                }
+            }
             if kind == .history && !browser.history.isEmpty {
                 ToolbarItem(placement: .primaryAction) {
                     BrowserControl(title: "Clear history", symbol: "trash") { clearing = true }
@@ -478,7 +491,10 @@ private struct TransferRow: View {
                 if let error = item.failure {
                     Text(error).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
                 } else {
+                    // WebKit's default label names the temporary file, not the reserved name above.
                     ProgressView(item.download.progress)
+                        .progressViewStyle(TransferProgress())
+                        .accessibilityLabel(item.name)
                 }
             }
             if item.failure != nil, item.retryRequest != nil {
@@ -488,6 +504,15 @@ private struct TransferRow: View {
                 BrowserControl(title: item.failure == nil ? "Cancel \(item.name)" : "Dismiss \(item.name)",
                                symbol: "xmark") { downloads.cancel(item) }
             }
+        }
+    }
+}
+
+private struct TransferProgress: ProgressViewStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            ProgressView(value: configuration.fractionCompleted).progressViewStyle(.linear)
+            configuration.currentValueLabel?.font(.caption).foregroundStyle(.secondary)
         }
     }
 }
