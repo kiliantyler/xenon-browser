@@ -156,12 +156,17 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Direct actions and links to settings pages use the same word matching.
+    public static func matcher(for query: String) -> (String) -> Bool {
+        let words = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+        return { text in words.allSatisfy(text.lowercased().contains) }
+    }
+
     /// The controls `query` names, by their own name first, then by their page's name or a word they are
     /// known by. An empty query finds nothing.
     public static func search(_ query: String) -> [Match] {
-        let words = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
-        guard !words.isEmpty else { return [] }
-        func finds(_ text: String) -> Bool { words.allSatisfy(text.lowercased().contains) }
+        guard query.contains(where: { !$0.isWhitespace }) else { return [] }
+        let finds = matcher(for: query)
         var named: [Match] = [], related: [Match] = []
         for page in allCases {
             for control in page.controls {

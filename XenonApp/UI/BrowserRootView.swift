@@ -84,6 +84,9 @@ struct BrowserRootView: View {
                 leftAt = nil
             }
         }
+        .task(id: scenePhase) {
+            if scenePhase == .active { await browser.defaultBrowser.returnedToApp() }
+        }
         .task { browser.activate() }
         .background {
             Color.clear

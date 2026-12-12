@@ -15,10 +15,26 @@ struct SettingsView: View {
 
     static let appearanceKey = "xenon.appearance.theme"
     static let appearances = ["Automatic", "Light", "Dark"]
+    private static let defaultBrowserTitle = "Default Browser"
 
     var body: some View {
         NavigationStack {
             List {
+                if showsDefaultBrowser {
+                    Section {
+                        Button(action: browser.openDefaultApps) {
+                            HStack {
+                                Label(Self.defaultBrowserTitle, systemImage: "globe")
+                                Spacer()
+                                if browser.defaultBrowser.status == true {
+                                    Image(systemName: "checkmark").accessibilityLabel("Xenon is the default")
+                                }
+                                Image(systemName: "arrow.up.right").foregroundStyle(.secondary).accessibilityHidden(true)
+                            }
+                        }
+                        .help("Open Default Apps")
+                    }
+                }
                 if query.trimmingCharacters(in: .whitespaces).isEmpty {
                     Section { pages(.search, .privacy, .privateBrowsing) }
                     Section { pages(.bookmarks, .readingList, .history, .downloads, .tabGroups, .importExport) }
@@ -45,10 +61,14 @@ struct SettingsView: View {
         }
     }
 
+    private var showsDefaultBrowser: Bool {
+        browser.defaultBrowser.eligible && SettingsPage.matcher(for: query)(Self.defaultBrowserTitle)
+    }
+
     /// The controls a search names, each a way to the page that holds it.
     @ViewBuilder private var results: some View {
         let matches = SettingsPage.search(query)
-        if matches.isEmpty {
+        if matches.isEmpty && !showsDefaultBrowser {
             ContentUnavailableView.search(text: query)
         } else {
             ForEach(matches) { match in

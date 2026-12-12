@@ -12,6 +12,7 @@ struct NewTabView: View {
     @ObservedObject var tab: BrowserTab
     let controlsEdge: VerticalEdge
     let controlsHeight: CGFloat
+    var isPreview = false
     @AppStorage(StartSection.key) private var sections = StartSection.standard
     /// The favorite being changed, or a new one being made.
     @State private var edited: QuickLink?
@@ -30,12 +31,15 @@ struct NewTabView: View {
                 if browser.owesNotes, !tab.isPrivate {
                     StartCard(title: "What’s New in Xenon \(BrowserStore.version)",
                               url: ReleaseNotes.page(BrowserStore.version), icon: Image("AppIconPreview"),
-                              fetches: false) { browser.showReleaseNotes(in: tab) }
-                        .overlay(alignment: .trailing) {
-                            BrowserControl(title: "Close What’s New", symbol: "xmark") { browser.owesNotes = false }
-                                .foregroundStyle(.secondary)
-                                .padding(.trailing, 4)
-                        }
+                              fetches: false, dismiss: ("Close What’s New", { browser.owesNotes = false })) {
+                        browser.showReleaseNotes(in: tab)
+                    }
+                    .padding(.top, 14)
+                } else if !tab.isPrivate, browser.defaultBrowser.showsOffer {
+                    StartCard(title: "Make Xenon Your Default Browser", url: nil,
+                              detail: "Links from other apps open here", icon: Image("AppIconPreview"),
+                              fetches: false, dismiss: ("Close Default Browser", browser.defaultBrowser.dismissOffer),
+                              open: browser.openDefaultApps)
                         .padding(.top, 14)
                 }
                 let activity = browser.suggestedActivity(in: tab)
@@ -61,6 +65,10 @@ struct NewTabView: View {
         }
         .safeAreaInset(edge: controlsEdge, spacing: 0) { Color.clear.frame(height: controlsHeight) }
         .background { StartGround() }
+        .task(id: browser.owesNotes ? nil : tab.id) {
+            guard !isPreview, browser.defaultBrowser.eligible else { return }
+            await browser.prepareDefaultBrowserOffer(in: tab)
+        }
         .sheet(item: $edited) { FavoriteEditor(favorite: $0, tab: tab) }
     }
 
@@ -412,25 +420,26 @@ struct StartHeading: View {
 /// the site's own icon.
 struct StartCard: View {
     let title: String
-    let url: URL
+    let url: URL?
     /// The quieter line; the site's name when none is given.
     var detail: String?
     /// A picture to show in place of the site's icon.
     var icon: Image?
     /// Whether the site may be asked for its icon while none is kept.
     let fetches: Bool
+    var dismiss: (title: String, action: () -> Void)?
     let open: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let site = AddressSuggestions.site(of: url)
+        let site = url.flatMap(AddressSuggestions.site(of:))
         Button(action: open) {
             HStack(spacing: 10) {
                 if let icon {
                     icon.resizable().scaledToFill().frame(width: 36, height: 36)
                         .clipShape(RoundedRectangle(cornerRadius: 36 * 0.23))
                         .accessibilityHidden(true)
-                } else {
+                } else if let url {
                     IconTile(url: fetches ? IconTile.siteIcon(host: url.host) : nil, site: site,
                              initial: (site ?? title).prefix(1).uppercased(), size: 36)
                 }
@@ -442,6 +451,7 @@ struct StartCard: View {
                 }
                 Spacer(minLength: 0)
             }
+            .padding(.trailing, dismiss == nil ? 0 : 40)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity)
             .padding(.vertical, typeSize.isAccessibilitySize ? 10 : 0)
@@ -452,6 +462,13 @@ struct StartCard: View {
         .buttonStyle(.plain)
         .accessibilityLabel(title + ", " + (detail ?? site ?? ""))
         .help(title)
+        .overlay(alignment: .trailing) {
+            if let dismiss {
+                BrowserControl(title: dismiss.title, symbol: "xmark", action: dismiss.action)
+                    .foregroundStyle(.secondary)
+                    .padding(.trailing, 4)
+            }
+        }
     }
 }
 
