@@ -25,7 +25,7 @@ struct XenonApp: App {
 
 /// UIKit owns the persistent identifier, including when a disconnected scene returns.
 private final class BrowserApplication: NSObject, UIApplicationDelegate {
-    static let profile = BrowserStore.Profile()
+    static let profile = BrowserStore.Profile(supportsMultipleScenes: UIApplication.shared.supportsMultipleScenes)
 
     func application(_ application: UIApplication, didDiscardSceneSessions sessions: Set<UISceneSession>) {
         for session in sessions where session.role == .windowApplication {
@@ -45,8 +45,7 @@ private final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObj
     @Published private(set) var browser: BrowserStore?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
-        let id = UIApplication.shared.supportsMultipleScenes ? session.persistentIdentifier : "single"
-        browser = BrowserStore(sceneID: id, profile: BrowserApplication.profile)
+        browser = BrowserApplication.profile.connect(session.persistentIdentifier)
     }
 }
 

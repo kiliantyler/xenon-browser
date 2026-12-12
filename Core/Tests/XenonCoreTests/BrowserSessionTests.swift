@@ -9,6 +9,84 @@ import XenonCore
 
 @MainActor
 final class BrowserSessionTests: XCTestCase {
+    func testReconnectDuringRestoreKeepsTheIncomingLinkExactlyOnce() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let saved = URL(string: "https://saved.example/")!
+        let link = URL(string: "https://incoming.example/")!
+        try fixture.write([BrowserFixture.Tab(title: "Saved", url: saved, group: nil, selected: true)],
+                          key: "browser.session.v1")
+        let first = fixture.launch()
+        first.open(link)
+        // No suspension between connection, system delivery and reconnection.
+        let next = fixture.launch(sharing: first)
+        await next.finishRestoration()
+        await first.finishRestoration()
+        XCTAssertEqual(next.tabs.map(\.url), [saved, link])
+        XCTAssertEqual(next.selectedTab?.url, link)
+        await next.noteLeaving().value
+        let reopened = await fixture.browser()
+        XCTAssertEqual(reopened.tabs.map(\.url), [saved, link])
+        XCTAssertEqual(reopened.selectedTab?.url, link)
+    }
+
+    func testDiscardUsesTheSameSingleWindowSlotAsConnection() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = fixture.launch(sceneID: "system-id", supportsMultipleScenes: false)
+        await first.finishRestoration()
+        let url = URL(string: "https://saved.example/")!
+        first.open(url)
+        first.close(first.newTab(url: URL(string: "https://closed.example/")))
+        await first.noteLeaving().value
+        first.profile.discard(sceneID: "system-id")
+        await first.profile.snapshots.finish()
+        let reopened = fixture.launch(sceneID: "replacement", supportsMultipleScenes: false)
+        await reopened.finishRestoration()
+        XCTAssertEqual(reopened.tabs.map(\.url), [nil])
+        XCTAssertTrue(reopened.recentlyClosed.isEmpty)
+    }
+
+    func testAnotherWindowCannotSaveUnderARenamedParent() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = await fixture.browser()
+        let second = fixture.launch(sceneID: "second", sharing: first)
+        await second.finishRestoration()
+        first.saveFolder("Old", under: [], replacing: nil)
+        let old = try XCTUnwrap(second.folders.first)
+        first.saveFolder("New", under: [], replacing: old)
+        let renamed = [Bookmark.Folder("New")]
+        second.saveFolder("Lost", under: old, replacing: nil)
+        second.saveFolder("Child", under: renamed, replacing: nil)
+        await second.noteLeaving().value
+        let reopened = await fixture.browser()
+        XCTAssertEqual(reopened.folders, [renamed, renamed + [Bookmark.Folder("Child")]])
+    }
+
+    func testFolderRenameRevokesBookmarkUndoWithTheOldPath() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = await fixture.browser()
+        let second = fixture.launch(sceneID: "second", sharing: first)
+        await second.finishRestoration()
+        first.saveFolder("Old", under: [], replacing: nil)
+        var page = Bookmark(title: "Saved", url: URL(string: "https://saved.example/")!)
+        page.path = try XCTUnwrap(first.folders.first)
+        second.keepBookmark(page)
+        second.removeBookmark(page)
+        try XCTUnwrap(second.notice).perform(second)
+        XCTAssertEqual(first.bookmarks, [page])
+        second.removeBookmark(page)
+        let undo = try XCTUnwrap(second.notice)
+        first.saveFolder("New", under: [], replacing: page.path)
+        XCTAssertNil(second.notice)
+        undo.perform(second)
+        await first.noteLeaving().value
+        let reopened = await fixture.browser()
+        XCTAssertTrue(reopened.bookmarks.isEmpty)
+    }
+
     func testReconnectTakesPendingGroupsTabsAndClosuresAwayFromTheOldStore() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -1166,6 +1244,7 @@ struct BrowserFixture {
 
     func launch(
         sceneID: String = "single",
+        supportsMultipleScenes: Bool = true,
         sharing: BrowserStore? = nil,
         data: WKWebsiteDataStore = .nonPersistent(),
         filterLists: FilterLists? = nil,
@@ -1174,14 +1253,15 @@ struct BrowserFixture {
         authenticateOwner: @escaping @MainActor (String) async -> Bool = { _ in false },
         handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = { _, _ in false }
     ) -> BrowserStore {
-        BrowserStore(
-            sceneID: sceneID, profile: sharing?.profile ?? BrowserStore.Profile(defaults: defaults, cachesDirectory: directory),
+        let profile = sharing?.profile ?? BrowserStore.Profile(
+            defaults: defaults, cachesDirectory: directory, supportsMultipleScenes: supportsMultipleScenes,
             kagiSession: kagi, websiteDataStore: data,
             siteIcons: icons ?? SiteIcons(directory: directory.appending(path: "Icons"), fetch: { _ in nil }),
             filterLists: filterLists ?? FilterLists(defaults: defaults, directory: directory.appending(path: "Fetched"),
                                                      bundled: [:], store: ruleStore),
             handLink: handLink, authenticateOwner: authenticateOwner
         )
+        return profile.connect(sceneID)
     }
 
     func write(_ value: some Encodable, key: String) throws {

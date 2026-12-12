@@ -381,6 +381,10 @@ struct LibraryList: View {
         }
         .environment(\.editMode, .constant(sorting ? .active : .inactive))
         .onChange(of: kind) { sorting = false }
+        .onReceive(browser.profile.folderRenamed) { renamed in
+            folder = renamed(folder)
+            renaming = renaming.map(renamed)
+        }
         .safeAreaInset(edge: .bottom) { LibraryNotice() }
         .safeAreaInset(edge: .top) {
             if !query.isEmpty || (read != nil && kind == .reading) {

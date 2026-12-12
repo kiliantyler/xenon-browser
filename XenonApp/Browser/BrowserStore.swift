@@ -24,6 +24,7 @@ final class BrowserStore: ObservableObject {
     @MainActor
     final class Profile: ObservableObject {
         let windows = NSHashTable<BrowserStore>.weakObjects()
+        let folderRenamed = PassthroughSubject<(Bookmark.Path) -> Bookmark.Path, Never>()
         let snapshots: BrowserSnapshots
         let defaultBrowser: DefaultBrowser
         let downloads = DownloadStore()
@@ -58,7 +59,32 @@ final class BrowserStore: ObservableObject {
         @Published var savingArticles: Set<UUID> = []
         @Published var failedArticles: Set<UUID> = []
 
-        init(defaults: UserDefaults = .standard, cachesDirectory: URL = .cachesDirectory) {
+        private let supportsMultipleScenes: Bool
+        let kagiSession: KagiSession
+        let websiteDataStore: WKWebsiteDataStore
+        let siteIcons: SiteIcons
+        let filterLists: FilterLists
+        let handLink: @MainActor (URL, LinkApp?) async -> Bool
+        let authenticateOwner: @MainActor (String) async -> Bool
+
+        init(
+            defaults: UserDefaults = .standard,
+            cachesDirectory: URL = .cachesDirectory,
+            supportsMultipleScenes: Bool,
+            kagiSession: KagiSession = .device,
+            websiteDataStore: WKWebsiteDataStore = .default(),
+            siteIcons: SiteIcons = .shared,
+            filterLists: FilterLists? = nil,
+            handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = LinkApp.hand,
+            authenticateOwner: @escaping @MainActor (String) async -> Bool = BrowserStore.authenticate
+        ) {
+            self.supportsMultipleScenes = supportsMultipleScenes
+            self.kagiSession = kagiSession
+            self.websiteDataStore = websiteDataStore
+            self.siteIcons = siteIcons
+            self.filterLists = filterLists ?? FilterLists(defaults: defaults)
+            self.handLink = handLink
+            self.authenticateOwner = authenticateOwner
             self.defaults = defaults
             self.cachesDirectory = cachesDirectory
             sceneIDs = Set(defaults.stringArray(forKey: Keys.scenes) ?? [])
@@ -102,18 +128,28 @@ final class BrowserStore: ObservableObject {
             Session(id: id, original: defaults.string(forKey: Keys.originalScene), directory: cachesDirectory)
         }
 
-        fileprivate func connect(_ id: String) -> Session {
+        private func storageID(_ sceneID: String) -> String {
+            supportsMultipleScenes ? sceneID : "single"
+        }
+
+        func connect(_ sceneID: String) -> BrowserStore {
+            let id = storageID(sceneID)
+            if !supportsMultipleScenes { defaults.set(sceneID, forKey: Keys.singleScene) }
             if defaults.string(forKey: Keys.originalScene) == nil { defaults.set(id, forKey: Keys.originalScene) }
             if sceneIDs.insert(id).inserted { defaults.set(Array(sceneIDs), forKey: Keys.scenes) }
             let session = session(for: id)
+            // Until the initial merge finishes, unsaved links and edits belong to
+            // the live store. Keep that owner instead of starting a competing restore.
+            if let current = windows.allObjects.first(where: { $0.session.tabs == session.tabs }),
+               current.restoreSession != nil { return current }
             retireOwner(of: session)
-            return session
+            return BrowserStore(session: session, profile: self)
         }
 
         private func retireOwner(of session: Session) {
             for window in windows.allObjects where window.session.tabs == session.tabs {
                 window.retired = true
-                window.historyUndoID = nil
+                window.undo = nil
                 window.launchPictureRequest = UUID()
                 windows.remove(window)
             }
@@ -121,9 +157,12 @@ final class BrowserStore: ObservableObject {
 
         /// A disconnect is temporary. Only UIKit discarding a session retires its state.
         func discard(sceneID: String) {
-            let session = session(for: sceneID)
+            // A delayed discard of an older fallback scene must not clear its successor.
+            if !supportsMultipleScenes, defaults.string(forKey: Keys.singleScene) != sceneID { return }
+            let id = storageID(sceneID)
+            let session = session(for: id)
             retireOwner(of: session)
-            if sceneIDs.remove(sceneID) != nil { defaults.set(Array(sceneIDs), forKey: Keys.scenes) }
+            if sceneIDs.remove(id) != nil { defaults.set(Array(sceneIDs), forKey: Keys.scenes) }
             for key in [session.tabs, session.groups, session.closed] { snapshots.remove(key) }
             forgetPicture(for: session)
         }
@@ -131,8 +170,7 @@ final class BrowserStore: ObservableObject {
         func invalidateHistory() {
             for window in windows.allObjects {
                 window.launchPictureRequest = UUID()
-                if let undo = window.historyUndoID, window.notice?.id == undo { window.notice = nil }
-                window.historyUndoID = nil
+                window.invalidateUndo(for: Keys.history)
             }
             // The system can reconnect a window that hasn't opened since the previous launch.
             for id in sceneIDs { forgetPicture(for: session(for: id)) }
@@ -238,7 +276,7 @@ final class BrowserStore: ObservableObject {
     @Published private(set) var privateUnlocked = false
     private var privateLockGeneration = 0
     /// The login token of the saved Kagi Session Link. Private tabs sign in to Kagi with it.
-    private let kagiSession: KagiSession
+    private var kagiSession: KagiSession { profile.kagiSession }
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     /// The catalog apps iOS reports installed.
     @Published private(set) var installedApps: Set<String> = []
@@ -251,15 +289,15 @@ final class BrowserStore: ObservableObject {
     private var activation: Task<Void, Never>?
     private var lastSavedTabs: [SavedTab]?
     private var launchPictureRequest = UUID()
-    private let websiteDataStore: WKWebsiteDataStore
-    private let siteIcons: SiteIcons
-    private let handLink: @MainActor (URL, LinkApp?) async -> Bool
-    private let authenticateOwner: @MainActor (String) async -> Bool
+    private var websiteDataStore: WKWebsiteDataStore { profile.websiteDataStore }
+    private var siteIcons: SiteIcons { profile.siteIcons }
+    private var handLink: @MainActor (URL, LinkApp?) async -> Bool { profile.handLink }
+    private var authenticateOwner: @MainActor (String) async -> Bool { profile.authenticateOwner }
 
     static let privateLockKey = "xenon.private.lock"
     static let privateBlockingKey = "xenon.private.block"
 
-    let filterLists: FilterLists
+    var filterLists: FilterLists { profile.filterLists }
     private var initialFiltersTask: Task<Void, Never>?
     private var privacyUpdateTask: Task<Void, Never>?
     private var privacyUpdateNeeded = false
@@ -281,27 +319,11 @@ final class BrowserStore: ObservableObject {
         return tabs.first { $0.id == splitTabID }
     }
 
-    init(
-        sceneID: String,
-        profile: Profile,
-        kagiSession: KagiSession = .device,
-        websiteDataStore: WKWebsiteDataStore = .default(),
-        siteIcons: SiteIcons = .shared,
-        filterLists: FilterLists? = nil,
-        handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = LinkApp.hand,
-        authenticateOwner: @escaping @MainActor (String) async -> Bool = BrowserStore.authenticate
-    ) {
+    private init(session: Session, profile: Profile) {
         self.profile = profile
+        self.session = session
         let defaults = profile.defaults
         self.defaults = defaults
-        let session = profile.connect(sceneID)
-        self.session = session
-        self.kagiSession = kagiSession
-        self.websiteDataStore = websiteDataStore
-        self.siteIcons = siteIcons
-        self.filterLists = filterLists ?? FilterLists(defaults: defaults)
-        self.handLink = handLink
-        self.authenticateOwner = authenticateOwner
         recentlyClosed = profile.snapshots.pendingValue(forKey: session.closed)
             ?? Self.read(defaults, [ClosedTab].self, key: session.closed) ?? []
         groups = profile.snapshots.pendingValue(forKey: session.groups)
@@ -314,9 +336,9 @@ final class BrowserStore: ObservableObject {
         selectedTabID = start.id
         let source = SnapshotReader(defaults: defaults)
         let pending: [SavedTab]? = profile.snapshots.pendingValue(forKey: session.tabs)
-        restoreSession = Task { [weak self] in
+        restoreSession = Task {
             let saved = await Task.detached { pending ?? source.tabs(key: session.tabs) }.value
-            await self?.restore(saved, replacing: start)
+            await restore(saved, replacing: start)
         }
         guard !profile.started else { return }
         profile.started = true
@@ -777,7 +799,25 @@ final class BrowserStore: ObservableObject {
     }
 
     @Published var notice: Notice?
-    private var historyUndoID: UUID?
+    private var undo: (key: String, id: UUID)?
+
+    private func invalidateUndo(for key: String) {
+        guard undo?.key == key else { return }
+        undo = nil
+        notice = nil
+    }
+
+    /// Dismissing the visible notice alone cannot revoke an already captured action.
+    private func offerUndo(for key: String, message: String, action: String,
+                           perform: @escaping (BrowserStore) -> Void) {
+        let id = UUID()
+        undo = (key, id)
+        notice = Notice(id: id, message: message, action: action) { store in
+            guard store.undo?.id == id else { return }
+            store.undo = nil
+            perform(store)
+        }
+    }
 
     /// Keep just the changed item. Undo must not roll back an unrelated visit or reorder.
     private func keep<Item: Identifiable & Equatable & Encodable & Sendable>(
@@ -791,7 +831,7 @@ final class BrowserStore: ObservableObject {
             self[keyPath: list].insert(item, at: first ? 0 : self[keyPath: list].count)
         }
         persist(self[keyPath: list], key: key)
-        notice = Notice(message: old == nil ? message : "Changes saved", action: action) { store in
+        offerUndo(for: key, message: old == nil ? message : "Changes saved", action: action) { store in
             guard let index = store[keyPath: list].firstIndex(of: item) else { return }
             if let old { store[keyPath: list][index] = old }
             else { store[keyPath: list].remove(at: index) }
@@ -805,7 +845,7 @@ final class BrowserStore: ObservableObject {
         guard let index = self[keyPath: list].firstIndex(where: { $0.id == id }) else { return }
         let item = self[keyPath: list].remove(at: index)
         persist(self[keyPath: list], key: key)
-        notice = Notice(message: message, action: "Undo removal") { store in
+        offerUndo(for: key, message: message, action: "Undo removal") { store in
             guard !store[keyPath: list].contains(where: { $0.id == id }) else { return }
             store[keyPath: list].insert(item, at: min(index, store[keyPath: list].count))
             store.persist(store[keyPath: list], key: key)
@@ -1103,8 +1143,9 @@ final class BrowserStore: ObservableObject {
 
     func saveFolder(_ name: String, under parent: Bookmark.Path, replacing old: Bookmark.Path?) {
         let path = parent + [Bookmark.Folder(name)]
-        guard !folders.contains(path), path.count <= 64 else { return }
+        guard parent.isEmpty || folders.contains(parent), !folders.contains(path), path.count <= 64 else { return }
         if let old {
+            guard folders.contains(old), old.dropLast().elementsEqual(parent) else { return }
             func renamed(_ current: Bookmark.Path) -> Bookmark.Path {
                 current.starts(with: old) ? path + current.dropFirst(old.count) : current
             }
@@ -1114,7 +1155,8 @@ final class BrowserStore: ObservableObject {
                 copy.path = renamed(page.path)
                 return copy
             }
-            notice = nil
+            for window in profile.windows.allObjects { window.invalidateUndo(for: Keys.bookmarks) }
+            profile.folderRenamed.send(renamed)
             persist(bookmarks, key: Keys.bookmarks)
         } else {
             folders.append(path)
@@ -1270,6 +1312,7 @@ final class BrowserStore: ObservableObject {
     }
 
     func keepBookmark(_ page: Bookmark) {
+        guard page.path.isEmpty || folders.contains(page.path) else { return }
         keep(page, in: \.bookmarks, key: Keys.bookmarks, message: "Bookmark saved", action: "Undo bookmark")
     }
 
@@ -1348,14 +1391,10 @@ final class BrowserStore: ObservableObject {
         notice = nil
         if let old {
             let remaining = old.excluding(range)
-            let undo = UUID()
-            historyUndoID = undo
-            notice = Notice(id: undo, message: "Visit removed", action: "Undo removal") { store in
-                guard store.historyUndoID == undo,
-                      store.history.first(where: { $0.id == old.id }) == remaining,
+            offerUndo(for: Keys.history, message: "Visit removed", action: "Undo removal") { store in
+                guard store.history.first(where: { $0.id == old.id }) == remaining,
                       !store.history.contains(where: { $0.id != old.id && store.historyKey($0.url) == store.historyKey(old.url) })
                 else { return }
-                store.historyUndoID = nil
                 store.history.removeAll { $0.id == old.id }
                 store.history.append(old)
                 store.history.sort { $0.lastVisitedAt > $1.lastVisitedAt }
@@ -1592,6 +1631,7 @@ final class BrowserStore: ObservableObject {
     }
 
     private enum Keys {
+        static let singleScene = "browser.singleScene.v1"
         static let scenes = "browser.scenes.v1"
         static let originalScene = "browser.originalScene.v1"
         static let preferences = "browser.preferences.v1"
