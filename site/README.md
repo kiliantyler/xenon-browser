@@ -34,3 +34,43 @@ redirecting to `/changelog/<version>`). `.github/workflows/release.yml` calls `s
 after creating each GitHub release so every shipped version publishes automatically.
 
 Update the privacy policy, and its date, in the same change as any app change to what leaves the device.
+
+## Website tips
+
+The hearts in the website header and footer open `/contribute`. The static build includes only the choices with
+distinct, public Stripe Payment Links. With none, it omits both hearts and the page. The offline app changelog
+never includes the link. Tips for using Xenon give no in-app benefits.
+
+Create one [Payment Link](https://docs.stripe.com/payment-links/create) per row. For the first, select
+**Customers choose what to pay** and USD. For the others, select **Products or subscriptions**, use a recurring
+USD price with quantity fixed at one, and leave trials and optional extras off.
+
+| Vercel build environment variable | Stripe checkout |
+| --- | --- |
+| `XENON_STRIPE_ONCE` | Customer chooses the USD amount, once |
+| `XENON_STRIPE_MONTHLY_3` | $3 every month |
+| `XENON_STRIPE_MONTHLY_5` | $5 every month |
+| `XENON_STRIPE_MONTHLY_10` | $10 every month |
+| `XENON_STRIPE_ANNUAL_30` | $30 every year |
+| `XENON_STRIPE_ANNUAL_50` | $50 every year |
+| `XENON_STRIPE_ANNUAL_100` | $100 every year |
+
+Before offering recurring tips, [activate Stripe’s customer portal](https://docs.stripe.com/customer-management/activate-no-code-customer-portal),
+allow cancellation and payment method updates, and enable customer emails. Verify the portal link in a sandbox
+email. Contributors use their checkout email address to sign in to the portal and manage or cancel their subscription.
+
+Use only the original public `https://buy.stripe.com/…` URLs without query parameters. No Stripe keys are needed.
+Use sandbox links for local checks. The build ignores `test_` links when `VERCEL_ENV=production`. Open each live
+link with the owner and confirm the recipient, currency, amount and renewal interval without submitting payment.
+The build cannot infer a price from a URL. With approval, stage the verified URLs in Vercel’s Production
+environment. Leave `XENON_STRIPE_ENABLED` unset so routine changelog builds keep live links hidden.
+Only after deployment approval, set `XENON_STRIPE_ENABLED=1` in Production.
+
+For a settings-only change, including replacing a link or disabling tips, open the current production deployment
+of `main` in Vercel and choose **Redeploy**. Clear **Use project's Ignore Build Step** as described in
+[Vercel’s redeploy instructions](https://vercel.com/docs/project-configuration/project-settings#ignore-build-step-on-redeploy).
+Otherwise the changelog check can skip the build and leave the old links online.
+
+After every rollout, verify both hearts and every amount, interval and destination on the public site.
+When disabling tips, confirm both hearts are gone and `/contribute` returns 404. To stop a link that people
+already have, deactivate it in Stripe as well.

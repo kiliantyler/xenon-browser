@@ -354,6 +354,98 @@ export function normalizeIntakeOrigin(value) {
   }
 }
 
+function renderLayout(contributions = false) {
+  const iconLink = (href, label, title, path) => `<a class="icon-link" href="${href}" aria-label="${label}" title="${title}">
+            <svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">${path}</svg>
+          </a>`;
+  const heart = contributions ? iconLink("/contribute", "Support Xenon", "Support Xenon",
+    '<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M12 21 3.5 12.4C-1.5 6.7 6.2-.6 12 5.7 17.8-.6 25.5 6.7 20.5 12.4Z"/>') : "";
+  const github = iconLink(`https://github.com/${REPO}`, "Xenon Browser on GitHub", "GitHub repository",
+    '<path fill="currentColor" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/>');
+  return template("layout.html").replaceAll("{{contributionLink}}", heart).replaceAll("{{githubLink}}", github);
+}
+
+const EXTERNAL_ARROW = `<svg class="arrow" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M4.5 11.5 11.5 4.5M6 4.5h5.5V10"/></svg>`;
+
+function renderContributionPage(env) {
+  const choices = [
+    { key: "ONCE", period: "once", label: "Choose a one-time amount" },
+    ...[3, 5, 10].map((amount) => ({ key: `MONTHLY_${amount}`, period: "month", amount })),
+    ...[30, 50, 100].map((amount) => ({ key: `ANNUAL_${amount}`, period: "year", amount })),
+  ].map((choice) => ({ ...choice, url: env[`XENON_STRIPE_${choice.key}`]?.trim() }))
+    .filter(({ url }) => /^https:\/\/buy\.stripe\.com\/(?:test_)?[a-zA-Z0-9]+$/u.test(url))
+    // A changelog rebuild can run between staging live URLs and approving publication.
+    .filter(({ url }) => url.includes("/test_")
+      ? env.VERCEL_ENV !== "production"
+      : env.XENON_STRIPE_ENABLED === "1");
+
+  // A reused destination can't represent two different prices. Hide both until corrected.
+  const groups = { once: [], month: [], year: [] };
+  for (const choice of choices) {
+    if (choices.filter((other) => other.url === choice.url).length !== 1) continue;
+    const once = choice.period === "once";
+    const label = once ? choice.label
+      : `<span class="tip-price"><span class="tip-amount">$${choice.amount}</span> <span class="tip-period">/ ${choice.period}</span></span>`;
+    groups[choice.period].push(
+      `<a class="cta-pill ${once ? "tip-once-cta" : "tip-pill"}" href="${esc(choice.url)}">${label}${EXTERNAL_ARROW}</a>`
+    );
+  }
+  const recurringGroups = [
+    ["Monthly", groups.month],
+    ["Annual", groups.year],
+  ]
+    .filter(([, items]) => items.length)
+    .map(([heading, items]) => `<div class="tip-group">
+            <h3>${heading}</h3>
+            <div class="tip-prices">${items.join("\n              ")}</div>
+          </div>`)
+    .join("\n          ");
+  if (!groups.once.length && !recurringGroups) return null;
+  const sections = [];
+  if (groups.once.length) {
+    sections.push(`<section class="tip-section tip-section-once">
+        <div class="tip-copy">
+          <h2>One-time tip</h2>
+          <p>Enter your amount in USD on Stripe. This tip never renews.</p>
+        </div>
+        <div class="tip-actions">
+          ${groups.once[0]}
+        </div>
+      </section>`);
+  }
+  if (recurringGroups) {
+    sections.push(`<section class="tip-section">
+        <div class="tip-copy">
+          <h2>Recurring tip</h2>
+          <p>Each tip renews automatically in USD until you cancel.</p>
+        </div>
+        <div class="tip-actions tip-cadences">
+          ${recurringGroups}
+          <p class="tip-portal">Use the customer portal link in your Stripe email to manage or cancel your subscription.</p>
+        </div>
+      </section>`);
+  }
+  return {
+    title: "Support Xenon · Xenon Browser",
+    current: "contribute",
+    description: "Leave a voluntary tip for using Xenon Browser through Stripe.",
+    hero: `    <section class="wrap hero plain tip-hero">
+      <div>
+        <h1>Support Xenon</h1>
+        <p class="lead">Enjoy using Xenon? Leave an optional tip through Stripe. Browsing, Xenon accounts and Sync stay free.</p>
+      </div>
+      <div class="pledge-emblem tip-emblem" aria-hidden="true">
+        <span class="emblem-glow"></span>
+        <img src="/symbol.svg" alt="" width="180" height="180">
+      </div>
+    </section>`,
+    content: `    <div class="wrap tips">
+      ${sections.join("\n      ")}
+      <p class="tip-footnote">Website tips don’t unlock Xenon Supporter benefits in the app.</p>
+    </div>`,
+  };
+}
+
 export function build(output, options = {}) {
   rmSync(output, { recursive: true, force: true });
   // Everything in src/ except HTML templates and raw releases.json is served as it is.
@@ -362,8 +454,13 @@ export function build(output, options = {}) {
     filter: (path) => !path.endsWith(".html") && !path.endsWith("/releases.json"),
   });
 
-  const intakeOrigin = normalizeIntakeOrigin(options.intakeOrigin ?? process.env.XENON_INTAKE_ORIGIN ?? "");
-  const layout = template("layout.html");
+  const env = options.env ?? process.env;
+  const intakeOrigin = normalizeIntakeOrigin(options.intakeOrigin ?? env.XENON_INTAKE_ORIGIN ?? "");
+  const contributions = renderContributionPage(env);
+  const layout = renderLayout(Boolean(contributions));
+  if (contributions) {
+    writeFileSync(join(output, "contribute.html"), wrapLayout(layout, contributions));
+  }
   for (const [file, page] of Object.entries(pages)) {
     const raw = template(file).replaceAll("{{intakeOrigin}}", esc(intakeOrigin));
     const [hero, content] = raw.split("<!--main-->\n").map((part) => part.trimEnd());
@@ -451,7 +548,7 @@ export function buildAppBundle(output, options = {}) {
   }
 
   const bundled = allReleases.slice(0, limit);
-  const layout = template("layout.html");
+  const layout = renderLayout();
   const css = readFileSync(source("style.css"), "utf8");
   writeFileSync(join(output, "style.css"), css);
   cpSync(source("icon.png"), join(output, "icon.png"));
