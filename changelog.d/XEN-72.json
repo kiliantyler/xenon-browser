@@ -1,0 +1,14 @@
+{"entries": [
+  {"category": "Added", "summary": "Move the controls aside from the page menu or a Move Aside button to reach links under them. They return to their place when you choose Return Controls or open another page."},
+  {"category": "Changed", "summary": "The page menu groups its items into page tools, library, tabs and browser actions, so everyday actions and Settings fit on a phone screen without scrolling."},
+  {"category": "Added", "summary": "Search Settings by a setting’s name or what it does, such as zoom, private, toolbar or translate."},
+  {"category": "Fixed", "summary": "Toolbars settings open on the layout your window uses, named Compact and Wide, or Folded and Unfolded on a device that folds."},
+  {"category": "Added", "summary": "A preview in Toolbars settings shows where the address and buttons sit and which buttons fit."},
+  {"category": "Changed", "summary": "Website Settings shows the default each setting follows and can reset one website without changing the others."},
+  {"category": "Changed", "summary": "Settings that apply to every website now say so."},
+  {"category": "Added", "summary": "With a keyboard, Command-L opens the address, Command-F finds on the page, Command-R reloads and Command-Shift-T reopens a closed tab."},
+  {"category": "Added", "summary": "Command-[ and Command-] go back and forward, and Command-Shift-[ and Command-Shift-] switch to the previous or next tab."},
+  {"category": "Added", "summary": "Reopen Closed Tab, Next Tab and Previous Tab appear in Tab Actions."},
+  {"category": "Changed", "summary": "With larger accessibility text, Start Page cards, tabs and the open-in-app prompt make room for full titles and stack their buttons."},
+  {"category": "Changed", "summary": "VoiceOver reads where the controls sit and can move them aside or return them."}
+]}
