@@ -8,13 +8,15 @@ final class LocalPageFixture: @unchecked Sendable {
     typealias Response = (mime: String, body: Data)
     static let pixel = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aG1sAAAAASUVORK5CYII=")!
 
+    private let truncateFirst: String?
     private let listener: NWListener
     private let queue = DispatchQueue(label: "XenonTests.LocalPage")
     private let lock = NSLock()
     private var requests: [String: [String]] = [:]
     private var awaitingResponse: [String: XCTestExpectation] = [:]
 
-    init(timeout: TimeInterval = 15, respond: @escaping @Sendable (String) -> Response?) throws {
+    init(timeout: TimeInterval = 15, truncateFirst: String? = nil, respond: @escaping @Sendable (String) -> Response?) throws {
+        self.truncateFirst = truncateFirst
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         listener = try NWListener(using: parameters)
@@ -76,7 +78,9 @@ final class LocalPageFixture: @unchecked Sendable {
                 return
             }
             let head = "HTTP/1.1 200 OK\r\nContent-Type: \(reply.mime)\r\nContent-Length: \(reply.body.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
-            connection.send(content: Data(head.utf8) + reply.body, completion: .contentProcessed { error in
+            let truncated = path == truncateFirst && count(path) == 1
+            let body = truncated ? reply.body.prefix(reply.body.count / 2) : reply.body
+            connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { error in
                 connection.cancel()
                 if error == nil { sent?.fulfill() }
             })

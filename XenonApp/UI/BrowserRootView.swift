@@ -164,16 +164,23 @@ struct BrowserRootView: View {
                     .accessibilityHidden(showsTabOverview)
             }
             .overlay(alignment: .bottom) {
-                if !showsTabOverview, browser.notice != nil {
-                    LibraryNotice().padding(.bottom, 90)
-                } else if !showsTabOverview, browser.selectedTab?.isPrivate == false {
-                    UndoCloseButton()
-                        .padding(.bottom, 90)
-                        .task(id: browser.undoTabs.first?.id) {
-                            guard !browser.undoTabs.isEmpty else { return }
-                            do { try await Task.sleep(for: .seconds(8)) } catch { return }
-                            browser.dismissUndo()
+                if !showsTabOverview, !showsSettings, sheet == nil, let current = browser.selectedTab {
+                    VStack {
+                        if browser.notice != nil {
+                            LibraryNotice()
+                        } else {
+                            DownloadNotice(downloads: browser.downloads) {
+                                sheet = .init(destination: .downloads, tab: current)
+                            }.frame(maxWidth: 420)
+                            if !current.isPrivate { UndoCloseButton() }
                         }
+                    }
+                    .padding(.bottom, 90)
+                    .task(id: browser.undoTabs.first?.id) {
+                        guard !browser.undoTabs.isEmpty else { return }
+                        do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                        browser.dismissUndo()
+                    }
                 }
             }
             // The overview that came up for want of a tab leaves like one that was asked for.

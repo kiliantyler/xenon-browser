@@ -466,6 +466,59 @@ extension BrowserSheet {
     }
 }
 
+/// One transfer has the same name, progress and controls over the page and in Downloads.
+private struct TransferRow: View {
+    @ObservedObject var downloads: DownloadStore
+    let item: DownloadStore.Transfer
+
+    var body: some View {
+        HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.name).lineLimit(1).truncationMode(.middle)
+                if let error = item.failure {
+                    Text(error).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    ProgressView(item.download.progress)
+                }
+            }
+            if item.failure != nil, item.retryRequest != nil {
+                BrowserControl(title: "Retry \(item.name)", symbol: "arrow.clockwise") { downloads.retry(item) }
+            }
+            if !item.finishing {
+                BrowserControl(title: item.failure == nil ? "Cancel \(item.name)" : "Dismiss \(item.name)",
+                               symbol: "xmark") { downloads.cancel(item) }
+            }
+        }
+    }
+}
+
+struct DownloadNotice: View {
+    @ObservedObject var downloads: DownloadStore
+    let show: () -> Void
+
+    var body: some View {
+        if let completed = downloads.completed {
+            toolNotice {
+                Text(completed.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                BrowserControl(title: "Show Downloads", symbol: "checkmark.circle.fill") {
+                    downloads.completed = nil
+                    show()
+                }
+                BrowserControl(title: "Dismiss", symbol: "xmark") { downloads.completed = nil }
+            }
+            .task(id: completed) {
+                do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                if downloads.completed == completed { downloads.completed = nil }
+            }
+        } else if let item = downloads.transfers.last {
+            toolNotice {
+                BrowserControl(title: "Show Downloads", symbol: "arrow.down.circle") { show() }
+                TransferRow(downloads: downloads, item: item)
+            }
+        }
+    }
+}
+
 /// Downloads in flight and the files already saved. A file opens in a preview and can be shared from it.
 struct DownloadsList: View {
     @EnvironmentObject private var browser: BrowserStore
@@ -482,12 +535,8 @@ struct DownloadsList: View {
 
         var body: some View {
             List {
-                ForEach(downloads.active) { item in
-                    VStack(alignment: .leading) {
-                        Label(item.name, systemImage: "arrow.down.circle")
-                        ProgressView(item.progress)
-                    }
-                    .listRowSeparator(.hidden)
+                ForEach(downloads.transfers) { item in
+                    TransferRow(downloads: downloads, item: item).listRowSeparator(.hidden)
                 }
                 ForEach(downloads.files, id: \.self) { file in
                     let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
@@ -500,12 +549,9 @@ struct DownloadsList: View {
                         ShareLink(item: file)
                     }
                 }
-                if let error = downloads.lastError {
-                    Text(error).foregroundStyle(.red).listRowSeparator(.hidden)
-                }
             }
             .overlay {
-                if downloads.active.isEmpty, downloads.files.isEmpty {
+                if downloads.transfers.isEmpty, downloads.files.isEmpty {
                     ContentUnavailableView("No downloads", systemImage: "arrow.down.circle",
                                            description: Text("Files you download are kept here and in Files."))
                 }

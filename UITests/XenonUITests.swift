@@ -489,6 +489,38 @@ final class XenonUITests: XCTestCase {
             .firstMatch.waitForExistence(timeout: 5))
     }
 
+    func testInterruptedDownloadOffersRetryAndReplacesTheFailure() throws {
+        let name = "Notes-\(UUID().uuidString).txt"
+        let file = "/" + name
+        let local = try LocalPageFixture(truncateFirst: file) { path in
+            if path == file { return ("application/octet-stream", Data(repeating: 65, count: 16384)) }
+            return ("text/html", Data("<main style='padding:100px'><a download href='\(file)'>Get notes</a></main>".utf8))
+        }
+        origin = local
+        openPrivateTab()
+        openAddress(try local.url().absoluteString)
+        let link = app.webViews.links["Get notes"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        let sent = local.nextResponse(for: file)
+        link.tap()
+        wait(for: [sent], timeout: 5)
+        app.buttons["Xenon menu"].tap()
+        chooseMenuItem("Downloads")
+        let retry = app.buttons["Retry \(name)"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 5), "An interrupted download must offer retry for its file")
+        XCTAssertFalse(app.staticTexts["No downloads"].exists)
+        retry.tap()
+        let saved = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name + ",")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        let size = Int64(16384).formatted(.byteCount(style: .file))
+        XCTAssertTrue(saved.label.contains(size), "Only the complete retry belongs in Files, got \(saved.label)")
+        XCTAssertFalse(retry.exists)
+        XCTAssertEqual(local.count(file), 2)
+        saved.swipeLeft()
+        app.buttons["Delete"].firstMatch.tap()
+        XCTAssertTrue(saved.waitForNonExistence(timeout: 5))
+    }
+
     func testSecondPaneBookmarkKeepsTheFirstFormAndScroll() throws {
         app.terminate()
         app.launchArguments += ["-xenon.pill.buttons", "tabs,bookmarks,newPrivateTab"]

@@ -7,5 +7,7 @@
   {"category": "Changed", "summary": "History groups pages by day and shows when you visited each site."},
   {"category": "Added", "summary": "Choose which dates to clear from your browsing history."},
   {"category": "Added", "summary": "Mark articles as read or unread and filter your Reading List."},
-  {"category": "Added", "summary": "Save article text to read offline and remove the copy without losing the link."}
+  {"category": "Added", "summary": "Save article text to read offline and remove the copy without losing the link."},
+  {"category": "Added", "summary": "Follow downloads over the page and cancel one without interrupting the others."},
+  {"category": "Fixed", "summary": "Failed downloads show the filename and a retry action, even when no files have finished."}
 ]}
