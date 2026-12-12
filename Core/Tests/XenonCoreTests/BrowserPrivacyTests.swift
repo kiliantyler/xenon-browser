@@ -8,6 +8,40 @@ import XenonCore
 
 @MainActor
 final class BrowserPrivacyTests: XCTestCase {
+    func testDarkPageImportsFromAnOpaqueSheetRespectWebKitRules() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let bundled = fixture.directory.appending(path: "bundled.txt")
+        try edition("1", rule: "/blocked.css$stylesheet").write(to: bundled)
+        let filters = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
+                                  bundled: [.ads: bundled], store: fixture.ruleStore)
+        let browser = await fixture.browser(filterLists: filters)
+        await browser.prepareContentRules()
+        let cdn = try LocalPageFixture { path in
+            let css = path == "/parent.css" ? "@import '/allowed.css'; @import '/blocked.css';" : "body { color: navy }"
+            return ("text/css", Data(css.utf8))
+        }
+        let parent = try cdn.url("/parent.css")
+        let local = try LocalPageFixture { _ in
+            ("text/html", Data("<link rel=stylesheet href='\(parent)'><body>Article</body>".utf8))
+        }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page) }
+        XCTAssertGreaterThan(cdn.count("/allowed.css"), 0)
+        let opaque = try await view.callAsyncJavaScript("""
+            try { document.querySelector('link').sheet.cssRules; return false; }
+            catch (error) { return error.name === 'SecurityError'; }
+            """, contentWorld: .defaultClient)
+        XCTAssertEqual(opaque as? Bool, true)
+        let allowed = try await DarkPages.allowsStylesheet(cdn.url("/allowed.css").absoluteString, in: nil, of: view)
+        let blocked = try await DarkPages.allowsStylesheet(cdn.url("/blocked.css").absoluteString, in: nil, of: view)
+        XCTAssertTrue(allowed, "A loaded import can be themed even though its parent hides its rules")
+        XCTAssertFalse(blocked)
+        XCTAssertEqual(cdn.count("/blocked.css"), 0)
+    }
+
     func testRefreshProtectsExistingAndNewTabsInAnotherWindow() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

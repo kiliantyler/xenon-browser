@@ -154,24 +154,11 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             }
             do {
                 try Task.checkCancellation()
-                // WKContentRuleList has no standalone match API. Require the requesting frame's
-                // actual WebKit sheet, never just a link URL or the text of an @import.
                 if self?.requiresLoadedSheet != false {
                     guard let view = message.webView,
-                          try await view.callAsyncJavaScript("""
-                            const seen = new Set();
-                            function loaded(sheet) {
-                              if (!sheet || seen.has(sheet)) return false;
-                              seen.add(sheet);
-                              if (sheet.href === address) return true;
-                              try {
-                                return [...sheet.cssRules].some(rule =>
-                                  rule instanceof CSSImportRule && loaded(rule.styleSheet));
-                              } catch { return false; }
-                            }
-                            return [...document.styleSheets].some(loaded);
-                            """, arguments: ["address": address], in: message.frameInfo, contentWorld: .defaultClient)
-                            as? Bool == true else { return replyHandler(nil, "Stylesheet not loaded by WebKit") }
+                          try await Self.allowsStylesheet(address, in: message.frameInfo, of: view) else {
+                        return replyHandler(nil, "Stylesheet not loaded by WebKit")
+                    }
                 }
                 guard self?.enabled == true else { return replyHandler(nil, "Dark Pages is off") }
                 try Task.checkCancellation()
@@ -185,6 +172,51 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
                 replyHandler(nil, "Could not read stylesheet")
             }
         }
+    }
+
+    /// WebKit exposes no standalone rule matcher. A parent sheet on another origin hides
+    /// its imports, so ask WebKit to preload the child as CSS in the requesting frame.
+    /// The preload uses that frame's rules without applying a second copy of the stylesheet.
+    static func allowsStylesheet(_ address: String, in frame: WKFrameInfo?, of view: WKWebView) async throws -> Bool {
+        try await view.callAsyncJavaScript("""
+            const seen = new Set();
+            let opaque = false;
+            function loaded(sheet) {
+              if (!sheet || seen.has(sheet)) return false;
+              seen.add(sheet);
+              if (sheet.href === address) return true;
+              try {
+                for (const rule of sheet.cssRules) {
+                  if (rule instanceof CSSImportRule && loaded(rule.styleSheet)) return true;
+                  if (rule instanceof CSSStyleRule) break;
+                }
+              } catch (error) {
+                if (error.name === 'SecurityError') opaque = true;
+              }
+              return false;
+            }
+            if ([...document.styleSheets].some(loaded)) return true;
+            if (!opaque || !document.head) return false;
+            return new Promise(resolve => {
+              const link = document.createElement('link');
+              link.rel = 'preload';
+              link.as = 'style';
+              link.href = address;
+              const changed = new MutationObserver(() => finish(false));
+              function finish(allowed) {
+                changed.disconnect();
+                removeEventListener('pagehide', cancel);
+                link.remove();
+                resolve(allowed);
+              }
+              const cancel = () => finish(false);
+              link.onload = event => finish(event.isTrusted && link.href === address);
+              link.onerror = cancel;
+              addEventListener('pagehide', cancel, {once: true});
+              changed.observe(link, {attributes: true});
+              document.head.append(link);
+            });
+            """, arguments: ["address": address], in: frame, contentWorld: .defaultClient) as? Bool == true
     }
 
     /// A redirect target, even on the same host, has not passed WebKit's path rules.
