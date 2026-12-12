@@ -630,19 +630,16 @@ struct BrowserChrome: View {
             }
             .pickerStyle(.menu)
         case (.translate, .some):
-            if #available(iOS 18.0, *) {
-                let language = BrowserTab.translationTarget(translateInto)
-                let code = language.languageCode?.identifier ?? "en"
-                let name = Locale.current.localizedString(forLanguageCode: code) ?? code
-                let title = switch tab.translation {
-                case .translating: "Cancel Translation"
-                case .translated: "Show Original"
-                case .failed: "Retry Translation"
-                case .original: "Translate to " + name
-                }
-                Button(title,
-                       systemImage: item.symbol, action: tab.toggleTranslation)
+            let language = BrowserTab.translationTarget(translateInto)
+            let code = language.languageCode?.identifier ?? "en"
+            let name = Locale.current.localizedString(forLanguageCode: code) ?? code
+            let title = switch tab.translation {
+            case .translating: "Cancel Translation"
+            case .translated: "Show Original"
+            case .failed: "Retry Translation"
+            case .original: "Translate to " + name
             }
+            Button(title, systemImage: item.symbol, action: tab.toggleTranslation)
         // Kagi's page tools open beside the page, in the same kind of tab, while Kagi is the search engine.
         case (.kagiTranslate, let url?), (.kagiSummary, let url?):
             if browser.preferences.searchEngine == .kagi,
@@ -800,51 +797,42 @@ struct AddressField<Leading: View>: View {
         return typedForward && fillIn && new.count >= 2
     }
 
-    @ViewBuilder private var field: some View {
-        if #available(iOS 18.0, *) {
-            FillingField(text: $text, filled: $filled, edited: edited) { prefix in
-                guard isFocused, isEditing, typed == prefix, fillIn else { return nil }
-                guard let match = browser.suggestions(for: prefix, in: tab).completion else { return nil }
-                completionURL = match.url
-                return match.text
-            }
-        } else {
-            TextField("Search or enter website", text: $text)
-                .onChange(of: text) { _, new in _ = edited(new) }
-        }
-    }
-
     private var editor: some View {
-        field
-            .accessibilityLabel(tab.isPrivate ? "Address, Private Browsing" : "Address")
-            .font(isEditing ? .subheadline : .subheadline.weight(.medium))
-            .multilineTextAlignment(isEditing ? .leading : .center)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .keyboardType(standardKeyboard ? .default : .webSearch)
-            .submitLabel(.go)
-            .focused($isFocused)
-            .onSubmit {
-                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                if text == filled, let completionURL { tab.load(completionURL) }
-                else { browser.navigate(text, in: tab) }
-                isEditing = false
-                isFocused = false
-            }
-            .contextMenu {
-                if !isEditing {
-                    if let url = tab.url {
-                        Button("Copy URL", systemImage: "doc.on.doc") { UIPasteboard.general.url = url }
-                        ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
-                    }
-                    Button("Paste and Go", systemImage: "arrow.up.forward") {
-                        if let pasted = pastedAddress { browser.navigate(pasted, in: tab) }
-                    }
-                    Button("Paste and Search", systemImage: "magnifyingglass") {
-                        if let pasted = pastedAddress { browser.search(pasted, in: tab) }
-                    }
+        FillingField(text: $text, filled: $filled, edited: edited) { prefix in
+            guard isFocused, isEditing, typed == prefix, fillIn else { return nil }
+            guard let match = browser.suggestions(for: prefix, in: tab).completion else { return nil }
+            completionURL = match.url
+            return match.text
+        }
+        .accessibilityLabel(tab.isPrivate ? "Address, Private Browsing" : "Address")
+        .font(isEditing ? .subheadline : .subheadline.weight(.medium))
+        .multilineTextAlignment(isEditing ? .leading : .center)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .keyboardType(standardKeyboard ? .default : .webSearch)
+        .submitLabel(.go)
+        .focused($isFocused)
+        .onSubmit {
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            if text == filled, let completionURL { tab.load(completionURL) }
+            else { browser.navigate(text, in: tab) }
+            isEditing = false
+            isFocused = false
+        }
+        .contextMenu {
+            if !isEditing {
+                if let url = tab.url {
+                    Button("Copy URL", systemImage: "doc.on.doc") { UIPasteboard.general.url = url }
+                    ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+                }
+                Button("Paste and Go", systemImage: "arrow.up.forward") {
+                    if let pasted = pastedAddress { browser.navigate(pasted, in: tab) }
+                }
+                Button("Paste and Search", systemImage: "magnifyingglass") {
+                    if let pasted = pastedAddress { browser.search(pasted, in: tab) }
                 }
             }
+        }
     }
 
     private var pastedAddress: String? {
@@ -869,7 +857,6 @@ struct AddressField<Leading: View>: View {
 }
 
 /// The address text field with a filled-in ending kept selected, so typing on replaces it.
-@available(iOS 18.0, *)
 private struct FillingField: View {
     @Binding var text: String
     @Binding var filled: String?
@@ -900,39 +887,29 @@ private struct FillingField: View {
     }
 }
 
-/// Answers the page menu's Translate with a system translation session, where the system has one.
+/// Answers the page menu's Translate with a system translation session.
 private struct PageTranslation: ViewModifier {
     @ObservedObject var tab: BrowserTab
     /// The stored target language; empty follows the device.
     let into: String
+    @State private var configuration: TranslationSession.Configuration?
 
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) { content.modifier(Session(tab: tab, into: into)) } else { content }
-    }
-
-    @available(iOS 18.0, *)
-    private struct Session: ViewModifier {
-        @ObservedObject var tab: BrowserTab
-        let into: String
-        @State private var configuration: TranslationSession.Configuration?
-
-        func body(content: Content) -> some View {
-            content
-                // The session lasts as long as the page is shown translated, for the text the page adds, and
-                // starts over for another tab that is shown translated.
-                .onChange(of: tab.translation.request, initial: true) {
-                    if tab.translation.request == nil {
-                        configuration = nil
-                    } else if configuration == nil {
-                        configuration = TranslationSession.Configuration(target: BrowserTab.translationTarget(into))
-                    } else {
-                        configuration?.invalidate()
-                    }
+        content
+            // The session lasts as long as the page is shown translated, for the text the page adds, and
+            // starts over for another tab that is shown translated.
+            .onChange(of: tab.translation.request, initial: true) {
+                if tab.translation.request == nil {
+                    configuration = nil
+                } else if configuration == nil {
+                    configuration = TranslationSession.Configuration(target: BrowserTab.translationTarget(into))
+                } else {
+                    configuration?.invalidate()
                 }
-                .translationTask(configuration) { [request = tab.translation.request] session in
-                    guard let request else { return }
-                    await tab.translate(with: session, request: request)
-                }
-        }
+            }
+            .translationTask(configuration) { [request = tab.translation.request] session in
+                guard let request else { return }
+                await tab.translate(with: session, request: request)
+            }
     }
 }

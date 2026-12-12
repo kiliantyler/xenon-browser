@@ -690,7 +690,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     """
 
     /// Shows the page's text translated, a batch at a time, and goes on to what the page adds, until cancelled.
-    @available(iOS 18.0, *)
     func translate(with session: TranslationSession, request: UUID) async {
         guard let webView = loadedWebView else { return }
         let document = documents

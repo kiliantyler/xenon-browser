@@ -802,19 +802,14 @@ private struct FeatureSettings: View {
             if !enabled { browser.tabs.forEach { $0.clearPagePreview() } }
         }
         .task {
-            if #available(iOS 18.0, *) {
-                let supported = await Self.translationLanguages()
-                // A stored choice stays in the list even where the system no longer offers it.
-                languages = Set(supported + (translateInto.isEmpty ? [] : [translateInto])).sorted()
-            }
+            let supported = await Self.translationLanguages()
+            // A stored choice stays in the list even where the system no longer offers it.
+            languages = Set(supported + (translateInto.isEmpty ? [] : [translateInto])).sorted()
         }
     }
-}
 
-@available(iOS 18.0, *)
-extension FeatureSettings {
     /// Off the main actor, where the system's language list is made.
-    nonisolated fileprivate static func translationLanguages() async -> [String] {
+    nonisolated private static func translationLanguages() async -> [String] {
         await LanguageAvailability().supportedLanguages.map(\.minimalIdentifier)
     }
 }

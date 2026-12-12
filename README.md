@@ -34,7 +34,7 @@ For that reason, Blink is **not** hidden behind a fake setting in this project. 
 ## Build
 
 Requirements: macOS with Xcode 27.2 (the version `.github/actions/setup-ios` pins for CI), the Node version in
-`.node-version` and pnpm. The project builds in Swift 6 language mode and deploys to iOS 17.
+`.node-version` and pnpm. The project builds in Swift 6 language mode and requires iOS or iPadOS 18.3 or later.
 
 `Xenon.xcodeproj` is generated from `project.yml` by [XcodeGen](https://github.com/yonaskolb/XcodeGen). Its version is
 pinned in `scripts/xcodegen.cjs`, which downloads and checks that release on first use, so a Homebrew XcodeGen is not
