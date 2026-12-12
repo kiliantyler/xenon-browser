@@ -173,7 +173,7 @@ public enum BookmarkFile {
     public static func bookmarks(fromHTML html: String) -> [Bookmark] { read(html).pages }
 
     public static func read(_ html: String) -> (pages: [Bookmark], folders: [Bookmark.Path]) {
-        let token = /(?i)<H3\b[^>]*>(.*?)<\/H3>|<DL\b[^>]*>|<\/DL\s*>|<A\s[^>]*?\bHREF\s*=\s*["']([^"']*)["'][^>]*>(.*?)<\/A>/.dotMatchesNewlines()
+        let token = /(?i)<H3\b[^>]*>(.*?)<\/H3>|<DL\b[^>]*>|<\/DL\s*>|<A\s[^>]*?\bHREF\s*=\s*("[^"]*"|'[^']*')[^>]*>(.*?)<\/A>/.dotMatchesNewlines()
         var folders: [Bookmark.Path] = []
         var pages: [Bookmark] = []
         var counts: [Bookmark.Path: Int] = [:]
@@ -183,7 +183,8 @@ public enum BookmarkFile {
             let path = stack.last ?? []
             if let name = match.1 {
                 pending = unescape(String(name)).trimmingCharacters(in: .whitespacesAndNewlines)
-            } else if let href = match.2, let text = match.3 {
+            } else if let quoted = match.2, let text = match.3 {
+                let href = quoted.dropFirst().dropLast()
                 guard let url = URL(string: unescape(String(href))), url.host != nil,
                       ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { continue }
                 let title = unescape(String(text)).trimmingCharacters(in: .whitespacesAndNewlines)

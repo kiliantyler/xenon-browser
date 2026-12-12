@@ -75,7 +75,7 @@ struct LibraryModelsTests {
     }
 
     @Test func bookmarkFileKeepsTitlesAndLinksBothWays() {
-        let saved = [Bookmark(title: "Tom & \"Jerry\" <3", url: URL(string: "https://example.com/?a=1&b=2")!),
+        let saved = [Bookmark(title: "Tom & \"Jerry\" <3", url: URL(string: "https://example.com/it's-a-page?a=1&b=2")!),
                      Bookmark(title: "Swift", url: URL(string: "https://swift.org/")!)]
         let read = BookmarkFile.bookmarks(fromHTML: BookmarkFile.html(for: saved))
         #expect(read.map(\.title) == saved.map(\.title))
@@ -85,7 +85,7 @@ struct LibraryModelsTests {
         <DL><p><DT><H3>Folder</H3><DL><p>
         <DT><A HREF="https://a.test/" ADD_DATE="1700000000" ICON="data:x">A</A>
         <DT><a href="javascript:void(0)">Bookmarklet</a>
-        </DL><p><DT><A HREF="http://b.test/"></A></DL>
+        </DL><p><DT><A HREF='http://b.test/'></A></DL>
         """
         #expect(BookmarkFile.bookmarks(fromHTML: foreign).map(\.title) == ["A", "b.test"])
     }
