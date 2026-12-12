@@ -1,63 +1,25 @@
 /// Scripts Xenon runs in a page for its Reader, for translation and to turn a page dark. They are here, apart
 /// from the tab that runs them, so that they can be run against a page in a test.
 public enum PageTools {
-    // ponytail: a dark page is the page inverted, with its pictures inverted back. It lasts until the next
-    // navigation; remember it per site if that is wanted. Turning a colour and turning it back clips what the
-    // hue turn cannot hold, so a strongly coloured picture shows duller than it is; inverting without the hue
-    // turn would keep pictures exact and flip the page's own colours. A box given its background picture after
-    // it joined the page stays turned; watch class and style changes if that shows.
-    /// Turns the page dark, or back if Xenon turned it dark. With `onlyIfBright`, a page with a dark ground of
-    /// its own is left alone. Answers whether the page is now turned dark.
-    public static func darkPage(onlyIfBright: Bool, enabled: Bool? = nil) -> String { #"""
-    (() => {
-      const shown = globalThis.__xenonDark;
-      const enabled = \#(enabled.map(String.init) ?? "null");
-      if (enabled === Boolean(shown)) return enabled;
-      if (shown) {
-        document.adoptedStyleSheets = document.adoptedStyleSheets.filter(sheet => sheet !== shown.sheet);
-        shown.watch.disconnect();
-        // A box the page puts to another use is looked at afresh the next time.
-        document.querySelectorAll('[data-xenon-picture]').forEach(box => box.removeAttribute('data-xenon-picture'));
-        globalThis.__xenonDark = null;
+    /// Installed in WebKit's isolated client world. Leave the library dormant until the page needs it.
+    public static func darkPage(engine: String) -> String { #"""
+    (globalThis.__xenonSetDark = enabled => {
+      if (!enabled) {
+        if (globalThis.DarkReader?.isEnabled()) DarkReader.disable();
         return false;
       }
-      if (\#(onlyIfBright)) {
-        // A page with a dark background of its own is left alone; no background at all reads as white.
-        const paint = [document.body, document.documentElement].filter(Boolean)
-          .map(e => getComputedStyle(e).backgroundColor)
-          .map(c => c.match(/[\d.]+/g).map(Number)).find(c => c.length < 4 || c[3] > 0) || [255, 255, 255];
-        if (0.299 * paint[0] + 0.587 * paint[1] + 0.114 * paint[2] < 128) return false;
+      if (!globalThis.DarkReader) {
+        \#(engine)
+        DarkReader.setFetchMethod(async url => {
+          const css = await webkit.messageHandlers.darkPages.postMessage(url);
+          return new Response(css, { headers: { 'Content-Type': 'text/css' } });
+        });
       }
-      // A picture is turned back once, however it stands: alone, in a `picture`, or in a box that is itself
-      // a picture. The page's own filters on a picture give way, or it would stay turned.
-      const turn = 'filter:invert(1) hue-rotate(180deg)';
-      const pictures = 'img,video,canvas,iframe[allowfullscreen],iframe[allow*="fullscreen" i],embed,object,svg image,[data-xenon-picture]';
-      const sheet = new CSSStyleSheet();
-      sheet.replaceSync(`html{${turn};background:#fff}
-        :is(${pictures}){${turn} !important}
-        :is(${pictures}) :is(${pictures}){filter:none !important}`);
-      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-      // A box that shows a picture as its background is a picture too, unless it is an icon, which turns with
-      // the text, or the ground under a page of text, which turns with the page.
-      const look = roots => {
-        for (const root of roots) {
-          for (const box of [root, ...root.querySelectorAll('*')]) {
-            if (box === document.body || !getComputedStyle(box).backgroundImage.includes('url(')) continue;
-            const { width, height } = box.getBoundingClientRect();
-            if (width >= 48 && height >= 48 && height <= innerHeight * 1.5 && box.textContent.trim().length <= 150) {
-              box.setAttribute('data-xenon-picture', '');
-            }
-          }
-        }
-      };
-      if (document.body) look([document.body]);
-      const watch = new MutationObserver(records => {
-        look(records.flatMap(record => [...record.addedNodes]).filter(node => node.nodeType === 1));
-      });
-      watch.observe(document.documentElement, { childList: true, subtree: true });
-      globalThis.__xenonDark = { sheet, watch };
-      return true;
-    })()
+      if (!DarkReader.isEnabled()) {
+        DarkReader.enable({ immediateModify: true }, { ignoreImageAnalysis: ['*'] });
+      }
+      return DarkReader.isEnabled();
+    })
     """# }
 
     // ponytail: the reader swaps the article in for the page's body. A page that redraws its own body undoes

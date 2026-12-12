@@ -1007,11 +1007,18 @@ private struct AboutSettings: View {
 /// be passed on), then the repository's own `LICENSE`, bundled as it is and shown a paragraph at a time.
 private struct LicenseText: View {
     /// The file wraps its lines for a terminal; each paragraph is joined so it wraps to the screen instead.
-    private let paragraphs = (Bundle.main.url(forResource: "LICENSE", withExtension: nil)
-        .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
-        .components(separatedBy: "\n\n")
+    @State private var paragraphs: [String] = []
+
+    nonisolated private static func licenses() -> [String] {
+        let files = [("DarkReader-LICENSE", "txt"), ("LICENSE", nil)]
+        return files.compactMap { name, ext in
+            Bundle.main.url(forResource: name, withExtension: ext)
+                .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+        }
+        .flatMap { $0.components(separatedBy: "\n\n") }
         .map { $0.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ") }
         .filter { !$0.isEmpty }
+    }
 
     var body: some View {
         ScrollView {
@@ -1021,6 +1028,7 @@ private struct LicenseText: View {
                     .foregroundStyle(.primary)
                 Text("Ad and tracker blocking uses EasyList and EasyPrivacy by The EasyList authors (easylist.to), under the GNU General Public License v3 or later, or Creative Commons Attribution-ShareAlike 3.0 or later.")
                     .padding(.bottom, 8)
+                Text("Dark Reader").font(.headline).foregroundStyle(.primary)
                 ForEach(paragraphs.indices, id: \.self) { index in
                     Text(paragraphs[index])
                 }
@@ -1029,6 +1037,7 @@ private struct LicenseText: View {
             .foregroundStyle(.secondary)
             .textSelection(.enabled)
             .padding()
+            .task { paragraphs = await Task.detached { Self.licenses() }.value }
         }
     }
 }

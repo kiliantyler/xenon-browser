@@ -43,8 +43,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var readerUnavailable = false
     private var changingReader = false
     @Published private(set) var isDarkPage = false
-    /// The page's own background before Dark Page overrides `underPageBackgroundColor`.
-    private var naturalUnderPage: UIColor?
+    /// Each displayed tab owns its anonymous stylesheet transport, including private windows.
+    private(set) lazy var stylesheetConfiguration = URLSessionConfiguration.ephemeral
+    private var darkPages: DarkPages?
+    private var darkDefaults: AnyCancellable?
+    private var lastDarkPreference = false
     /// Whether the page holds something of its own at the top of the screen, such as a site's bar.
     @Published private(set) var pinsItsTop = false
     private var pinCheck: Task<Void, Never>?
@@ -204,7 +207,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func activate(_ configuration: WKWebViewConfiguration) -> WKWebView {
+        darkPages = DarkPages(configuration: configuration, network: stylesheetConfiguration)
         let webView = WKWebView(frame: .zero, configuration: configuration)
+        darkPages?.onBackground = { [weak webView] rgb in
+            webView?.underPageBackgroundColor = UIColor(red: rgb[0] / 255, green: rgb[1] / 255, blue: rgb[2] / 255, alpha: 1)
+        }
         loadedWebView = webView
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -212,6 +219,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         webView.allowsLinkPreview = true
         webView.isFindInteractionEnabled = true
         observeWebView(webView)
+        darkDefaults = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshDarkPreference() }
+        webView.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (_: WKWebView, _: UITraitCollection) in
+            Task { @MainActor in self?.refreshDarkPreference() }
+        }
         if url != nil { startCoverDeadline() }
         applyPrivacy(to: webView)
         return webView
@@ -222,6 +235,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         guard url == nil, pendingLoad == nil, let webView = loadedWebView,
               webView.url == nil, !webView.isLoading else { return }
         observations.removeAll()
+        darkDefaults = nil
+        darkPages = nil
         loadedWebView = nil
     }
 
@@ -521,7 +536,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             return PageColour(red: red, green: green, blue: blue)
         }
         // Left alone, WebKit reports the page's own background here.
-        let own = (isDarkPage ? naturalUnderPage : nil) ?? webView.underPageBackgroundColor ?? .systemBackground
+        let own = webView.underPageBackgroundColor ?? .systemBackground
         let band = PageColour.band(named: webView.themeColor.map(page), own: page(own), dark: isDarkPage)
         return UIColor(red: band.red, green: band.green, blue: band.blue, alpha: 1)
     }
@@ -713,45 +728,44 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     """
 
     func toggleDarkPage() {
-        turnDark(onlyIfBright: false)
+        setDarkPage(!isDarkPage)
     }
 
-    /// Updates `isDarkPage` and `underPageBackgroundColor` as soon as the dark stylesheet applies so the
-    /// status band switches with the page instead of lagging frames behind it.
-    private func turnDark(onlyIfBright: Bool, enabled: Bool? = nil) {
-        let document = documents
-        let script = PageTools.darkPage(onlyIfBright: onlyIfBright, enabled: enabled)
-        loadedWebView?.evaluateJavaScript(script, in: nil, in: .defaultClient) { [weak self] result in
-            guard let self, documents == document, case .success(let value) = result,
-                  let dark = value as? Bool else { return }
-            setDarkPage(dark)
-        }
-    }
-
-    private func setDarkPage(_ dark: Bool) {
-        guard let webView = loadedWebView else { return }
-        if dark {
-            if !isDarkPage { naturalUnderPage = webView.underPageBackgroundColor ?? .systemBackground }
-            isDarkPage = true
-            webView.underPageBackgroundColor = bandColour
-        } else {
-            let wasDark = isDarkPage
-            isDarkPage = false
-            naturalUnderPage = nil
-            if wasDark { webView.underPageBackgroundColor = nil }
-        }
-    }
-
-    /// Bright pages turn dark as they load where the site, private browsing or Website Settings says so.
-    private func applyDarkPagesSetting() {
-        guard let webView = loadedWebView else { return }
+    private func wantsDarkPage(_ page: URL?, in view: WKWebView) -> Bool {
+        if let override = siteSettings(page).darkPage { return override }
         let choice = defaults.string(forKey: Self.darkPagesKey) ?? Self.darkPagesChoices[0]
-        let systemIsDark = webView.traitCollection.userInterfaceStyle == .dark
-        let override = siteSettings(url).darkPage
-        let wanted = override
-            ?? (isPrivate && defaults.bool(forKey: Self.privateDarkPagesKey)
-                || choice == Self.darkPagesChoices[1] || (choice == Self.darkPagesChoices[2] && systemIsDark))
-        turnDark(onlyIfBright: override == nil, enabled: wanted)
+        return isPrivate && defaults.bool(forKey: Self.privateDarkPagesKey)
+            || choice == Self.darkPagesChoices[1]
+            || choice == Self.darkPagesChoices[2] && view.traitCollection.userInterfaceStyle == .dark
+    }
+
+    private func refreshDarkPreference() {
+        guard let view = loadedWebView, wantsDarkPage(url, in: view) != lastDarkPreference else { return }
+        applyDarkPagesSetting()
+    }
+
+    private func applyDarkPagesSetting() {
+        guard let view = loadedWebView else { return }
+        lastDarkPreference = wantsDarkPage(url, in: view)
+        setDarkPage(lastDarkPreference)
+    }
+
+    private func setDarkPage(_ enabled: Bool) {
+        guard let view = loadedWebView else { return }
+        installScripts(in: view, dark: enabled)
+        darkPages?.apply(to: view, enabled: enabled)
+        if !enabled { view.underPageBackgroundColor = nil }
+        isDarkPage = enabled
+    }
+
+    private func prepareDarkPages(for page: URL, in view: WKWebView) async {
+        guard let darkPages, view === loadedWebView else { return }
+        await darkPages.prepare()
+        guard view === loadedWebView else { return }
+        let wanted = wantsDarkPage(Self.publicURL(page), in: view)
+        if darkPages.enabled != wanted || !darkPages.installed {
+            installScripts(in: view, dark: wanted)
+        }
     }
 
     // ponytail: cookie popups are answered by pressing a button whose words decline, inside something
@@ -954,23 +968,29 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func applyPrivacy(to webView: WKWebView) {
         if let privacySettings {
-            let controller = webView.configuration.userContentController
             attachRuleLists(to: webView, for: (pendingLoad?.url ?? webView.url ?? url).map(Self.publicURL))
-            controller.removeAllUserScripts()
-            if privacySettings.blockFingerprinting || privacySettings.sendGlobalPrivacyControl || privacySettings.sendDoNotTrack {
-                controller.addUserScript(WKUserScript(
-                    source: Self.privacyScript(
-                        fingerprintProtection: privacySettings.blockFingerprinting,
-                        sendGlobalPrivacyControl: privacySettings.sendGlobalPrivacyControl,
-                        sendDoNotTrack: privacySettings.sendDoNotTrack
-                    ),
-                    injectionTime: .atDocumentStart,
-                    forMainFrameOnly: false
-                ))
-            }
             webView.configuration.defaultWebpagePreferences.allowsContentJavaScript = !privacySettings.blockScripts
         }
+        installScripts(in: webView, dark: darkPages?.enabled ?? false)
         startPendingLoad(in: webView)
+    }
+
+    private func installScripts(in webView: WKWebView, dark: Bool) {
+        let controller = webView.configuration.userContentController
+        controller.removeAllUserScripts()
+        if let privacySettings,
+           privacySettings.blockFingerprinting || privacySettings.sendGlobalPrivacyControl || privacySettings.sendDoNotTrack {
+            controller.addUserScript(WKUserScript(
+                source: Self.privacyScript(
+                    fingerprintProtection: privacySettings.blockFingerprinting,
+                    sendGlobalPrivacyControl: privacySettings.sendGlobalPrivacyControl,
+                    sendDoNotTrack: privacySettings.sendDoNotTrack
+                ),
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: false
+            ))
+        }
+        darkPages?.install(on: controller, enabled: dark)
     }
 
     private func observeWebView(_ webView: WKWebView) {
@@ -999,7 +1019,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 Task { @MainActor in
                     if let self {
                         DiagnosticLog.record("tab[\(self.shortID)] KVO themeColor=\(DiagnosticLog.colorDesc(webView.themeColor))")
-                        if self.isDarkPage { webView.underPageBackgroundColor = self.bandColour }
                         self.objectWillChange.send()
                     }
                 }
@@ -1137,7 +1156,10 @@ extension BrowserTab: WKNavigationDelegate {
         translationCleanup = nil
         documents += 1
         faviconURL = nil
-        setDarkPage(false)
+        darkPages?.committed()
+        lastDarkPreference = wantsDarkPage(url, in: webView)
+        webView.underPageBackgroundColor = nil
+        isDarkPage = darkPages?.enabled ?? false
         pinsItsTop = false
         uncoverAfterPaint(in: webView)
         applyZoom()
@@ -1159,7 +1181,6 @@ extension BrowserTab: WKNavigationDelegate {
         if self.url != url { self.url = url }
         if title != resolvedTitle { title = resolvedTitle }
         onNavigation?(self, url, resolvedTitle, countsAsVisit)
-        applyDarkPagesSetting()
         notePinnedTop()
         if UserDefaults.standard.bool(forKey: Self.cookiePopupsKey) { Task { _ = await run(Self.cookiePopupScript) } }
         if hasDrawn { capturePagePreview() }
@@ -1313,6 +1334,9 @@ extension BrowserTab: WKNavigationDelegate {
                 return (.cancel, preferences)
             }
         }
+        if navigationAction.targetFrame?.isMainFrame == true, !navigationAction.shouldPerformDownload {
+            await prepareDarkPages(for: url, in: webView)
+        }
         return (navigationAction.shouldPerformDownload ? .download : .allow, preferences)
     }
 
@@ -1348,6 +1372,9 @@ extension BrowserTab {
             let fallback = webView.load(URLRequest(url: bundled))
             track(fallback, restoring: reconstruction != nil)
             return .cancel
+        }
+        if navigationResponse.isForMainFrame, let final = navigationResponse.response.url {
+            await prepareDarkPages(for: final, in: webView)
         }
         let disposition = (navigationResponse.response as? HTTPURLResponse)?
             .value(forHTTPHeaderField: "Content-Disposition")?.lowercased() ?? ""

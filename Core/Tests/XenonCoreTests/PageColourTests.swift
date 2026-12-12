@@ -10,9 +10,7 @@ struct PageColourTests {
         #expect(PageColour.band(named: brand, own: black, dark: false) == brand)
         #expect(PageColour.band(named: white, own: black, dark: false) == black)
         #expect(PageColour.band(named: nil, own: white, dark: false) == white)
-        // A page Xenon turned dark shows its white as black, and keeps a colour's hue.
-        #expect(PageColour.band(named: white, own: white, dark: true) == black)
-        let turned = PageColour.band(named: nil, own: PageColour(red: 1, green: 0.8, blue: 0.8), dark: true)
-        #expect(turned.red > turned.green && abs(turned.green - turned.blue) < 0.001 && !turned.isLight)
+        let themed = PageColour(red: 0.09, green: 0.1, blue: 0.11)
+        #expect(PageColour.band(named: brand, own: themed, dark: true) == themed)
     }
 }

@@ -584,12 +584,130 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(pages, [page])
     }
 
+    private func showing(_ view: WKWebView, style: UIUserInterfaceStyle = .unspecified) throws -> UIWindow {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let host = UIViewController()
+        host.view = view
+        window.rootViewController = host
+        window.overrideUserInterfaceStyle = style
+        window.isHidden = false
+        return window
+    }
+
+    func testDarkPagesThemeTheFirstFrameAndKeepTheHeader() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("""
+            <!doctype html><head><script>
+            const rgb = (element, key) => getComputedStyle(element)[key].match(/[0-9]+/g).map(Number);
+            window.start = rgb(document.documentElement, 'backgroundColor');
+            </script><style>body{background:white;color:black}header{background:#002855;color:white}</style>
+            </head><body><header>Shop</header>Product<script>
+            window.frame = new Promise(resolve => requestAnimationFrame(() => {
+              const header = document.querySelector('header');
+              resolve([rgb(document.body,'backgroundColor'), rgb(document.body,'color'),
+                       rgb(header,'backgroundColor'), rgb(header,'color')]);
+            }));
+            </script></body>
+            """.utf8)) }
+        let page = try local.url()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        await completedNavigation(of: tab) { tab.load(page) }
+        let result = try await view.callAsyncJavaScript("return [window.start, ...await window.frame]", contentWorld: .page)
+        let colours = try XCTUnwrap(result as? [[Int]])
+        guard colours.count == 5, colours.allSatisfy({ $0.count >= 3 }) else { return XCTFail("Missing frame colours") }
+        XCTAssertEqual(colours[0].count, 3, "The first page script must already see an opaque background")
+        XCTAssertLessThan(colours[0][0], 100)
+        XCTAssertLessThan(colours[1][0], 100, "First frame must have a dark body")
+        XCTAssertGreaterThan(colours[2][0], 180)
+        XCTAssertLessThan(colours[3][0], 40)
+        XCTAssertLessThan(colours[3][2], 120)
+        XCTAssertGreaterThan(colours[3][2], colours[3][1])
+        XCTAssertGreaterThan(try XCTUnwrap(colours[4].min()), 180)
+        var red: CGFloat = 0
+        tab.bandColour.getRed(&red, green: nil, blue: nil, alpha: nil)
+        XCTAssertEqual(red * 255, CGFloat(colours[1][0]), accuracy: 1)
+    }
+
+    /// Dark Reader allows only public HTTPS names on the default port. Only the native
+    /// session can see this sheet. WebKit itself never needs a live network connection.
+    private final class FixtureSheet: URLProtocol, @unchecked Sendable {
+        override class func canInit(with request: URLRequest) -> Bool {
+            request.url?.absoluteString == "https://assets.example/card.css"
+        }
+
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+        override func startLoading() {
+            guard let url = request.url, let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                  headerFields: ["Content-Type": "text/css"]) else { return }
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data("#card { background-color: white !important; color: black }".utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+
+        override func stopLoading() {}
+    }
+
+    func testPrivateDarkPageThemesCrossOriginSheet() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(true, forKey: BrowserTab.privateDarkPagesKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in
+            ("text/html", Data("""
+                <meta http-equiv="Content-Security-Policy" content="style-src 'unsafe-inline'">
+                <style>@import url("https://assets.example/card.css");</style>
+                <div id=card>Card</div>
+                """.utf8))
+        }
+        let tab = browser.newTab(isPrivate: true, select: false)
+        tab.stylesheetConfiguration.protocolClasses = [FixtureSheet.self]
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page) }
+        XCTAssertFalse(view.configuration.websiteDataStore.isPersistent)
+        XCTAssertNil(tab.stylesheetConfiguration.httpCookieStorage)
+        XCTAssertNil(tab.stylesheetConfiguration.urlCredentialStorage)
+        XCTAssertNil(tab.stylesheetConfiguration.urlCache)
+        let styled = expectation(description: "The cross-origin background is themed")
+        view.callAsyncJavaScript("""
+            const card = document.querySelector('#card');
+            const color = () => getComputedStyle(card).backgroundColor;
+            if (!globalThis.DarkReader?.isEnabled() || color() !== 'rgba(0, 0, 0, 0)') return color();
+            return new Promise(resolve => {
+              const observer = new MutationObserver(() => {
+                if (color() === 'rgba(0, 0, 0, 0)') return;
+                observer.disconnect();
+                resolve(color());
+              });
+              observer.observe(document.head, {childList: true, subtree: true});
+            });
+            """, arguments: [:], in: nil, in: .defaultClient) { result in
+                XCTAssertEqual(try? result.get() as? String, "rgb(24, 26, 27)")
+                styled.fulfill()
+            }
+        await fulfillment(of: [styled], timeout: 15)
+    }
+
     func testRemovingDarkPageOverrideRestoresTheOpenDocument() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
         await browser.prepareContentRules()
-        let local = try LocalPageFixture { _ in ("text/html", Data("<body style='background:white'>Light</body>".utf8)) }
+        let local = try LocalPageFixture { _ in ("text/html", Data("""
+            <body style="background:white">Light<iframe srcdoc="<body style='background:white'>Light"></iframe></body>
+            """.utf8)) }
         let page = try local.url()
         let tab = try XCTUnwrap(browser.selectedTab)
         await completedNavigation(of: tab) { tab.load(page); _ = tab.displayWebView() }
@@ -599,11 +717,14 @@ final class BrowserSessionTests: XCTestCase {
         defer { state.cancel() }
         browser.updateSite(for: page) { $0.darkPage = true }
         await fulfillment(of: [dark], timeout: 15)
+        let backgrounds = """
+            [document, frames[0].document].map(doc => doc.defaultView.getComputedStyle(doc.body).backgroundColor)
+            """
+        let themed = try await view.evaluateJavaScript(backgrounds)
+        XCTAssertEqual(themed as? [String], ["rgb(24, 26, 27)", "rgb(24, 26, 27)"])
         browser.updateSite(for: page) { $0.darkPage = nil }
-        let filter = try await view.callAsyncJavaScript("""
-            return getComputedStyle(document.documentElement).filter;
-            """, contentWorld: .defaultClient)
-        XCTAssertEqual(filter as? String, "none")
+        let restored = try await view.evaluateJavaScript(backgrounds)
+        XCTAssertEqual(restored as? [String], ["rgb(255, 255, 255)", "rgb(255, 255, 255)"])
         XCTAssertFalse(tab.isDarkPage)
         XCTAssertEqual(local.count("/"), 1)
     }
@@ -621,13 +742,7 @@ final class BrowserSessionTests: XCTestCase {
             fixture.defaults.set(privateMode, forKey: BrowserTab.privateDarkPagesKey)
             let tab = browser.newTab(isPrivate: privateMode)
             let view = tab.displayWebView()
-            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-            let window = UIWindow(windowScene: scene)
-            let host = UIViewController()
-            host.view = view
-            window.rootViewController = host
-            window.overrideUserInterfaceStyle = style
-            window.isHidden = false
+            let window = try showing(view, style: style)
             defer { window.isHidden = true; window.rootViewController = nil }
             view.updateTraitsIfNeeded()
             XCTAssertEqual(view.traitCollection.userInterfaceStyle, style)
@@ -640,7 +755,8 @@ final class BrowserSessionTests: XCTestCase {
             browser.forgetSite("127.0.0.1")
             tab.zoom = nil
             XCTAssertEqual(tab.effectiveZoom, 1)
-            let applied = try await view.evaluateJavaScript("!!globalThis.__xenonDark", contentWorld: .defaultClient)
+            let applied = try await view.evaluateJavaScript(
+                "getComputedStyle(document.body).backgroundColor !== 'rgb(255, 255, 255)'", contentWorld: .defaultClient)
             XCTAssertEqual(applied as? Bool, privateMode || choice == "On" || style == .dark)
             browser.close(tab)
         }

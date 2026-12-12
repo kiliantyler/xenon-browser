@@ -24,6 +24,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-ci
       - uses: ./.github/actions/setup-ios
+      - name: Verify the bundled Dark Reader engine and license
+        run: node scripts/darkreader.mjs --check
       - name: Enforce browser responsiveness
         run: node scripts/check-responsiveness.mjs
       - name: Run the Swift package tests on macOS
