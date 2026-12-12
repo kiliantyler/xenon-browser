@@ -266,7 +266,7 @@ final class XenonUITests: XCTestCase {
         let url = try readingFixture(title: "Local service")
         let host = "127.0.0.1:\(try XCTUnwrap(url.port))"
         openTab(named: "New Tab")
-        app.textFields.firstMatch.typeText(url.absoluteString + "\n")
+        openAddress(url.absoluteString)
         XCTAssertTrue(app.webViews.staticTexts["Long article"].waitForExistence(timeout: 5))
         openTab(named: "New Tab")
         let address = app.textFields.firstMatch
@@ -288,7 +288,7 @@ final class XenonUITests: XCTestCase {
         let title = "Regular suggestion fixture"
         let url = try readingFixture(title: title)
         openTab(named: "New Tab")
-        app.textFields.firstMatch.typeText(url.absoluteString + "\n")
+        openAddress(url.absoluteString)
         XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].waitForExistence(timeout: 5))
         app.buttons["Xenon menu"].tap()
         app.buttons["Tab Actions"].tap()
@@ -320,7 +320,7 @@ final class XenonUITests: XCTestCase {
     func testEditingAFailedDestinationKeepsTheAttemptedAddress() throws {
         let url = try readingFixture().appendingPathComponent("unreachable")
         openPrivateTab()
-        app.textFields.firstMatch.typeText(url.absoluteString + "\n")
+        openAddress(url.absoluteString)
         XCTAssertTrue(app.staticTexts["Couldn’t Open Page"].waitForExistence(timeout: 5))
 
         let edit = app.buttons["Edit Address"]
@@ -359,7 +359,7 @@ final class XenonUITests: XCTestCase {
     func testTranslationFailureLeavesThePageAndFormAvailable() throws {
         let url = try readingFixture(onlyAForm: true)
         openPrivateTab()
-        app.textFields.firstMatch.typeText(url.absoluteString + "\n")
+        openAddress(url.absoluteString)
         let page = app.webViews.firstMatch
         let note = page.textFields["Fixture note"]
         XCTAssertTrue(note.waitForExistence(timeout: 5))
@@ -418,7 +418,7 @@ final class XenonUITests: XCTestCase {
         let url = try readingFixture(title: "Saved section")
         app.buttons["New Private Tab"].firstMatch.tap()
         waitForAddressKeyboard()
-        app.textFields.firstMatch.typeText(url.absoluteString + "saved\n")
+        openAddress(url.absoluteString + "saved")
         XCTAssertTrue(app.webViews.staticTexts["Saved destination"].waitForExistence(timeout: 5))
         app.buttons["Xenon menu"].tap()
         app.buttons["Add Bookmark"].tap()
@@ -426,7 +426,7 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(app.webViews.staticTexts["Long article"].waitForExistence(timeout: 5))
         app.buttons["New Private Tab"].firstMatch.tap()
         waitForAddressKeyboard()
-        app.textFields.firstMatch.typeText(url.absoluteString + "primary\n")
+        openAddress(url.absoluteString + "primary")
         XCTAssertTrue(app.webViews.staticTexts["Primary page"].waitForExistence(timeout: 5))
         app.buttons["Tabs"].firstMatch.tap()
         app.buttons["Private tab, Companion"].firstMatch.press(forDuration: 1)
@@ -451,10 +451,10 @@ final class XenonUITests: XCTestCase {
     func testSecondPaneWebsiteSettingsReportItsPrivatePage() throws {
         let url = try readingFixture(title: "Companion fixture")
         openPrivateTab()
-        app.textFields.firstMatch.typeText(url.absoluteString + "\n")
+        openAddress(url.absoluteString)
         XCTAssertTrue(app.webViews.staticTexts["Long article"].waitForExistence(timeout: 5))
         openTab(named: "New Tab")
-        app.textFields.firstMatch.typeText(url.absoluteString + "primary\n")
+        openAddress(url.absoluteString + "primary")
         XCTAssertTrue(app.webViews.staticTexts["Primary page"].waitForExistence(timeout: 5))
         app.buttons["Tabs"].firstMatch.tap()
         app.scrollViews["browser.previewGrid"].swipeRight()
@@ -536,7 +536,7 @@ final class XenonUITests: XCTestCase {
         let url = try readingFixture()
         openPrivateTab()
         // A new tab starts with its address focused.
-        app.textFields.firstMatch.typeText(url.absoluteString + path + "\n")
+        openAddress(url.absoluteString + path)
         let page = app.webViews.firstMatch
         XCTAssertTrue(page.staticTexts["Long article"].waitForExistence(timeout: 5))
         return page
@@ -551,6 +551,14 @@ final class XenonUITests: XCTestCase {
         app.buttons["Tab Actions"].tap()
         app.buttons[title].tap()
         waitForAddressKeyboard()
+    }
+
+    private func openAddress(_ address: String) {
+        let field = app.textFields.firstMatch
+        field.typeText(address)
+        // The resolver must have consumed the entire edit before Return submits it.
+        XCTAssertTrue(app.buttons[address + ", Open Address"].waitForExistence(timeout: 5))
+        field.typeText("\n")
     }
 
     private func waitForAddressKeyboard() {

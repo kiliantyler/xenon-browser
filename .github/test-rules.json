@@ -20,6 +20,11 @@
       ],
       "message": "test-audit host: leave a mode through the control that ends it (its Cancel or Done), never a tap at a screen position assumed to hold nothing"
     },
+    "ready-address-submit": {
+      "paths": ["UITests"],
+      "patterns": ["\\.typeText\\([^\\n]*\\.absoluteString[^\\n]*\\\\n\"\\)"],
+      "message": "test-audit ready: use openAddress to wait for the parsed address before submitting Return"
+    },
     "ready-address-value": {
       "paths": ["UITests"],
       "multiline": true,
