@@ -269,12 +269,17 @@ public enum BookmarkFile {
 public final class BrowserSnapshots {
     private let defaults: UserDefaults
     private var pending: [String: @Sendable () -> Data?] = [:]
+    // A reconnect can read the newest immutable inputs while their encoding is in flight.
+    private var uncommitted: [String: any Sendable] = [:]
     private var writer: Task<Void, Never>?
     private var picture: Task<Void, Never>?
 
     public init(defaults: UserDefaults) { self.defaults = defaults }
 
+    public func pendingValue<T>(forKey key: String) -> T? { uncommitted[key] as? T }
+
     public func save(_ value: some Encodable & Sendable, key: String) {
+        uncommitted[key] = value
         pending[key] = { try? JSONEncoder().encode(value) }
         guard writer == nil else { return }
         writer = Task {
@@ -282,8 +287,9 @@ public final class BrowserSnapshots {
                 let batch = pending
                 pending.removeAll(keepingCapacity: true)
                 let encoded = await Task.detached(priority: .utility) { batch.compactMapValues { $0() } }.value
-                for (key, data) in encoded where pending[key] == nil {
-                    defaults.set(data, forKey: key)
+                for key in batch.keys where pending[key] == nil {
+                    uncommitted.removeValue(forKey: key)
+                    if let data = encoded[key] { defaults.set(data, forKey: key) }
                 }
             }
             writer = nil
@@ -292,6 +298,7 @@ public final class BrowserSnapshots {
 
     public func remove(_ key: String) {
         // A tombstone supersedes even an encoding already taken by the worker.
+        uncommitted.removeValue(forKey: key)
         if writer != nil { pending[key] = { nil } }
         defaults.removeObject(forKey: key)
     }

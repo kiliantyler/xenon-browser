@@ -9,6 +9,50 @@ import XenonCore
 
 @MainActor
 final class BrowserSessionTests: XCTestCase {
+    func testReconnectTakesPendingGroupsTabsAndClosuresAwayFromTheOldStore() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let old = await fixture.browser()
+        old.newGroup(named: "Work")
+        let group = try XCTUnwrap(old.currentGroup)
+        let page = URL(string: "https://work.example/")!
+        let closed = URL(string: "https://closed.example/")!
+        old.newTab(url: page)
+        old.close(old.newTab(select: false, url: closed))
+        // Reconnect before yielding to the writer. The retiring store can outlive its scene.
+        let replacement = fixture.launch(sharing: old)
+        await replacement.finishRestoration()
+        XCTAssertEqual(replacement.currentGroup, group)
+        XCTAssertEqual(replacement.groups.map(\.id), [group])
+        XCTAssertEqual(replacement.recentlyClosed.map(\.url), [closed])
+        XCTAssertEqual(replacement.selectedTab?.url, page)
+        let latest = URL(string: "https://latest.example/")!
+        replacement.newTab(url: latest)
+        old.newTab(url: URL(string: "https://late.example/"))
+        await old.noteLeaving().value
+        await replacement.noteLeaving().value
+        let reopened = await fixture.browser()
+        XCTAssertEqual(reopened.selectedTab?.url, latest)
+        XCTAssertEqual(reopened.currentGroup, group)
+    }
+
+    func testPrivateLockChangeReachesEveryWindowWithoutSharingTheUnlock() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = await fixture.browser()
+        let second = fixture.launch(sceneID: "second", sharing: first)
+        await second.finishRestoration()
+        let tab = second.newTab(isPrivate: true, url: URL(string: "about:blank#private"))
+        var invalidated = false
+        let changes = second.objectWillChange.sink { invalidated = true }
+        defer { changes.cancel() }
+        await first.setPrivateLock(true)
+        XCTAssertTrue(invalidated, "The visible private page must redraw when another window enables the lock")
+        XCTAssertTrue(second.isLocked(tab))
+        XCTAssertFalse(first.privateIsLocked)
+        await second.noteLeaving().value
+    }
+
     func testDiscardingAWindowRetiresPendingSavesWithoutClosingItsNeighbor() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

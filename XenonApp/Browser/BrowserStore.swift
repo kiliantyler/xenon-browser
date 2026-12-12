@@ -36,6 +36,7 @@ final class BrowserStore: ObservableObject {
         let defaults: UserDefaults
         let cachesDirectory: URL
         var started = false
+        private var sceneIDs: Set<String>
 
         @Published var preferences: BrowserPreferences {
             didSet {
@@ -60,6 +61,7 @@ final class BrowserStore: ObservableObject {
         init(defaults: UserDefaults = .standard, cachesDirectory: URL = .cachesDirectory) {
             self.defaults = defaults
             self.cachesDirectory = cachesDirectory
+            sceneIDs = Set(defaults.stringArray(forKey: Keys.scenes) ?? [])
             snapshots = BrowserSnapshots(defaults: defaults)
             #if XENON_DEV
             let eligible = false
@@ -96,16 +98,48 @@ final class BrowserStore: ObservableObject {
             owesNotes = defaults.bool(forKey: Keys.owesNotes)
         }
 
-        /// A disconnect is temporary. Only UIKit discarding a session retires its state.
-        func discard(sceneID: String) {
-            let session = Session(id: sceneID, original: defaults.string(forKey: Keys.originalScene),
-                                  directory: cachesDirectory)
+        private func session(for id: String) -> Session {
+            Session(id: id, original: defaults.string(forKey: Keys.originalScene), directory: cachesDirectory)
+        }
+
+        fileprivate func connect(_ id: String) -> Session {
+            if defaults.string(forKey: Keys.originalScene) == nil { defaults.set(id, forKey: Keys.originalScene) }
+            if sceneIDs.insert(id).inserted { defaults.set(Array(sceneIDs), forKey: Keys.scenes) }
+            let session = session(for: id)
+            retireOwner(of: session)
+            return session
+        }
+
+        private func retireOwner(of session: Session) {
             for window in windows.allObjects where window.session.tabs == session.tabs {
-                window.discarded = true
+                window.retired = true
+                window.historyUndoID = nil
                 window.launchPictureRequest = UUID()
                 windows.remove(window)
             }
-            for key in [session.tabs, session.groups, session.closed, session.picture] { snapshots.remove(key) }
+        }
+
+        /// A disconnect is temporary. Only UIKit discarding a session retires its state.
+        func discard(sceneID: String) {
+            let session = session(for: sceneID)
+            retireOwner(of: session)
+            if sceneIDs.remove(sceneID) != nil { defaults.set(Array(sceneIDs), forKey: Keys.scenes) }
+            for key in [session.tabs, session.groups, session.closed] { snapshots.remove(key) }
+            forgetPicture(for: session)
+        }
+
+        func invalidateHistory() {
+            for window in windows.allObjects {
+                window.launchPictureRequest = UUID()
+                if let undo = window.historyUndoID, window.notice?.id == undo { window.notice = nil }
+                window.historyUndoID = nil
+            }
+            // The system can reconnect a window that hasn't opened since the previous launch.
+            for id in sceneIDs { forgetPicture(for: session(for: id)) }
+        }
+
+        fileprivate func forgetPicture(for session: Session) {
+            snapshots.remove(session.picture)
             snapshots.updatePicture { try? FileManager.default.removeItem(at: session.file) }
         }
 
@@ -211,7 +245,7 @@ final class BrowserStore: ObservableObject {
     private let articles = OfflineArticles()
     private let defaults: UserDefaults
     private let session: Session
-    private var discarded = false
+    private var retired = false
     private var restoreSession: Task<Void, Never>?
     private var appScan: Task<Void, Never>?
     private var activation: Task<Void, Never>?
@@ -260,9 +294,7 @@ final class BrowserStore: ObservableObject {
         self.profile = profile
         let defaults = profile.defaults
         self.defaults = defaults
-        if defaults.string(forKey: Keys.originalScene) == nil { defaults.set(sceneID, forKey: Keys.originalScene) }
-        let session = Session(id: sceneID, original: defaults.string(forKey: Keys.originalScene),
-                              directory: profile.cachesDirectory)
+        let session = profile.connect(sceneID)
         self.session = session
         self.kagiSession = kagiSession
         self.websiteDataStore = websiteDataStore
@@ -270,8 +302,10 @@ final class BrowserStore: ObservableObject {
         self.filterLists = filterLists ?? FilterLists(defaults: defaults)
         self.handLink = handLink
         self.authenticateOwner = authenticateOwner
-        recentlyClosed = Self.read(defaults, [ClosedTab].self, key: session.closed) ?? []
-        groups = Self.read(defaults, [TabGroup].self, key: session.groups) ?? []
+        recentlyClosed = profile.snapshots.pendingValue(forKey: session.closed)
+            ?? Self.read(defaults, [ClosedTab].self, key: session.closed) ?? []
+        groups = profile.snapshots.pendingValue(forKey: session.groups)
+            ?? Self.read(defaults, [TabGroup].self, key: session.groups) ?? []
         profile.windows.add(self)
         profileChanges = profile.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
 
@@ -279,8 +313,9 @@ final class BrowserStore: ObservableObject {
         tabs = [start]
         selectedTabID = start.id
         let source = SnapshotReader(defaults: defaults)
+        let pending: [SavedTab]? = profile.snapshots.pendingValue(forKey: session.tabs)
         restoreSession = Task { [weak self] in
-            let saved = await Task.detached { source.tabs(key: session.tabs) }.value
+            let saved = await Task.detached { pending ?? source.tabs(key: session.tabs) }.value
             await self?.restore(saved, replacing: start)
         }
         guard !profile.started else { return }
@@ -552,7 +587,7 @@ final class BrowserStore: ObservableObject {
     }
 
     func togglePin(_ tab: BrowserTab) {
-        guard !discarded, !tab.isPrivate, tabs.contains(where: { $0.id == tab.id }) else { return }
+        guard !retired, !tab.isPrivate, tabs.contains(where: { $0.id == tab.id }) else { return }
         tab.isPinned.toggle()
         tabs = orderedByPin(tabs)
         persistSession()
@@ -735,13 +770,14 @@ final class BrowserStore: ObservableObject {
     }
 
     struct Notice: Identifiable {
-        let id = UUID()
+        var id = UUID()
         let message: String
         let action: String
         let perform: (BrowserStore) -> Void
     }
 
     @Published var notice: Notice?
+    private var historyUndoID: UUID?
 
     /// Keep just the changed item. Undo must not roll back an unrelated visit or reorder.
     private func keep<Item: Identifiable & Equatable & Encodable & Sendable>(
@@ -1130,6 +1166,10 @@ final class BrowserStore: ObservableObject {
     }
 
     func noteBackgrounding() {
+        relockPrivate()
+    }
+
+    private func relockPrivate() {
         privateLockGeneration += 1
         privateUnlocked = false
         if privateIsLocked { for tab in tabs where tab.isPrivate { tab.clearPagePreview() } }
@@ -1140,6 +1180,7 @@ final class BrowserStore: ObservableObject {
             guard await confirmOwner("Turn off the private browsing lock") else { return }
         }
         defaults.set(enabled, forKey: Self.privateLockKey)
+        for window in profile.windows.allObjects where window !== self { window.relockPrivate() }
         privateUnlocked = true
     }
 
@@ -1240,9 +1281,10 @@ final class BrowserStore: ObservableObject {
     /// has loaded again. A private tab leaves none, and neither does a tab with Tab Previews off.
     @discardableResult
     func noteLeaving() -> Task<Void, Never> {
-        guard !discarded else { return Task {} }
+        guard !retired else { return Task {} }
         persistSession()
-        forgetLaunchPicture()
+        launchPictureRequest = UUID()
+        profile.forgetPicture(for: session)
         let save = protectChanges()
         guard let tab = selectedTab, !tab.isPrivate, tab.canKeepPage,
               let url = tab.url, let webView = tab.loadedWebView else { return save }
@@ -1268,13 +1310,6 @@ final class BrowserStore: ObservableObject {
             protectChanges()
         }
         return save
-    }
-
-    private func forgetLaunchPicture() {
-        launchPictureRequest = UUID()
-        snapshots.remove(session.picture)
-        let file = session.file
-        snapshots.updatePicture { try? FileManager.default.removeItem(at: file) }
     }
 
     /// Keep the process eligible to finish work after the scene resigns. Never wait for WebKit.
@@ -1303,6 +1338,7 @@ final class BrowserStore: ObservableObject {
     }
 
     func clearHistory(in range: Range<Date>, only id: UUID? = nil) {
+        profile.invalidateHistory()
         if profile.hydrateLibrary != nil, id == nil { profile.removedDates.append(range) }
         let old = history.first { $0.id == id }
         history = history.compactMap { entry in
@@ -1312,24 +1348,27 @@ final class BrowserStore: ObservableObject {
         notice = nil
         if let old {
             let remaining = old.excluding(range)
-            notice = Notice(message: "Visit removed", action: "Undo removal") { store in
-                guard store.history.first(where: { $0.id == old.id }) == remaining,
+            let undo = UUID()
+            historyUndoID = undo
+            notice = Notice(id: undo, message: "Visit removed", action: "Undo removal") { store in
+                guard store.historyUndoID == undo,
+                      store.history.first(where: { $0.id == old.id }) == remaining,
                       !store.history.contains(where: { $0.id != old.id && store.historyKey($0.url) == store.historyKey(old.url) })
                 else { return }
+                store.historyUndoID = nil
                 store.history.removeAll { $0.id == old.id }
                 store.history.append(old)
                 store.history.sort { $0.lastVisitedAt > $1.lastVisitedAt }
                 store.persist(store.history, key: Keys.history)
             }
         }
-        for window in profile.windows.allObjects { window.forgetLaunchPicture() }
         persist(history, key: Keys.history)
         protectChanges()
     }
 
     func clearHistory() {
         notice = nil
-        for window in profile.windows.allObjects { window.forgetLaunchPicture() }
+        profile.invalidateHistory()
         if profile.hydrateLibrary != nil { profile.clearedHistory = true }
         history.removeAll()
         persist(history, key: Keys.history)
@@ -1406,7 +1445,7 @@ final class BrowserStore: ObservableObject {
     }
 
     private func recordNavigation(tab: BrowserTab, url: URL, title: String, countsAsVisit: Bool) {
-        guard !discarded, !tab.isPrivate, tabs.contains(where: { $0.id == tab.id }) else { return }
+        guard !retired, !tab.isPrivate, tabs.contains(where: { $0.id == tab.id }) else { return }
         persistSession()
         let url = Kagi.withoutToken(url)
         guard tab.canKeepPage, countsAsVisit, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
@@ -1510,7 +1549,7 @@ final class BrowserStore: ObservableObject {
     }
 
     private func persist<T: Encodable & Sendable>(_ value: T, key: String) {
-        if discarded, [session.tabs, session.groups, session.closed, session.picture].contains(key) { return }
+        if retired, [session.tabs, session.groups, session.closed, session.picture].contains(key) { return }
         if profile.hydrateLibrary != nil, [Keys.bookmarks, Keys.folders, Keys.readingList, Keys.shortcuts, Keys.history].contains(key),
            !(key == Keys.history && profile.clearedHistory) {
             profile.pendingLibraryWrites.insert(key)
@@ -1535,7 +1574,7 @@ final class BrowserStore: ObservableObject {
 
     /// Bind the old keys atomically on the main actor before either scene starts its
     /// asynchronous restore. Keeping the original slot avoids copying a large session.
-    private struct Session: Sendable {
+    fileprivate struct Session: Sendable {
         let tabs: String
         let groups: String
         let closed: String
@@ -1553,6 +1592,7 @@ final class BrowserStore: ObservableObject {
     }
 
     private enum Keys {
+        static let scenes = "browser.scenes.v1"
         static let originalScene = "browser.originalScene.v1"
         static let preferences = "browser.preferences.v1"
         static let folders = "browser.bookmarkFolders.v1"
