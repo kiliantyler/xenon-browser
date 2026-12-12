@@ -568,16 +568,22 @@ private struct PageMenuSettings: View {
         Form {
             ForEach(PageMenuItem.sections, id: \.self) { section in
                 Section {
-                    ForEach(section) { item in
+                    ForEach(section.items + section.more) { item in
                         Toggle(isOn: Binding {
                             !PageMenuItem.hidden(stored).contains(item)
                         } set: { isOn in
                             var hidden = PageMenuItem.hidden(stored)
                             if isOn { hidden.remove(item) } else { hidden.insert(item) }
-                            stored = hidden.map(\.rawValue).sorted().joined(separator: ",")
+                            stored = PageMenuItem.store(hidden: hidden)
                         }) {
                             Label(item.title, systemImage: item.symbol)
                         }
+                    }
+                } header: {
+                    Text(section.title)
+                } footer: {
+                    if let more = section.moreTitle, !section.more.isEmpty {
+                        Text("\(section.items.map(\.title).formatted()) show at the top of the menu. The rest open from \(more).")
                     }
                 }
             }

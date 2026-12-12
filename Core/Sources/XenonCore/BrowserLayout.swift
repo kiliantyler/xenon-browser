@@ -54,14 +54,19 @@ public struct BrowserLayout {
 
     /// The run of a side edge the button pill may stand in: the pane less its margins, and less the row of
     /// an address pill inside the pane.
-    private static func pillRun(pane: CGSize, address: CGRect) -> (top: CGFloat, bottom: CGFloat) {
-        guard address.minY >= 0 else { return (8, pane.height - 8) }
-        return address.midY > pane.height / 2 ? (8, address.minY - 10) : (address.maxY + 10, pane.height - 8)
+    private static func pillRun(pane: CGSize, rows: [CGRect]) -> (top: CGFloat, bottom: CGFloat) {
+        rows.filter { $0.minY >= 0 }.reduce((8, pane.height - 8)) { run, row in
+            row.midY > pane.height / 2 ? (run.top, min(run.bottom, row.minY - 10)) : (max(run.top, row.maxY + 10), run.bottom)
+        }
     }
 
     /// How many button slots a pill on a side edge has room for, beside its handle while it has one.
     public static func pillRoom(pane: CGSize, address: CGRect, handle: Bool = true) -> Int {
-        let run = pillRun(pane: pane, address: address)
+        pillRoom(pane: pane, rows: [address], handle: handle)
+    }
+
+    private static func pillRoom(pane: CGSize, rows: [CGRect], handle: Bool) -> Int {
+        let run = pillRun(pane: pane, rows: rows)
         return max(0, Int((run.bottom - run.top - 2) / 44) - (handle ? 1 : 0))
     }
 
@@ -72,8 +77,13 @@ public struct BrowserLayout {
     /// bottom, and an address pill inside the pane keeps its own row.
     public static func pillFrame(onRight: Bool, fraction: CGFloat, pane: CGSize, address: CGRect,
                                  buttons: Int = 3, handle: Bool = true) -> CGRect {
+        pillFrame(onRight: onRight, fraction: fraction, pane: pane, rows: [address], buttons: buttons, handle: handle)
+    }
+
+    private static func pillFrame(onRight: Bool, fraction: CGFloat, pane: CGSize, rows: [CGRect], buttons: Int,
+                                  handle: Bool) -> CGRect {
         let pillSize = pillSize(buttons: buttons, handle: handle)
-        let run = pillRun(pane: pane, address: address)
+        let run = pillRun(pane: pane, rows: rows)
         let top = run.top, bottom = run.bottom - pillSize.height
         let y = top + min(max(fraction, 0), 1) * max(0, bottom - top)
         return CGRect(origin: CGPoint(x: onRight ? pane.width - pillSize.width - 21 : 21, y: y), size: pillSize)
@@ -108,6 +118,67 @@ public struct BrowserLayout {
         }
         return (CGRect(x: (pane.width - size.width) / 2, y: address.minY, width: size.width, height: size.height),
                 address.offsetBy(dx: 0, dy: -size.height - 8))
+    }
+
+    /// Where a pane's controls stand: the address pill, the address as it stands with no bar beside it, the
+    /// buttons, the button slots they had room for, and the edges they took.
+    public struct Controls: Equatable, Sendable {
+        public let address: CGRect
+        public let alone: CGRect
+        public let buttons: CGRect
+        public let room: Int
+        /// Whether the buttons are a bar along the bottom edge rather than a pill against a side edge.
+        public let bar: Bool
+        public let addressAtTop: Bool
+        public let onRight: Bool
+    }
+
+    /// The edge the address takes: its own, or the other end while the controls are moved aside.
+    public static func addressAtTop(_ atTop: Bool, aside: Bool) -> Bool { atTop != aside }
+
+    /// A pane's controls at rest. `slots` takes the button slots there is room for and gives the slots the
+    /// buttons that fit take. Moved `aside` for a moment, the controls stand clear of every place they rest in:
+    /// the address at the other end, and the buttons on the other side, or a bar as a pill between the two
+    /// addresses. The stored places are left as they are, for the controls to return to.
+    public static func controls(pane: CGSize, lane: CGRect?, addressAtTop storedTop: Bool, safeBottom: CGFloat = 0,
+                                atBottom: Bool, beside: Bool, onRight storedRight: Bool, fraction: CGFloat,
+                                handle: Bool, aside: Bool = false, slots: (_ room: Int) -> Int) -> Controls {
+        let resting = addressFrame(pane: pane, lane: lane, atTop: storedTop, safeBottom: safeBottom)
+        let bar = atBottom ? bottomBar(pane: pane, slots: slots(barRoom(pane: pane)), address: resting,
+                                       beside: beside, safeBottom: safeBottom) : nil
+        guard aside else {
+            if let bar {
+                return Controls(address: bar.address, alone: resting, buttons: bar.bar, room: barRoom(pane: pane),
+                                bar: true, addressAtTop: storedTop, onRight: storedRight)
+            }
+            let room = pillRoom(pane: pane, rows: [resting], handle: handle)
+            let pill = pillFrame(onRight: storedRight, fraction: fraction, pane: pane, rows: [resting],
+                                 buttons: slots(room), handle: handle)
+            return Controls(address: resting, alone: resting, buttons: pill, room: room, bar: false,
+                            addressAtTop: storedTop, onRight: storedRight)
+        }
+        let atTop = addressAtTop(storedTop, aside: true)
+        // The status band belongs to the address's own edge.
+        var alone = addressFrame(pane: pane, lane: nil, atTop: atTop, safeBottom: safeBottom)
+        if let bar {
+            // A bar keeps the bottom edge it rests on, so the address moved down stops above it.
+            if alone.intersects(bar.bar) { alone = alone.offsetBy(dx: 0, dy: bar.bar.minY - 8 - alone.maxY) }
+        } else {
+            // The pill keeps its side's end of the edge the address moves to, so the address narrows between.
+            let pill = pillFrame(onRight: storedRight, fraction: fraction, pane: pane, rows: [resting],
+                                 buttons: slots(pillRoom(pane: pane, rows: [resting], handle: handle)), handle: handle)
+            if alone.intersects(pill) {
+                let margin = storedRight ? pane.width - pill.minX : pill.maxX
+                alone = alone.insetBy(dx: (alone.width - (pane.width - 2 * (margin + 8))) / 2, dy: 0)
+            }
+        }
+        let rows = [alone, bar?.address ?? resting] + (bar.map { [$0.bar] } ?? [])
+        let onRight = bar == nil ? !storedRight : storedRight
+        let room = pillRoom(pane: pane, rows: rows, handle: handle)
+        let pill = pillFrame(onRight: onRight, fraction: bar == nil ? fraction : 0, pane: pane, rows: rows,
+                             buttons: slots(room), handle: handle)
+        return Controls(address: alone, alone: alone, buttons: pill, room: room, bar: false, addressAtTop: atTop,
+                        onRight: onRight)
     }
 
     /// How a page sits under the top status band and where its scroll lands after a change.
@@ -270,7 +341,7 @@ extension StoredOrder {
 public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
     case backForward, handle, share, tabs, search, bookmarks, newTab, reload, history, reader, find,
          addBookmark, addReadingList, newPrivateTab, closeTab, copyLink, translate, darkPage, desktopSite,
-         contentBlockers, hideToolbars, settings, pageMenu, favorites, downloads, siteSettings
+         contentBlockers, hideToolbars, settings, pageMenu, favorites, downloads, siteSettings, moveAside
 
     public static let key = "xenon.pill.buttons"
     public static let standard = "backForward,handle,share,tabs"

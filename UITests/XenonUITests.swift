@@ -57,7 +57,7 @@ final class XenonUITests: XCTestCase {
         let page = try openReadingFixture()
         func chooseSiteZoom(_ value: String) {
             app.buttons["Xenon menu"].tap()
-            chooseMenuItem("Website Settings")
+            chooseMenuItem("More Page Tools", "Website Settings")
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page Zoom'")).firstMatch.tap()
             app.buttons[value].tap()
             app.buttons["Close"].firstMatch.tap()
@@ -351,6 +351,44 @@ final class XenonUITests: XCTestCase {
         XCTAssertEqual(app.textFields.firstMatch.value as? String, url.absoluteString)
     }
 
+    func testControlsMoveAsideFromEdgeTargetsAndReturnToTheirPlace() throws {
+        let url = try readingFixture()
+        openPrivateTab()
+        openAddress(url.absoluteString + "edges")
+        let page = app.webViews.firstMatch
+        XCTAssertTrue(page.staticTexts["Nothing tapped"].waitForExistence(timeout: 5))
+        let controls = [app.textFields.firstMatch, app.buttons["Tabs"].firstMatch, app.buttons["Share"].firstMatch,
+                        app.buttons["Back"].firstMatch, app.otherElements["Move buttons"].firstMatch]
+        func covers(_ target: XCUIElement) -> Bool {
+            controls.contains { $0.exists && $0.frame.intersects(target.frame) }
+        }
+        let targets = Self.edges.map { page.buttons[$0] }
+        XCTAssertTrue(targets.contains(where: covers), "The fixture must start with a target under the controls")
+        let pill = app.buttons["Tabs"].firstMatch
+        let tabs = pill.frame, address = app.textFields.firstMatch.frame
+        app.buttons["Xenon menu"].tap()
+        chooseMenuItem("Move Controls Aside")
+        // The page does not scroll, and every target takes a tap once the controls stand aside.
+        let aside = NSPredicate { _, _ in pill.frame != tabs }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: aside, object: nil)], timeout: 5),
+                       .completed)
+        let moved = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        moved.name = "Controls moved aside"
+        moved.lifetime = .keepAlways
+        add(moved)
+        for (name, target) in zip(Self.edges, targets) {
+            XCTAssertFalse(covers(target), "\(name) stays under the controls moved aside")
+            target.tap()
+            XCTAssertTrue(page.staticTexts["Tapped " + name].waitForExistence(timeout: 5))
+        }
+        app.buttons["Xenon menu"].tap()
+        chooseMenuItem("Return Controls")
+        let returned = NSPredicate { _, _ in pill.frame == tabs }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: returned, object: nil)], timeout: 5),
+                       .completed, "The buttons go back to the place they had")
+        XCTAssertEqual(app.textFields.firstMatch.frame, address)
+    }
+
     func testReaderExplainsWhenThePageHasNoArticle() throws {
         let page = try openReadingFixture()
         app.buttons["Xenon menu"].tap()
@@ -453,7 +491,7 @@ final class XenonUITests: XCTestCase {
         app.launchArguments[index + 1] = "<" + visits.utf8.map { String(format: "%02x", $0) }.joined() + ">"
         app.launch()
         app.buttons["Xenon menu"].tap()
-        chooseMenuItem("History")
+        chooseMenuItem("Library", "History")
         let latest = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Latest,'")).firstMatch
         XCTAssertTrue(latest.waitForExistence(timeout: 5))
         app.buttons["Clear history"].tap()
@@ -468,9 +506,9 @@ final class XenonUITests: XCTestCase {
     func testReadingOfflineAfterOriginStops() throws {
         _ = try openReadingFixture()
         app.buttons["Xenon menu"].tap()
-        chooseMenuItem("Add to Reading List")
+        chooseMenuItem("Library", "Add to Reading List")
         app.buttons["Xenon menu"].tap()
-        chooseMenuItem("Reading List")
+        chooseMenuItem("Library", "Reading List")
         let item = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reading fixture'")).firstMatch
         XCTAssertTrue(item.waitForExistence(timeout: 5))
         item.press(forDuration: 1)
@@ -505,7 +543,7 @@ final class XenonUITests: XCTestCase {
         link.tap()
         wait(for: [sent], timeout: 5)
         app.buttons["Xenon menu"].tap()
-        chooseMenuItem("Downloads")
+        chooseMenuItem("Library", "Downloads")
         let retry = app.buttons["Retry \(name)"]
         XCTAssertTrue(retry.waitForExistence(timeout: 5), "An interrupted download must offer retry for its file")
         XCTAssertFalse(app.staticTexts["No downloads"].exists)
@@ -573,7 +611,7 @@ final class XenonUITests: XCTestCase {
         let right = app.buttons.matching(identifier: "Xenon menu").element(boundBy: 1)
         XCTAssertTrue(right.waitForExistence(timeout: 5))
         right.tap()
-        chooseMenuItem("Website Settings")
+        chooseMenuItem("More Page Tools", "Website Settings")
         XCTAssertTrue(app.navigationBars["Website Settings"].waitForExistence(timeout: 5))
         let report = app.buttons["Report a Problem with This Page"]
         for _ in 0..<2 where !report.isHittable { app.collectionViews.firstMatch.swipeUp() }
@@ -585,9 +623,7 @@ final class XenonUITests: XCTestCase {
     func testWebsiteSettingsPanel() throws {
         _ = try openReadingFixture()
         app.buttons["Xenon menu"].tap()
-        let settings = app.buttons["Website Settings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        settings.tap()
+        chooseMenuItem("More Page Tools", "Website Settings")
 
         // The site's own switches, and the way into the filter lists.
         XCTAssertTrue(app.switches["Content Blockers"].waitForExistence(timeout: 3))
@@ -656,14 +692,18 @@ final class XenonUITests: XCTestCase {
         openTab(named: "New Private Tab")
     }
 
-    private func chooseMenuItem(_ name: String) {
-        let item = app.buttons[name]
-        // Landscape phones show only the first group of page actions at a time.
-        let menu = app.collectionViews.firstMatch
-        for _ in 0..<6 where (!item.exists || !item.isHittable) && menu.exists {
-            menu.swipeUp(velocity: .slow)
+    /// Taps a page menu item, opening the submenus named before it on the way.
+    private func chooseMenuItem(_ path: String...) {
+        for name in path {
+            let item = app.buttons[name]
+            XCTAssertTrue(item.waitForExistence(timeout: 5), "The page menu must offer \(name)")
+            // Landscape phones show only the first group of page actions at a time.
+            let menu = app.collectionViews.firstMatch
+            for _ in 0..<6 where !item.isHittable && menu.exists {
+                menu.swipeUp(velocity: .slow)
+            }
+            item.tap()
         }
-        item.tap()
     }
 
     private func openTab(named title: String) {
@@ -685,6 +725,19 @@ final class XenonUITests: XCTestCase {
         // Start checking the rendered document only once its fixture actually served it.
         wait(for: [sent], timeout: 5)
     }
+
+    /// A page that does not scroll, with a target in each corner and one in the middle of its footer. The page
+    /// starts inset below the status band, so its bottom row stands that far up to stay on screen.
+    private static let edges = ["Top left", "Top right", "Bottom left", "Bottom right", "Footer"]
+    private static let edgesHTML = """
+        <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Edges</title>
+        <style>html,body{margin:0;height:100%;overflow:hidden}button{position:fixed;width:120px;height:44px}</style>
+        <p id="log" style="position:fixed;top:40%;width:100%;text-align:center">Nothing tapped</p>
+        <button style="top:60px;left:4px">Top left</button><button style="top:60px;right:4px">Top right</button>
+        <button style="bottom:48px;left:4px">Bottom left</button><button style="bottom:48px;right:4px">Bottom right</button>
+        <button style="bottom:48px;left:calc(50% - 60px)">Footer</button>
+        <script>for(const b of document.querySelectorAll('button'))b.onclick=()=>log.textContent='Tapped '+b.textContent</script>
+        """
 
     private func waitForAddressKeyboard() {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
@@ -737,6 +790,7 @@ final class XenonUITests: XCTestCase {
             .replacingOccurrences(of: "Long article", with: "Primary page</p><p><input value='Keep this note'>")
         let origin = try LocalPageFixture(timeout: 5) { path in
             if path == "/unreachable" { return nil }
+            if path == "/edges" { return ("text/html", Data(Self.edgesHTML.utf8)) }
             return ("text/html", Data((path == "/primary" ? primary : html).utf8))
         }
         self.origin = origin

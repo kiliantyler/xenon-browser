@@ -22,6 +22,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var canGoForward = false
     @Published var estimatedProgress = 0.0
     @Published var controls = ControlsVisibility.shown
+    /// Whether the controls stand on their other edges for a moment, clear of what they rest over. Their stored
+    /// places stay as they are; the next page brings them back there.
+    @Published var controlsAside = false
     @Published var isLoading = false
     private struct FailedNavigation {
         let message: String
