@@ -354,6 +354,63 @@ export function normalizeIntakeOrigin(value) {
   }
 }
 
+function renderLayout(contributions = false) {
+  const link = contributions ? `            <a class="icon-link" href="/contribute" aria-label="Support Xenon" title="Support Xenon">
+              <svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M12 21 3.5 12.4C-1.5 6.7 6.2-.6 12 5.7 17.8-.6 25.5 6.7 20.5 12.4Z"/></svg>
+            </a>` : "";
+  return template("layout.html").replace("{{contributionLink}}", link);
+}
+
+function renderContributionPage(env) {
+  const choices = [
+    ["ONCE", "Choose a one-time amount", "once"],
+    ...[3, 5, 10].map((amount) => [`MONTHLY_${amount}`, `$${amount} / month`, "month"]),
+    ...[30, 50, 100].map((amount) => [`ANNUAL_${amount}`, `$${amount} / year`, "year"]),
+  ].map(([key, label, period]) => ({ label, period, url: env[`XENON_STRIPE_${key}`]?.trim() }))
+    .filter(({ url }) => /^https:\/\/buy\.stripe\.com\/(?:test_)?[a-zA-Z0-9]+$/u.test(url))
+    .filter(({ url }) => env.VERCEL_ENV !== "production" || !url.includes("/test_"));
+
+  // A reused destination can't represent two different prices. Hide both until corrected.
+  const groups = { once: [], month: [], year: [] };
+  for (const { label, period, url } of choices) {
+    if (choices.filter((choice) => choice.url === url).length !== 1) continue;
+    const style = period === "once" ? "cta-pill" : "ghost-link";
+    groups[period].push(`<a class="${style}" href="${esc(url)}">${label}</a>`);
+  }
+  const recurring = [groups.month, groups.year]
+    .filter((group) => group.length)
+    .map((group) => `<div class="tip-prices">${group.join(" ")}</div>`).join("\n");
+  if (!groups.once.length && !recurring) return null;
+  const sections = [];
+  if (groups.once.length) {
+    sections.push(`<section>
+        <h2>One-time tip</h2>
+        <p>Enter your amount in USD on Stripe. This tip never renews.</p>
+        ${groups.once[0]}
+      </section>`);
+  }
+  if (recurring) {
+    sections.push(`<section>
+        <h2>Recurring tip</h2>
+        <p>Each tip renews automatically in USD until you cancel.</p>
+        ${recurring}
+        <p>Use the customer portal link in your Stripe email to manage or cancel your subscription.</p>
+      </section>`);
+  }
+  return {
+    title: "Support Xenon · Xenon Browser",
+    description: "Leave a voluntary tip for using Xenon Browser through Stripe.",
+    hero: `    <section class="wrap hero plain">
+      <h1>Support Xenon</h1>
+      <p class="lead">Enjoy using Xenon? Leave an optional tip through Stripe. Browsing, Xenon accounts and Sync stay free.</p>
+    </section>`,
+    content: `    <div class="wrap prose tips">
+      ${sections.join("\n      ")}
+      <p>Website tips don’t unlock Xenon Supporter benefits in the app.</p>
+    </div>`,
+  };
+}
+
 export function build(output, options = {}) {
   rmSync(output, { recursive: true, force: true });
   // Everything in src/ except HTML templates and raw releases.json is served as it is.
@@ -362,8 +419,13 @@ export function build(output, options = {}) {
     filter: (path) => !path.endsWith(".html") && !path.endsWith("/releases.json"),
   });
 
-  const intakeOrigin = normalizeIntakeOrigin(options.intakeOrigin ?? process.env.XENON_INTAKE_ORIGIN ?? "");
-  const layout = template("layout.html");
+  const env = options.env ?? process.env;
+  const intakeOrigin = normalizeIntakeOrigin(options.intakeOrigin ?? env.XENON_INTAKE_ORIGIN ?? "");
+  const contributions = renderContributionPage(env);
+  const layout = renderLayout(Boolean(contributions));
+  if (contributions) {
+    writeFileSync(join(output, "contribute.html"), wrapLayout(layout, contributions));
+  }
   for (const [file, page] of Object.entries(pages)) {
     const raw = template(file).replaceAll("{{intakeOrigin}}", esc(intakeOrigin));
     const [hero, content] = raw.split("<!--main-->\n").map((part) => part.trimEnd());
@@ -451,7 +513,7 @@ export function buildAppBundle(output, options = {}) {
   }
 
   const bundled = allReleases.slice(0, limit);
-  const layout = template("layout.html");
+  const layout = renderLayout();
   const css = readFileSync(source("style.css"), "utf8");
   writeFileSync(join(output, "style.css"), css);
   cpSync(source("icon.png"), join(output, "icon.png"));

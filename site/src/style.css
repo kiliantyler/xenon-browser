@@ -1458,6 +1458,22 @@ body:has(.xe-radio:not(#xe-0):checked) .show .media::before {
 .prose li { margin-bottom: 0.75rem; max-width: 60ch; }
 .prose strong { color: var(--ice); }
 
+.tips p { color: var(--haze); }
+.tips > p { margin-top: 2rem; font-size: 0.95rem; }
+.tip-prices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(6.5rem, 100%), 1fr));
+  max-width: 24rem;
+  border-top: 1px solid rgb(156 204 255 / 0.22);
+}
+.tip-prices .ghost-link {
+  min-height: 2.875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-decoration: underline;
+}
+.tip-prices + p { margin-top: 1rem; }
+
 /* Support feedback form: open section, no card wrapper, fits cleanly at 382px and 594x368. */
 .report-form {
   display: flex;

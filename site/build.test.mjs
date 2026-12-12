@@ -19,7 +19,16 @@ function collectHtml(root, dir = root) {
 
 const output = mkdtempSync(join(tmpdir(), "xenon-site-"));
 const read = (file) => readFileSync(join(output, file), "utf8");
-build(output);
+const stripeLinks = {
+  XENON_STRIPE_ONCE: "https://buy.stripe.com/test_A",
+  XENON_STRIPE_MONTHLY_3: "https://buy.stripe.com/test_B",
+  XENON_STRIPE_MONTHLY_5: "https://buy.stripe.com/test_C",
+  XENON_STRIPE_MONTHLY_10: "https://buy.stripe.com/test_D",
+  XENON_STRIPE_ANNUAL_30: "https://buy.stripe.com/test_E",
+  XENON_STRIPE_ANNUAL_50: "https://buy.stripe.com/test_F",
+  XENON_STRIPE_ANNUAL_100: "https://buy.stripe.com/test_G",
+};
+build(output, { env: stripeLinks });
 const pages = collectHtml(output);
 after(() => rmSync(output, { recursive: true, force: true }));
 
@@ -42,6 +51,60 @@ for (const page of pages) {
     assert.doesNotMatch(read(page), /\{\{\w+\}\}/u);
   });
 }
+
+function checkouts(html) {
+  return Array.from(html.matchAll(/<a\b[^>]*href="(https:\/\/buy\.stripe\.com\/[^"]+)"[^>]*>([^<]+)<\/a>/gu),
+    ([, url, label]) => [label, url]);
+}
+
+test("the footer opens a one-time tip first, then explicitly renewing USD choices", () => {
+  for (const page of pages) {
+    const footer = read(page).split("<footer")[1];
+    const entries = footer.match(/<a\b[^>]*href="\/contribute"[^>]*>/gu);
+    assert.equal(entries?.length, 1, page);
+    assert.match(entries[0], /aria-label="Support Xenon"/u);
+    assert.match(entries[0], /title="Support Xenon"/u);
+  }
+  const html = read("contribute.html");
+  assert.match(html, /renews automatically/iu);
+  assert.deepEqual(checkouts(html), [
+    ["Choose a one-time amount", stripeLinks.XENON_STRIPE_ONCE],
+    ["$3 / month", stripeLinks.XENON_STRIPE_MONTHLY_3],
+    ["$5 / month", stripeLinks.XENON_STRIPE_MONTHLY_5],
+    ["$10 / month", stripeLinks.XENON_STRIPE_MONTHLY_10],
+    ["$30 / year", stripeLinks.XENON_STRIPE_ANNUAL_30],
+    ["$50 / year", stripeLinks.XENON_STRIPE_ANNUAL_50],
+    ["$100 / year", stripeLinks.XENON_STRIPE_ANNUAL_100],
+  ]);
+});
+
+test("partial Stripe configuration omits invalid or missing choices and hides an empty page", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "xenon-tips-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const invalid = {
+    XENON_STRIPE_ONCE: "http://buy.stripe.com/insecure",
+    XENON_STRIPE_MONTHLY_3: "https://buy.stripe.com.example.org/wrong",
+    XENON_STRIPE_MONTHLY_5: "https://buy.stripe.com/",
+    XENON_STRIPE_MONTHLY_10: "https://user@buy.stripe.com/credentials",
+    XENON_STRIPE_ANNUAL_30: "https://buy.stripe.com:8443/port",
+  };
+  const annual = stripeLinks.XENON_STRIPE_ANNUAL_50;
+  build(dir, { env: { ...invalid, XENON_STRIPE_ANNUAL_50: annual } });
+  const html = readFileSync(join(dir, "contribute.html"), "utf8");
+  assert.deepEqual(checkouts(html), [["$50 / year", annual]]);
+  assert.doesNotMatch(html, /one-time|monthly/iu);
+  const once = "https://buy.stripe.com/ExampleOnce";
+  build(dir, { env: { ...stripeLinks, VERCEL_ENV: "production", XENON_STRIPE_ONCE: once } });
+  const production = readFileSync(join(dir, "contribute.html"), "utf8");
+  assert.deepEqual(checkouts(production), [["Choose a one-time amount", once]]);
+  assert.doesNotMatch(production, /recurring|subscription/iu);
+  const duplicate = { XENON_STRIPE_MONTHLY_5: annual, XENON_STRIPE_ANNUAL_50: annual };
+  for (const env of [invalid, duplicate, {}]) {
+    build(dir, { env });
+    assert.ok(!collectHtml(dir).includes("contribute.html"));
+    assert.doesNotMatch(readFileSync(join(dir, "index.html"), "utf8"), /\/contribute/u);
+  }
+});
 
 test("changelog builds per-version static pages, latest, and index.json", () => {
   assert.ok(pages.includes("changelog.html"));
@@ -192,6 +255,7 @@ test("buildAppBundle caps at 4 releases, prepends the current release, copies ra
   assert.doesNotMatch(css, /data:.*;base64,/u);
 
   const currentHtml = readFileSync(join(dir, "1.4.0.html"), "utf8");
+  assert.doesNotMatch(currentHtml, /\/contribute|buy\.stripe\.com|\{\{\w+\}\}/u);
   assert.match(currentHtml, /Xenon 1\.4\.0/u);
   assert.match(currentHtml, /Read What's New offline\./u);
   assert.match(currentHtml, /href="https:\/\/github\.com\/xenonbrowser\/browser\/releases\/tag\/v1\.4\.0-rc\.1"/u);
@@ -222,7 +286,7 @@ test("support page injects HTTPS intake origin and privacy policy documents feed
 
   const dir = mkdtempSync(join(tmpdir(), "xenon-site-intake-"));
   after(() => rmSync(dir, { recursive: true, force: true }));
-  build(dir, { intakeOrigin: "https://demo-intake.convex.site" });
+  build(dir, { env: { XENON_INTAKE_ORIGIN: "https://demo-intake.convex.site" } });
 
   const supportHtml = readFileSync(join(dir, "support.html"), "utf8");
   assert.match(supportHtml, /data-intake="https:\/\/demo-intake\.convex\.site"/u);
