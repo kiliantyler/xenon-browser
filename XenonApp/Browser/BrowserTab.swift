@@ -124,6 +124,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var recovering = false
     private var committed = false
     private var finished = false
+    var hasUnfinishedNavigation: Bool {
+        loadedWebView != nil && (pendingLoad != nil || (currentNavigation != nil && !finished))
+    }
     private let clock: any Clock<Duration>
 
     private struct PendingLoad {

@@ -116,6 +116,32 @@ import XCTest
 
 @MainActor
 final class LinkConsentTests: XCTestCase {
+    func testLateAppDiscoveryCannotOverrideAnotherWindowsDenialOrSurviveRetirement() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = await fixture.browser()
+        let second = fixture.launch(sceneID: "second", sharing: first)
+        await second.finishRestoration()
+        let tab = try XCTUnwrap(first.selectedTab)
+        first.linkRules.otherSites = .allow
+        let url = URL(string: "https://handoff.example/article")!
+        XCTAssertEqual(tab.linkVerdict(url), .open(nil))
+        tab.onAppFound?(url)
+        XCTAssertEqual(second.linkRules.sites["handoff.example"]?.choice, .allow)
+        XCTAssertEqual(tab.linkVerdict(url), .open(nil))
+        second.linkRules.setSiteChoice(.deny, for: "handoff.example")
+        tab.onAppFound?(url)
+        let other = URL(string: "https://late.example/")!
+        XCTAssertEqual(tab.linkVerdict(other), .open(nil))
+        let replacement = fixture.launch(sharing: first)
+        await replacement.finishRestoration()
+        tab.onAppFound?(other)
+        await replacement.noteLeaving().value
+        let reopened = await fixture.browser()
+        XCTAssertEqual(reopened.linkRules.sites["handoff.example"]?.choice, .deny)
+        XCTAssertNil(reopened.linkRules.sites["late.example"])
+    }
+
     func testOnlySuccessfulRememberedChoicesSurviveRelaunch() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

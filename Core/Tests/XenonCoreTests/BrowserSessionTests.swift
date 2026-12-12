@@ -9,6 +9,29 @@ import XenonCore
 
 @MainActor
 final class BrowserSessionTests: XCTestCase {
+    func testReconnectWhileWebKitIsLoadingRecordsTheVisitOnce() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Visit</title>".utf8)) }
+        let url = try local.url("/visit")
+        let first = await fixture.browser()
+        await first.prepareContentRules()
+        let tab = try XCTUnwrap(first.selectedTab)
+        var connected: BrowserStore?
+        await completedNavigation(of: tab) {
+            tab.load(url)
+            _ = tab.displayWebView()
+            connected = fixture.launch(sharing: first)
+        }
+        let replacement = try XCTUnwrap(connected)
+        await replacement.finishRestoration()
+        await replacement.noteLeaving().value
+        let reopened = await fixture.browser()
+        XCTAssertEqual(reopened.history.map(\.url), [url])
+        XCTAssertEqual(reopened.history.first?.visitCount, 1)
+        XCTAssertEqual(reopened.selectedTab?.url, url)
+    }
+
     func testReconnectDuringRestoreKeepsTheIncomingLinkExactlyOnce() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

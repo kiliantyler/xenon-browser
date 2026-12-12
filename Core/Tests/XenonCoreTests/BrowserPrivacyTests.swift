@@ -8,6 +8,47 @@ import XenonCore
 
 @MainActor
 final class BrowserPrivacyTests: XCTestCase {
+    func testRefreshProtectsExistingAndNewTabsInAnotherWindow() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { path in
+            if path.contains(".png") { return ("image/png", LocalPageFixture.pixel) }
+            let html = "<img src='/old.png?slot=\(path)'><img src='/new.png?slot=\(path)'>"
+            return ("text/html", Data(html.utf8))
+        }
+        let bundled = fixture.directory.appending(path: "bundled.txt")
+        try edition("1", rule: "/old.png$image").write(to: bundled)
+        let update = edition("2", rule: "/new.png$image")
+        fixture.defaults.removeObject(forKey: "xenon.filters.checked")
+        var downloads = 0
+        let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
+                                bundled: [.ads: bundled], store: fixture.ruleStore, fetch: { url in
+            guard url.lastPathComponent == "easylist.txt" else { throw URLError(.notConnectedToInternet) }
+            downloads += 1
+            return update
+        })
+        let first = await fixture.browser(filterLists: lists)
+        let second = fixture.launch(sceneID: "second", sharing: first)
+        await second.finishRestoration()
+        await first.prepareContentRules()
+        await second.prepareContentRules()
+        let existing = try XCTUnwrap(second.selectedTab)
+        let before = try local.url("/before")
+        await completedNavigation(of: existing) { existing.load(before); _ = existing.displayWebView() }
+        XCTAssertEqual(local.count("/new.png?slot=/before"), 1)
+        XCTAssertEqual(local.count("/old.png?slot=/before"), 0)
+        await first.refreshFilters()
+        await second.refreshFilters()
+        XCTAssertEqual(downloads, 1)
+        for (path, tab) in [("/existing", existing), ("/fresh", second.newTab(select: false))] {
+            let url = try local.url(path)
+            await completedNavigation(of: tab) { tab.load(url); _ = tab.displayWebView() }
+            XCTAssertEqual(local.count("/old.png?slot=" + path), 1)
+            XCTAssertEqual(local.count("/new.png?slot=" + path), 0)
+        }
+        await second.noteLeaving().value
+    }
+
     func testChangingOnlyTheSearchEngineSavesWithoutUpdatingPrivacyRules() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

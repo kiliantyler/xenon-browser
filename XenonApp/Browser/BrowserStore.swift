@@ -64,6 +64,9 @@ final class BrowserStore: ObservableObject {
         let websiteDataStore: WKWebsiteDataStore
         let siteIcons: SiteIcons
         let filterLists: FilterLists
+        var initialFiltersTask: Task<Void, Never>?
+        var filtersReady = false
+        var filters: [FilterLists.Source: [WKContentRuleList]] = [:]
         let handLink: @MainActor (URL, LinkApp?) async -> Bool
         let authenticateOwner: @MainActor (String) async -> Bool
 
@@ -138,10 +141,12 @@ final class BrowserStore: ObservableObject {
             if defaults.string(forKey: Keys.originalScene) == nil { defaults.set(id, forKey: Keys.originalScene) }
             if sceneIDs.insert(id).inserted { defaults.set(Array(sceneIDs), forKey: Keys.scenes) }
             let session = session(for: id)
-            // Until the initial merge finishes, unsaved links and edits belong to
-            // the live store. Keep that owner instead of starting a competing restore.
+            // A snapshot cannot carry unmerged edits or an in-flight WebKit visit.
+            // Reconnecting to the live owner lets each complete exactly once.
             if let current = windows.allObjects.first(where: { $0.session.tabs == session.tabs }),
-               current.restoreSession != nil { return current }
+               current.restoreSession != nil || current.tabs.contains(where: \.hasUnfinishedNavigation) {
+                return current
+            }
             retireOwner(of: session)
             return BrowserStore(session: session, profile: self)
         }
@@ -184,6 +189,14 @@ final class BrowserStore: ObservableObject {
         func updatePrivacy(reload tab: BrowserTab? = nil) {
             for window in windows.allObjects {
                 window.schedulePrivacyUpdate(reload: window.tabs.contains(where: { $0 === tab }) ? tab : nil)
+            }
+        }
+
+        func installFilters(_ changed: [FilterLists.Source: [WKContentRuleList]]) {
+            guard !changed.isEmpty else { return }
+            filters.merge(changed) { _, new in new }
+            for window in windows.allObjects where window.rulesReady && window.privacyUpdateTask == nil {
+                window.applyPrivacyToTabs()
             }
         }
 
@@ -298,16 +311,12 @@ final class BrowserStore: ObservableObject {
     static let privateBlockingKey = "xenon.private.block"
 
     var filterLists: FilterLists { profile.filterLists }
-    private var initialFiltersTask: Task<Void, Never>?
     private var privacyUpdateTask: Task<Void, Never>?
     private var privacyUpdateNeeded = false
     private var reloadAfterPrivacy: Set<UUID> = []
     private var currentRuleList: WKContentRuleList?
     private var currentRuleJSON: String?
-    private var filtersReady = false
     private var rulesReady = false
-    /// The maintained filter lists as compiled, which block beside the built-in rules.
-    private var filters: [FilterLists.Source: [WKContentRuleList]] = [:]
 
     var selectedTab: BrowserTab? {
         guard let selectedTabID else { return nil }
@@ -493,36 +502,29 @@ final class BrowserStore: ObservableObject {
 
     /// Open the first page with cached rules and built-in shields. Compile missing lists as it loads.
     func prepareContentRules() async {
-        if initialFiltersTask == nil {
-            initialFiltersTask = Task { [weak self] in
-                guard let self else { return }
-                filters = await filterLists.load(compiling: false)
-                guard !Task.isCancelled else { return }
-                filtersReady = true
-                schedulePrivacyUpdate()
-                await privacyUpdateTask?.value
-                let compiled = await filterLists.load(excluding: Set(filters.keys))
-                installFilters(compiled)
+        if profile.initialFiltersTask == nil {
+            profile.initialFiltersTask = Task { [profile] in
+                profile.filters = await profile.filterLists.load(compiling: false)
+                profile.filtersReady = true
+                profile.updatePrivacy()
+                let compiled = await profile.filterLists.load(excluding: Set(profile.filters.keys))
+                profile.installFilters(compiled)
             }
+        } else if profile.filtersReady, !rulesReady, privacyUpdateTask == nil {
+            // A window joining after the cache read can start while missing lists compile.
+            schedulePrivacyUpdate()
         }
-        await initialFiltersTask?.value
+        await profile.initialFiltersTask?.value
         await privacyUpdateTask?.value
     }
 
     /// A daily refresh never holds a page that can already open with the local edition.
     func refreshFilters() async {
         await prepareContentRules()
-        installFilters(await filterLists.refresh())
-    }
-
-    private func installFilters(_ changed: [FilterLists.Source: [WKContentRuleList]]) {
-        guard !changed.isEmpty else { return }
-        filters.merge(changed) { _, new in new }
-        if rulesReady, privacyUpdateTask == nil { applyPrivacyToTabs() }
+        profile.installFilters(await filterLists.refresh())
     }
 
     deinit {
-        initialFiltersTask?.cancel()
         privacyUpdateTask?.cancel()
     }
 
@@ -1132,8 +1134,12 @@ final class BrowserStore: ObservableObject {
     /// Opens the link a tab asked about, and with `always` every later link like it. False when
     /// no app took it.
     func open(_ prompt: LinkPrompt, in app: LinkApp?, always: Bool) async -> Bool {
-        guard await handLink(prompt.url, app) else { return false }
-        if always { linkRules.remember(opens: true, in: app, for: prompt) }
+        let before = linkRules
+        guard !retired, await handLink(prompt.url, app) else { return false }
+        let unchanged = prompt.isScheme
+            ? before.schemes[prompt.key] == linkRules.schemes[prompt.key]
+            : before.sites[prompt.key] == linkRules.sites[prompt.key]
+        if always, !retired, unchanged { linkRules.remember(opens: true, in: app, for: prompt) }
         return true
     }
 
@@ -1461,14 +1467,17 @@ final class BrowserStore: ObservableObject {
             close([child.id], includingPinned: true, scriptOpenerID: openerID)
         }
         tab.linkVerdict = { [weak self] url in
-            guard let self else { return .stay }
+            guard let self, !retired else { return .stay }
             return linkRules.verdict(for: url, catalog: LinkApp.catalog, installed: installedApps)
         }
-        tab.onAppFound = { [weak self] url in
+        tab.onAppFound = { [weak self, weak tab] url in
             // With other links allowed, a site whose app took a link is listed so it can be turned off.
-            guard !isPrivate, url.scheme?.hasPrefix("http") == true, let host = self?.normalizedHost(url.host)
+            // UIKit may answer after another window changed the rule or this tab closed.
+            guard let self, let tab, !isPrivate, tabs.contains(where: { $0 === tab }),
+                  url.scheme?.hasPrefix("http") == true, let host = normalizedHost(url.host),
+                  linkRules.sites[host] == nil, tab.linkVerdict(url) == .open(nil)
             else { return }
-            self?.linkRules.sites[host] = LinkRule(opens: true)
+            linkRules.sites[host] = LinkRule(opens: true)
         }
         tab.siteSettings = { [weak self] url in self?.site(for: url) ?? SiteSettings() }
         tab.downloads = downloads
@@ -1504,7 +1513,7 @@ final class BrowserStore: ObservableObject {
     private func schedulePrivacyUpdate(reload tabToReload: BrowserTab? = nil) {
         if let tabToReload, tabToReload.loadedWebView != nil { reloadAfterPrivacy.insert(tabToReload.id) }
         privacyUpdateNeeded = true
-        guard filtersReady, privacyUpdateTask == nil else { return }
+        guard profile.filtersReady, privacyUpdateTask == nil else { return }
         privacyUpdateTask = Task { [weak self] in
             await self?.applyPendingPrivacyUpdates()
         }
@@ -1547,6 +1556,7 @@ final class BrowserStore: ObservableObject {
         let blocksInPrivate = defaults.object(forKey: Self.privateBlockingKey) as? Bool ?? true
         let blocks = !(tab.isPrivate && !blocksInPrivate)
         let privacy = preferences.privacy
+        let filters = profile.filters
         tab.configurePrivacy(
             ruleList: blocks ? currentRuleList : nil,
             filters: !blocks || privacy.shieldLevel == .off ? []
