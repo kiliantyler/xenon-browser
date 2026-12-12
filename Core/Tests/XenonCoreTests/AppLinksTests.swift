@@ -123,7 +123,7 @@ final class LinkConsentTests: XCTestCase {
         let other = LinkApp(name: "Other", sites: ["second.test"], schemes: ["second"])
         var attempts: [URL] = []
         var available = false
-        let browser = fixture.browser(handLink: { url, _ in attempts.append(url); return available })
+        let browser = await fixture.browser(handLink: { url, _ in attempts.append(url); return available })
         let source = browser.newTab(select: false)
         browser.openInSplitView(source)
         let primary = browser.selectedTabID
@@ -131,33 +131,39 @@ final class LinkConsentTests: XCTestCase {
                                      ("sample://item", "second://item")] {
             let url = try XCTUnwrap(URL(string: address))
             let second = try XCTUnwrap(URL(string: different))
-            func verdict(_ url: URL) -> LinkVerdict {
+            func verdict(_ url: URL) async -> LinkVerdict {
                 let current = browser.linkRules.verdict(for: url, catalog: [app, other], installed: ["Fixture", "Other"])
-                browser.noteLeaving()
-                let restored = fixture.browser().linkRules.verdict(for: url, catalog: [app, other], installed: ["Fixture", "Other"])
+                await browser.noteLeaving().value
+                let restored = await fixture.browser().linkRules.verdict(for: url, catalog: [app, other], installed: ["Fixture", "Other"])
                 XCTAssertEqual(restored, current)
                 return restored
             }
-            guard case .ask(let prompt) = verdict(url) else { return XCTFail("Expected a choice") }
+            guard case .ask(let prompt) = await verdict(url) else { return XCTFail("Expected a choice") }
             source.linkPrompt = prompt
             source.linkPrompt = nil
             XCTAssertTrue(attempts.isEmpty)
-            XCTAssertEqual(verdict(url), .ask(prompt))
+            let dismissed = await verdict(url)
+            XCTAssertEqual(dismissed, .ask(prompt))
             let failed = await browser.open(prompt, in: app, always: true)
             XCTAssertFalse(failed)
-            XCTAssertEqual(verdict(url), .ask(prompt))
+            let afterFailure = await verdict(url)
+            XCTAssertEqual(afterFailure, .ask(prompt))
             available = true
             let once = await browser.open(prompt, in: app, always: false)
             XCTAssertTrue(once)
-            XCTAssertEqual(verdict(url), .ask(prompt))
+            let afterOnce = await verdict(url)
+            XCTAssertEqual(afterOnce, .ask(prompt))
             let remembered = await browser.open(prompt, in: app, always: true)
             XCTAssertTrue(remembered)
-            XCTAssertEqual(verdict(url), .open(prompt.isScheme ? nil : app))
-            guard case .ask = verdict(second) else { return XCTFail("Choices must stay separate") }
+            let always = await verdict(url)
+            XCTAssertEqual(always, .open(prompt.isScheme ? nil : app))
+            guard case .ask = await verdict(second) else { return XCTFail("Choices must stay separate") }
             browser.linkRules.remember(opens: false, in: app, for: prompt)
-            XCTAssertEqual(verdict(url), .stay)
+            let staying = await verdict(url)
+            XCTAssertEqual(staying, .stay)
             browser.linkRules = LinkRules()
-            XCTAssertEqual(verdict(url), .ask(prompt))
+            let reset = await verdict(url)
+            XCTAssertEqual(reset, .ask(prompt))
             XCTAssertEqual(attempts, [url, url, url])
             XCTAssertEqual(browser.selectedTabID, primary)
             XCTAssertEqual(browser.splitTabID, source.id)

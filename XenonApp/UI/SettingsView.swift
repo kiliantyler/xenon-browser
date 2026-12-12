@@ -197,7 +197,7 @@ private extension SearchSettings {
                 Button("Copy Session Link from Kagi", systemImage: "link") { open(Kagi.account) }
             } else {
                 LabeledContent {
-                    BrowserControl(title: "Remove Session Link", symbol: "trash") { browser.setKagiSession(nil) }
+                    BrowserControl(title: "Remove Session Link", symbol: "trash") { Task { await browser.setKagiSession(nil) } }
                 } label: {
                     Label("Session Link Saved", systemImage: "checkmark.seal")
                 }
@@ -222,7 +222,7 @@ private extension SearchSettings {
     }
 
     func save(_ pasted: String) {
-        linkRejected = !browser.setKagiSession(pasted)
+        Task { linkRejected = await !browser.setKagiSession(pasted) }
         sessionLink = ""
     }
 }
@@ -328,48 +328,75 @@ private struct ImportExportSettings: View {
     @EnvironmentObject private var browser: BrowserStore
     @State private var importing = false
     @State private var exporting = false
+    @State private var document: BookmarksDocument?
+    @State private var transfer: Task<Void, Never>?
     @State private var result: String?
 
     var body: some View {
         Form {
             Section {
                 Button("Import Bookmarks") { importing = true }
-                Button("Export Bookmarks") { exporting = true }.disabled(browser.bookmarks.isEmpty && browser.folders.isEmpty)
+                Button("Export Bookmarks") {
+                    transfer = Task {
+                        defer { transfer = nil }
+                        let snapshot = await browser.exportBookmarks()
+                        guard !Task.isCancelled else { return }
+                        document = BookmarksDocument(data: snapshot.data, count: snapshot.count)
+                        exporting = true
+                    }
+                }.disabled(browser.bookmarks.isEmpty && browser.folders.isEmpty)
             } footer: {
                 Text(result ?? "Bookmarks travel as the HTML file other browsers import and export.")
             }
-        }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.html]) { picked in
-            guard case .success(let file) = picked else { return }
-            let scoped = file.startAccessingSecurityScopedResource()
-            defer { if scoped { file.stopAccessingSecurityScopedResource() } }
-            guard let html = try? String(contentsOf: file, encoding: .utf8) else {
-                result = "That file could not be read."
-                return
+            .disabled(transfer != nil)
+            if let transfer {
+                BrowserControl(title: "Cancel transfer", symbol: "xmark.circle") { transfer.cancel() }
             }
-            let found = BookmarkFile.read(html)
-            let added = browser.importBookmarks(found.pages, folders: found.folders)
-            result = "Added \(added) of \(found.pages.count) bookmarks. The rest were already saved."
         }
-        .fileExporter(isPresented: $exporting, document: BookmarksDocument(html: BookmarkFile.html(for: browser.bookmarks, folders: browser.folders)),
+        .onDisappear { transfer?.cancel() }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.html]) { picked in
+            transfer = Task {
+                defer { transfer = nil }
+                do {
+                    let found = try await BookmarkFile.load(picked.get())
+                    let added = try await browser.importBookmarks(found.pages, folders: found.folders)
+                    result = "Added \(added) of \(found.pages.count) bookmarks. The rest were already saved."
+                } catch {
+                    if !Task.isCancelled, (error as? CocoaError)?.code != .userCancelled {
+                        result = "That file could not be read."
+                    }
+                }
+            }
+        }
+        .fileExporter(isPresented: $exporting, document: document,
                       contentType: .html, defaultFilename: "Xenon Bookmarks") { saved in
-            if case .success = saved { result = "Exported \(browser.bookmarks.count) bookmarks." }
+            defer { document = nil }
+            switch saved {
+            case .success: result = "Exported \(document?.count ?? 0) bookmarks."
+            case .failure(let error):
+                if (error as? CocoaError)?.code != .userCancelled { result = "That file could not be saved." }
+            }
         }
     }
 }
 
 private struct BookmarksDocument: FileDocument {
     static let readableContentTypes = [UTType.html]
-    let html: String
+    let data: Data
+    let count: Int
 
-    init(html: String) { self.html = html }
+    init(data: Data, count: Int) {
+        self.data = data
+        self.count = count
+    }
 
     init(configuration: ReadConfiguration) throws {
-        html = String(decoding: configuration.file.regularFileContents ?? Data(), as: UTF8.self)
+        data = configuration.file.regularFileContents ?? Data()
+        count = 0
     }
 
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: Data(html.utf8))
+        FileWrapper(regularFileWithContents: data)
     }
 }
 

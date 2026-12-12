@@ -46,3 +46,11 @@ This file adds only what is local to this repository. A change to a shared rule 
 - `pnpm app-icons --check` verifies `AppIcons.json`, `.icon` bundles, and Settings preview imagesets match.
 - `node --test scripts/ci-routing.test.cjs` runs the routing test for CI changes.
 - `node --test site/build.test.mjs` builds and tests the website for `site/` changes.
+
+**Responsiveness is a release requirement on iPhone and iPad.** Tabs, Close, the address field, Return and Report a
+Problem must work with storage or WebKit held. Never join a worker from the main actor, wait for a snapshot to
+present controls, rely on a page timer for first paint, or run Keychain, image preparation, file access, library
+decoding or ranking in a view update. Keep defaults notifications on main and preserve private isolation across
+late replies. Use the [responsiveness budgets and release checklist](README.md#responsiveness) on every app PR.
+Run `node scripts/check-responsiveness.mjs`, `xcrun swift test` and the documented Xenon simulator tests. A change to
+these owners must extend the applicable deterministic checks. A timing sample alone cannot prove independence.

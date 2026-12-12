@@ -108,6 +108,17 @@ public struct HistoryEntry: Codable, Hashable, Identifiable, Sendable {
         Double(visitCount) / (1 + max(0, now.timeIntervalSince(lastVisitedAt)) / 604_800)
     }
 
+    /// Visits made while the library was loading must retain the earlier daily counts.
+    public mutating func includeVisits(from newer: HistoryEntry) {
+        var combined = days
+        for (date, count) in newer.days { combined[date, default: 0] += count }
+        title = newer.title
+        lastVisitedAt = newer.lastVisitedAt
+        visitCount += newer.visitCount
+        combined.removeValue(forKey: lastVisitedAt)
+        previousDays = combined.isEmpty ? nil : combined
+    }
+
     public mutating func recordVisit(at date: Date = Date(), title: String? = nil) {
         if !Calendar.current.isDate(date, inSameDayAs: lastVisitedAt) {
             previousDays = days
@@ -122,6 +133,36 @@ public struct HistoryEntry: Codable, Hashable, Identifiable, Sendable {
 
 /// Bookmarks as the HTML file every browser imports and exports.
 public enum BookmarkFile {
+    /// Merge immutable snapshots off the caller's actor. Preserve the first exact URL, including
+    /// fragments, and every distinct path (including empty folders).
+    public static func merging(_ imported: [Bookmark], folders importedFolders: [Bookmark.Path],
+                               into existing: [Bookmark], folders: [Bookmark.Path]) async
+        -> (pages: [Bookmark], folders: [Bookmark.Path]) {
+        var paths = Set(folders)
+        var additions = importedFolders.filter { paths.insert($0).inserted }
+        var known = Set(existing.map { $0.url.absoluteString })
+        let new = imported.filter { known.insert($0.url.absoluteString).inserted }
+        for page in new {
+            for length in page.path.indices {
+                let path = Array(page.path.prefix(length + 1))
+                if paths.insert(path).inserted { additions.append(path) }
+            }
+        }
+        return (existing + new, folders + additions)
+    }
+
+    public static func load(_ file: URL) async throws -> (pages: [Bookmark], folders: [Bookmark.Path]) {
+        let scoped = file.startAccessingSecurityScopedResource()
+        defer { if scoped { file.stopAccessingSecurityScopedResource() } }
+        let html = try String(contentsOf: file, encoding: .utf8)
+        try Task.checkCancellation()
+        return read(html)
+    }
+
+    public static func export(_ pages: [Bookmark], folders: [Bookmark.Path]) async -> Data {
+        Data(html(for: pages, folders: folders).utf8)
+    }
+
     public static func html(for bookmarks: [Bookmark], folders: [Bookmark.Path] = []) -> String {
         var rows = ["<!DOCTYPE NETSCAPE-Bookmark-file-1>",
                     "<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">",
@@ -219,5 +260,52 @@ public enum BookmarkFile {
         entities.reversed().reduce(text.replacingOccurrences(of: "&#39;", with: "'")) {
             $0.replacingOccurrences(of: $1.1, with: $1.0)
         }
+    }
+}
+
+/// Only the main actor touches pending values or notifies defaults observers. Workers receive
+/// immutable inputs. A second save replaces a waiting value and invalidates any encoding in flight.
+@MainActor
+public final class BrowserSnapshots {
+    private let defaults: UserDefaults
+    private var pending: [String: @Sendable () -> Data?] = [:]
+    private var writer: Task<Void, Never>?
+    private var picture: Task<Void, Never>?
+
+    public init(defaults: UserDefaults) { self.defaults = defaults }
+
+    public func save(_ value: some Encodable & Sendable, key: String) {
+        pending[key] = { try? JSONEncoder().encode(value) }
+        guard writer == nil else { return }
+        writer = Task {
+            while !pending.isEmpty {
+                let batch = pending
+                pending.removeAll(keepingCapacity: true)
+                let encoded = await Task.detached(priority: .utility) { batch.compactMapValues { $0() } }.value
+                for (key, data) in encoded where pending[key] == nil {
+                    defaults.set(data, forKey: key)
+                }
+            }
+            writer = nil
+        }
+    }
+
+    public func remove(_ key: String) {
+        // A tombstone supersedes even an encoding already taken by the worker.
+        if writer != nil { pending[key] = { nil } }
+        defaults.removeObject(forKey: key)
+    }
+
+    /// File replacement and deletion stay ordered, independently of the session writer.
+    public func updatePicture(_ action: @escaping @Sendable () async -> Void) {
+        picture = Task.detached(priority: .utility) { [previous = picture] in
+            await previous?.value
+            await action()
+        }
+    }
+
+    public func finish() async {
+        await picture?.value
+        await writer?.value
     }
 }

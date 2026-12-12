@@ -11,7 +11,7 @@ final class BrowserPrivacyTests: XCTestCase {
     func testChangingOnlyTheSearchEngineSavesWithoutUpdatingPrivacyRules() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let browser = fixture.browser()
+        let browser = await fixture.browser()
         await browser.prepareContentRules()
         XCTAssertNil(browser.privacyError)
 
@@ -19,7 +19,7 @@ final class BrowserPrivacyTests: XCTestCase {
         let observer = browser.$privacyError.dropFirst().sink { _ in privacyResults += 1 }
         browser.preferences.searchEngine = .brave
         await browser.prepareContentRules()
-        browser.noteLeaving()
+        await browser.noteLeaving().value
 
         XCTAssertEqual(privacyResults, 0)
         XCTAssertEqual(try fixture.read(BrowserPreferences.self, key: "browser.preferences.v1").searchEngine, .brave)
@@ -45,7 +45,7 @@ final class BrowserPrivacyTests: XCTestCase {
         try edition("1", rule: "/blocked.png$image").write(to: bundled)
         let filters = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
                                   bundled: [.ads: bundled], store: fixture.ruleStore)
-        let browser = fixture.browser(filterLists: filters)
+        let browser = await fixture.browser(filterLists: filters)
         defer { browser.noteLeaving() }
         await browser.prepareContentRules()
         XCTAssertEqual(filters.compiledVersions(), ["easylist": "1"])

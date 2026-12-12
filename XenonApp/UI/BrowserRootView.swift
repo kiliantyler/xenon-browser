@@ -15,8 +15,6 @@ struct BrowserRootView: View {
     /// Whether the app has been open a moment. Until then nothing animates: the controls are in their places
     /// when the app opens, not on their way there.
     @State private var hasOpened = false
-    /// A tab's page as it looked when the tab overview was asked for.
-    @State private var pageShot: (tab: UUID, image: UIImage)?
     @State private var sheet: BrowserSheet.Presentation?
     @State private var showsSettings = false
     /// Deferred until the Settings sheet finishes dismissing so a freshly mounted `WKWebView`
@@ -26,7 +24,7 @@ struct BrowserRootView: View {
     @State private var opensFeedbackAfterShields = false
     @State private var feedbackPresentation: XenonFeedbackMode?
     @State private var pageFeedbackTab: BrowserTab?
-    @State private var pageFeedbackSnapshot: Data?
+    @State private var pageFeedbackSnapshot: UIImage?
     @State private var feedbackStore = XenonFeedbackStore.live(
         originString: Bundle.main.object(forInfoDictionaryKey: "XenonFeedbackOrigin") as? String
     )
@@ -72,10 +70,13 @@ struct BrowserRootView: View {
             if phase == .background {
                 leftAt = .now
                 browser.noteBackgrounding()
-                if browser.privateIsLocked { pageShot = nil }
+                if let tab = pageFeedbackTab, browser.isLocked(tab) {
+                    feedbackPresentation = nil
+                    opensFeedbackAfterShields = false
+                    pageFeedbackTab = nil
+                }
             } else if phase == .active {
-                browser.findInstalledApps()
-                Task { await browser.refreshFilters() }
+                browser.activate()
                 if let left = leftAt, startPageAfter > 0, Date.now.timeIntervalSince(left) >= Double(startPageAfter) * 60,
                    browser.selectedTab?.url != nil {
                     browser.newTab()
@@ -83,10 +84,7 @@ struct BrowserRootView: View {
                 leftAt = nil
             }
         }
-        .task {
-            browser.findInstalledApps()
-            await browser.refreshFilters()
-        }
+        .task { browser.activate() }
         .background {
             Color.clear
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
@@ -142,13 +140,12 @@ struct BrowserRootView: View {
                     // that failed to load shows its error, not that picture.
                     let flies = tab.map { tab in
                         splitTab == nil && !browser.isLocked(tab) && tab.lastError == nil
-                            && (tab.url == nil || pageShot?.tab == tab.id)
+                            && (tab.url == nil || tab.cachedPreview != nil)
                     } == true
                     TabOverview(supportsSplit: layout.supportsSplit, band: addressLane(above: window, in: proxy),
                                 addressEdge: address.atTop ? .top : .bottom, addressRoom: address.room,
-                                shot: pageShot, covers: $overviewCovers, close: {
+                                covers: $overviewCovers, close: {
                                     withAnimation(motion) { showsTabOverview = false }
-                                    pageShot = nil
                                 }, page: tab?.set ?? TabSet(isPrivate: false, group: browser.currentGroup),
                                 flying: flies ? tab : nil)
                         .id(overviewShowings)
@@ -189,7 +186,6 @@ struct BrowserRootView: View {
             // The overview that came up for want of a tab leaves like one that was asked for.
             .onChange(of: browser.selectedTabID == nil) { _, none in
                 guard none, !showsTabOverview else { return }
-                pageShot = nil
                 showsTabOverview = true
             }
             .sheet(item: $sheet, onDismiss: {
@@ -374,19 +370,10 @@ struct BrowserRootView: View {
     }
 
     private func presentPageFeedback(for tab: BrowserTab) {
-        guard browser.tabs.contains(where: { $0 === tab }) else { return }
+        guard !browser.isLocked(tab), browser.tabs.contains(where: { $0 === tab }) else { return }
         pageFeedbackTab = tab
-        pageFeedbackSnapshot = nil
-        guard !tab.isPrivate, let url = tab.url else {
-            feedbackPresentation = .pageProblem
-            return
-        }
-        Task {
-            let snapshot = await tab.captureFeedbackSnapshot()
-            guard pageFeedbackTab === tab, browser.tabs.contains(where: { $0 === tab }) else { return }
-            pageFeedbackSnapshot = tab.url == url ? snapshot : nil
-            feedbackPresentation = .pageProblem
-        }
+        pageFeedbackSnapshot = tab.isPrivate ? nil : tab.cachedPreview
+        feedbackPresentation = .pageProblem
     }
 
     private static func hardwareIdentifier() -> String {
@@ -430,15 +417,13 @@ struct BrowserRootView: View {
         let showOverview = {
             // The overview stands over the browser, so a field left in focus would keep its keyboard up over it.
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            if let split = browser.splitTab, !browser.isLocked(split) { split.capturePagePreview() }
             guard let selected = browser.selectedTab else { return }
-            let reveal: @MainActor (UIImage?) -> Void = { image in
-                pageShot = browser.isLocked(selected) ? nil : image.map { (selected.id, $0) }
-                overviewCovers = false
-                overviewShowings += 1
-                showsTabOverview = true
+            overviewCovers = false
+            overviewShowings += 1
+            showsTabOverview = true
+            for pane in [selected, browser.splitTab].compactMap({ $0 }) where !browser.isLocked(pane) {
+                pane.capturePagePreview()
             }
-            if browser.isLocked(selected) { reveal(nil) } else { selected.capturePagePreview(shown: reveal) }
         }
         // The Tabs button can open a plain list; a pinch always spreads the cards out.
         let showTabs = { if tabsOpen == ToolbarOptions.tabsOpen[1] { sheet = .init(destination: .tabs, tab: tab) } else { showOverview() } }
@@ -512,6 +497,7 @@ private struct BrowserPage: View {
                             }
                             .clipped()
                             .accessibilityHidden(true)
+                            .allowsHitTesting(false)
                             .transition(.opacity)
                         }
                     }

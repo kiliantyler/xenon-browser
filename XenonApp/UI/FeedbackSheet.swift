@@ -9,9 +9,9 @@ struct FeedbackModalView: View {
     @Environment(\.dismiss) private var dismiss
     let store: XenonFeedbackStore
     let tab: BrowserTab?
-    /// In-memory snapshot captured right before the full-screen cover hid the web view; never auto-attached
+    /// Cached page image at presentation; never auto-attached
     /// and always `nil` for Private tabs.
-    let capturedPageSnapshot: Data?
+    let capturedPageSnapshot: UIImage?
     let snapshotProvider: () -> XenonDiagnosticsSnapshot
 
     var body: some View {
@@ -37,7 +37,7 @@ struct FeedbackComposerView: View {
     @Environment(\.dismiss) private var dismiss
     let store: XenonFeedbackStore
     let tab: BrowserTab?
-    var capturedPageSnapshot: Data?
+    var capturedPageSnapshot: UIImage?
     let snapshotProvider: () -> XenonDiagnosticsSnapshot
     var onDone: (() -> Void)?
 
@@ -55,7 +55,7 @@ struct FeedbackComposerView: View {
     }
     private var pagePreviewThumbnail: UIImage? {
         guard !isPrivateTab, let capturedPageSnapshot else { return nil }
-        return UIImage(data: capturedPageSnapshot)
+        return capturedPageSnapshot
     }
     private var canAttachCurrentPage: Bool {
         isPageMode && !isPrivateTab && (capturedPageSnapshot != nil || tab?.url != nil)
@@ -364,7 +364,7 @@ struct FeedbackComposerView: View {
         Task {
             let data: Data?
             if let capturedPageSnapshot {
-                data = capturedPageSnapshot
+                data = await Task.detached { capturedPageSnapshot.pngData() }.value
             } else if let tab {
                 data = await tab.captureFeedbackSnapshot()
             } else {

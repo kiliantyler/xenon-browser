@@ -3,9 +3,21 @@ import Security
 
 /// The login token from the user's Kagi Session Link. It opens their Kagi account, so it lives in the
 /// keychain, on this device only, and never in preferences or a backup.
-@MainActor struct KagiSession {
-    let read: () -> String?
-    let write: (String?) -> Void
+actor KagiSession {
+    private let load: @Sendable () -> String?
+    private let save: @Sendable (String?) -> Void
+
+    init(read: @escaping @Sendable () -> String?, write: @escaping @Sendable (String?) -> Void) {
+        load = read
+        save = write
+    }
+
+    func read() -> String? { load() }
+
+    func replace(with token: String?) -> String? {
+        save(token)
+        return load()
+    }
 
     static let device = KagiSession(read: { token }, write: { token = $0 })
 

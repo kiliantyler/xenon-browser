@@ -1,12 +1,12 @@
 {
   "suites": {
-    "ios": {"prePush": ["pnpm exec maudecode-ci rules --config .github/test-rules.json", "swift build --build-tests"]},
+    "ios": {"prePush": ["pnpm exec maudecode-ci rules --config .github/test-rules.json", "node scripts/check-responsiveness.mjs", "swift build --build-tests"]},
     "tooling": {"prePush": ["pnpm exec maudecode-ci rules --config .github/test-rules.json"]},
     "site": {"prePush": ["pnpm exec maudecode-ci rules --config .github/test-rules.json", "node --test site/build.test.mjs"]}
   },
   "rules": [
     {"paths": ["README.md", "AGENTS.md", "ENGINE.md", "NOTICE.md", "LICENSE", "design-qa.md", "Docs/**", "site/README.md", "changelog.d/**"], "suites": []},
-    {"paths": ["XenonApp/**", "Core/**", "UITests/**", "Config/**", "project.yml", "Package.swift", "Package.resolved", "Xenon.xcodeproj/**", "scripts/xcodegen.cjs"], "suites": ["ios"]},
+    {"paths": ["XenonApp/**", "Core/**", "UITests/**", "Config/**", "project.yml", "Package.swift", "Package.resolved", "Xenon.xcodeproj/**", "scripts/xcodegen.cjs", "scripts/check-responsiveness.mjs"], "suites": ["ios"]},
     {"paths": ["scripts/**"], "suites": ["tooling"]},
     {"paths": ["site/**"], "suites": ["site"]},
     {"paths": [".github/**", ".githooks/**", "package.json", "pnpm-lock.yaml", ".node-version"], "suites": "*"}
