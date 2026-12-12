@@ -6,16 +6,17 @@ import XenonCore
 struct BrowserLayoutTests {
     @Test func sideBySideTabGridsClearTheSameStatusBand() {
         let screen = CGSize(width: 951, height: 669)
-        // Both scenes report their own origin at zero, including on the right.
         let half = CGSize(width: 469, height: 669)
         let floating = CGSize(width: 469, height: 562)
-        #expect(BrowserLayout.overviewTop(in: half, screen: screen, safeTop: 0, alongside: [(half, 82)]) == 82)
-        #expect(BrowserLayout.overviewTop(in: half, screen: screen, safeTop: 82, alongside: [(half, 0)]) == 82)
-        #expect(BrowserLayout.overviewTop(in: half, screen: screen, safeTop: 0, alongside: []) == 0)
-        #expect(BrowserLayout.overviewTop(in: half, screen: screen, safeTop: 0, alongside: [(floating, 82)]) == 0)
-        #expect(BrowserLayout.overviewTop(in: screen, screen: screen, safeTop: 0, alongside: [(screen, 82)]) == 0)
+        // Left alone, right alone, or the status area changing during a transition.
+        for top: CGFloat in [0, 34, 82] {
+            #expect(BrowserLayout.overviewTop(in: half, screen: screen, safeTop: top) == 82)
+        }
+        #expect(BrowserLayout.overviewTop(in: half, screen: screen, safeTop: 96) == 96)
+        #expect(BrowserLayout.overviewTop(in: floating, screen: screen, safeTop: 0) == 0)
+        #expect(BrowserLayout.overviewTop(in: screen, screen: screen, safeTop: 0) == 0)
         let heading = BrowserLayout.topToolbarLane(span: 0...469, width: 469, safeTop: 0,
-                                                   exclusions: [], sharedTop: 82)
+                                                   exclusions: [], headerPadding: 82)
         #expect(heading == CGRect(x: 0, y: -68, width: 469, height: 68))
     }
 

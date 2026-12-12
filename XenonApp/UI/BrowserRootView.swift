@@ -4,7 +4,7 @@ import SwiftUI
 import XenonCore
 
 struct BrowserRootView: View {
-    let overviewPadding: CGFloat
+    weak var windowScene: UIWindowScene?
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserAnimation) private var motion
     @State private var showsTabOverview = false
@@ -135,6 +135,7 @@ struct BrowserRootView: View {
                     let tab = browser.selectedTab
                     let window = CGRect(origin: .zero, size: proxy.size)
                     let address = address(over: window, in: proxy)
+                    let overviewPadding = overviewHeaderPadding(in: proxy)
                     // A page shrinks into its card when it filled the screen and there is a picture of it; a page
                     // that failed to load shows its error, not that picture.
                     let flies = tab.map { tab in
@@ -142,7 +143,7 @@ struct BrowserRootView: View {
                             && (tab.url == nil || tab.cachedPreview != nil)
                     } == true
                     TabOverview(supportsSplit: layout.supportsSplit,
-                                band: addressLane(above: window, in: proxy, sharedTop: overviewPadding),
+                                band: addressLane(above: window, in: proxy, headerPadding: overviewPadding),
                                 addressEdge: address.atTop ? .top : .bottom, addressRoom: address.room,
                                 covers: $overviewCovers, close: {
                                     withAnimation(motion) { showsTabOverview = false }
@@ -390,13 +391,22 @@ struct BrowserRootView: View {
         }
     }
 
+    private func overviewHeaderPadding(in proxy: GeometryProxy) -> CGFloat {
+        guard let windowScene, windowScene.traitCollection.userInterfaceIdiom == .phone else { return 0 }
+        let insets = proxy.safeAreaInsets
+        let size = CGSize(width: proxy.size.width + insets.leading + insets.trailing,
+                          height: proxy.size.height + insets.top + insets.bottom)
+        return BrowserLayout.overviewTop(in: size, screen: windowScene.screen.bounds.size,
+                                         safeTop: insets.top) - insets.top
+    }
+
     /// The free status band above a pane that touches the top of the window, in the pane's coordinates.
-    private func addressLane(above chrome: CGRect, in proxy: GeometryProxy, sharedTop: CGFloat = 0) -> CGRect? {
+    private func addressLane(above chrome: CGRect, in proxy: GeometryProxy, headerPadding: CGFloat = 0) -> CGRect? {
         guard #available(iOS 27.1, *), chrome.minY == 0 else { return nil }
         let exclusions = proxy.reservedRegions(kind: .occlusion)
         return BrowserLayout.topToolbarLane(span: chrome.minX...chrome.maxX, width: proxy.size.width,
                                             safeTop: proxy.safeAreaInsets.top, exclusions: exclusions.map(\.frame),
-                                            sharedTop: sharedTop)?
+                                            headerPadding: headerPadding)?
             .offsetBy(dx: -chrome.minX, dy: 0)
     }
 
