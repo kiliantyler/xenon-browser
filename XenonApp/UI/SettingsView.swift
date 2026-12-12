@@ -343,15 +343,30 @@ private struct BookmarksDocument: FileDocument {
 
 private struct TabGroupSettings: View {
     @EnvironmentObject private var browser: BrowserStore
+    @State private var edit = GroupEdit()
 
     var body: some View {
         List {
             ForEach(browser.groups) { group in
                 let count = browser.tabs(inGroup: group.id).count
-                LabeledContent(group.name, value: count == 1 ? "1 Tab" : "\(count) Tabs")
+                HStack {
+                    LabeledContent(group.name, value: count == 1 ? "1 Tab" : "\(count) Tabs")
+                    Menu("Group options for \(group.name)", systemImage: "ellipsis") {
+                        GroupActions(group: group, edit: $edit)
+                    }
+                    .labelStyle(.iconOnly)
+                    .help("Group options")
+                }
             }
-            .onDelete { offsets in offsets.map { browser.groups[$0].id }.forEach(browser.deleteGroup) }
+            .onMove { [groups = browser.groups] indices, destination in
+                guard let index = indices.first else { return }
+                browser.moveGroup(groups[index].id, by: destination - index - (destination > index ? 1 : 0))
+            }
+            .onDelete { [groups = browser.groups] offsets in
+                if let index = offsets.first { edit.deleting = groups[index] }
+            }
         }
+        .modifier(GroupDialogs(edit: $edit))
         .overlay {
             if browser.groups.isEmpty {
                 ContentUnavailableView("No tab groups", systemImage: "square.on.square",

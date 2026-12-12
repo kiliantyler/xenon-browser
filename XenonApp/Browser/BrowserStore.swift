@@ -280,21 +280,50 @@ final class BrowserStore: ObservableObject {
         if let tab = tabs(inGroup: group).first { select(tab) } else { selectedTabID = nil }
     }
 
-    func deleteGroup(_ id: UUID) {
+    func renameGroup(_ id: UUID, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let index = groups.firstIndex(where: { $0.id == id }) else { return }
+        groups[index].name = trimmed
+        persist(groups, key: Keys.groups)
+    }
+
+    func moveGroup(_ id: UUID, by offset: Int) {
+        guard let index = groups.firstIndex(where: { $0.id == id }),
+              groups.indices.contains(index + offset) else { return }
+        var ordered = groups
+        ordered.insert(ordered.remove(at: index), at: index + offset)
+        groups = ordered
+        persist(groups, key: Keys.groups)
+    }
+
+    func deleteGroup(_ id: UUID, closingTabs: Bool = false) {
+        guard groups.contains(where: { $0.id == id }) else { return }
+        let members = tabs(inGroup: id)
         groups.removeAll { $0.id == id }
         persist(groups, key: Keys.groups)
-        let members = Set(tabs(inGroup: id).map(\.id))
-        tabs.removeAll { members.contains($0.id) }
-        if splitTabID.map(members.contains) == true { splitTabID = nil }
-        if currentGroup == id || selectedTabID.map(members.contains) == true { show(group: nil) }
+        if currentGroup == id { currentGroup = nil }
+        // Move first so both the successor and any recovered pages belong to the main set.
+        transfer(members, to: nil)
+        if closingTabs { close(Set(members.map(\.id))) }
+        if selectedTabID == nil && currentGroup == nil { show(group: nil) }
         persistSession()
     }
 
+    private func transfer(_ members: [BrowserTab], to group: UUID?) {
+        let ids = Set(members.map(\.id))
+        for tab in members { tab.group = group }
+        tabs = orderedByPin(tabs.filter { !ids.contains($0.id) } + members)
+    }
+
     func move(_ ids: Set<UUID>, toGroup group: UUID?) {
-        for tab in tabs where ids.contains(tab.id) && !tab.isPrivate { tab.group = group }
-        objectWillChange.send()
-        // The overview stays on its group, which the move may have emptied.
-        if selectedTab?.isPrivate == false, selectedTab?.group != currentGroup { show(group: currentGroup) }
+        guard group == nil || groups.contains(where: { $0.id == group }) else { return }
+        let moving = tabs.filter { ids.contains($0.id) && !$0.isPrivate && $0.group != group }
+        guard !moving.isEmpty else { return }
+        let departed = Set(moving.map(\.id))
+        let next = selectedTabID.flatMap { departed.contains($0) ? nextTab(closing: $0, excluding: departed) : selectedTab }
+        transfer(moving, to: group)
+        if selectedTabID != next?.id { selectedTabID = next?.id }
+        if splitTabID == selectedTabID || splitTabID.map(departed.contains) == true { splitTabID = nil }
         persistSession()
     }
 

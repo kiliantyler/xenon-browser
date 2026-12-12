@@ -7,6 +7,11 @@
     {"category": "Added", "summary": "Find open tabs by title, website or group name, with separate results for private browsing."},
     {"category": "Added", "summary": "Pin regular tabs to keep them at the front of their group and out of bulk closes."},
     {"category": "Added", "summary": "Reorder tabs by dragging them in the grid or list, or choose Move Earlier or Move Later."},
-    {"category": "Changed", "summary": "The Tabs button shows how many tabs are in the current group or private session."}
+    {"category": "Changed", "summary": "The Tabs button shows how many tabs are in the current group or private session."},
+    {"category": "Added", "summary": "Rename tab groups and change their order from Tab Options or Settings."},
+    {"category": "Added", "summary": "Move a tab to another group from its menu."},
+    {"category": "Added", "summary": "Switch groups and select several tabs in the tab list as well as the grid."},
+    {"category": "Added", "summary": "Close all unpinned tabs from Tab Options or by holding Done."},
+    {"category": "Fixed", "summary": "Deleting a group asks whether to keep its tabs or close them. Pinned tabs stay in the main list."}
   ]
 }

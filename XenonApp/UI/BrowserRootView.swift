@@ -213,7 +213,7 @@ struct BrowserRootView: View {
                             }
                     }
                 case .tabs:
-                    TabList(showsPrivate: browser.selectedTab?.isPrivate == true) {
+                    TabList(page: browser.selectedTab?.set ?? TabSet(isPrivate: false, group: browser.currentGroup)) {
                         sheet = nil
                         if browser.selectedTab != nil { showsTabOverview = false }
                     }

@@ -151,6 +151,67 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(restored.selectedTab?.url, second.url)
     }
 
+    func testRemovingAGroupKeepsItsPagesAndSplitWithoutChangingSelection() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.browser()
+        let main = try XCTUnwrap(browser.selectedTab)
+        browser.newGroup(named: "Reading")
+        let group = try XCTUnwrap(browser.currentGroup)
+        let first = try XCTUnwrap(browser.selectedTab)
+        let second = browser.newTab(url: URL(string: "https://second.example/"))
+        browser.openInSplitView(first)
+        browser.deleteGroup(group)
+        browser.noteLeaving()
+        XCTAssertTrue(browser.groups.isEmpty)
+        XCTAssertNil(browser.currentGroup)
+        XCTAssertEqual(browser.tabs(inGroup: nil).map(\.id), [main.id, first.id, second.id])
+        XCTAssertEqual(browser.selectedTab?.id, second.id)
+        XCTAssertEqual(browser.splitTab?.id, first.id)
+        let restored = fixture.browser()
+        XCTAssertEqual(restored.tabs(inGroup: nil).map(\.url), [nil, nil, second.url])
+        XCTAssertEqual(restored.selectedTab?.url, second.url)
+        XCTAssertTrue(restored.recentlyClosed.isEmpty)
+    }
+
+    func testClosingGroupMembersKeepsPinsAndRecoversOnlyEligiblePages() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.browser()
+        let main = try XCTUnwrap(browser.selectedTab)
+        browser.newGroup(named: "Same")
+        let empty = try XCTUnwrap(browser.currentGroup)
+        browser.move([try XCTUnwrap(browser.selectedTabID)], toGroup: nil)
+        XCTAssertNil(browser.selectedTab)
+        XCTAssertTrue(browser.tabs(inGroup: empty).isEmpty)
+        browser.newGroup(named: "Same")
+        let reading = try XCTUnwrap(browser.currentGroup)
+        browser.renameGroup(reading, to: "  Articles ")
+        browser.moveGroup(reading, by: -1)
+        let pinned = try XCTUnwrap(browser.selectedTab)
+        browser.togglePin(pinned)
+        let article = browser.newTab(url: URL(string: "https://news.example/"))
+        browser.openInSplitView(main)
+        browser.noteLeaving()
+        XCTAssertEqual(fixture.browser().groups.map(\.name), ["Articles", "Same"])
+
+        browser.deleteGroup(empty, closingTabs: true)
+        XCTAssertEqual(browser.selectedTab?.id, article.id)
+        browser.deleteGroup(reading, closingTabs: true)
+        browser.noteLeaving()
+        let restored = fixture.browser()
+        XCTAssertTrue(restored.groups.isEmpty)
+        XCTAssertEqual(restored.tabs.map(\.isPinned), [true, false, false])
+        XCTAssertEqual(restored.recentlyClosed.map(\.url), [article.url])
+        XCTAssertEqual(browser.splitTabID, main.id)
+        XCTAssertEqual(browser.selectedTabID, browser.tabs.last?.id)
+        browser.undoClose()
+        XCTAssertEqual(browser.selectedTab?.url, article.url)
+        XCTAssertNil(browser.currentGroup)
+        XCTAssertEqual(browser.tabs.map(\.url), [nil, nil, nil, article.url])
+        browser.noteLeaving()
+    }
+
     func testBulkCloseWritesOnlyTheFinalSessionAndTenMostRecentTabs() throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
