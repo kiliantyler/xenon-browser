@@ -432,6 +432,17 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["GNU GENERAL PUBLIC LICENSE Version 3, 29 June 2007"].waitForExistence(timeout: 3))
     }
 
+    func testBookmarkConfirmationUndoesTheSaveInThePresentingTab() throws {
+        _ = try openReadingFixture()
+        app.buttons["Xenon menu"].tap()
+        chooseMenuItem("Add Bookmark")
+        let undo = app.buttons["Undo bookmark"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "Saving a bookmark must offer Undo over the page")
+        undo.tap()
+        app.buttons["Xenon menu"].tap()
+        XCTAssertTrue(app.buttons["Add Bookmark"].waitForExistence(timeout: 5))
+    }
+
     func testSecondPaneBookmarkKeepsTheFirstFormAndScroll() throws {
         app.terminate()
         app.launchArguments += ["-xenon.pill.buttons", "tabs,bookmarks,newPrivateTab"]

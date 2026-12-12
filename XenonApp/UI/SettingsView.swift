@@ -84,7 +84,7 @@ struct SettingsView: View {
 
     private func library(_ title: String, _ symbol: String, _ kind: BrowserSheet) -> some View {
         page(title, symbol) {
-            LibraryList(kind: kind) { url in
+            LibraryList(kind: kind, tab: browser.selectedTab, finish: { dismiss() }) { url in
                 if let tab = browser.selectedTab { browser.navigate(url.absoluteString, in: tab) }
                 dismiss()
             }

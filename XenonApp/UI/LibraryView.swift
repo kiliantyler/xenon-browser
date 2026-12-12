@@ -25,7 +25,7 @@ struct LibraryView: View {
                     .padding(.horizontal)
                     .padding(.bottom, 8)
                 }
-                LibraryList(kind: selection, recovered: {
+                LibraryList(kind: selection, tab: tab, finish: { dismiss() }, recovered: {
                     dismiss()
                     didRecover()
                 }) { url in
@@ -59,13 +59,102 @@ struct LibraryView: View {
     }
 }
 
-/// Bookmarks, the reading list or history as rows that open a page. The library sheet and the start
-/// page both show it.
+extension View {
+    func pageActions(_ title: String, _ url: URL, tab: BrowserTab?, finish: @escaping () -> Void = {}) -> some View {
+        modifier(PageActions(title: title, url: url, tab: tab, finish: finish))
+    }
+
+    func favoriteActions(_ favorite: QuickLink, tab: BrowserTab?, finish: @escaping () -> Void = {}) -> some View {
+        modifier(PageActions(title: favorite.title, url: AddressResolver.resolve(favorite.address),
+                             tab: tab, favorite: favorite, finish: finish))
+    }
+}
+
+/// A tile and its library row act on the same saved identity and the presenting pane.
+private struct PageActions: ViewModifier {
+    @EnvironmentObject private var browser: BrowserStore
+    let title: String
+    let url: URL?
+    let tab: BrowserTab?
+    var favorite: QuickLink?
+    let finish: () -> Void
+    @State private var editing = false
+
+    @ViewBuilder func body(content: Content) -> some View {
+        let row = content.contextMenu {
+            if let url {
+                Button("Open in New Tab", systemImage: "plus.square.on.square") {
+                    browser.newTab(isPrivate: tab?.isPrivate ?? false, url: url)
+                    finish()
+                }
+                Button("Copy Link", systemImage: "doc.on.doc") { UIPasteboard.general.url = url }
+                ShareLink(item: url)
+                Divider()
+                if favorite == nil {
+                    let saved = browser.isFavorite(url)
+                    Button(saved ? "Remove from Favorites" : "Add to Favorites",
+                           systemImage: saved ? "star.slash" : "star") { browser.toggleFavorite(title, url) }
+                }
+                if !browser.isBookmarked(url) {
+                    Button("Add Bookmark", systemImage: "bookmark") { browser.toggleBookmark(title, url) }
+                }
+                if !browser.isInReadingList(url) {
+                    Button("Add to Reading List", systemImage: "eyeglasses") { browser.toggleReadingList(title, url) }
+                }
+            }
+            if let favorite {
+                Button("Edit Favorite", systemImage: "pencil") { editing = true }
+                moves(favorite)
+                Button("Remove from Favorites", systemImage: "star.slash", role: .destructive) {
+                    browser.removeShortcut(favorite)
+                }
+            }
+        }
+        if let favorite {
+            row
+                .draggable(favorite.id.uuidString)
+                .dropDestination(for: String.self) { items, _ in
+                    guard let source = items.first.flatMap(UUID.init(uuidString:)),
+                          let index = position(favorite) else { return false }
+                    browser.moveFavorite(source, to: index)
+                    return true
+                }
+                .accessibilityActions { moves(favorite) }
+                .sheet(isPresented: $editing) {
+                    if let tab { FavoriteEditor(favorite: favorite, tab: tab) }
+                }
+        } else {
+            row
+        }
+    }
+
+    private func position(_ item: QuickLink) -> Int? { browser.shortcuts.firstIndex { $0.id == item.id } }
+
+    @ViewBuilder private func moves(_ item: QuickLink) -> some View {
+        if let index = position(item) {
+            if index > 0 {
+                Button("Move Earlier", systemImage: "arrow.up") { browser.moveFavorite(item.id, to: index - 1) }
+            }
+            if index + 1 < browser.shortcuts.count {
+                Button("Move Later", systemImage: "arrow.down") { browser.moveFavorite(item.id, to: index + 1) }
+            }
+        }
+    }
+}
+
 struct LibraryList: View {
     @EnvironmentObject private var browser: BrowserStore
     let kind: BrowserSheet
+    var tab: BrowserTab?
+    var finish: () -> Void = {}
     var recovered: () -> Void = {}
     let open: (URL) -> Void
+    @State private var filtering = false
+    @State private var query = ""
+
+    private func matches(_ title: String, _ address: String) -> Bool {
+        query.isEmpty || title.localizedStandardContains(query) || address.localizedStandardContains(query)
+    }
 
     var body: some View {
         List {
@@ -80,47 +169,82 @@ struct LibraryList: View {
                     }
                 }
                 .onDelete { offsets in browser.removeClosed(Set(offsets.map { entries[$0].id })) }
+                if entries.isEmpty { ContentUnavailableView("No recently closed tabs", systemImage: "arrow.uturn.backward") }
             case .history:
-                ForEach(browser.history) { visit in
+                let visits = browser.history.filter { matches($0.title, $0.url.absoluteString) }
+                ForEach(visits) { visit in
                     LibraryRow(title: visit.title, url: visit.url,
                                detail: visit.lastVisitedAt.formatted(date: .abbreviated, time: .shortened), open: open)
+                        .pageActions(visit.title, visit.url, tab: tab, finish: finish)
+                        .swipeActions { delete { browser.removeVisit(visit.id) } }
                 }
-                .onDelete(perform: browser.deleteHistory)
-            case .reading:
-                ForEach(browser.readingList) { LibraryRow(title: $0.title, url: $0.url, open: open) }
-                    .onDelete(perform: browser.deleteReadingList)
+                if visits.isEmpty { empty("No history", "clock") }
             case .favorites:
-                ForEach(browser.shortcuts) { favorite in
-                    if let url = AddressResolver.resolve(favorite.address) {
-                        LibraryRow(title: favorite.title, url: url, symbol: "star", open: open)
+                let favorites = browser.shortcuts.filter { matches($0.title, $0.address) }
+                ForEach(favorites) { item in
+                    if let url = AddressResolver.resolve(item.address) {
+                        LibraryRow(title: item.title, url: url, symbol: "star", open: open)
+                            .favoriteActions(item, tab: tab, finish: finish)
+                            .swipeActions { delete { browser.removeShortcut(item) } }
                     }
                 }
-                .onDelete { offsets in offsets.map { browser.shortcuts[$0] }.forEach(browser.removeShortcut) }
+                if favorites.isEmpty { empty("No favorites", "star") }
             default:
-                ForEach(browser.bookmarks) { LibraryRow(title: $0.title, url: $0.url, open: open) }
-                    .onDelete(perform: browser.deleteBookmarks)
+                let reading = kind == .reading
+                let pages = (reading ? browser.readingList : browser.bookmarks).filter { matches($0.title, $0.url.absoluteString) }
+                ForEach(pages) { page in
+                    LibraryRow(title: page.title, url: page.url, open: open)
+                        .pageActions(page.title, page.url, tab: tab, finish: finish)
+                        .swipeActions { delete { reading ? browser.removeReading(page) : browser.removeBookmark(page) } }
+                }
+                if pages.isEmpty { empty(reading ? "No reading list" : "No bookmarks", reading ? "eyeglasses" : "bookmark") }
             }
         }
-        .overlay {
-            switch kind {
-            case .recentlyClosed where browser.recentlyClosed.isEmpty:
-                ContentUnavailableView("No recently closed tabs", systemImage: "arrow.uturn.backward")
-            case .history where browser.history.isEmpty:
-                ContentUnavailableView("No history", systemImage: "clock",
-                                       description: Text("Pages you visit in regular tabs appear here."))
-            case .favorites where browser.shortcuts.isEmpty:
-                ContentUnavailableView("No favorites", systemImage: "star",
-                                       description: Text("Add a page from the browser menu or the start page."))
-            case .reading where browser.readingList.isEmpty:
-                ContentUnavailableView("No reading list", systemImage: "eyeglasses",
-                                       description: Text("Save a page for later from the browser menu."))
-            case .bookmarks where browser.bookmarks.isEmpty:
-                ContentUnavailableView("No bookmarks", systemImage: "bookmark",
-                                       description: Text("Save a page from the browser menu."))
-            default:
-                EmptyView()
+        .safeAreaInset(edge: .bottom) { LibraryNotice() }
+        .safeAreaInset(edge: .top) {
+            if !query.isEmpty, kind != .recentlyClosed {
+                HStack {
+                    chip(query) { query = "" }
+                    Spacer()
+                }.padding(.horizontal)
             }
         }
+        .toolbar {
+            if kind != .recentlyClosed {
+                ToolbarItem(placement: .primaryAction) {
+                    BrowserControl(title: "Filter", symbol: "line.3.horizontal.decrease.circle") { filtering = true }
+                        .popover(isPresented: $filtering) {
+                            VStack {
+                                HStack {
+                                    TextField("Title or address", text: $query)
+                                        .textFieldStyle(.roundedBorder)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled()
+                                        .onSubmit { filtering = false }
+                                    BrowserControl(title: "Clear", symbol: "xmark.circle") { query = "" }
+                                }
+                            }
+                            .padding().frame(idealWidth: 310)
+                            .presentationCompactAdaptation(.popover)
+                        }
+                }
+            }
+        }
+    }
+
+    private func delete(_ action: @escaping () -> Void) -> some View {
+        Button("Delete", systemImage: "trash", role: .destructive, action: action)
+    }
+
+    private func chip(_ text: String, remove: @escaping () -> Void) -> some View {
+        Button(action: remove) { Label(text, systemImage: "xmark.circle.fill").lineLimit(1).labelStyle(.titleAndIcon) }
+            .buttonStyle(.bordered).buttonBorderShape(.capsule)
+            .accessibilityLabel("Remove filter \(text)").help("Remove filter")
+    }
+
+    @ViewBuilder private func empty(_ title: String, _ symbol: String) -> some View {
+        if query.isEmpty { ContentUnavailableView(title, systemImage: symbol) }
+        else { ContentUnavailableView.search(text: query) }
     }
 }
 

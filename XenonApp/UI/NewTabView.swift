@@ -76,12 +76,7 @@ struct NewTabView: View {
                         }
                     }
                     .help(favorite.title)
-                    .contextMenu {
-                        Button("Edit Favorite", systemImage: "pencil") { edited = favorite }
-                        Button("Remove from Favorites", systemImage: "star.slash", role: .destructive) {
-                            browser.removeShortcut(favorite)
-                        }
-                    }
+                    .favoriteActions(favorite, tab: tab)
                 }
                 BrowserControl(title: "Add favorite", symbol: "plus") { edited = QuickLink(title: "", address: "") }
                     .frame(width: 60, height: 60)
@@ -122,15 +117,7 @@ struct NewTabView: View {
     /// A page's card. A long press makes a favorite of the page, opens it beside this tab or copies its link.
     private func card(_ title: String, _ url: URL, open: @escaping () -> Void) -> some View {
         StartCard(title: title, url: url, fetches: !tab.isPrivate, open: open)
-            .contextMenu {
-                let isFavorite = browser.isFavorite(url)
-                Button(isFavorite ? "Remove from Favorites" : "Add to Favorites",
-                       systemImage: isFavorite ? "star.slash" : "star") { browser.toggleFavorite(title, url) }
-                Button("Open in New Tab", systemImage: "plus.square.on.square") {
-                    browser.newTab(isPrivate: tab.isPrivate, url: url)
-                }
-                Button("Copy Link", systemImage: "doc.on.doc") { UIPasteboard.general.url = url }
-            }
+            .pageActions(title, url, tab: tab)
     }
 
     private func open(_ url: URL) {
@@ -141,7 +128,7 @@ struct NewTabView: View {
 /// A favorite's icon, name and address, the same for a new one and for one that is kept. A new one can be
 /// filled in from what is open, visited most or bookmarked instead of being typed, and changed before it is
 /// added.
-private struct FavoriteEditor: View {
+struct FavoriteEditor: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
     @State var favorite: QuickLink

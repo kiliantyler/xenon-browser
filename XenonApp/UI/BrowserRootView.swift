@@ -164,7 +164,9 @@ struct BrowserRootView: View {
                     .accessibilityHidden(showsTabOverview)
             }
             .overlay(alignment: .bottom) {
-                if !showsTabOverview, browser.selectedTab?.isPrivate == false {
+                if !showsTabOverview, browser.notice != nil {
+                    LibraryNotice().padding(.bottom, 90)
+                } else if !showsTabOverview, browser.selectedTab?.isPrivate == false {
                     UndoCloseButton()
                         .padding(.bottom, 90)
                         .task(id: browser.undoTabs.first?.id) {
@@ -570,15 +572,36 @@ private struct BrowserPage: View {
             }
         }
     }
+}
 
-    private func toolNotice<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        HStack(spacing: 4, content: content)
-            .font(.subheadline)
-            .labelStyle(.titleAndIcon)
-            .padding(.leading, 14)
-            .padding(.trailing, 4)
-            .floatingBrowserControl()
-            .padding(12)
+@MainActor func toolNotice<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+    HStack(spacing: 4, content: content)
+        .font(.subheadline)
+        .labelStyle(.titleAndIcon)
+        .padding(.leading, 14)
+        .padding(.trailing, 4)
+        .floatingBrowserControl()
+        .padding(12)
+}
+
+struct LibraryNotice: View {
+    @EnvironmentObject private var browser: BrowserStore
+
+    var body: some View {
+        if let notice = browser.notice {
+            toolNotice {
+                Text(notice.message)
+                BrowserControl(title: notice.action, symbol: "arrow.uturn.backward") {
+                    browser.notice = nil
+                    notice.perform(browser)
+                }
+                BrowserControl(title: "Dismiss", symbol: "xmark") { browser.notice = nil }
+            }
+            .task(id: notice.id) {
+                do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                if browser.notice?.id == notice.id { browser.notice = nil }
+            }
+        }
     }
 }
 
