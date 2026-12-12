@@ -42,7 +42,9 @@ struct LinkPromptCard: View {
                         Button("Always Open") { open(always: true) }
                             .accessibilityHint("Opens these links in \(app?.name ?? "the app") from now on")
                         Button("Never") {
-                            browser.linkRules.remember(opens: false, in: app, for: prompt)
+                            if browser.linkRules.canAnswer(prompt) {
+                                browser.linkRules.remember(opens: false, in: app, for: prompt)
+                            }
                             tab.linkPrompt = nil
                         }
                         .accessibilityHint("Keeps these links in Xenon from now on")
@@ -70,6 +72,7 @@ struct LinkPromptCard: View {
 
     private func open(always: Bool) {
         Task {
+            guard tab.linkPrompt == prompt, browser.linkRules.canAnswer(prompt) else { return }
             if await !browser.open(prompt, in: app, always: always) {
                 failed = true
                 try? await Task.sleep(for: .seconds(4))

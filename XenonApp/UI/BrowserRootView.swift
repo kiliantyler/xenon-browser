@@ -4,6 +4,7 @@ import SwiftUI
 import XenonCore
 
 struct BrowserRootView: View {
+    let overviewPadding: CGFloat
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserAnimation) private var motion
     @State private var showsTabOverview = false
@@ -32,10 +33,8 @@ struct BrowserRootView: View {
     @State private var hasActiveFold = false
     @AppStorage(BrowserWindow.foldsKey) private var deviceFolds = false
     @State private var compactWindow = true
-    @State private var leftAt: Date?
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
-    @AppStorage(BrowserRootView.startPageAfterKey) private var startPageAfter = 0
     @AppStorage(BrowserTab.zoomFoldedKey) private var foldedZoom = 1.0
     @AppStorage(BrowserTab.zoomOpenKey) private var openZoom = 1.0
     @AppStorage(ToolbarOptions.rightKey) private var pillOnRight = true
@@ -68,7 +67,6 @@ struct BrowserRootView: View {
         .onChange(of: scenePhase) { was, phase in
             if was == .active { browser.noteLeaving() }
             if phase == .background {
-                leftAt = .now
                 browser.noteBackgrounding()
                 if let tab = pageFeedbackTab, browser.isLocked(tab) {
                     feedbackPresentation = nil
@@ -77,15 +75,13 @@ struct BrowserRootView: View {
                 }
             } else if phase == .active {
                 browser.activate()
-                if let left = leftAt, startPageAfter > 0, Date.now.timeIntervalSince(left) >= Double(startPageAfter) * 60,
-                   browser.selectedTab?.url != nil {
-                    browser.newTab()
-                }
-                leftAt = nil
             }
         }
         .task(id: scenePhase) {
-            if scenePhase == .active { await browser.defaultBrowser.returnedToApp() }
+            if scenePhase == .active {
+                browser.returnToForeground()
+                await browser.defaultBrowser.returnedToApp()
+            }
         }
         .task { browser.activate() }
         .background {
@@ -100,7 +96,6 @@ struct BrowserRootView: View {
 
     /// Show a link the system sent, in front of whatever Xenon had up.
     private func open(_ url: URL) {
-        leftAt = nil
         showsTabOverview = false
         overviewCovers = false
         showsSettings = false
@@ -146,13 +141,15 @@ struct BrowserRootView: View {
                         splitTab == nil && !browser.isLocked(tab) && tab.lastError == nil
                             && (tab.url == nil || tab.cachedPreview != nil)
                     } == true
-                    TabOverview(supportsSplit: layout.supportsSplit, band: addressLane(above: window, in: proxy),
+                    TabOverview(supportsSplit: layout.supportsSplit,
+                                band: addressLane(above: window, in: proxy, sharedTop: overviewPadding),
                                 addressEdge: address.atTop ? .top : .bottom, addressRoom: address.room,
                                 covers: $overviewCovers, close: {
                                     withAnimation(motion) { showsTabOverview = false }
                                 }, page: tab?.set ?? TabSet(isPrivate: false, group: browser.currentGroup),
                                 flying: flies ? tab : nil)
                         .id(overviewShowings)
+                        .safeAreaPadding(.top, overviewPadding)
                         // Faded as one picture: faded layer by layer, the window's colour shows through the page
                         // that has just landed and greys it.
                         .compositingGroup()
@@ -394,11 +391,12 @@ struct BrowserRootView: View {
     }
 
     /// The free status band above a pane that touches the top of the window, in the pane's coordinates.
-    private func addressLane(above chrome: CGRect, in proxy: GeometryProxy) -> CGRect? {
+    private func addressLane(above chrome: CGRect, in proxy: GeometryProxy, sharedTop: CGFloat = 0) -> CGRect? {
         guard #available(iOS 27.1, *), chrome.minY == 0 else { return nil }
         let exclusions = proxy.reservedRegions(kind: .occlusion)
         return BrowserLayout.topToolbarLane(span: chrome.minX...chrome.maxX, width: proxy.size.width,
-                                            safeTop: proxy.safeAreaInsets.top, exclusions: exclusions.map(\.frame))?
+                                            safeTop: proxy.safeAreaInsets.top, exclusions: exclusions.map(\.frame),
+                                            sharedTop: sharedTop)?
             .offsetBy(dx: -chrome.minX, dy: 0)
     }
 

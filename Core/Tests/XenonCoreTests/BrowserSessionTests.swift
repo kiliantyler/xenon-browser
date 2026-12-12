@@ -9,6 +9,74 @@ import XenonCore
 
 @MainActor
 final class BrowserSessionTests: XCTestCase {
+    func testReconnectedWindowKeepsItsStartPageDeadlineUnlessALinkArrived() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(5, forKey: BrowserRootView.startPageAfterKey)
+        let first = await fixture.browser()
+        let url = URL(string: "https://existing.example/")!
+        first.open(url)
+        first.noteBackgrounding()
+        let returned = fixture.launch(sharing: first)
+        returned.returnToForeground(at: .distantFuture)
+        XCTAssertNil(returned.selectedTab?.url)
+        XCTAssertEqual(returned.tabs.count, 2)
+        returned.noteBackgrounding()
+        let link = URL(string: "https://incoming.example/")!
+        returned.open(link)
+        returned.returnToForeground(at: .distantFuture)
+        XCTAssertEqual(returned.selectedTab?.url, link)
+        await returned.noteLeaving().value
+    }
+
+    func testFallbackSessionKeepsAnIncomingAddressDuringRestore() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = fixture.launch(sceneID: "old", supportsMultipleScenes: false)
+        let address = URL(string: "https://incoming.example/")!
+        first.open(address)
+        let next = fixture.launch(sceneID: "new", sharing: first)
+        first.profile.discard(sceneID: "old")
+        await next.finishRestoration()
+        await first.finishRestoration()
+        await next.noteLeaving().value
+        let reopened = await fixture.browser()
+        XCTAssertEqual(reopened.tabs.map(\.url), [address])
+    }
+
+    func testChangingDesktopModeInAnotherWindowPreservesAnUnfinishedVisit() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let requested = expectation(description: "The document is waiting for its image")
+        let release = DispatchGroup()
+        release.enter()
+        let local = try LocalPageFixture { path in
+            if path == "/image", release.wait(timeout: .now()) == .timedOut {
+                requested.fulfill()
+                if release.wait(timeout: .now() + 15) != .success { XCTFail("Image never released") }
+                return ("image/png", LocalPageFixture.pixel)
+            }
+            return ("text/html", Data("<title>Visit</title><img src='/image'>".utf8))
+        }
+        let first = await fixture.browser()
+        let second = fixture.launch(sceneID: "other", sharing: first)
+        await second.finishRestoration()
+        await second.prepareContentRules()
+        let page = try local.url("/page")
+        let tab = try XCTUnwrap(second.selectedTab)
+        tab.load(page)
+        _ = tab.displayWebView()
+        await fulfillment(of: [requested], timeout: 15)
+        XCTAssertTrue(first.history.isEmpty)
+        await completedNavigation(of: tab) {
+            first.updateSite(for: page) { $0.desktop = true }
+            release.leave()
+        }
+        await second.noteLeaving().value
+        XCTAssertEqual(first.history.map(\.url), [page])
+        XCTAssertEqual(first.history.first?.visitCount, 1)
+    }
+
     func testReconnectingASettledWindowKeepsItsPrivatePaneInMemoryOnly() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

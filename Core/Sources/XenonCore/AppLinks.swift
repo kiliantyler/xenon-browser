@@ -131,6 +131,12 @@ public struct LinkRules: Codable, Equatable, Sendable {
         return (site, rule, rule?.choice ?? otherSites)
     }
 
+    /// A prompt may still be on screen when another window changes the answer or its scope.
+    public func canAnswer(_ prompt: LinkPrompt) -> Bool {
+        let current = policy(for: prompt.url)
+        return current.choice == .ask && (current.site == nil || current.site == prompt.key)
+    }
+
     /// Where a link the user followed goes.
     public func verdict(for url: URL, catalog: [LinkApp], installed: Set<String>) -> LinkVerdict {
         guard let scheme = url.scheme?.lowercased() else { return .stay }

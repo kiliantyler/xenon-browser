@@ -54,7 +54,16 @@ final class BrowserStore: ObservableObject {
         @Published var pastSearches: [String]
         @Published var siteSettings: [String: SiteSettings]
         @Published var kagiToken: String?
-        @Published var linkRules: LinkRules { didSet { snapshots.save(linkRules, key: Keys.links) } }
+        @Published var linkRules: LinkRules {
+            didSet {
+                snapshots.save(linkRules, key: Keys.links)
+                for window in windows.allObjects {
+                    for tab in window.tabs {
+                        if let prompt = tab.linkPrompt, !linkRules.canAnswer(prompt) { tab.linkPrompt = nil }
+                    }
+                }
+            }
+        }
         @Published var owesNotes: Bool { didSet { defaults.set(owesNotes, forKey: Keys.owesNotes) } }
         @Published var savingArticles: Set<UUID> = []
         @Published var failedArticles: Set<UUID> = []
@@ -139,11 +148,13 @@ final class BrowserStore: ObservableObject {
             let id = storageID(sceneID)
             if defaults.string(forKey: Keys.originalScene) == nil { defaults.set(id, forKey: Keys.originalScene) }
             let session = session(for: id)
-            if supportsMultipleScenes || defaults.string(forKey: Keys.singleScene) == sceneID,
-               let current = windows.allObjects.first(where: { $0.session.tabs == session.tabs }) {
+            let sameScene = supportsMultipleScenes || defaults.string(forKey: Keys.singleScene) == sceneID
+            if !supportsMultipleScenes { defaults.set(sceneID, forKey: Keys.singleScene) }
+            if let current = windows.allObjects.first(where: { $0.session.tabs == session.tabs }),
+               sameScene || current.needsLiveHandoff {
+                if !sameScene { current.relockPrivate() }
                 return current
             }
-            if !supportsMultipleScenes { defaults.set(sceneID, forKey: Keys.singleScene) }
             if sceneIDs.insert(id).inserted { defaults.set(Array(sceneIDs), forKey: Keys.scenes) }
             retireOwner(of: session)
             return BrowserStore(session: session, profile: self)
@@ -305,6 +316,13 @@ final class BrowserStore: ObservableObject {
     private let session: Session
     private var retired = false
     private var restoreSession: Task<Void, Never>?
+    private var leftAt: Date?
+    /// A different system ID can take over the single window. A disk snapshot cannot
+    /// carry an active document, an unfinished restore, an edit or a private pane.
+    private var needsLiveHandoff: Bool {
+        restoreSession != nil || splitTabID != nil || leftAt != nil ||
+            tabs.contains { $0.loadedWebView != nil || $0.isPrivate || $0.editingAddress || $0.wantsAddressFocus }
+    }
     private var appScan: Task<Void, Never>?
     private var activation: Task<Void, Never>?
     private var lastSavedTabs: [SavedTab]?
@@ -1095,6 +1113,7 @@ final class BrowserStore: ObservableObject {
 
     /// A web link handed to Xenon by the system opens in a regular tab, in place of an empty start page.
     func open(_ url: URL) {
+        leftAt = nil
         guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
         if let tab = selectedTab, tab.url == nil, !tab.isPrivate {
             tab.wantsAddressFocus = false
@@ -1154,9 +1173,11 @@ final class BrowserStore: ObservableObject {
     /// Opens the link a tab asked about, and with `always` every later link like it. False when
     /// no app took it.
     func open(_ prompt: LinkPrompt, in app: LinkApp?, always: Bool) async -> Bool {
-        let before = linkRules.policy(for: prompt.url)
-        guard !retired, await handLink(prompt.url, app) else { return false }
-        if always, !retired, before == linkRules.policy(for: prompt.url) {
+        let before = linkRules
+        guard !retired, before.canAnswer(prompt), await handLink(prompt.url, app) else { return false }
+        if always, !retired, before.policy(for: prompt.url) == linkRules.policy(for: prompt.url),
+           before.sites[prompt.key] == linkRules.sites[prompt.key],
+           before.schemes[prompt.key] == linkRules.schemes[prompt.key] {
             linkRules.remember(opens: true, in: app, for: prompt)
         }
         return true
@@ -1233,7 +1254,17 @@ final class BrowserStore: ObservableObject {
     }
 
     func noteBackgrounding() {
+        if leftAt == nil { leftAt = .now }
         relockPrivate()
+    }
+
+    func returnToForeground(at now: Date = .now) {
+        guard let leftAt else { return }
+        self.leftAt = nil
+        let minutes = defaults.integer(forKey: BrowserRootView.startPageAfterKey)
+        if minutes > 0, now.timeIntervalSince(leftAt) >= Double(minutes) * 60, selectedTab?.url != nil {
+            newTab()
+        }
     }
 
     private func relockPrivate() {

@@ -535,6 +535,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Reloads the current page, keeping bundled offline changelog pages offline instead of hitting the network.
     func reload(countsAsVisit: Bool = true) {
         guard let webView = loadedWebView else { return }
+        // Settings can replace a committed page before didFinish records its first visit.
+        let countsAsVisit = countsAsVisit || (committed && !finished && currentNavigation != nil && reconstruction == nil)
         if failedNavigation != nil {
             retryFailedNavigation(countsAsVisit: countsAsVisit)
             return
