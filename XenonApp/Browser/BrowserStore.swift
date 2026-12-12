@@ -24,6 +24,7 @@ final class BrowserStore: ObservableObject {
             if preferences.privacy != oldValue.privacy { schedulePrivacyUpdate() }
         }
     }
+    @Published private(set) var folders: [Bookmark.Path]
     @Published private(set) var bookmarks: [Bookmark] { didSet { localResults.removeAll() } }
     @Published private(set) var shortcuts: [QuickLink] { didSet { localResults.removeAll() } }
     @Published private(set) var history: [HistoryEntry] { didSet { localResults.removeAll() } }
@@ -123,6 +124,7 @@ final class BrowserStore: ObservableObject {
         self.handLink = handLink
         self.authenticateOwner = authenticateOwner
         preferences = Self.read(defaults, BrowserPreferences.self, key: Keys.preferences) ?? BrowserPreferences()
+        folders = Self.read(defaults, [Bookmark.Path].self, key: Keys.folders) ?? []
         bookmarks = Self.read(defaults, [Bookmark].self, key: Keys.bookmarks) ?? []
         // A first launch starts with Xenon's own site as a favorite, under the site's icon from the app itself
         // so that it shows before the site was ever asked. Favorites that were ever kept, even none of them,
@@ -676,12 +678,42 @@ final class BrowserStore: ObservableObject {
         updateSite(for: URL(string: "https://\(host)/")) { $0 = SiteSettings() }
     }
 
-    /// Adds the bookmarks that are not saved yet and returns how many that was.
+    func saveFolder(_ name: String, under parent: Bookmark.Path, replacing old: Bookmark.Path?) {
+        let path = parent + [Bookmark.Folder(name)]
+        guard !folders.contains(path), path.count <= 64 else { return }
+        if let old {
+            func renamed(_ current: Bookmark.Path) -> Bookmark.Path {
+                current.starts(with: old) ? path + current.dropFirst(old.count) : current
+            }
+            folders = folders.map(renamed)
+            bookmarks = bookmarks.map { page in
+                var copy = page
+                copy.path = renamed(page.path)
+                return copy
+            }
+            notice = nil
+            persist(bookmarks, key: Keys.bookmarks)
+        } else {
+            folders.append(path)
+        }
+        persist(folders, key: Keys.folders)
+    }
+
     @discardableResult
-    func importBookmarks(_ imported: [Bookmark]) -> Int {
+    func importBookmarks(_ imported: [Bookmark], folders importedFolders: [Bookmark.Path] = []) -> Int {
+        var paths = Set(folders)
+        var additions = importedFolders.filter { paths.insert($0).inserted }
         var known = Set(bookmarks.map { savedDestination($0.url) })
         let new = imported.filter { known.insert(savedDestination($0.url)).inserted }
-        bookmarks.append(contentsOf: new)
+        for page in new {
+            for length in page.path.indices {
+                let path = Array(page.path.prefix(length + 1))
+                if paths.insert(path).inserted { additions.append(path) }
+            }
+        }
+        folders += additions
+        bookmarks += new
+        persist(folders, key: Keys.folders)
         persist(bookmarks, key: Keys.bookmarks)
         return new.count
     }
@@ -1032,6 +1064,7 @@ final class BrowserStore: ObservableObject {
 
     private enum Keys {
         static let preferences = "browser.preferences.v1"
+        static let folders = "browser.bookmarkFolders.v1"
         static let bookmarks = "browser.bookmarks.v1"
         static let history = "browser.history.v1"
         static let shieldExceptions = "browser.shieldExceptions.v1"

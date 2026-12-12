@@ -6,6 +6,24 @@ public struct Bookmark: Codable, Hashable, Identifiable, Sendable {
     public var url: URL
     public let createdAt: Date
 
+    /// Sibling folders may have identical names in a Netscape file.
+    public struct Folder: Codable, Hashable, Sendable {
+        public let name: String
+        public let occurrence: Int
+        public init(_ name: String, occurrence: Int = 1) {
+            self.name = name
+            self.occurrence = occurrence
+        }
+        public var label: String { occurrence == 1 ? name : "\(name) (\(occurrence))" }
+    }
+
+    public typealias Path = [Folder]
+    private var folder: Path?
+    public var path: Path {
+        get { folder ?? [] }
+        set { folder = newValue.isEmpty ? nil : newValue }
+    }
+
     public init(
         id: UUID = UUID(),
         title: String,
@@ -80,23 +98,90 @@ public struct HistoryEntry: Codable, Hashable, Identifiable, Sendable {
 
 /// Bookmarks as the HTML file every browser imports and exports.
 public enum BookmarkFile {
-    public static func html(for bookmarks: [Bookmark]) -> String {
-        let rows = bookmarks.map { "    <DT><A HREF=\"\(escape($0.url.absoluteString))\">\(escape($0.title))</A>" }
-        return (["<!DOCTYPE NETSCAPE-Bookmark-file-1>",
-                 "<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">",
-                 "<TITLE>Bookmarks</TITLE>", "<H1>Bookmarks</H1>", "<DL><p>"] + rows + ["</DL><p>"])
-            .joined(separator: "\n") + "\n"
+    public static func html(for bookmarks: [Bookmark], folders: [Bookmark.Path] = []) -> String {
+        var rows = ["<!DOCTYPE NETSCAPE-Bookmark-file-1>",
+                    "<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">",
+                    "<TITLE>Bookmarks</TITLE>", "<H1>Bookmarks</H1>"]
+        // The first page under a folder determines where it stands among its siblings.
+        // Group subsequent pages there even when edits have moved them apart.
+        var children: [Bookmark.Path: [Bookmark.Path]] = [:]
+        var known = Set<Bookmark.Path>()
+        func include(_ path: Bookmark.Path) {
+            var parent = Bookmark.Path()
+            for part in path {
+                let child = parent + [part]
+                if known.insert(child).inserted { children[parent, default: []].append(child) }
+                parent = child
+            }
+        }
+        var first: [Bookmark.Path: Int] = [:]
+        for (index, page) in bookmarks.enumerated() {
+            include(page.path)
+            var path = page.path
+            while !path.isEmpty, first[path] == nil {
+                first[path] = index
+                path.removeLast()
+            }
+        }
+        folders.forEach(include)
+        let pages = Dictionary(grouping: bookmarks.enumerated(), by: { $0.element.path })
+        func write(_ path: Bookmark.Path) {
+            rows.append("<DL><p>")
+            var pending = children[path, default: []][...]
+            func writeFolders(before index: Int) {
+                while let child = pending.first, (first[child] ?? Int.max) <= index {
+                    pending.removeFirst()
+                    if let folder = child.last { rows.append("<DT><H3>\(escape(folder.name))</H3>") }
+                    write(child)
+                }
+            }
+            for (index, page) in pages[path, default: []] {
+                writeFolders(before: index)
+                rows.append("<DT><A HREF=\"\(escape(page.url.absoluteString))\">\(escape(page.title))</A>")
+            }
+            writeFolders(before: .max)
+            rows.append("</DL><p>")
+        }
+        write([])
+        return rows.joined(separator: "\n") + "\n"
     }
 
-    /// Every web link in a bookmarks file, folders flattened, in the file's order.
-    public static func bookmarks(fromHTML html: String) -> [Bookmark] {
-        let link = /(?i)<A\s[^>]*?HREF="([^"]*)"[^>]*>(.*?)<\/A>/.dotMatchesNewlines()
-        return html.matches(of: link).compactMap { match in
-            guard let url = URL(string: unescape(String(match.1))),
-                  ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
-            let title = unescape(String(match.2)).trimmingCharacters(in: .whitespacesAndNewlines)
-            return Bookmark(title: title.isEmpty ? url.host ?? url.absoluteString : title, url: url)
+    public static func bookmarks(fromHTML html: String) -> [Bookmark] { read(html).pages }
+
+    public static func read(_ html: String) -> (pages: [Bookmark], folders: [Bookmark.Path]) {
+        let token = /(?i)<H3\b[^>]*>(.*?)<\/H3>|<DL\b[^>]*>|<\/DL\s*>|<A\s[^>]*?\bHREF\s*=\s*["']([^"']*)["'][^>]*>(.*?)<\/A>/.dotMatchesNewlines()
+        var folders: [Bookmark.Path] = []
+        var pages: [Bookmark] = []
+        var counts: [Bookmark.Path: Int] = [:]
+        var stack = [Bookmark.Path()]
+        var pending: String?
+        for match in html.matches(of: token) {
+            let path = stack.last ?? []
+            if let name = match.1 {
+                pending = unescape(String(name)).trimmingCharacters(in: .whitespacesAndNewlines)
+            } else if let href = match.2, let text = match.3 {
+                guard let url = URL(string: unescape(String(href))), url.host != nil,
+                      ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { continue }
+                let title = unescape(String(text)).trimmingCharacters(in: .whitespacesAndNewlines)
+                var page = Bookmark(title: title.isEmpty ? url.host ?? url.absoluteString : title, url: url)
+                page.path = path
+                pages.append(page)
+            } else if match.0.hasPrefix("</") {
+                if stack.count > 1 { stack.removeLast() }
+                pending = nil
+            } else {
+                var child = path
+                if let name = pending, !name.isEmpty, path.count < 64 {
+                    let key = path + [Bookmark.Folder(name)]
+                    counts[key, default: 0] += 1
+                    child.append(Bookmark.Folder(name, occurrence: counts[key, default: 1]))
+                    folders.append(child)
+                }
+                stack.append(child)
+                pending = nil
+            }
         }
+        return (pages, folders)
     }
 
     private static let entities = [("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"), ("\"", "&quot;")]

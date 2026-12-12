@@ -60,8 +60,8 @@ struct LibraryView: View {
 }
 
 extension View {
-    func pageActions(_ title: String, _ url: URL, tab: BrowserTab?, finish: @escaping () -> Void = {}) -> some View {
-        modifier(PageActions(title: title, url: url, tab: tab, finish: finish))
+    func pageActions(_ title: String, _ url: URL, tab: BrowserTab?, bookmark: Bookmark? = nil, finish: @escaping () -> Void = {}) -> some View {
+        modifier(PageActions(title: title, url: url, tab: tab, bookmark: bookmark, finish: finish))
     }
 
     func favoriteActions(_ favorite: QuickLink, tab: BrowserTab?, finish: @escaping () -> Void = {}) -> some View {
@@ -77,6 +77,7 @@ private struct PageActions: ViewModifier {
     let url: URL?
     let tab: BrowserTab?
     var favorite: QuickLink?
+    var bookmark: Bookmark?
     let finish: () -> Void
     @State private var editing = false
 
@@ -102,6 +103,12 @@ private struct PageActions: ViewModifier {
                     Button("Add to Reading List", systemImage: "eyeglasses") { browser.toggleReadingList(title, url) }
                 }
             }
+            if let bookmark {
+                Button("Edit Bookmark", systemImage: "pencil") { editing = true }
+                Button("Remove Bookmark", systemImage: "bookmark.slash", role: .destructive) {
+                    browser.removeBookmark(bookmark)
+                }
+            }
             if let favorite {
                 Button("Edit Favorite", systemImage: "pencil") { editing = true }
                 moves(favorite)
@@ -123,6 +130,11 @@ private struct PageActions: ViewModifier {
                 .sheet(isPresented: $editing) {
                     if let tab { FavoriteEditor(favorite: favorite, tab: tab) }
                 }
+        } else if let bookmark, let tab {
+            row.sheet(isPresented: $editing) {
+                FavoriteEditor(favorite: QuickLink(id: bookmark.id, title: bookmark.title,
+                                                   address: bookmark.url.absoluteString), bookmark: bookmark, tab: tab)
+            }
         } else {
             row
         }
@@ -151,6 +163,36 @@ struct LibraryList: View {
     let open: (URL) -> Void
     @State private var filtering = false
     @State private var query = ""
+    @State private var folder: Bookmark.Path = []
+    @State private var renaming: Bookmark.Path?
+    @State private var folderName = ""
+    @State private var naming = false
+
+    private var trimmed: String { folderName.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var children: [Bookmark.Path] {
+        browser.folders.filter { $0.dropLast().elementsEqual(folder) }
+    }
+
+    @ViewBuilder private var folderRows: some View {
+        if !folder.isEmpty {
+            LibraryRow(title: Text(folder.map(\.label).joined(separator: " › ")), symbol: "arrow.up.left") {
+                folder.removeLast()
+            }.accessibilityHint("Go up one folder")
+        }
+        if query.isEmpty {
+            ForEach(children, id: \.self) { child in
+                LibraryRow(title: Text(child.last?.label ?? ""), symbol: "folder") { folder = child }
+                    .contextMenu {
+                        Button("Rename Folder", systemImage: "pencil") {
+                            renaming = child
+                            folderName = child.last?.name ?? ""
+                            naming = true
+                        }
+                    }
+            }
+        }
+    }
 
     private func matches(_ title: String, _ address: String) -> Bool {
         query.isEmpty || title.localizedStandardContains(query) || address.localizedStandardContains(query)
@@ -191,13 +233,17 @@ struct LibraryList: View {
                 if favorites.isEmpty { empty("No favorites", "star") }
             default:
                 let reading = kind == .reading
-                let pages = (reading ? browser.readingList : browser.bookmarks).filter { matches($0.title, $0.url.absoluteString) }
+                if !reading { folderRows }
+                let pages = (reading ? browser.readingList : browser.bookmarks).filter {
+                    (reading || (query.isEmpty ? $0.path == folder : $0.path.starts(with: folder))) &&
+                        matches($0.title, $0.url.absoluteString)
+                }
                 ForEach(pages) { page in
                     LibraryRow(title: page.title, url: page.url, open: open)
-                        .pageActions(page.title, page.url, tab: tab, finish: finish)
+                        .pageActions(page.title, page.url, tab: tab, bookmark: reading ? nil : page, finish: finish)
                         .swipeActions { delete { reading ? browser.removeReading(page) : browser.removeBookmark(page) } }
                 }
-                if pages.isEmpty { empty(reading ? "No reading list" : "No bookmarks", reading ? "eyeglasses" : "bookmark") }
+                if pages.isEmpty, reading || !query.isEmpty || children.isEmpty { empty(reading ? "No reading list" : "No bookmarks", reading ? "eyeglasses" : "bookmark") }
             }
         }
         .safeAreaInset(edge: .bottom) { LibraryNotice() }
@@ -209,7 +255,22 @@ struct LibraryList: View {
                 }.padding(.horizontal)
             }
         }
+        .alert(renaming == nil ? "New Folder" : "Rename Folder", isPresented: $naming) {
+            TextField("Folder name", text: $folderName)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { browser.saveFolder(trimmed, under: folder, replacing: renaming) }
+                .disabled(trimmed.isEmpty || children.contains(folder + [Bookmark.Folder(trimmed)]))
+        }
         .toolbar {
+            if kind == .bookmarks && folder.count < 64 {
+                ToolbarItem(placement: .primaryAction) {
+                    BrowserControl(title: "New Folder", symbol: "folder.badge.plus") {
+                        folderName = ""
+                        renaming = nil
+                        naming = true
+                    }
+                }
+            }
             if kind != .recentlyClosed {
                 ToolbarItem(placement: .primaryAction) {
                     BrowserControl(title: "Filter", symbol: "line.3.horizontal.decrease.circle") { filtering = true }

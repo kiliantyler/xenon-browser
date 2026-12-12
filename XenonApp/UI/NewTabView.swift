@@ -94,7 +94,7 @@ struct NewTabView: View {
         case .readingList:
             cards(section, browser.readingList, all: .reading) { page in card(page.title, page.url) { open(page.url) } }
         case .bookmarks:
-            cards(section, browser.bookmarks, all: .bookmarks) { page in card(page.title, page.url) { open(page.url) } }
+            cards(section, browser.bookmarks, all: .bookmarks) { page in card(page.title, page.url, bookmark: page) { open(page.url) } }
         }
     }
 
@@ -115,9 +115,9 @@ struct NewTabView: View {
     }
 
     /// A page's card. A long press makes a favorite of the page, opens it beside this tab or copies its link.
-    private func card(_ title: String, _ url: URL, open: @escaping () -> Void) -> some View {
+    private func card(_ title: String, _ url: URL, bookmark: Bookmark? = nil, open: @escaping () -> Void) -> some View {
         StartCard(title: title, url: url, fetches: !tab.isPrivate, open: open)
-            .pageActions(title, url, tab: tab)
+            .pageActions(title, url, tab: tab, bookmark: bookmark)
     }
 
     private func open(_ url: URL) {
@@ -132,6 +132,7 @@ struct FavoriteEditor: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
     @State var favorite: QuickLink
+    @State var bookmark: Bookmark? = nil
     let tab: BrowserTab
     private var isPrivate: Bool { tab.isPrivate }
     @State private var offers: [FavoriteOffers] = []
@@ -139,12 +140,22 @@ struct FavoriteEditor: View {
     /// Whether a chosen photo is still on its way, as one kept in iCloud can be for a while.
     @State private var photos = FavoritePhoto()
 
-    private var isNew: Bool { !browser.shortcuts.contains { $0.id == favorite.id } }
+    private var isNew: Bool { bookmark == nil && !browser.shortcuts.contains { $0.id == favorite.id } }
 
     var body: some View {
         NavigationStack {
             Form {
-                icon
+                if bookmark != nil {
+                    Section { fields }
+                    Picker("Folder", selection: Binding(get: { bookmark?.path ?? [] }, set: { bookmark?.path = $0 })) {
+                        Text("Bookmarks").tag(Bookmark.Path())
+                        ForEach(browser.folders, id: \.self) { path in
+                            Text(path.map(\.label).joined(separator: " › ")).tag(path)
+                        }
+                    }
+                } else {
+                    icon
+                }
                 ForEach(isNew ? offers : []) { offer in
                     Section(offer.title) {
                         ForEach(offer.pages) { page in
@@ -163,7 +174,7 @@ struct FavoriteEditor: View {
                         }
                     }
                 }
-                if !isNew {
+                if !isNew, bookmark == nil {
                     Button("Remove from Favorites", systemImage: "star.slash", role: .destructive) {
                         browser.removeShortcut(favorite)
                         dismiss()
@@ -171,14 +182,14 @@ struct FavoriteEditor: View {
                     .labelStyle(.titleAndIcon)
                 }
             }
-            .navigationTitle(isNew ? "Add favorite" : "Edit Favorite")
+            .navigationTitle(bookmark != nil ? "Edit Bookmark" : isNew ? "Add favorite" : "Edit Favorite")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     BrowserControl(title: "Close", symbol: "xmark") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(isNew ? "Add" : "Save", action: keep).disabled(kept == nil || photos.loading)
+                    Button(isNew ? "Add" : "Save", action: keep).disabled(kept == nil || photos.loading || (bookmark != nil && destination == nil))
                 }
             }
         }
@@ -207,8 +218,33 @@ struct FavoriteEditor: View {
     }
 
     private func keep() {
-        if let kept { browser.keepShortcut(kept) }
+        guard let kept else { return }
+        if var page = bookmark, let destination {
+            page.title = kept.title
+            page.url = destination
+            browser.keepBookmark(page)
+        } else if bookmark == nil {
+            browser.keepShortcut(kept)
+        }
         dismiss()
+    }
+
+    private var destination: URL? {
+        guard let resolved = BrowserAddressResolver().resolveDetailed(favorite.address), resolved.kind == .direct,
+              ["http", "https"].contains(resolved.url.scheme?.lowercased() ?? ""),
+              !browser.bookmarks.contains(where: { $0.id != bookmark?.id && $0.url == resolved.url }) else { return nil }
+        return resolved.url
+    }
+
+    private var fields: some View {
+        VStack(spacing: 10) {
+            TextField("Name", text: $favorite.title)
+            Divider()
+            TextField("URL", text: $favorite.address)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+        }
     }
 
     /// The icon as it will show beside the name and address, over the choice of what it is: the site's own, a
@@ -218,14 +254,7 @@ struct FavoriteEditor: View {
         Section {
             HStack(spacing: 14) {
                 FavoriteIcon(favorite: favorite, fetches: !isPrivate, size: 64)
-                VStack(spacing: 10) {
-                    TextField("Name", text: $favorite.title)
-                    Divider()
-                    TextField("URL", text: $favorite.address)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                }
+                fields
             }
             Picker("Icon", selection: Binding {
                 switch favorite.icon {
