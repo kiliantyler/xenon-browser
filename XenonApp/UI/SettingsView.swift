@@ -762,7 +762,7 @@ private struct PageMenuSettings: View {
 private struct WebsiteSettings: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserWindow) private var window
-    @AppStorage(BrowserTab.darkPagesKey) private var darkPages = BrowserTab.darkPagesChoices[0]
+    @AppStorage(BrowserTab.darkPagesKey) private var darkPages = BrowserTab.darkPagesDefault
     @AppStorage(BrowserTab.zoomFoldedKey) private var foldedZoom = 1.0
     @AppStorage(BrowserTab.zoomOpenKey) private var openZoom = 1.0
     @AppStorage(BrowserWebView.bounceKey) private var bounces = true

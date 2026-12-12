@@ -704,6 +704,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     nonisolated static let zoomOpenKey = "xenon.site.zoom.open"
     nonisolated static let darkPagesKey = "xenon.site.darkPages"
     nonisolated static let darkPagesChoices = ["Off", "On", "Match System"]
+    /// Bright pages turn dark when the system is dark, until someone picks another choice.
+    nonisolated static let darkPagesDefault = darkPagesChoices[2]
     nonisolated static let translateIntoKey = "xenon.features.translateInto"
     nonisolated static let privateDarkPagesKey = "xenon.private.darkPages"
     nonisolated static let cookiePopupsKey = "xenon.privacy.cookiePopups"
@@ -865,7 +867,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func wantsDarkPage(_ page: URL?, in view: WKWebView) -> Bool {
         if let override = siteSettings(page).darkPage { return override }
-        let choice = defaults.string(forKey: Self.darkPagesKey) ?? Self.darkPagesChoices[0]
+        let choice = defaults.string(forKey: Self.darkPagesKey) ?? Self.darkPagesDefault
         return isPrivate && defaults.bool(forKey: Self.privateDarkPagesKey)
             || choice == Self.darkPagesChoices[1]
             || choice == Self.darkPagesChoices[2] && view.traitCollection.userInterfaceStyle == .dark
