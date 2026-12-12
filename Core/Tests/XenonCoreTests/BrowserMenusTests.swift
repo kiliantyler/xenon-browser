@@ -4,10 +4,10 @@ import XenonCore
 
 @Suite("Browser menus")
 struct BrowserMenusTests {
-    /// Twelve 44pt rows and their section gaps stand above the address of the smallest supported phone at the
-    /// default text size, so its everyday actions and Settings show without scrolling the menu.
+    /// A 6.3-inch phone at the default text size shows ten rows and their section gaps above the address
+    /// without scrolling the menu, so its everyday actions and Settings stay in those ten.
     @Test func pageMenuTopLevelFitsAPhoneWithEveryItemStillOffered() {
-        #expect(PageMenuItem.topLevelRows(hiding: []) <= 12)
+        #expect(PageMenuItem.topLevelRows(hiding: []) <= 10)
         let offered = PageMenuItem.sections.flatMap { $0.items + $0.more }
         #expect(offered.count == PageMenuItem.allCases.count)
         #expect(Set(offered) == Set(PageMenuItem.allCases))

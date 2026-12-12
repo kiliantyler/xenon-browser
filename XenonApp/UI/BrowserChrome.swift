@@ -527,15 +527,22 @@ struct BrowserChrome: View {
             ForEach(PageMenuItem.sections, id: \.self) { section in
                 let shown = section.shown(hiding: hidden)
                 Section {
-                    ForEach(shown.items) { menuItem($0) }
-                    if let title = section.moreTitle, shown.more.contains(where: offers) {
-                        Menu(title, systemImage: section.moreSymbol) {
-                            ForEach(shown.more) { menuItem($0) }
+                    if section.inOneRow {
+                        // The browser's own items share one row with Settings, so a phone shows them all.
+                        ControlGroup {
+                            ForEach(shown.items) { menuItem($0) }
+                            Button("Settings", systemImage: "gearshape", action: openSettings).keyboardShortcut(",")
+                        }
+                    } else {
+                        ForEach(shown.items) { menuItem($0) }
+                        if let title = section.moreTitle, shown.more.contains(where: offers) {
+                            Menu(title, systemImage: section.moreSymbol) {
+                                ForEach(shown.more) { menuItem($0) }
+                            }
                         }
                     }
                 }
             }
-            Button("Settings", systemImage: "gearshape", action: openSettings).keyboardShortcut(",")
         }
         // The page's own actions stay at the top, wherever the address pill sits.
         .menuOrder(.fixed)
