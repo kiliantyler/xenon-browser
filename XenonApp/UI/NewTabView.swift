@@ -225,6 +225,9 @@ struct FavoriteEditor: View {
         }
         .presentationDetents(isNew && offers.isEmpty ? [.medium, .large] : [.large])
         .onAppear { offers = browser.favoriteOffers(in: tab) }
+        .onReceive(browser.profile.folderRenamed) { renamed in
+            if let path = bookmark?.path { bookmark?.path = renamed(path) }
+        }
         .onDisappear { photos.reset() }
     }
 

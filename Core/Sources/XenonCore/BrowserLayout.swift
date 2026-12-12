@@ -3,6 +3,13 @@ import Foundation
 
 /// Rectangles are in the browser window's safe content coordinates.
 public struct BrowserLayout {
+    /// A tiled phone window owns a full header for the tab grid even when the
+    /// system draws its status cluster outside this window. Keep larger safe areas.
+    public static func overviewTop(in window: CGSize, screen: CGSize, safeTop: CGFloat) -> CGFloat {
+        guard abs(window.height - screen.height) < 1, window.width < screen.width else { return safeTop }
+        return max(82, safeTop)
+    }
+
     /// Classify the whole window, before bars, split panes or the keyboard reduce its usable space.
     public static func usesCompactToolbar(in window: CGSize) -> Bool {
         min(window.width, window.height) < 550
@@ -11,7 +18,8 @@ public struct BrowserLayout {
     /// A tall top safe area holds only a corner status cluster. Return the widest free run of that
     /// band between `span`'s edges, in window coordinates. The status row sits low in the band.
     public static func topToolbarLane(span: ClosedRange<CGFloat>, width: CGFloat, safeTop: CGFloat,
-                                      exclusions: [CGRect]) -> CGRect? {
+                                      exclusions: [CGRect], headerPadding: CGFloat = 0) -> CGRect? {
+        let safeTop = safeTop + headerPadding
         guard safeTop >= 44 else { return nil }
         let band = CGRect(x: 0, y: -safeTop, width: width, height: safeTop)
         var runs = [(span.lowerBound, span.upperBound)]
@@ -23,7 +31,7 @@ public struct BrowserLayout {
             runs = runs.flatMap { [($0.0, min($0.1, overlap.minX)), (max($0.0, overlap.maxX), $0.1)] }
                 .filter { $0.1 > $0.0 }
         }
-        guard obstructed, let lane = runs.max(by: { $0.1 - $0.0 < $1.1 - $1.0 }), lane.1 - lane.0 >= 200 else {
+        guard obstructed || headerPadding > 0, let lane = runs.max(by: { $0.1 - $0.0 < $1.1 - $1.0 }), lane.1 - lane.0 >= 200 else {
             return nil
         }
         return CGRect(x: lane.0, y: 14 - safeTop, width: lane.1 - lane.0, height: safeTop - 14)

@@ -4,7 +4,8 @@ import XenonCore
 
 @main
 struct XenonApp: App {
-    @StateObject private var browser = BrowserStore()
+    @UIApplicationDelegateAdaptor(BrowserApplication.self) private var application
+    static let windowID = "browser"
 
     @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
 
@@ -13,28 +14,78 @@ struct XenonApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
-            BrowserRootView()
-                .environmentObject(browser)
+        WindowGroup(id: Self.windowID) {
+            BrowserSceneRoot()
                 .tint(XenonTheme.accent)
                 .preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil)
         }
-        .commands { BrowserCommands(browser: browser) }
+        .commands { BrowserCommands() }
+    }
+}
+
+/// UIKit owns the persistent identifier, including when a disconnected scene returns.
+private final class BrowserApplication: NSObject, UIApplicationDelegate {
+    static let profile = BrowserStore.Profile(supportsMultipleScenes: UIApplication.shared.supportsMultipleScenes)
+
+    func application(_ application: UIApplication, didDiscardSceneSessions sessions: Set<UISceneSession>) {
+        for session in sessions where session.role == .windowApplication {
+            BrowserScene.disconnected.removeValue(forKey: session.persistentIdentifier)
+            Self.profile.discard(sceneID: session.persistentIdentifier)
+        }
+    }
+
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
+        if session.role == .windowApplication { configuration.delegateClass = BrowserScene.self }
+        return configuration
+    }
+}
+
+private final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObject {
+    private(set) weak var windowScene: UIWindowScene?
+    /// Keep the workspace, including private panes, in memory only while UIKit has no scene for it.
+    static var disconnected: [String: BrowserStore] = [:]
+    @Published private(set) var browser: BrowserStore?
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        windowScene = scene as? UIWindowScene
+        browser = BrowserApplication.profile.connect(session.persistentIdentifier)
+        Self.disconnected.removeValue(forKey: session.persistentIdentifier)
+    }
+
+    func sceneDidDisconnect(_ scene: UIScene) {
+        guard let browser, browser.profile.windows.contains(browser) else { return }
+        browser.noteBackgrounding()
+        Self.disconnected[scene.session.persistentIdentifier] = browser
+        self.browser = nil
+    }
+}
+
+private struct BrowserSceneRoot: View {
+    @EnvironmentObject private var scene: BrowserScene
+
+    var body: some View {
+        if let browser = scene.browser {
+            BrowserRootView(windowScene: scene.windowScene)
+                .environmentObject(browser)
+                .focusedSceneObject(browser)
+        }
     }
 }
 
 /// The browser's commands for a hardware keyboard, run on the tab in front by the code the page menu runs.
 private struct BrowserCommands: Commands {
-    let browser: BrowserStore
+    @FocusedObject private var browser: BrowserStore?
     @FocusedValue(\.browserTab) private var tab
 
     var body: some Commands {
         CommandMenu("Browse") {
             ForEach(BrowserCommand.allCases) { command in
-                Button(command.title) { if let tab { browser.perform(command, in: tab) } }
+                Button(command.title) { if let tab { browser?.perform(command, in: tab) } }
                     .keyboardShortcut(KeyEquivalent(command.shortcut.key),
                                       modifiers: command.shortcut.shift ? [.command, .shift] : .command)
-                    .disabled(tab == nil)
+                    .disabled(browser == nil || tab == nil)
             }
         }
     }

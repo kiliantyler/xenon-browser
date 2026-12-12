@@ -116,6 +116,86 @@ import XCTest
 
 @MainActor
 final class LinkConsentTests: XCTestCase {
+    func testSupersededPromptsCannotOpenOrReplaceANewerChoice() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var attempts = 0
+        let first = await fixture.browser(handLink: { _, _ in attempts += 1; return true })
+        let second = fixture.launch(sceneID: "second", sharing: first)
+        await second.finishRestoration()
+        let source = try XCTUnwrap(first.selectedTab)
+        let app = LinkApp(name: "Fixture", sites: ["sample.test"], schemes: ["sample"])
+        for address in ["sample://item", "https://sample.test/maps/item"] {
+            let url = try XCTUnwrap(URL(string: address))
+            guard case .ask(let prompt) = first.linkRules.verdict(for: url, catalog: [app], installed: ["Fixture"])
+            else { return XCTFail("Expected an initial prompt") }
+            source.linkPrompt = prompt
+            if prompt.isScheme { second.linkRules.otherSchemes = .deny }
+            else {
+                second.linkRules.sites["sample.test/maps"] = LinkRule(opens: true)
+                second.linkRules.setSiteChoice(.ask, for: "sample.test/maps")
+            }
+            XCTAssertNil(source.linkPrompt)
+            let opened = await first.open(prompt, in: app, always: true)
+            XCTAssertFalse(opened)
+        }
+        XCTAssertEqual(attempts, 0)
+        XCTAssertNil(first.linkRules.schemes["sample"])
+        XCTAssertNil(first.linkRules.sites["sample.test"])
+        await first.noteLeaving().value
+    }
+
+    func testAlwaysOpenDoesNotOverrideANewerDefaultOrCoveringSiteRule() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        weak var other: BrowserStore?
+        let first = await fixture.browser(handLink: { url, _ in
+            if url.scheme == "sample" { other?.linkRules.otherSchemes = .deny }
+            else if url.host == "nested.example.test" {
+                other?.linkRules.sites["example.test"] = LinkRule(opens: false)
+            } else { other?.linkRules.otherSites = .deny }
+            return true
+        })
+        let second = fixture.launch(sceneID: "second", sharing: first)
+        other = second
+        await second.finishRestoration()
+        let app = LinkApp(name: "Fixture", sites: ["sample.test", "nested.example.test"], schemes: ["sample"])
+        for address in ["sample://item", "https://nested.example.test/page", "https://sample.test/page"] {
+            let url = try XCTUnwrap(URL(string: address))
+            guard case .ask(let prompt) = first.linkRules.verdict(for: url, catalog: [app], installed: ["Fixture"])
+            else { return XCTFail("Expected a choice for \(address)") }
+            let opened = await first.open(prompt, in: app, always: true)
+            XCTAssertTrue(opened)
+            XCTAssertEqual(second.linkRules.verdict(for: url, catalog: [app], installed: ["Fixture"]), .stay)
+        }
+        await first.noteLeaving().value
+    }
+
+    func testLateAppDiscoveryCannotOverrideAnotherWindowsDenialOrSurviveRetirement() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = await fixture.browser()
+        let second = fixture.launch(sceneID: "second", sharing: first)
+        await second.finishRestoration()
+        let tab = try XCTUnwrap(first.selectedTab)
+        first.linkRules.otherSites = .allow
+        let url = URL(string: "https://handoff.example/article")!
+        XCTAssertEqual(tab.linkVerdict(url), .open(nil))
+        tab.onAppFound?(url)
+        XCTAssertEqual(second.linkRules.sites["handoff.example"]?.choice, .allow)
+        XCTAssertEqual(tab.linkVerdict(url), .open(nil))
+        second.linkRules.setSiteChoice(.deny, for: "handoff.example")
+        tab.onAppFound?(url)
+        let other = URL(string: "https://late.example/")!
+        XCTAssertEqual(tab.linkVerdict(other), .open(nil))
+        first.profile.discard(sceneID: "single")
+        tab.onAppFound?(other)
+        await second.noteLeaving().value
+        let reopened = await fixture.browser()
+        XCTAssertEqual(reopened.linkRules.sites["handoff.example"]?.choice, .deny)
+        XCTAssertNil(reopened.linkRules.sites["late.example"])
+    }
+
     func testOnlySuccessfulRememberedChoicesSurviveRelaunch() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

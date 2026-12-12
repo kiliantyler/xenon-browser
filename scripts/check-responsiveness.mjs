@@ -25,10 +25,13 @@ check("Browser/BrowserStore", [
   [/(?<!await )\bkagiSession\.read\(\)/, "Read the session through the asynchronous Keychain owner."],
   [/\bAddressSuggestions\.LocalResults\s*\(/, "Schedule ranking through the shared suggestion request."],
 ]);
-check("Browser/BrowserStore", [
-  [/\b(?:jpegData|pngData|contentsOfFile)\b|\bSelf\.read\(defaults, \[(?:Bookmark|HistoryEntry|SavedTab)/,
-    "Defer image work and library decoding until controls are usable."],
-], /^    init\([\s\S]*?^    \}/m);
+// Check the profile and scene separately so removing either boundary requires review.
+for (const scope of [/^    final class Profile\b[\s\S]*?^    \}/m, /^    (?:private )?init\([\s\S]*?^    \}/m]) {
+  check("Browser/BrowserStore", [
+    [/\b(?:jpegData|pngData|contentsOfFile)\b|\b(?:Self|BrowserStore)\.read\(defaults, \[(?:Bookmark|HistoryEntry|SavedTab)/,
+      "Defer image work and library decoding until controls are usable."],
+  ], scope);
+}
 check("UI/BrowserRootView", [
   [/capturePagePreview\s*(?:\(\s*shown:|\{)/, "Open Tabs independently of snapshots."],
   [/await\s+\w+\.captureFeedbackSnapshot/, "Present Report a Problem independently of snapshots."],

@@ -9,6 +9,335 @@ import XenonCore
 
 @MainActor
 final class BrowserSessionTests: XCTestCase {
+    func testReconnectedWindowKeepsItsStartPageDeadlineUnlessALinkArrived() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(5, forKey: BrowserRootView.startPageAfterKey)
+        let first = await fixture.browser()
+        let url = URL(string: "https://existing.example/")!
+        first.open(url)
+        first.noteBackgrounding()
+        let returned = fixture.launch(sharing: first)
+        returned.returnToForeground(at: .distantFuture)
+        XCTAssertNil(returned.selectedTab?.url)
+        XCTAssertEqual(returned.tabs.count, 2)
+        returned.noteBackgrounding()
+        let link = URL(string: "https://incoming.example/")!
+        returned.open(link)
+        returned.returnToForeground(at: .distantFuture)
+        XCTAssertEqual(returned.selectedTab?.url, link)
+        await returned.noteLeaving().value
+    }
+
+    func testFallbackSessionKeepsAnIncomingAddressDuringRestore() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = fixture.launch(sceneID: "old", supportsMultipleScenes: false)
+        let address = URL(string: "https://incoming.example/")!
+        first.open(address)
+        let next = fixture.launch(sceneID: "new", sharing: first)
+        first.profile.discard(sceneID: "old")
+        await next.finishRestoration()
+        await first.finishRestoration()
+        await next.noteLeaving().value
+        let reopened = await fixture.browser()
+        XCTAssertEqual(reopened.tabs.map(\.url), [address])
+    }
+
+    func testChangingDesktopModeInAnotherWindowPreservesAnUnfinishedVisit() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let requested = expectation(description: "The document is waiting for its image")
+        let release = DispatchGroup()
+        release.enter()
+        let local = try LocalPageFixture { path in
+            if path == "/image", release.wait(timeout: .now()) == .timedOut {
+                requested.fulfill()
+                if release.wait(timeout: .now() + 15) != .success { XCTFail("Image never released") }
+                return ("image/png", LocalPageFixture.pixel)
+            }
+            return ("text/html", Data("<title>Visit</title><img src='/image'>".utf8))
+        }
+        let first = await fixture.browser()
+        let second = fixture.launch(sceneID: "other", sharing: first)
+        await second.finishRestoration()
+        await second.prepareContentRules()
+        let page = try local.url("/page")
+        let tab = try XCTUnwrap(second.selectedTab)
+        tab.load(page)
+        _ = tab.displayWebView()
+        await fulfillment(of: [requested], timeout: 15)
+        XCTAssertTrue(first.history.isEmpty)
+        await completedNavigation(of: tab) {
+            first.updateSite(for: page) { $0.desktop = true }
+            release.leave()
+        }
+        await second.noteLeaving().value
+        XCTAssertEqual(first.history.map(\.url), [page])
+        XCTAssertEqual(first.history.first?.visitCount, 1)
+    }
+
+    func testReconnectingASettledWindowKeepsItsPrivatePaneInMemoryOnly() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = await fixture.browser()
+        let main = try XCTUnwrap(first.selectedTab)
+        let secret = first.newTab(isPrivate: true, select: false, url: URL(string: "about:blank#private"))
+        first.openInSplitView(secret)
+        await first.setPrivateLock(true)
+        first.noteBackgrounding()
+        await first.noteLeaving().value
+        let next = fixture.launch(sharing: first)
+        await next.finishRestoration()
+        XCTAssertTrue(next.selectedTab === main)
+        XCTAssertTrue(next.splitTab === secret)
+        XCTAssertTrue(next.isLocked(secret))
+        let cold = await fixture.browser()
+        XCTAssertEqual(cold.tabs.map(\.url), [nil])
+        XCTAssertNil(cold.splitTab)
+    }
+
+    func testUndoKeepsTheNewerBookmarkForTheSameDestination() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = await fixture.browser()
+        let second = fixture.launch(sceneID: "second", sharing: first)
+        await second.finishRestoration()
+        let page = URL(string: "https://saved.example/page#part")!
+        first.toggleBookmark("Original", page)
+        first.toggleBookmark("Original", page)
+        let pending = try XCTUnwrap(first.notice)
+        second.toggleBookmark("Newer", page)
+        let newer = try XCTUnwrap(second.bookmarks.first)
+        pending.perform(first)
+        await first.noteLeaving().value
+        let reopened = await fixture.browser()
+        XCTAssertEqual(reopened.bookmarks, [newer])
+    }
+
+    func testReconnectWhileWebKitIsLoadingRecordsTheVisitOnce() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Visit</title>".utf8)) }
+        let url = try local.url("/visit")
+        let first = await fixture.browser()
+        await first.prepareContentRules()
+        let tab = try XCTUnwrap(first.selectedTab)
+        var connected: BrowserStore?
+        await completedNavigation(of: tab) {
+            tab.load(url)
+            _ = tab.displayWebView()
+            connected = fixture.launch(sharing: first)
+        }
+        let replacement = try XCTUnwrap(connected)
+        await replacement.finishRestoration()
+        await replacement.noteLeaving().value
+        let reopened = await fixture.browser()
+        XCTAssertEqual(reopened.history.map(\.url), [url])
+        XCTAssertEqual(reopened.history.first?.visitCount, 1)
+        XCTAssertEqual(reopened.selectedTab?.url, url)
+    }
+
+    func testReconnectDuringRestoreKeepsTheIncomingLinkExactlyOnce() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let saved = URL(string: "https://saved.example/")!
+        let link = URL(string: "https://incoming.example/")!
+        try fixture.write([BrowserFixture.Tab(title: "Saved", url: saved, group: nil, selected: true)],
+                          key: "browser.session.v1")
+        let first = fixture.launch()
+        first.open(link)
+        // No suspension between connection, system delivery and reconnection.
+        let next = fixture.launch(sharing: first)
+        await next.finishRestoration()
+        await first.finishRestoration()
+        XCTAssertEqual(next.tabs.map(\.url), [saved, link])
+        XCTAssertEqual(next.selectedTab?.url, link)
+        await next.noteLeaving().value
+        let reopened = await fixture.browser()
+        XCTAssertEqual(reopened.tabs.map(\.url), [saved, link])
+        XCTAssertEqual(reopened.selectedTab?.url, link)
+    }
+
+    func testDiscardUsesTheSameSingleWindowSlotAsConnection() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = fixture.launch(sceneID: "system-id", supportsMultipleScenes: false)
+        await first.finishRestoration()
+        let url = URL(string: "https://saved.example/")!
+        first.open(url)
+        first.close(first.newTab(url: URL(string: "https://closed.example/")))
+        await first.noteLeaving().value
+        first.profile.discard(sceneID: "system-id")
+        await first.profile.snapshots.finish()
+        let reopened = fixture.launch(sceneID: "replacement", supportsMultipleScenes: false)
+        await reopened.finishRestoration()
+        XCTAssertEqual(reopened.tabs.map(\.url), [nil])
+        XCTAssertTrue(reopened.recentlyClosed.isEmpty)
+    }
+
+    func testAnotherWindowCannotSaveUnderARenamedParent() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = await fixture.browser()
+        let second = fixture.launch(sceneID: "second", sharing: first)
+        await second.finishRestoration()
+        first.saveFolder("Old", under: [], replacing: nil)
+        let old = try XCTUnwrap(second.folders.first)
+        first.saveFolder("New", under: [], replacing: old)
+        let renamed = [Bookmark.Folder("New")]
+        second.saveFolder("Lost", under: old, replacing: nil)
+        second.saveFolder("Child", under: renamed, replacing: nil)
+        await second.noteLeaving().value
+        let reopened = await fixture.browser()
+        XCTAssertEqual(reopened.folders, [renamed, renamed + [Bookmark.Folder("Child")]])
+    }
+
+    func testFolderRenameRevokesBookmarkUndoWithTheOldPath() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = await fixture.browser()
+        let second = fixture.launch(sceneID: "second", sharing: first)
+        await second.finishRestoration()
+        first.saveFolder("Old", under: [], replacing: nil)
+        var page = Bookmark(title: "Saved", url: URL(string: "https://saved.example/")!)
+        page.path = try XCTUnwrap(first.folders.first)
+        second.keepBookmark(page)
+        second.removeBookmark(page)
+        try XCTUnwrap(second.notice).perform(second)
+        XCTAssertEqual(first.bookmarks, [page])
+        second.removeBookmark(page)
+        let undo = try XCTUnwrap(second.notice)
+        first.saveFolder("New", under: [], replacing: page.path)
+        XCTAssertNil(second.notice)
+        undo.perform(second)
+        await first.noteLeaving().value
+        let reopened = await fixture.browser()
+        XCTAssertTrue(reopened.bookmarks.isEmpty)
+    }
+
+    func testFallbackReplacementTakesPendingGroupsTabsAndClosuresAwayFromTheOldStore() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let old = fixture.launch(sceneID: "original", supportsMultipleScenes: false)
+        await old.finishRestoration()
+        old.newGroup(named: "Work")
+        let group = try XCTUnwrap(old.currentGroup)
+        let page = URL(string: "https://work.example/")!
+        let closed = URL(string: "https://closed.example/")!
+        old.newTab(url: page)
+        old.close(old.newTab(select: false, url: closed))
+        // A different system session inherits the single-window slot before the writer runs.
+        let replacement = fixture.launch(sceneID: "replacement", sharing: old)
+        await replacement.finishRestoration()
+        XCTAssertEqual(replacement.currentGroup, group)
+        XCTAssertEqual(replacement.groups.map(\.id), [group])
+        XCTAssertEqual(replacement.recentlyClosed.map(\.url), [closed])
+        XCTAssertEqual(replacement.selectedTab?.url, page)
+        let latest = URL(string: "https://latest.example/")!
+        replacement.newTab(url: latest)
+        old.newTab(url: URL(string: "https://late.example/"))
+        await old.noteLeaving().value
+        await replacement.noteLeaving().value
+        let reopened = await fixture.browser()
+        XCTAssertEqual(reopened.selectedTab?.url, latest)
+        XCTAssertEqual(reopened.currentGroup, group)
+    }
+
+    func testPrivateLockChangeReachesEveryWindowWithoutSharingTheUnlock() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = await fixture.browser()
+        let second = fixture.launch(sceneID: "second", sharing: first)
+        await second.finishRestoration()
+        let tab = second.newTab(isPrivate: true, url: URL(string: "about:blank#private"))
+        var invalidated = false
+        let changes = second.objectWillChange.sink { invalidated = true }
+        defer { changes.cancel() }
+        await first.setPrivateLock(true)
+        XCTAssertTrue(invalidated, "The visible private page must redraw when another window enables the lock")
+        XCTAssertTrue(second.isLocked(tab))
+        XCTAssertFalse(first.privateIsLocked)
+        await second.noteLeaving().value
+    }
+
+    func testDiscardingAWindowRetiresPendingSavesWithoutClosingItsNeighbor() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = fixture.launch(sceneID: "first")
+        let second = fixture.launch(sceneID: "second", sharing: first)
+        await first.finishRestoration()
+        await second.finishRestoration()
+        let retained = URL(string: "https://retained.example/")!
+        first.newTab(url: URL(string: "https://closed.example/"))
+        first.profile.discard(sceneID: "first")
+        await first.noteLeaving().value
+        second.open(retained)
+        await second.noteLeaving().value
+        XCTAssertNil(fixture.defaults.data(forKey: "browser.session.v1"))
+        let restored = fixture.launch(sceneID: "second")
+        await restored.finishRestoration()
+        XCTAssertEqual(restored.tabs.map(\.url), [retained])
+    }
+
+    func testWindowsRestoreTheirOwnSelectionAndImportTheOldSessionOnce() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let legacy = URL(string: "https://old.example/")!
+        let other = URL(string: "https://other.example/")!
+        let link = URL(string: "https://incoming.example/")!
+        try fixture.write([BrowserFixture.Tab(title: "Old", url: legacy, group: nil, selected: true)],
+                          key: "browser.session.v1")
+        let first = fixture.launch(sceneID: "first")
+        let second = fixture.launch(sceneID: "second", sharing: first)
+        await first.finishRestoration()
+        await second.finishRestoration()
+        XCTAssertEqual(first.selectedTab?.url, legacy)
+        XCTAssertEqual(second.tabs.map(\.url), [nil], "A second window must start fresh")
+        second.open(link)
+        first.newTab(select: false, url: other)
+        second.newTab(url: other)
+        first.newTab(isPrivate: true, select: false, url: URL(string: "https://secret.example/"))
+        first.toggleSplitView()
+        second.perform(.previousTab, in: try XCTUnwrap(second.selectedTab))
+        XCTAssertNil(second.splitTab)
+        XCTAssertEqual(first.splitTab?.url, other)
+        let saving = second.noteLeaving()
+        await first.noteLeaving().value
+        await saving.value
+
+        // Reconnect in the opposite order. Neither connection order nor the last writer owns both sessions.
+        let right = fixture.launch(sceneID: "second")
+        let left = fixture.launch(sceneID: "first", sharing: right)
+        await right.finishRestoration()
+        await left.finishRestoration()
+        XCTAssertEqual(right.tabs.map(\.url), [link, other])
+        XCTAssertEqual(right.selectedTab?.url, link)
+        XCTAssertEqual(left.tabs.map(\.url), [legacy, other])
+        XCTAssertEqual(left.selectedTab?.url, legacy)
+    }
+
+    func testWindowsShareLiveLibraryEditsAndPreferences() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = fixture.launch(sceneID: "first")
+        let second = fixture.launch(sceneID: "second", sharing: first)
+        await first.finishRestoration()
+        await second.finishRestoration()
+        let url = URL(string: "https://shared.example/")!
+        first.toggleBookmark("Saved", url)
+        XCTAssertTrue(second.isBookmarked(url))
+        second.preferences.searchEngine = .brave
+        XCTAssertEqual(first.preferences.searchEngine, .brave)
+        let tab = try XCTUnwrap(second.selectedTab)
+        tab.onNavigation?(tab, url, "Visited", true)
+        XCTAssertEqual(first.history.first?.url, url)
+        first.clearHistory()
+        XCTAssertTrue(second.history.isEmpty)
+        await first.noteLeaving().value
+        await second.noteLeaving().value
+    }
+
     func testRendererLossBeforeFirstPaintOffersRecoveryWithoutReplayingThePage() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -1044,6 +1373,9 @@ struct BrowserFixture {
     }
 
     func launch(
+        sceneID: String = "single",
+        supportsMultipleScenes: Bool = true,
+        sharing: BrowserStore? = nil,
         data: WKWebsiteDataStore = .nonPersistent(),
         filterLists: FilterLists? = nil,
         icons: SiteIcons? = nil,
@@ -1051,13 +1383,15 @@ struct BrowserFixture {
         authenticateOwner: @escaping @MainActor (String) async -> Bool = { _ in false },
         handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = { _, _ in false }
     ) -> BrowserStore {
-        BrowserStore(
-            defaults: defaults, cachesDirectory: directory, kagiSession: kagi, websiteDataStore: data,
+        let profile = sharing?.profile ?? BrowserStore.Profile(
+            defaults: defaults, cachesDirectory: directory, supportsMultipleScenes: supportsMultipleScenes,
+            kagiSession: kagi, websiteDataStore: data,
             siteIcons: icons ?? SiteIcons(directory: directory.appending(path: "Icons"), fetch: { _ in nil }),
             filterLists: filterLists ?? FilterLists(defaults: defaults, directory: directory.appending(path: "Fetched"),
                                                      bundled: [:], store: ruleStore),
             handLink: handLink, authenticateOwner: authenticateOwner
         )
+        return profile.connect(sceneID)
     }
 
     func write(_ value: some Encodable, key: String) throws {

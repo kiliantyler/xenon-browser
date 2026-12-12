@@ -7,6 +7,24 @@ import XenonCore
 
 @MainActor
 final class BrowserRetentionTests: XCTestCase {
+    func testHistoryClearRemovesAnotherWindowsVisibleLaunchPictureAndOrphanedFiles() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = await fixture.browser()
+        let second = fixture.launch(sceneID: "other", sharing: first)
+        await second.finishRestoration()
+        let tab = try XCTUnwrap(second.selectedTab)
+        tab.showAtLaunch(UIImage(), scrolledTo: 320)
+        XCTAssertNotNil(tab.launchPicture)
+        // An earlier process stopped between unregistering a discarded scene and deleting its file.
+        let orphan = fixture.directory.appending(path: "LaunchPicture.discarded.jpg")
+        try LocalPageFixture.pixel.write(to: orphan)
+        first.clearHistory()
+        XCTAssertNil(tab.launchPicture)
+        await first.noteLeaving().value
+        XCTAssertFalse(FileManager.default.fileExists(atPath: orphan.path))
+    }
+
     func testPrivateTabsDiscardBrowsingStateAndHandBackToARegularTab() async throws {
         try await usingPersistentWebData { data in
             let fixture = try BrowserFixture()
@@ -65,6 +83,46 @@ final class BrowserRetentionTests: XCTestCase {
             XCTAssertTrue(freshCookies.isEmpty)
             await reopened.noteLeaving().value
         }
+    }
+
+    func testHistoryClearRevokesAnotherWindowsPendingRemovalUndo() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let visit = HistoryEntry(title: "Visit", url: URL(string: "https://visit.example/")!)
+        try fixture.write([visit], key: "browser.history.v1")
+        let first = await fixture.browser()
+        let second = fixture.launch(sceneID: "second", sharing: first)
+        await second.finishRestoration()
+        let range = Date.distantPast..<Date.distantFuture
+        second.clearHistory(in: range, only: visit.id)
+        try XCTUnwrap(second.notice).perform(second)
+        XCTAssertEqual(first.history, [visit])
+        second.clearHistory(in: range, only: visit.id)
+        let pending = try XCTUnwrap(second.notice)
+        first.clearHistory()
+        XCTAssertNil(second.notice)
+        pending.perform(second)
+        await second.noteLeaving().value
+        let reopened = await fixture.browser()
+        XCTAssertTrue(reopened.history.isEmpty)
+    }
+
+    func testHistoryClearForgetsPicturesOfDisconnectedWindowsAcrossLaunches() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let original = await fixture.browser()
+        let second = fixture.launch(sceneID: "second", sharing: original)
+        await second.finishRestoration()
+        let file = fixture.directory.appending(path: "LaunchPicture.second.jpg")
+        try LocalPageFixture.pixel.write(to: file)
+        let key = "browser.launchPicture.v1.second"
+        fixture.defaults.set(Data(#"{"url":"https://visit.example/","top":320}"#.utf8), forKey: key)
+        // Start a new process with only the original window connected.
+        let reopened = await fixture.browser()
+        reopened.clearHistory(in: Date.distantPast..<Date.distantFuture)
+        await reopened.noteLeaving().value
+        XCTAssertNil(fixture.defaults.data(forKey: key))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
 
     func testHistoryClearCannotBeUndoneByQueuedSavesOrAnOutstandingIcon() async throws {

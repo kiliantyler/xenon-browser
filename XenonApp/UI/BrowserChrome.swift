@@ -185,6 +185,8 @@ extension PageMenuItem {
 /// A pane's two floating controls: the address pill and the movable button pill.
 struct BrowserChrome: View {
     @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
+    @Environment(\.openWindow) private var openWindow
     @Environment(\.browserAnimation) private var motion
     @ObservedObject var tab: BrowserTab
     @Environment(\.showSheet) private var showSheet
@@ -588,6 +590,11 @@ struct BrowserChrome: View {
                 Button("New Tab", systemImage: "plus") { browser.newTab() }.keyboardShortcut("t")
                 Button("New Private Tab", systemImage: "hand.raised") { browser.newTab(isPrivate: true) }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
+                if supportsMultipleWindows {
+                    Button("New Window", systemImage: "plus.rectangle.on.rectangle") {
+                        openWindow(id: XenonApp.windowID)
+                    }
+                }
                 Button("Close Tab", systemImage: "xmark") { browser.close(tab) }.keyboardShortcut("w")
                 if !tab.isPrivate, !browser.undoTabs.isEmpty || !browser.recentlyClosed.isEmpty {
                     command(.reopenClosedTab, symbol: "arrow.uturn.backward")

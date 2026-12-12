@@ -120,11 +120,29 @@ public struct LinkRules: Codable, Equatable, Sendable {
         schemes[scheme] = choice
     }
 
+    /// The specific rule and fallback that apply to a link, including the most specific matching path.
+    public func policy(for url: URL) -> (site: String?, rule: LinkRule?, choice: LinkChoice) {
+        let scheme = url.scheme?.lowercased() ?? ""
+        guard ["http", "https"].contains(scheme) else {
+            return (nil, nil, schemes[scheme] ?? otherSchemes)
+        }
+        let site = sites.keys.filter { Self.covers($0, url) }.max { $0.count < $1.count }
+        let rule = site.flatMap { sites[$0] }
+        return (site, rule, rule?.choice ?? otherSites)
+    }
+
+    /// A prompt may still be on screen when another window changes the answer or its scope.
+    public func canAnswer(_ prompt: LinkPrompt) -> Bool {
+        let current = policy(for: prompt.url)
+        return current.choice == .ask && (current.site == nil || current.site == prompt.key)
+    }
+
     /// Where a link the user followed goes.
     public func verdict(for url: URL, catalog: [LinkApp], installed: Set<String>) -> LinkVerdict {
         guard let scheme = url.scheme?.lowercased() else { return .stay }
+        let (site, rule, choice) = policy(for: url)
         guard ["http", "https"].contains(scheme) else {
-            switch schemes[scheme] ?? otherSchemes {
+            switch choice {
             case .allow: return .open(nil)
             case .deny: return .stay
             case .ask:
@@ -132,9 +150,6 @@ public struct LinkRules: Codable, Equatable, Sendable {
                 return .ask(LinkPrompt(url: url, key: scheme, isScheme: true, apps: apps))
             }
         }
-        let site = sites.keys.filter { Self.covers($0, url) }.max { $0.count < $1.count }
-        let rule = site.flatMap { sites[$0] }
-        let choice = rule?.choice ?? otherSites
         if choice == .deny { return .stay }
         if let rule, choice == .allow { return .open(catalog.first { $0.name == rule.app }) }
         // An app that claims no site was added on purpose, so it comes before the site's own app.

@@ -4,6 +4,22 @@ import XenonCore
 
 @Suite("Browser window layout")
 struct BrowserLayoutTests {
+    @Test func sideBySideTabGridsClearTheSameStatusBand() {
+        let screen = CGSize(width: 951, height: 669)
+        let half = CGSize(width: 469, height: 669)
+        let floating = CGSize(width: 469, height: 562)
+        // Left alone, right alone, or the status area changing during a transition.
+        for top: CGFloat in [0, 34, 82] {
+            #expect(BrowserLayout.overviewTop(in: half, screen: screen, safeTop: top) == 82)
+        }
+        #expect(BrowserLayout.overviewTop(in: half, screen: screen, safeTop: 96) == 96)
+        #expect(BrowserLayout.overviewTop(in: floating, screen: screen, safeTop: 0) == 0)
+        #expect(BrowserLayout.overviewTop(in: screen, screen: screen, safeTop: 0) == 0)
+        let heading = BrowserLayout.topToolbarLane(span: 0...469, width: 469, safeTop: 0,
+                                                   exclusions: [], headerPadding: 82)
+        #expect(heading == CGRect(x: 0, y: -68, width: 469, height: 68))
+    }
+
     @Test(arguments: [(CGSize(width: 466, height: 678), true), (CGSize(width: 669, height: 951), false),
                       (CGSize(width: 385, height: 640), true), (CGSize(width: 834, height: 1210), false)])
     func rotatingTheWindowPreservesItsToolbarMode(_ window: CGSize, compact: Bool) {
