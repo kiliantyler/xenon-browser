@@ -13,8 +13,6 @@ struct TabOverview: View {
     /// The edge a start page keeps clear for the address, and how much of it.
     let addressEdge: VerticalEdge
     let addressRoom: CGFloat
-    /// A tab's page as it looked when the overview was asked for.
-    let shot: (tab: UUID, image: UIImage)?
     /// Whether the overview has taken the screen from the page under it; that page's controls fade with it.
     @Binding var covers: Bool
     let close: () -> Void
@@ -78,7 +76,7 @@ struct TabOverview: View {
                 ZStack {
                     // Private Browsing can lock while the overview is up, as the app comes back from the background.
                     if let flying, !browser.isLocked(flying) {
-                        TabPreview(tab: flying, shot: shot?.tab == flying.id ? shot?.image : nil, shape: shape)
+                        TabPreview(tab: flying, shape: shape)
                             .transition(.identity)
                     }
                 }
@@ -132,7 +130,7 @@ struct TabOverview: View {
     private func leave(for tab: BrowserTab?, _ shape: PageShape) {
         arriving = false
         guard motion != nil, browser.splitTab == nil, let tab, !browser.isLocked(tab), tab.lastError == nil,
-              tab.url == nil || tab.pagePreview != nil,
+              tab.url == nil || tab.cachedPreview != nil,
               let frame = cards.frames[tab.id], frame.intersects(shape.screen) else { return close() }
         flying = tab
         card = frame
@@ -383,8 +381,6 @@ struct PagePicture: View {
 /// A tab's page at the size of the display: its last capture, or the start page itself.
 private struct TabPreview: View {
     @ObservedObject var tab: BrowserTab
-    /// A sharper capture than the tab keeps, where there is one.
-    var shot: UIImage?
     let shape: PageShape
 
     var body: some View {
@@ -394,7 +390,7 @@ private struct TabPreview: View {
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-        } else if let image = shot ?? tab.pagePreview {
+        } else if let image = tab.cachedPreview {
             PagePicture(image: image).background(Color(uiColor: .secondarySystemBackground))
         } else {
             Image(systemName: "globe").font(.system(size: 96)).foregroundStyle(.secondary)

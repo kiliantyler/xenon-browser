@@ -1,9 +1,30 @@
 import Foundation
 import Testing
+import XCTest
 @testable import XenonCore
 
 @Suite("Bookmark and history models")
 struct LibraryModelsTests {
+    @Test func importKeepsTheExistingCopyAndAddsMissingFolderAncestors() async throws {
+        let existing = Bookmark(title: "Edited", url: URL(string: "https://saved.example/")!)
+        var imported = Bookmark(title: "Section", url: URL(string: "https://saved.example/#news")!)
+        let parent = [Bookmark.Folder("Saved")]
+        imported.path = parent + [Bookmark.Folder("News")]
+        let empty = [Bookmark.Folder("Empty")]
+        let result = await BookmarkFile.merging([Bookmark(title: "Old", url: existing.url), imported, imported],
+                                                folders: [empty], into: [existing], folders: [empty])
+        #expect(result.pages == [existing, imported])
+        #expect(result.folders == [empty, parent, imported.path])
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".html")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let data = await BookmarkFile.export(result.pages, folders: result.folders)
+        try data.write(to: file)
+        let read = try await BookmarkFile.load(file)
+        #expect(read.pages.map(\.title) == ["Edited", "Section"])
+        #expect(read.pages.last?.path == imported.path)
+        #expect(read.folders.contains(empty))
+    }
+
     @Test func bookmarkCodableRoundTrip() throws {
         let bookmark = Bookmark(
             id: UUID(uuidString: "71C65FC9-E35B-4250-BDE4-8B9B7C3D9FB4")!,
@@ -16,6 +37,18 @@ struct LibraryModelsTests {
             from: JSONEncoder().encode(bookmark)
         )
         #expect(decoded == bookmark)
+    }
+
+    @Test func visitsDuringRestorationKeepEarlierRemovableDays() {
+        let page = URL(string: "https://visits.example/")!
+        let first = Date(timeIntervalSince1970: 1_700_000_000)
+        let latest = Date(timeIntervalSince1970: 1_701_000_000)
+        var entry = HistoryEntry(title: "Original", url: page, lastVisitedAt: first, visitCount: 3)
+        entry.includeVisits(from: HistoryEntry(title: "New", url: page, lastVisitedAt: latest, visitCount: 2))
+        #expect(entry.title == "New")
+        #expect(entry.visitCount == 5)
+        #expect(entry.excluding(first..<latest)?.visitCount == 2)
+        #expect(entry.excluding(latest..<Date.distantFuture)?.lastVisitedAt == first)
     }
 
     @Test func historyEntryClampsInitialVisitCount() {
@@ -137,5 +170,45 @@ struct LibraryModelsTests {
         // The last tab of a set has no successor, and a private tab belongs to no group.
         #expect(TabSet.successor(closing: 2, in: sets) == nil)
         #expect(secret == TabSet(isPrivate: true, group: nil))
+    }
+}
+
+@MainActor
+final class SnapshotOrderingTests: XCTestCase {
+    /// Hold the actual encoder, not its caller. The main actor must be free to supersede the batch.
+    private struct HeldValue: Encodable, Sendable {
+        let started: XCTestExpectation
+        let release: DispatchSemaphore
+
+        func encode(to encoder: Encoder) throws {
+            XCTAssertFalse(Thread.isMainThread)
+            started.fulfill()
+            guard release.wait(timeout: .now() + 15) == .success else {
+                XCTFail("A pending save blocked its own replacement")
+                throw CancellationError()
+            }
+            var container = encoder.singleValueContainer()
+            try container.encode("obsolete")
+        }
+    }
+
+    func testClearAndReplacementWinWhileAnOlderBatchIsEncoding() async throws {
+        let name = "Snapshots." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let writer = BrowserSnapshots(defaults: defaults)
+        let started = expectation(description: "The old batch entered its encoder")
+        let release = DispatchSemaphore(value: 0)
+        writer.save(HeldValue(started: started, release: release), key: "session")
+        writer.save("old image", key: "preview")
+        await fulfillment(of: [started], timeout: 15)
+        writer.save("intermediate", key: "session")
+        writer.save("latest", key: "session")
+        writer.remove("preview")
+        release.signal()
+        await writer.finish()
+        let data = try XCTUnwrap(defaults.data(forKey: "session"))
+        XCTAssertEqual(try JSONDecoder().decode(String.self, from: data), "latest")
+        XCTAssertNil(defaults.data(forKey: "preview"))
     }
 }

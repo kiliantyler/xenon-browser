@@ -1,0 +1,40 @@
+// The iOS suite enforces these blocking-API restrictions even on hosts without a simulator.
+// The Xenon scheme separately exercises progress while work is held.
+import { readFileSync } from "node:fs";
+
+function check(owner, rules, scope = /[\s\S]+/) {
+  const file = (owner.startsWith("Core/") ? owner : "XenonApp/" + owner) + ".swift";
+  const source = readFileSync(file, "utf8").replace(/^[ \t]*\/\/.*$/gm, "");
+  const region = scope.exec(source);
+  if (!region) throw new Error("Review the responsiveness rules for " + file);
+  for (const [pattern, message] of rules) {
+    const match = pattern.exec(region[0]);
+    if (!match) continue;
+    const line = source.slice(0, region.index + match.index).split("\n").length;
+    console.error(file + ":" + line + " " + message);
+    process.exitCode = 1;
+  }
+}
+
+for (const owner of ["Browser/BrowserStore", "Core/Sources/XenonCore/LibraryModels"]) {
+  check(owner, [[/\.sync\s*[{(]|\.wait\s*\(/, "Never join storage from a scene or clear action."]]);
+}
+check("Browser/BrowserStore", [
+  [/(?<!await )\bkagiSession\.read\(\)/, "Read the session through the asynchronous Keychain owner."],
+  [/\bAddressSuggestions\.LocalResults\s*\(/, "Schedule ranking through the shared suggestion request."],
+]);
+check("Browser/BrowserStore", [
+  [/\b(?:jpegData|pngData|contentsOfFile)\b|\bSelf\.read\(defaults, \[(?:Bookmark|HistoryEntry|SavedTab)/,
+    "Defer image work and library decoding until controls are usable."],
+], /^    init\([\s\S]*?^    \}/m);
+check("UI/BrowserRootView", [
+  [/capturePagePreview\s*(?:\(\s*shown:|\{)/, "Open Tabs independently of snapshots."],
+  [/await\s+\w+\.captureFeedbackSnapshot/, "Present Report a Problem independently of snapshots."],
+]);
+check("UI/SettingsView", [
+  [/\b(?:String|Data)\s*\(\s*contentsOf:|BookmarkFile\.(?:read|html)\s*\(/,
+    "Use asynchronous, on-demand bookmark transfers."],
+], /struct ImportExportSettings\b[\s\S]*?^\}/m);
+check("Browser/AppLinks", [
+  [/catalog\.filter\s*\{/, "Yield between batches of installed-app probes."],
+]);

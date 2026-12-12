@@ -10,11 +10,15 @@ extension LinkApp {
     }()
 
     /// The catalog apps iOS reports installed. It answers only for the schemes Info.plist lists, 50 at most.
-    @MainActor static func installed() -> Set<String> {
-        Set(catalog.filter { app in
-            app.detect == true && app.schemes.first.flatMap { URL(string: "\($0)://") }
-                .map(UIApplication.shared.canOpenURL) == true
-        }.map(\.name))
+    @MainActor static func installed() async -> Set<String> {
+        let apps = await Task.detached(priority: .utility) { catalog }.value
+        var found = Set<String>()
+        for app in apps where app.detect == true {
+            guard let scheme = app.schemes.first, let url = URL(string: "\(scheme)://") else { continue }
+            if UIApplication.shared.canOpenURL(url) { found.insert(app.name) }
+            await Task.yield()
+        }
+        return found
     }
 
     /// Hands `url` to `app`, or to whichever app iOS has for it. False when none took it.

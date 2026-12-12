@@ -20,7 +20,7 @@ final class BrowserRetentionTests: XCTestCase {
             let privateURL = try local.url("/only-private")
             try fixture.write([BrowserFixture.Tab(title: "Regular", url: regularURL, group: nil, selected: true)],
                               key: "browser.session.v1")
-            let browser = fixture.browser(data: data)
+            let browser = await fixture.browser(data: data)
             await browser.prepareContentRules()
             let regular = try XCTUnwrap(browser.selectedTab)
             await completedNavigation(of: regular) { _ = regular.displayWebView() }
@@ -43,16 +43,16 @@ final class BrowserRetentionTests: XCTestCase {
             let unshown = browser.newTab(isPrivate: true, select: false)
             browser.navigate("private fixture query", in: unshown)
             XCTAssertNil(unshown.loadedWebView)
-            browser.noteLeaving()
+            await browser.noteLeaving().value
             XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.directory.appending(path: "LaunchPicture.jpg").path))
             XCTAssertNil(fixture.defaults.data(forKey: "browser.launchPicture.v1"))
 
             browser.close([privateTab.id, unshown.id])
-            browser.noteLeaving()
+            await browser.noteLeaving().value
             XCTAssertEqual(browser.selectedTab?.id, regular.id)
             XCTAssertNil(browser.splitTab)
 
-            let reopened = fixture.browser(data: data)
+            let reopened = await fixture.browser(data: data)
             XCTAssertEqual(reopened.tabs.map(\.url), [regularURL])
             XCTAssertEqual(reopened.history.map(\.url), [regularURL])
             XCTAssertTrue(reopened.pastSearches.isEmpty)
@@ -63,7 +63,7 @@ final class BrowserRetentionTests: XCTestCase {
             let freshPrivate = reopened.newTab(isPrivate: true)
             let freshCookies = await freshPrivate.displayWebView().configuration.websiteDataStore.httpCookieStore.allCookies()
             XCTAssertTrue(freshCookies.isEmpty)
-            reopened.noteLeaving()
+            await reopened.noteLeaving().value
         }
     }
 
@@ -93,7 +93,7 @@ final class BrowserRetentionTests: XCTestCase {
             var iterator = response.stream.makeAsyncIterator()
             return await iterator.next()
         }
-        let browser = fixture.browser(icons: icons)
+        let browser = await fixture.browser(icons: icons)
         let control = await icons.keep(from: first, for: "first.test", since: icons.generation)
         XCTAssertNotNil(control)
         XCTAssertNotNil(icons.kept(for: "first.test"))
@@ -107,9 +107,9 @@ final class BrowserRetentionTests: XCTestCase {
         response.continuation.finish()
         let late = await pending.value
         XCTAssertNil(late)
-        browser.noteLeaving()
+        await browser.noteLeaving().value
 
-        let reopened = fixture.browser()
+        let reopened = await fixture.browser()
         XCTAssertTrue(reopened.history.isEmpty)
         XCTAssertTrue(reopened.pastSearches.isEmpty)
         let disk = SiteIcons(directory: iconDirectory, fetch: { _ in nil })
@@ -128,7 +128,7 @@ final class BrowserRetentionTests: XCTestCase {
         try await usingPersistentWebData { data in
             let fixture = try BrowserFixture()
             defer { fixture.remove() }
-            let browser = fixture.browser(data: data)
+            let browser = await fixture.browser(data: data)
             let mode = data.httpCookieStore
             await mode.setCookie(try cookie("one", domain: "first.test"))
             await mode.setCookie(try cookie("two", domain: "second.test"))
@@ -146,7 +146,7 @@ final class BrowserRetentionTests: XCTestCase {
             XCTAssertEqual(survivors.map(\.name), ["two"])
 
             await browser.clearWebsiteData()
-            let reopened = fixture.browser(data: data)
+            let reopened = await fixture.browser(data: data)
             let afterAllSites = await reopened.websiteData()
             let cookies = await mode.allCookies()
             XCTAssertTrue(afterAllSites.isEmpty)
@@ -159,7 +159,7 @@ final class BrowserRetentionTests: XCTestCase {
             let fixture = try BrowserFixture()
             defer { fixture.remove() }
             let local = try LocalPageFixture { _ in ("text/html", Data("<title>Storage fixture</title>".utf8)) }
-            let browser = fixture.browser(data: data)
+            let browser = await fixture.browser(data: data)
             await browser.prepareContentRules()
             let tab = browser.newTab(url: try local.url("/storage"))
             await completedNavigation(of: tab) { _ = tab.displayWebView() }
@@ -178,7 +178,7 @@ final class BrowserRetentionTests: XCTestCase {
             XCTAssertTrue(types.contains(WKWebsiteDataTypeFetchCache))
 
             await browser.clearWebsiteData()
-            let reopened = fixture.browser(data: data)
+            let reopened = await fixture.browser(data: data)
             let after = await reopened.websiteData()
             XCTAssertFalse(after.contains { $0.dataTypes.contains(WKWebsiteDataTypeLocalStorage) })
             XCTAssertFalse(after.contains { $0.dataTypes.contains(WKWebsiteDataTypeFetchCache) })

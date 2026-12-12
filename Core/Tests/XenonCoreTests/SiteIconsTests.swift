@@ -71,7 +71,7 @@ final class SiteIconLifecycleTests: XCTestCase {
             let html = path == "/" ? "<link rel='icon' href='/mark.png'><a href='/next'>Next</a>" : "<p>Next</p>"
             return ("text/html", Data(html.utf8))
         }
-        let browser = fixture.browser()
+        let browser = await fixture.browser()
         await browser.prepareContentRules()
         let tab = try XCTUnwrap(browser.selectedTab)
         let first = try local.url()

@@ -24,6 +24,12 @@ struct AddressSuggestionsPage: View {
     let fill: (String) -> Void
     /// Ends the typing; called before a chosen row opens.
     let done: () -> Void
+    private struct Edit: Equatable {
+        let tab: UUID
+        let typed: String
+        let revision: Int
+    }
+    @State private var ranked: (edit: Edit, results: AddressSuggestions.LocalResults)?
     @State private var remote = AddressSuggestions.ProviderResults()
     @AppStorage(ToolbarOptions.suggestionsKey) private var searchSuggestions = true
     @AppStorage(ToolbarOptions.pastSearchesKey) private var pastSearches = true
@@ -42,10 +48,11 @@ struct AddressSuggestionsPage: View {
         let resolved = BrowserAddressResolver(searchEngine: engine).resolveDetailed(typed)
         // An address typed in full is opened as it stands, so it is not also offered as a search.
         let address = resolved?.kind == .direct ? resolved?.url : nil
-        let local = browser.suggestions(for: typed, in: tab)
-        let sites = local.sites.filter { $0.url != address }
+        let edit = Edit(tab: tab.id, typed: typed, revision: browser.suggestionRevision)
+        let local = ranked?.edit == edit ? ranked?.results : nil
+        let sites = local?.sites.filter { $0.url != address } ?? []
         let tabs = matchingTabs
-        let pages = local.pages(besides: Set(sites.map(\.url) + tabs.compactMap(\.url) + [address].compactMap { $0 }))
+        let pages = local?.pages(besides: Set(sites.map(\.url) + tabs.compactMap(\.url) + [address].compactMap { $0 })) ?? []
         let searches = searches(leadingWithTyped: address == nil, provider: remote.rows(for: requestURL))
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
@@ -120,6 +127,13 @@ struct AddressSuggestionsPage: View {
         .safeAreaInset(edge: controlsEdge, spacing: 0) { Color.clear.frame(height: controlsHeight) }
         .background {
             if onStartPage { StartGround() } else { Rectangle().fill(.regularMaterial).ignoresSafeArea() }
+        }
+        .task(id: edit) {
+            guard !Task.isCancelled else { return }
+            let work = browser.suggestions(for: typed, in: tab)
+            let results = await work.value
+            guard !work.isCancelled, !Task.isCancelled else { return }
+            ranked = (edit, results)
         }
         // The local sections stay on screen while the provider answers the current edit.
         .task(id: requestURL) {

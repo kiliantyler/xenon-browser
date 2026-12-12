@@ -24,6 +24,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-ci
       - uses: ./.github/actions/setup-ios
+      - name: Enforce browser responsiveness
+        run: node scripts/check-responsiveness.mjs
       - name: Run the Swift package tests on macOS
         # Swift Testing writes its JUnit report beside the XCTest one, as xenon-core-swift-testing.xml.
         run: |

@@ -768,6 +768,7 @@ struct AddressField<Leading: View>: View {
             Task { @MainActor in isFocused = true }
         }
         .onChange(of: isEditing) { _, editing in
+            tab.editingAddress = editing
             if !editing { isFocused = false }
             if editing { tab.controls = .shown }
             browser.endSuggestions(in: tab)
@@ -800,7 +801,10 @@ struct AddressField<Leading: View>: View {
     private var editor: some View {
         FillingField(text: $text, filled: $filled, edited: edited) { prefix in
             guard isFocused, isEditing, typed == prefix, fillIn else { return nil }
-            guard let match = browser.suggestions(for: prefix, in: tab).completion else { return nil }
+            let work = browser.suggestions(for: prefix, in: tab)
+            let result = await work.value
+            guard !Task.isCancelled, !work.isCancelled, isEditing, isFocused, typed == prefix,
+                  let match = result.completion else { return nil }
             completionURL = match.url
             return match.text
         }
@@ -861,7 +865,7 @@ private struct FillingField: View {
     @Binding var text: String
     @Binding var filled: String?
     let edited: (String) -> Bool
-    let completion: (String) -> String?
+    let completion: (String) async -> String?
     @State private var selection: TextSelection?
     @State private var prefix: String?
 
@@ -877,9 +881,9 @@ private struct FillingField: View {
                 guard let prefix else { return }
                 do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
                 guard !Task.isCancelled, text == prefix,
+                      let whole = await completion(prefix), !Task.isCancelled, text == prefix,
                       case .selection(let range) = selection?.indices,
-                      range.isEmpty, range.lowerBound == text.endIndex,
-                      let whole = completion(prefix) else { return }
+                      range.isEmpty, range.lowerBound == text.endIndex else { return }
                 filled = whole
                 text = whole
                 selection = TextSelection(range: whole.index(whole.startIndex, offsetBy: prefix.count)..<whole.endIndex)

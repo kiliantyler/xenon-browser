@@ -9,10 +9,192 @@ import XenonCore
 
 @MainActor
 final class BrowserSessionTests: XCTestCase {
+    func testRendererLossBeforeFirstPaintOffersRecoveryWithoutReplayingThePage() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let page = try XCTUnwrap(URL(string: "https://restore.example/"))
+        try fixture.write([BrowserFixture.Tab(title: "Restore", url: page, group: nil, selected: true)],
+                          key: "browser.session.v1")
+        let browser = await fixture.browser()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        tab.showAtLaunch(UIImage(), scrolledTo: 10)
+        let view = tab.displayWebView()
+        tab.webViewWebContentProcessDidTerminate(view)
+        XCTAssertTrue(tab.hasDrawn)
+        XCTAssertNil(tab.launchPicture)
+        XCTAssertNotNil(tab.lastError)
+        XCTAssertTrue(tab.canRetryFailedNavigation)
+        XCTAssertFalse(view.isLoading)
+        XCTAssertTrue(browser.history.isEmpty)
+        tab.load(URL(string: "about:blank")!)
+        XCTAssertNil(tab.lastError)
+        XCTAssertEqual(tab.url?.absoluteString, "about:blank")
+    }
+
+    func testInterruptedFirstNavigationRetiresItsCover() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let tab = await fixture.browser().newTab(url: URL(string: "https://waiting.example/"))
+        let view = tab.displayWebView()
+        tab.showAtLaunch(UIImage(), scrolledTo: 0)
+        tab.webView(view, didFailProvisionalNavigation: nil, withError: URLError(.cancelled))
+        XCTAssertNil(tab.launchPicture)
+        XCTAssertTrue(tab.hasDrawn)
+        XCTAssertNotNil(tab.lastError)
+        XCTAssertEqual(tab.title, "waiting.example", "The failed tab must be identifiable in Tabs")
+    }
+
+    func testSceneChangeReturnsBeforeSnapshotObserversRun() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let key = "browser.session.v1"
+        let saved = expectation(description: "The latest tab reached defaults")
+        let last = try XCTUnwrap(URL(string: "about:blank#last"))
+        let observer = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: fixture.defaults)
+            .first { @Sendable in
+                guard let data = ($0.object as? UserDefaults)?.data(forKey: key) else { return false }
+                return String(decoding: data, as: UTF8.self).contains("#last")
+            }.sink { @Sendable _ in saved.fulfill() }
+        defer { observer.cancel() }
+        browser.newTab(url: URL(string: "about:blank#first"))
+        browser.noteLeaving()
+        browser.noteBackgrounding()
+        browser.newTab(url: last)
+        browser.noteLeaving()
+        XCTAssertEqual(fixture.defaults.writeCount(key), 0, "Scene changes must return without draining the writer")
+        await fulfillment(of: [saved], timeout: 15)
+        XCTAssertEqual(try fixture.read([BrowserFixture.Tab].self, key: key).last?.url, last)
+    }
+
+    func testLaunchDoesNotReadTheLibraryOnMain() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.launch()
+        XCTAssertNotNil(browser.selectedTab)
+        await browser.finishRestoration()
+        XCTAssertFalse(fixture.defaults.readLibraryOnMain)
+    }
+
+    func testAddressAndSplitRemainUsableWhileTheLibraryIsHeld() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = URL(string: "https://first.example/")!
+        let second = URL(string: "https://second.example/")!
+        try fixture.write([Bookmark(title: "First", url: first)], key: "browser.bookmarks.v1")
+        try fixture.write([HistoryEntry(title: "First", url: first)], key: "browser.history.v1")
+        let started = expectation(description: "Library read is waiting")
+        let release = DispatchSemaphore(value: 0)
+        fixture.defaults.beforeLibraryRead = {
+            started.fulfill()
+            if release.wait(timeout: .now() + 15) != .success { XCTFail("Controls waited on storage") }
+        }
+        let browser = fixture.launch()
+        await fulfillment(of: [started], timeout: 15)
+        let front = try XCTUnwrap(browser.selectedTab)
+        let other = browser.newTab(isPrivate: true, select: false, url: first)
+        browser.openInSplitView(other)
+        browser.navigate(second.absoluteString, in: front)
+        browser.toggleBookmark(for: front)
+        browser.clearHistory()
+        let saving = browser.noteLeaving()
+        browser.select(other)
+        XCTAssertTrue(browser.splitTab === front)
+        XCTAssertEqual(front.url, second)
+        browser.close(other)
+        XCTAssertTrue(browser.selectedTab === front)
+        release.signal()
+        await saving.value
+        let pages = try fixture.read([Bookmark].self, key: "browser.bookmarks.v1")
+        XCTAssertEqual(pages.map(\.url), [second, first])
+        XCTAssertTrue(try fixture.read([HistoryEntry].self, key: "browser.history.v1").isEmpty)
+        XCTAssertEqual(try fixture.read([BrowserFixture.Tab].self, key: "browser.session.v1").map(\.url), [second])
+    }
+
+    func testKeychainDoesNotGateOrdinaryNavigationOrPrivateLocking() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let started = expectation(description: "The Keychain read is waiting")
+        let release = DispatchSemaphore(value: 0)
+        let token = UUID().uuidString
+        let session = KagiSession(read: {
+            XCTAssertFalse(Thread.isMainThread)
+            started.fulfill()
+            if release.wait(timeout: .now() + 15) != .success { XCTFail("Controls waited on Keychain") }
+            return token
+        }, write: { _ in })
+        let browser = fixture.launch(kagi: session)
+        await fulfillment(of: [started], timeout: 15)
+        let tab = try XCTUnwrap(browser.selectedTab)
+        browser.navigate("https://ordinary.example/", in: tab)
+        let secret = browser.newTab(isPrivate: true, select: false)
+        await browser.setPrivateLock(true)
+        browser.noteBackgrounding()
+        XCTAssertTrue(browser.isLocked(secret))
+        XCTAssertEqual(tab.url?.host, "ordinary.example")
+        release.signal()
+        await browser.finishRestoration()
+        XCTAssertEqual(browser.kagiToken, token)
+        XCTAssertTrue(browser.isLocked(secret))
+    }
+
+    func testNativeDeadlineRetiresCoverWithoutAWebKitReply() async throws {
+        let clock = CoverClock()
+        let tab = BrowserTab(url: URL(string: "https://waiting.example/"), restoring: true,
+                             clock: clock, websiteDataStore: .nonPersistent())
+        tab.showAtLaunch(UIImage(), scrolledTo: 20)
+        let revealed = expectation(description: "The native cover ended")
+        let observer = tab.$hasDrawn.first(where: { $0 }).sink { _ in revealed.fulfill() }
+        defer { observer.cancel() }
+        let view = tab.displayWebView()
+        await fulfillment(of: [clock.started], timeout: 15)
+        XCTAssertNotNil(tab.launchPicture)
+        clock.advance()
+        await fulfillment(of: [revealed], timeout: 15)
+        XCTAssertNil(tab.launchPicture)
+        XCTAssertTrue(tab.canRetryFailedNavigation)
+        XCTAssertFalse(view.isLoading, "The deadline must not bypass pending privacy rules")
+    }
+
+    func testSupersededFailuresAndDownloadsCannotRetireAReplacement() throws {
+        let tab = BrowserTab(websiteDataStore: .nonPersistent())
+        let view = tab.displayWebView()
+        let old = try XCTUnwrap(view.loadHTMLString("Old", baseURL: nil))
+        tab.webView(view, didStartProvisionalNavigation: old)
+        let replacement = try XCTUnwrap(view.loadHTMLString("New", baseURL: nil))
+        tab.webView(view, didStartProvisionalNavigation: replacement)
+        let handoff = NSError(domain: "WebKitErrorDomain", code: 102)
+        tab.webView(view, didFailProvisionalNavigation: old, withError: handoff)
+        XCTAssertFalse(tab.hasDrawn)
+        XCTAssertNil(tab.lastError)
+        tab.webView(view, didFailProvisionalNavigation: replacement, withError: handoff)
+        XCTAssertTrue(tab.hasDrawn)
+        XCTAssertNotNil(tab.lastError)
+    }
+
+    func testCancelledImportLeavesFoldersAndBookmarksUntouched() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let page = Bookmark(title: "Keep", url: URL(string: "https://keep.example/")!)
+        browser.keepBookmark(page)
+        let transfer = Task {
+            try await browser.importBookmarks([Bookmark(title: "New", url: URL(string: "https://new.example/")!)],
+                                              folders: [[Bookmark.Folder("New")]])
+        }
+        transfer.cancel()
+        do {
+            _ = try await transfer.value
+            XCTFail("Cancelled import committed")
+        } catch is CancellationError {}
+        XCTAssertEqual(browser.bookmarks, [page])
+        XCTAssertTrue(browser.folders.isEmpty)
+    }
+
     func testSessionSaveNotifiesDefaultsObserversOnMainBeforeSceneExit() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let browser = fixture.browser()
+        let browser = await fixture.browser()
         let saved = expectation(description: "The session was saved without a scene change")
         let observer = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: fixture.defaults)
             .first { @Sendable in ($0.object as? UserDefaults)?.data(forKey: "browser.session.v1") != nil }
@@ -25,46 +207,58 @@ final class BrowserSessionTests: XCTestCase {
         let page = try XCTUnwrap(URL(string: "https://saved.example/"))
         browser.newTab(url: page)
         await fulfillment(of: [saved], timeout: 15)
-        browser.noteLeaving()
-        XCTAssertEqual(fixture.browser().selectedTab?.url, page)
+        await browser.noteLeaving().value
+        let restoredURL = await fixture.browser().selectedTab?.url
+        XCTAssertEqual(restoredURL, page)
     }
 
-    func testSuggestionsReuseOneRankingUntilTheEditOrLibraryChanges() throws {
+    func testSuggestionsReuseOneRankingUntilTheEditOrLibraryChanges() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let browser = fixture.browser()
+        let browser = await fixture.browser()
         defer { browser.noteLeaving() }
         let tab = try XCTUnwrap(browser.selectedTab)
         let privateTab = browser.newTab(isPrivate: true, select: false)
-        func matches() -> AddressSuggestions.LocalResults { browser.suggestions(for: "loc", in: tab) }
-        let original = matches()
-        XCTAssertTrue(matches() === original)
-        XCTAssertFalse(browser.suggestions(for: "local", in: tab) === original)
+        func matches() async -> AddressSuggestions.LocalResults {
+            await browser.suggestions(for: "loc", in: tab).value
+        }
+        let earlier = browser.suggestions(for: "lo", in: tab)
+        let original = await matches()
+        XCTAssertTrue(earlier.isCancelled)
+        let cached = await matches() === original
+        XCTAssertTrue(cached)
+        let changed = await browser.suggestions(for: "local", in: tab).value
+        XCTAssertFalse(changed === original)
         let page = try XCTUnwrap(URL(string: "http://localhost:8080/article"))
         tab.load(page)
         tab.onNavigation?(tab, page, "Local article", true)
-        let visited = matches()
-        XCTAssertTrue(visited === matches())
+        let visited = await matches()
+        let cachedVisit = await matches() === visited
+        XCTAssertTrue(cachedVisit)
         XCTAssertEqual(visited.completion?.url, visited.sites.first?.url)
         XCTAssertEqual(visited.completion?.url.absoluteString, "http://localhost:8080/")
         XCTAssertEqual(visited.pages(besides: []).first?.url, page)
         XCTAssertTrue(visited.pages(besides: [page]).isEmpty)
-        XCTAssertFalse(browser.suggestions(for: "loc", in: privateTab).sites.contains { $0.host == "localhost:8080" })
+        let privateMatch = await browser.suggestions(for: "loc", in: privateTab).value.sites.contains { $0.host == "localhost:8080" }
+        XCTAssertFalse(privateMatch)
         browser.toggleBookmark(for: tab)
-        let saved = matches()
+        let saved = await matches()
         XCTAssertEqual(saved.pages(besides: []).first?.symbol, "bookmark")
         XCTAssertFalse(visited === saved)
         browser.addShortcut(name: "Other", address: "http://local.test:9000/")
-        XCTAssertTrue(matches().sites.contains { $0.host == "local.test:9000" })
-        XCTAssertFalse(saved === matches())
+        let includesFavorite = await matches().sites.contains { $0.host == "local.test:9000" }
+        XCTAssertTrue(includesFavorite)
+        let refreshed = await matches() === saved
+        XCTAssertFalse(refreshed)
         browser.clearHistory()
-        XCTAssertEqual(matches().pages(besides: []).map(\.url), [page])
+        let pages = await matches().pages(besides: []).map(\.url)
+        XCTAssertEqual(pages, [page])
     }
 
     func testRemovingDarkPageOverrideRestoresTheOpenDocument() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let browser = fixture.browser()
+        let browser = await fixture.browser()
         await browser.prepareContentRules()
         let local = try LocalPageFixture { _ in ("text/html", Data("<body style='background:white'>Light</body>".utf8)) }
         let page = try local.url()
@@ -88,7 +282,7 @@ final class BrowserSessionTests: XCTestCase {
     func testDarkPageDefaultsAndZoomFollowTheCurrentSite() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let browser = fixture.browser()
+        let browser = await fixture.browser()
         await browser.prepareContentRules()
         let local = try LocalPageFixture { _ in ("text/html", Data("<body style='background:white'>Light</body>".utf8)) }
         let page = try local.url()
@@ -123,10 +317,10 @@ final class BrowserSessionTests: XCTestCase {
         }
     }
 
-    func testNextTabInTheSecondPaneChangesOnlyThatPane() throws {
+    func testNextTabInTheSecondPaneChangesOnlyThatPane() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let browser = fixture.browser()
+        let browser = await fixture.browser()
         defer { browser.noteLeaving() }
         let first = try XCTUnwrap(browser.selectedTab)
         let second = browser.newTab(select: false), third = browser.newTab(select: false)
@@ -140,10 +334,10 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(browser.selectedTabID, first.id)
     }
 
-    func testResettingOneSiteLeavesAnotherSitesSettings() throws {
+    func testResettingOneSiteLeavesAnotherSitesSettings() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let browser = fixture.browser()
+        let browser = await fixture.browser()
         defer { browser.noteLeaving() }
         let first = try XCTUnwrap(browser.selectedTab), second = browser.newTab(select: false)
         first.url = URL(string: "https://first.test/a")
@@ -160,10 +354,10 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertFalse(browser.shieldsAreEnabled(for: second.url))
     }
 
-    func testIncomingAddressStaysPublicAndPreservesItsScheme() throws {
+    func testIncomingAddressStaysPublicAndPreservesItsScheme() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let browser = fixture.browser()
+        let browser = await fixture.browser()
         let incoming = try XCTUnwrap(URL(string: "http://example.test:8080/path"))
         browser.open(incoming)
         XCTAssertEqual(browser.selectedTab?.url, incoming)
@@ -179,30 +373,38 @@ final class BrowserSessionTests: XCTestCase {
             XCTAssertTrue(line.contains("ordinary") && !line.contains(marker))
             XCTAssertEqual(DiagnosticLog.redacted(signed, isPrivate: true), "<private>")
         }
-        browser.noteLeaving()
+        await browser.noteLeaving().value
     }
 
-    func testSessionSettingStaysOutOfPublicAndSavedAddresses() throws {
+    func testSessionSettingStaysOutOfPublicAndSavedAddresses() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        var stored: String?
-        let isolated = KagiSession(read: { stored }, write: { stored = $0 })
-        let browser = fixture.browser(kagi: isolated)
+        let name = "KagiTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(RecordingDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let isolated = KagiSession(read: { defaults.string(forKey: "synthetic-session") },
+                                   write: { defaults.set($0, forKey: "synthetic-session") })
+        let browser = await fixture.browser(kagi: isolated)
         let first = UUID().uuidString
         let marker = UUID().uuidString
-        XCTAssertTrue(browser.setKagiSession(first))
-        XCTAssertTrue(fixture.browser(kagi: isolated).kagiToken == first)
-        XCTAssertFalse(browser.setKagiSession("not a link"))
-        XCTAssertTrue(stored == first)
-        XCTAssertTrue(browser.setKagiSession(marker))
-        XCTAssertTrue(fixture.browser(kagi: isolated).kagiToken == marker)
+        let accepted = await browser.setKagiSession(first)
+        XCTAssertTrue(accepted)
+        let firstToken = await fixture.browser(kagi: isolated).kagiToken == first
+        XCTAssertTrue(firstToken)
+        let rejected = await browser.setKagiSession("not a link")
+        XCTAssertFalse(rejected)
+        XCTAssertEqual(defaults.string(forKey: "synthetic-session"), first)
+        let updated = await browser.setKagiSession(marker)
+        XCTAssertTrue(updated)
+        let latestToken = await fixture.browser(kagi: isolated).kagiToken == marker
+        XCTAssertTrue(latestToken)
         let publicPage = try XCTUnwrap(SearchEngine.kagi.searchURL(for: "ordinary"))
         let signed = Kagi.signedIn(publicPage, token: marker)
         XCTAssertTrue(signed.absoluteString.contains(marker))
         let tab = try XCTUnwrap(browser.selectedTab)
         tab.load(signed)
         tab.onNavigation?(tab, signed, "Ordinary page", true)
-        browser.noteLeaving()
+        await browser.noteLeaving().value
         let page = try XCTUnwrap(tab.url)
         XCTAssertTrue(page == publicPage && tab.editableAddress == publicPage.absoluteString)
         XCTAssertTrue(browser.history.first?.url == publicPage)
@@ -217,20 +419,24 @@ final class BrowserSessionTests: XCTestCase {
         draft.siteSharing = .fullURL
         XCTAssertTrue(draft.reportBody.contains("ordinary") && !draft.reportBody.contains(marker))
         XCTAssertFalse(DiagnosticLog.redacted(signed, isPrivate: false).contains(marker))
-        XCTAssertTrue(browser.setKagiSession(nil))
-        XCTAssertNil(fixture.browser(kagi: isolated).kagiToken)
+        let removed = await browser.setKagiSession(nil)
+        XCTAssertTrue(removed)
+        let cleared = await fixture.browser(kagi: isolated).kagiToken
+        XCTAssertNil(cleared)
     }
 
-    func testSavedSectionsReopenIndependentlyWhileVisitsAggregate() throws {
+    func testSavedSectionsReopenIndependentlyWhileVisitsAggregate() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let browser = fixture.browser()
+        let browser = await fixture.browser()
         let tab = try XCTUnwrap(browser.selectedTab)
         let sections = try ["one", "two"].map { try XCTUnwrap(URL(string: "https://example.test/page#\($0)")) }
         let imported = BookmarkFile.bookmarks(fromHTML: BookmarkFile.html(for:
             sections.map { Bookmark(title: "Section", url: $0) }))
-        XCTAssertEqual(browser.importBookmarks(imported), 2)
-        XCTAssertEqual(browser.importBookmarks(imported), 0)
+        let added = try await browser.importBookmarks(imported)
+        let duplicates = try await browser.importBookmarks(imported)
+        XCTAssertEqual(added, 2)
+        XCTAssertEqual(duplicates, 0)
         let exported = BookmarkFile.bookmarks(fromHTML: BookmarkFile.html(for: browser.bookmarks))
         XCTAssertEqual(exported.map(\.url), sections)
         for page in exported {
@@ -245,7 +451,7 @@ final class BrowserSessionTests: XCTestCase {
         browser.toggleBookmark(for: tab)
         XCTAssertEqual(browser.readingList.map(\.url), [sections[0]])
         XCTAssertEqual(browser.bookmarks.map(\.url), [sections[0]])
-        browser.noteLeaving()
+        await browser.noteLeaving().value
     }
 
     func testNewWindowSubmitsTheOriginalFormOnce() async throws {
@@ -258,7 +464,7 @@ final class BrowserSessionTests: XCTestCase {
             """
             return ("text/html", Data((path == "/receipt" ? "<!doctype html><title>Receipt</title><p>Saved</p>" : form).utf8))
         }
-        let browser = fixture.browser()
+        let browser = await fixture.browser()
         await browser.prepareContentRules()
         browser.newGroup(named: "Source")
         let source = try XCTUnwrap(browser.selectedTab)
@@ -293,8 +499,8 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(browser.selectedTab?.group, source.group)
         XCTAssertTrue(source.loadedWebView === view)
         let receipt = try XCTUnwrap(browser.selectedTab)
-        browser.noteLeaving()
-        let restored = fixture.browser()
+        await browser.noteLeaving().value
+        let restored = await fixture.browser()
         XCTAssertEqual(restored.history.first?.url, receipt.url)
         XCTAssertEqual(restored.selectedTab?.url, receipt.url)
         let restoredView = try XCTUnwrap(restored.selectedTab?.displayWebView())
@@ -314,7 +520,7 @@ final class BrowserSessionTests: XCTestCase {
     func testPrivateCompanionWindowKeepsItsStoreAndLeavesTheFrontPageAlone() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let browser = fixture.browser()
+        let browser = await fixture.browser()
         await browser.prepareContentRules()
         let primary = try XCTUnwrap(browser.selectedTab)
         let source = browser.newTab(isPrivate: true, select: false)
@@ -342,10 +548,10 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertTrue(browser.history.isEmpty)
     }
 
-    func testWindowCloseRequiresTheLiveChildAndKeepsBackgroundFocus() throws {
+    func testWindowCloseRequiresTheLiveChildAndKeepsBackgroundFocus() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let browser = fixture.browser()
+        let browser = await fixture.browser()
         let source = try XCTUnwrap(browser.selectedTab)
         let view = source.displayWebView()
         let url = try XCTUnwrap(URL(string: "about:blank#child"))
@@ -374,7 +580,7 @@ final class BrowserSessionTests: XCTestCase {
         let local = try LocalPageFixture { path in
             ("text/html", Data("<title>\(path)</title><p>Finished</p>".utf8))
         }
-        let browser = fixture.browser()
+        let browser = await fixture.browser()
         await browser.prepareContentRules()
         let source = try XCTUnwrap(browser.selectedTab)
         let page = try local.url("/article?code=ordinary")
@@ -395,12 +601,12 @@ final class BrowserSessionTests: XCTestCase {
             child.capturePagePreview { continuation.resume(returning: $0) }
         }
         XCTAssertNil(preview)
-        func checkSavedPages() throws {
-            browser.noteLeaving()
+        func checkSavedPages() async throws {
+            await browser.noteLeaving().value
             XCTAssertEqual(browser.history.map(\.url), [page])
             let saved = try fixture.read([BrowserFixture.Tab].self, key: "browser.session.v1")
             XCTAssertEqual(saved.map(\.url), [page])
-            let restored = fixture.browser()
+            let restored = await fixture.browser()
             XCTAssertEqual(restored.tabs.map(\.url), [page])
             XCTAssertEqual(restored.history.map(\.url), [page])
             XCTAssertTrue(restored.recentlyClosed.isEmpty)
@@ -408,7 +614,7 @@ final class BrowserSessionTests: XCTestCase {
             XCTAssertNil(fixture.defaults.data(forKey: "browser.launchPicture.v1"))
             XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.directory.appending(path: "LaunchPicture.jpg").path))
         }
-        try checkSavedPages()
+        try await checkSavedPages()
         // Removing the result from the address does not replace the callback document or its title.
         let clean = try local.url("/return")
         let rewritten = expectation(description: "The callback replaced its history entry")
@@ -416,16 +622,16 @@ final class BrowserSessionTests: XCTestCase {
         defer { address.cancel() }
         _ = try await view.evaluateJavaScript("history.replaceState(null, '', '/return')")
         await fulfillment(of: [rewritten], timeout: 15)
-        try checkSavedPages()
+        try await checkSavedPages()
         view.uiDelegate?.webViewDidClose?(view)
         XCTAssertTrue(browser.selectedTab === source)
-        try checkSavedPages()
+        try await checkSavedPages()
     }
 
-    func testManualCloseOmitsOnlyTheCallbackChild() throws {
+    func testManualCloseOmitsOnlyTheCallbackChild() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let browser = fixture.browser()
+        let browser = await fixture.browser()
         let source = try XCTUnwrap(browser.selectedTab)
         let page = try XCTUnwrap(URL(string: "https://example.test/receipt"))
         let configuration = source.displayWebView().configuration
@@ -435,8 +641,9 @@ final class BrowserSessionTests: XCTestCase {
         _ = try XCTUnwrap(receipt.onOpenWindow?(receipt.displayWebView().configuration, callback, nil))
         let child = try XCTUnwrap(browser.selectedTab)
         XCTAssertEqual(child.url, callback)
-        browser.noteLeaving()
-        XCTAssertEqual(fixture.browser().tabs.compactMap(\.url), [page])
+        await browser.noteLeaving().value
+        let restoredPages = await fixture.browser().tabs.compactMap(\.url)
+        XCTAssertEqual(restoredPages, [page])
         browser.close([receipt.id, child.id])
         XCTAssertEqual(browser.undoTabs.map(\.url), [page])
         XCTAssertEqual(browser.recentlyClosed.map(\.url), [page])
@@ -446,7 +653,7 @@ final class BrowserSessionTests: XCTestCase {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         var ownerResults = [false, false, true]
-        let browser = fixture.browser { _ in ownerResults.removeFirst() }
+        let browser = await fixture.browser { _ in ownerResults.removeFirst() }
         defer { browser.noteLeaving() }
         await browser.setPrivateLock(true)
         let regular = try XCTUnwrap(browser.selectedTab)
@@ -483,7 +690,7 @@ final class BrowserSessionTests: XCTestCase {
         defer { fixture.remove() }
         let started = expectation(description: "Owner confirmation is waiting")
         let policy = AsyncStream<Bool>.makeStream()
-        let browser = fixture.browser { _ in
+        let browser = await fixture.browser { _ in
             started.fulfill()
             var results = policy.stream.makeAsyncIterator()
             return await results.next() == true
@@ -498,16 +705,16 @@ final class BrowserSessionTests: XCTestCase {
         policy.continuation.yield(true)
         policy.continuation.finish()
         await unlock.value
-        browser.noteLeaving()
+        await browser.noteLeaving().value
 
         XCTAssertTrue(browser.isLocked(tab))
         XCTAssertTrue(browser.listedTabs(private: true).isEmpty)
     }
 
-    func testReopeningFromStartPageKeepsTheCurrentTabAndRestoresTheGroupPosition() throws {
+    func testReopeningFromStartPageKeepsTheCurrentTabAndRestoresTheGroupPosition() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let browser = fixture.browser()
+        let browser = await fixture.browser()
         let start = try XCTUnwrap(browser.selectedTab)
         browser.newGroup(named: "Work")
         let group = try XCTUnwrap(browser.currentGroup)
@@ -516,21 +723,22 @@ final class BrowserSessionTests: XCTestCase {
         let neighbor = browser.newTab()
         browser.close(page)
         browser.select(start)
-        browser.noteLeaving()
+        await browser.noteLeaving().value
 
-        let relaunched = fixture.browser()
+        let relaunched = await fixture.browser()
         let original = try XCTUnwrap(relaunched.selectedTab)
         let recent = try XCTUnwrap(relaunched.recentlyClosed.first)
         relaunched.reopen(recent, in: original)
-        relaunched.noteLeaving()
+        await relaunched.noteLeaving().value
         XCTAssertEqual(relaunched.currentGroup, group)
         XCTAssertEqual(relaunched.selectedTab?.url, url)
         XCTAssertNil(original.url)
         XCTAssertEqual(relaunched.tabs(inGroup: group).map(\.url), [nil, url, neighbor.url])
-        XCTAssertTrue(fixture.browser().recentlyClosed.isEmpty)
+        let emptyClosed = await fixture.browser().recentlyClosed.isEmpty
+        XCTAssertTrue(emptyClosed)
     }
 
-    func testClosingASetAfterRelaunchPreservesItsPinnedTabsAndTheirSelection() throws {
+    func testClosingASetAfterRelaunchPreservesItsPinnedTabsAndTheirSelection() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let group = TabGroup(name: "Reading")
@@ -541,20 +749,20 @@ final class BrowserSessionTests: XCTestCase {
             BrowserFixture.Tab(title: "Article", url: keep, group: group.id, selected: true, pinned: true),
             BrowserFixture.Tab(title: "Article", url: close, group: group.id, selected: nil)
         ], key: "browser.session.v1")
-        let browser = fixture.browser()
+        let browser = await fixture.browser()
         browser.close(Set(browser.listedTabs(private: false).map(\.id)))
-        browser.noteLeaving()
+        await browser.noteLeaving().value
         XCTAssertEqual(browser.tabs.map(\.url), [keep])
         XCTAssertEqual(browser.recentlyClosed.map(\.url), [close])
-        let restored = fixture.browser()
+        let restored = await fixture.browser()
         XCTAssertEqual(restored.selectedTab?.url, keep)
         XCTAssertEqual(restored.currentGroup, group.id)
     }
 
-    func testSearchAndReorderUseTabIdentityWithinTheUnlockedSide() throws {
+    func testSearchAndReorderUseTabIdentityWithinTheUnlockedSide() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let browser = fixture.browser()
+        let browser = await fixture.browser()
         let main = try XCTUnwrap(browser.selectedTab)
         browser.newGroup(named: "Weekends")
         let blank = try XCTUnwrap(browser.selectedTab)
@@ -580,16 +788,16 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(browser.siblings(of: first).map(\.id), [first.id, blank.id, second.id])
         browser.togglePin(first)
         XCTAssertTrue(browser.reorder(second.id, onto: blank.id))
-        browser.noteLeaving()
-        let restored = fixture.browser()
+        await browser.noteLeaving().value
+        let restored = await fixture.browser()
         XCTAssertEqual(restored.listedTabs(private: false).map(\.url), [first.url, second.url, nil])
         XCTAssertEqual(restored.selectedTab?.url, second.url)
     }
 
-    func testRemovingAGroupKeepsItsPagesAndSplitWithoutChangingSelection() throws {
+    func testRemovingAGroupKeepsItsPagesAndSplitWithoutChangingSelection() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let browser = fixture.browser()
+        let browser = await fixture.browser()
         let main = try XCTUnwrap(browser.selectedTab)
         browser.newGroup(named: "Reading")
         let group = try XCTUnwrap(browser.currentGroup)
@@ -597,22 +805,22 @@ final class BrowserSessionTests: XCTestCase {
         let second = browser.newTab(url: URL(string: "https://second.example/"))
         browser.openInSplitView(first)
         browser.deleteGroup(group)
-        browser.noteLeaving()
+        await browser.noteLeaving().value
         XCTAssertTrue(browser.groups.isEmpty)
         XCTAssertNil(browser.currentGroup)
         XCTAssertEqual(browser.tabs(inGroup: nil).map(\.id), [main.id, first.id, second.id])
         XCTAssertEqual(browser.selectedTab?.id, second.id)
         XCTAssertEqual(browser.splitTab?.id, first.id)
-        let restored = fixture.browser()
+        let restored = await fixture.browser()
         XCTAssertEqual(restored.tabs(inGroup: nil).map(\.url), [nil, nil, second.url])
         XCTAssertEqual(restored.selectedTab?.url, second.url)
         XCTAssertTrue(restored.recentlyClosed.isEmpty)
     }
 
-    func testClosingGroupMembersKeepsPinsAndRecoversOnlyEligiblePages() throws {
+    func testClosingGroupMembersKeepsPinsAndRecoversOnlyEligiblePages() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let browser = fixture.browser()
+        let browser = await fixture.browser()
         let main = try XCTUnwrap(browser.selectedTab)
         browser.newGroup(named: "Same")
         let empty = try XCTUnwrap(browser.currentGroup)
@@ -627,14 +835,15 @@ final class BrowserSessionTests: XCTestCase {
         browser.togglePin(pinned)
         let article = browser.newTab(url: URL(string: "https://news.example/"))
         browser.openInSplitView(main)
-        browser.noteLeaving()
-        XCTAssertEqual(fixture.browser().groups.map(\.name), ["Articles", "Same"])
+        await browser.noteLeaving().value
+        let restoredGroups = await fixture.browser().groups.map(\.name)
+        XCTAssertEqual(restoredGroups, ["Articles", "Same"])
 
         browser.deleteGroup(empty, closingTabs: true)
         XCTAssertEqual(browser.selectedTab?.id, article.id)
         browser.deleteGroup(reading, closingTabs: true)
-        browser.noteLeaving()
-        let restored = fixture.browser()
+        await browser.noteLeaving().value
+        let restored = await fixture.browser()
         XCTAssertTrue(restored.groups.isEmpty)
         XCTAssertEqual(restored.tabs.map(\.isPinned), [true, false, false])
         XCTAssertEqual(restored.recentlyClosed.map(\.url), [article.url])
@@ -644,13 +853,13 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(browser.selectedTab?.url, article.url)
         XCTAssertNil(browser.currentGroup)
         XCTAssertEqual(browser.tabs.map(\.url), [nil, nil, nil, article.url])
-        browser.noteLeaving()
+        await browser.noteLeaving().value
     }
 
-    func testOnlyAnActiveNewTabPreparesWebKitBeforeTheFirstAddress() throws {
+    func testOnlyAnActiveNewTabPreparesWebKitBeforeTheFirstAddress() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let browser = fixture.browser()
+        let browser = await fixture.browser()
         defer { browser.noteLeaving() }
         let start = try XCTUnwrap(browser.selectedTab)
         let background = browser.newTab(select: false)
@@ -669,7 +878,7 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertTrue(browser.recentlyClosed.isEmpty)
     }
 
-    func testBulkCloseWritesOnlyTheFinalSessionAndTenMostRecentTabs() throws {
+    func testBulkCloseWritesOnlyTheFinalSessionAndTenMostRecentTabs() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let group = TabGroup(name: "Work")
@@ -679,14 +888,14 @@ final class BrowserSessionTests: XCTestCase {
         }
         try fixture.write([group], key: "browser.groups.v1")
         try fixture.write(pages, key: "browser.session.v1")
-        let browser = fixture.browser()
+        let browser = await fixture.browser()
         let survivor = browser.tabs[21]
         browser.openInSplitView(survivor)
         let sessionWrites = fixture.defaults.writeCount("browser.session.v1")
         let recentWrites = fixture.defaults.writeCount("browser.recentlyClosed.v1")
 
         browser.close(Set(browser.tabs[1...20].map(\.id)))
-        browser.noteLeaving()
+        await browser.noteLeaving().value
 
         XCTAssertEqual(browser.tabs.map(\.url), [pages[0].url, pages[21].url])
         XCTAssertEqual(browser.selectedTab?.id, survivor.id)
@@ -700,13 +909,14 @@ final class BrowserSessionTests: XCTestCase {
 
         let removed = try XCTUnwrap(browser.recentlyClosed.first)
         browser.removeClosed([removed.id])
-        browser.noteLeaving()
-        XCTAssertEqual(fixture.browser().recentlyClosed.map(\.url), pages[11...19].reversed().compactMap(\.url))
+        await browser.noteLeaving().value
+        let recent = await fixture.browser().recentlyClosed.map(\.url)
+        XCTAssertEqual(recent, pages[11...19].reversed().compactMap(\.url))
         browser.clearClosed()
         browser.undoClose()
         browser.reopen(removed)
-        browser.noteLeaving()
-        let restored = fixture.browser()
+        await browser.noteLeaving().value
+        let restored = await fixture.browser()
         XCTAssertEqual(restored.tabs.map(\.url), [pages[0].url, pages[21].url])
         XCTAssertTrue(restored.recentlyClosed.isEmpty)
     }
@@ -737,7 +947,7 @@ final class BrowserSessionTests: XCTestCase {
             BrowserFixture.Tab(title: "Background", url: backgroundURL, group: nil, selected: nil),
             BrowserFixture.Tab(title: "Split", url: splitURL, group: nil, selected: nil)
         ], key: "browser.session.v1")
-        let browser = fixture.browser()
+        let browser = await fixture.browser()
         defer { browser.noteLeaving() }
         await browser.prepareContentRules()
         let front = try XCTUnwrap(browser.selectedTab)
@@ -767,7 +977,7 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(browser.history.last, seeded.last)
     }
 
-    func testRestoresAllRegularTabsAndKeepsTheFrontTab() throws {
+    func testRestoresAllRegularTabsAndKeepsTheFrontTab() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let groups = [TabGroup(name: "First group"), TabGroup(name: "Second group")]
@@ -779,7 +989,7 @@ final class BrowserSessionTests: XCTestCase {
         try fixture.write(groups, key: "browser.groups.v1")
         try fixture.write(pages, key: "browser.session.v1")
 
-        let browser = fixture.browser()
+        let browser = await fixture.browser()
         XCTAssertEqual(browser.tabs.map(\.url), pages.map(\.url))
         XCTAssertEqual(browser.tabs.map(\.title), pages.map(\.title))
         XCTAssertEqual(browser.tabs.map(\.group), pages.map(\.group))
@@ -787,10 +997,11 @@ final class BrowserSessionTests: XCTestCase {
 
         let privateTab = browser.newTab(isPrivate: true, select: false, url: URL(string: "about:blank#private"))
         XCTAssertTrue(privateTab.isPrivate)
-        browser.noteLeaving()
+        await browser.noteLeaving().value
         let saved = try fixture.read([BrowserFixture.Tab].self, key: "browser.session.v1")
         XCTAssertEqual(saved, pages)
-        XCTAssertEqual(fixture.browser().selectedTab?.title, pages.last?.title)
+        let restoredTitle = await fixture.browser().selectedTab?.title
+        XCTAssertEqual(restoredTitle, pages.last?.title)
     }
 }
 
@@ -819,6 +1030,20 @@ struct BrowserFixture {
     }
 
     func browser(
+        data: WKWebsiteDataStore = .nonPersistent(),
+        filterLists: FilterLists? = nil,
+        icons: SiteIcons? = nil,
+        kagi: KagiSession = KagiSession(read: { nil }, write: { _ in }),
+        authenticateOwner: @escaping @MainActor (String) async -> Bool = { _ in false },
+        handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = { _, _ in false }
+    ) async -> BrowserStore {
+        let browser = launch(data: data, filterLists: filterLists, icons: icons, kagi: kagi,
+                             authenticateOwner: authenticateOwner, handLink: handLink)
+        await browser.finishRestoration()
+        return browser
+    }
+
+    func launch(
         data: WKWebsiteDataStore = .nonPersistent(),
         filterLists: FilterLists? = nil,
         icons: SiteIcons? = nil,
@@ -863,8 +1088,35 @@ extension XCTestCase {
     }
 }
 
+private struct CoverClock: Clock {
+    let now = ContinuousClock.now
+    let minimumResolution = Duration.nanoseconds(1)
+    let started = XCTestExpectation(description: "Native deadline is armed")
+    private let ticks = AsyncStream<Void>.makeStream()
+
+    func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
+        XCTAssertEqual(now.duration(to: deadline), .seconds(3))
+        started.fulfill()
+        for await _ in ticks.stream { break }
+        try Task.checkCancellation()
+    }
+
+    func advance() { ticks.continuation.yield(()) }
+}
+
 final class RecordingDefaults: UserDefaults, @unchecked Sendable {
     private let lock = NSLock()
+    var beforeLibraryRead: (@Sendable () -> Void)?
+    private(set) var readLibraryOnMain = false
+
+    override func data(forKey key: String) -> Data? {
+        if key == "browser.bookmarks.v1" {
+            if Thread.isMainThread { readLibraryOnMain = true }
+            else { beforeLibraryRead?() }
+        }
+        return super.data(forKey: key)
+    }
+
     private var writes: [String: Int] = [:]
     private let fixtureName: String
 

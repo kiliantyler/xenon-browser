@@ -158,6 +158,35 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(article.waitForExistence(timeout: 5))
     }
 
+    @MainActor
+    func testTabsCanCloseAPageWhileItsRendererIsWaiting() throws {
+        let requested = expectation(description: "Page JavaScript is waiting on the response")
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let local = try LocalPageFixture { path in
+            if path == "/wait" {
+                requested.fulfill()
+                if release.wait(timeout: .now() + 30) != .success { XCTFail("The tab waited for its renderer") }
+                return ("text/plain", Data())
+            }
+            let html = """
+            <title>Paused</title><script>
+            const xhr = new XMLHttpRequest(); xhr.open('GET', '/wait', false); xhr.send();
+            </script>
+            """
+            return ("text/html", Data(html.utf8))
+        }
+        origin = local
+        openPrivateTab()
+        openAddress(try local.url().absoluteString)
+        wait(for: [requested], timeout: 15)
+        app.buttons["Tabs"].firstMatch.tap()
+        let close = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Close private tab,'")).firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 15), "A withheld snapshot must not block Tabs")
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 15))
+    }
+
     func testTabOverviewSelectsAndClosesAPrivateTab() throws {
         let page = try openReadingFixture()
         let pageWidth = page.frame.width

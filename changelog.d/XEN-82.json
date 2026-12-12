@@ -1,0 +1,6 @@
+{
+  "entries": [
+    {"category": "Fixed", "summary": "You can switch tabs, close a stalled page or edit its address even when the page stops responding."},
+    {"category": "Fixed", "summary": "Xenon stays responsive while opening saved tabs, saving your session and searching or importing large bookmark collections."}
+  ]
+}

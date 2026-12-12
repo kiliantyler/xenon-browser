@@ -170,7 +170,15 @@ public struct SiteSuggestion: Hashable, Identifiable, Sendable {
 /// What the address field offers while it is typed in.
 public enum AddressSuggestions {
     /// Shared by the address field and its suggestion page for the lifetime of one edit.
-    public final class LocalResults {
+    public final class LocalResults: Sendable {
+        public static func rank(_ typed: String, visited: [HistoryEntry], bookmarks: [Bookmark],
+                                favorites: [QuickLink]) -> Task<LocalResults, Never> {
+            Task.detached(priority: .userInitiated) {
+                LocalResults(typed, visited: visited, bookmarks: bookmarks,
+                             favorites: favorites.compactMap { AddressResolver.resolve($0.address) })
+            }
+        }
+
         public let typed: String
         public let sites: [SiteSuggestion]
         private let pages: [(title: String, url: URL, symbol: String)]
@@ -179,6 +187,7 @@ public enum AddressSuggestions {
             self.typed = typed
             sites = AddressSuggestions.sites(typed, visited: visited, saved: bookmarks.map(\.url) + favorites,
                                               limit: 6, now: now)
+            guard !Task.isCancelled else { pages = []; return }
             var seen = Set<URL>()
             let saved = bookmarks.filter { seen.insert($0.url).inserted }
                 .map { (title: $0.title, url: $0.url, symbol: "bookmark", weight: Double.infinity) }
@@ -252,6 +261,7 @@ public enum AddressSuggestions {
         let whole = words.joined(separator: " ")
         var leading: [Item] = [], others: [Item] = []
         for item in items {
+            if Task.isCancelled { return [] }
             let candidates = texts(item).map { $0.lowercased() }
             guard words.allSatisfy({ word in candidates.contains { startsAWord(word, in: $0) } }) else { continue }
             if candidates.contains(where: { $0.hasPrefix(whole) }) { leading.append(item) } else { others.append(item) }
@@ -336,6 +346,7 @@ public enum AddressSuggestions {
         }
         var found: [(rank: Int, weight: Double, site: SiteSuggestion)] = []
         for (host, weight) in weights {
+            if Task.isCancelled { return [] }
             guard let rank = rank(host: host, name: names[host]), let front = fronts[host] else { continue }
             found.append((rank, weight, SiteSuggestion(name: names[host] ?? host, url: front, isOwn: true)))
         }
