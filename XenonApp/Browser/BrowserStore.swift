@@ -304,7 +304,14 @@ final class BrowserStore: ObservableObject {
     @Published private(set) var currentGroup: UUID?
     @Published private(set) var privacyError: String?
     /// Whether a locked private side has been opened since the app last left the screen.
-    @Published private(set) var privateUnlocked = false
+    @Published private(set) var privateUnlocked = false {
+        didSet {
+            // Disabling the shared lock also makes other windows' private tabs available.
+            if !privateIsLocked, privacyUpdateTask == nil, !privacyUpdateNeeded {
+                applyPendingSettingsReloads()
+            }
+        }
+    }
     private var privateLockGeneration = 0
     /// The login token of the saved Kagi Session Link. Private tabs sign in to Kagi with it.
     private var kagiSession: KagiSession { profile.kagiSession }
@@ -338,7 +345,7 @@ final class BrowserStore: ObservableObject {
     var filterLists: FilterLists { profile.filterLists }
     private var privacyUpdateTask: Task<Void, Never>?
     private var privacyUpdateNeeded = false
-    private var reloadAfterPrivacy: Set<UUID> = []
+    private var pendingSettingsReloads: Set<UUID> = []
     private var currentRuleList: WKContentRuleList?
     private var currentRuleJSON: String?
     private var rulesReady = false
@@ -1563,7 +1570,7 @@ final class BrowserStore: ObservableObject {
     }
 
     private func schedulePrivacyUpdate(reload tabToReload: BrowserTab? = nil) {
-        if let tabToReload, tabToReload.loadedWebView != nil { reloadAfterPrivacy.insert(tabToReload.id) }
+        if let tabToReload, tabToReload.loadedWebView != nil { pendingSettingsReloads.insert(tabToReload.id) }
         privacyUpdateNeeded = true
         guard profile.filtersReady, privacyUpdateTask == nil else { return }
         privacyUpdateTask = Task { [weak self] in
@@ -1593,16 +1600,25 @@ final class BrowserStore: ObservableObject {
             guard !privacyUpdateNeeded else { continue }
             rulesReady = true
             applyPrivacyToTabs()
-            let reload = reloadAfterPrivacy
-            reloadAfterPrivacy.removeAll()
-            for tab in tabs where reload.contains(tab.id) { reloadForSettings(tab) }
+            applyPendingSettingsReloads()
         }
     }
 
+    private func applyPendingSettingsReloads() {
+        guard !pendingSettingsReloads.isEmpty else { return }
+        let reload = pendingSettingsReloads
+        pendingSettingsReloads.removeAll()
+        for tab in tabs where reload.contains(tab.id) { reloadForSettings(tab) }
+    }
+
     private func reloadForSettings(_ tab: BrowserTab) {
+        guard tab.loadedWebView != nil else { return }
         // A privacy change can finish after the window has locked again.
-        guard !isLocked(tab) else { return }
-        tab.reload(countsAsVisit: false)
+        if isLocked(tab) {
+            pendingSettingsReloads.insert(tab.id)
+        } else {
+            tab.reload(countsAsVisit: false)
+        }
     }
 
     private func applyPrivacyToTabs() {

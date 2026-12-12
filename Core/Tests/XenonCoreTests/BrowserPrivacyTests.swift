@@ -124,7 +124,8 @@ final class BrowserPrivacyTests: XCTestCase {
         defer { fixture.remove() }
         let local = try LocalPageFixture { _ in ("text/html", Data("<title>Private</title>".utf8)) }
         let url = try local.url()
-        let browser = await fixture.browser()
+        var ownerResults = [false, true]
+        let browser = await fixture.browser(authenticateOwner: { _ in ownerResults.removeFirst() })
         await browser.prepareContentRules()
         await browser.setPrivateLock(true)
         browser.updateSite(for: url) { $0.desktop = true }
@@ -142,9 +143,19 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertTrue(browser.isLocked(tab))
         await browser.prepareContentRules()
         XCTAssertEqual(loads, 0, "A queued privacy refresh must respect the current lock")
+        browser.newTab(url: url)
         browser.forgetSite(try XCTUnwrap(url.host))
         XCTAssertNil(browser.site(for: url).desktop)
         XCTAssertEqual(loads, 0, "Forgetting desktop mode must not reload a locked page")
+        await browser.unlockPrivate()
+        XCTAssertEqual(loads, 0, "A failed unlock must leave the reload pending")
+
+        let sent = local.nextResponse(for: "/")
+        await browser.unlockPrivate()
+        XCTAssertFalse(browser.isLocked(tab))
+        guard loads == 1 else { return XCTFail("Expected one reload after unlock, got \(loads)") }
+        await fulfillment(of: [sent], timeout: 15)
+        XCTAssertEqual(local.count("/"), 2)
     }
 
     func testRefreshKeepsTheLastCompleteEditionAndHonorsTheForegroundInterval() async throws {
