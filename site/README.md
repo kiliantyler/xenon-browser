@@ -64,4 +64,13 @@ Use sandbox links for local checks. The build ignores `test_` links when `VERCEL
 link with the owner and confirm the recipient, currency, amount and renewal interval without submitting payment.
 The build cannot infer a price from a URL. With approval, stage the verified URLs in Vercel’s Production
 environment. Leave `XENON_STRIPE_ENABLED` unset so routine changelog builds keep live links hidden.
-Only after deployment approval, set `XENON_STRIPE_ENABLED=1` in Production, rebuild and check each destination again.
+Only after deployment approval, set `XENON_STRIPE_ENABLED=1` in Production.
+
+For a settings-only change, including replacing a link or disabling tips, open the current production deployment
+of `main` in Vercel and choose **Redeploy**. Clear **Use project's Ignore Build Step** as described in
+[Vercel’s redeploy instructions](https://vercel.com/docs/project-configuration/project-settings#ignore-build-step-on-redeploy).
+Otherwise the changelog check can skip the build and leave the old links online.
+
+After every rollout, verify both hearts and every amount, interval and destination on the public site.
+When disabling tips, confirm both hearts are gone and `/contribute` returns 404. To stop a link that people
+already have, deactivate it in Stripe as well.
