@@ -8,6 +8,7 @@ struct LinkPromptCard: View {
     @EnvironmentObject private var browser: BrowserStore
     @State private var chosen: String?
     @State private var failed = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var app: LinkApp? { prompt.apps.first { $0.name == chosen } ?? prompt.apps.first }
 
@@ -30,21 +31,26 @@ struct LinkPromptCard: View {
                     .padding(-10)
             }
             if !failed {
-                // The three answers are words: no icon tells Once from Always.
-                HStack(spacing: 8) {
+                // The three answers are words: no icon tells Once from Always. Large text stacks them, each whole.
+                let large = typeSize.isAccessibilitySize
+                let answers = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+                answers {
                     Button("Open Once") { open(always: false) }.buttonStyle(.borderedProminent)
+                        .accessibilityHint("Opens this link in \(app?.name ?? "the app") this time only")
                     // A private tab's answer is not kept, so it has only the one.
                     if !tab.isPrivate {
                         Button("Always Open") { open(always: true) }
+                            .accessibilityHint("Opens these links in \(app?.name ?? "the app") from now on")
                         Button("Never") {
                             browser.linkRules.remember(opens: false, in: app, for: prompt)
                             tab.linkPrompt = nil
                         }
+                        .accessibilityHint("Keeps these links in Xenon from now on")
                     }
                 }
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
-                .lineLimit(1)
+                .lineLimit(large ? nil : 1)
             }
         }
         .padding(16)

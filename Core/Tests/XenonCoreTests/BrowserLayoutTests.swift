@@ -119,6 +119,48 @@ struct BrowserLayoutTests {
         #expect(bar(open, atTop: false, beside: false).address.maxY < row.address.minY)
     }
 
+    /// The bundled changelog's next-release link and a page's corner and footer targets lie under the controls
+    /// at rest. Moved aside, no control covers any place a resting control covered, on a phone, a folded Duo
+    /// or an open display, whatever edges the controls were given.
+    @Test(arguments: [CGSize(width: 390, height: 763), CGSize(width: 466, height: 562), CGSize(width: 951, height: 600)])
+    func controlsMovedAsideUncoverEveryPlaceTheyRestedOn(pane: CGSize) {
+        for atTop in [true, false] {
+            for atBottom in [true, false] {
+                for onRight in [true, false] {
+                    func controls(aside: Bool) -> BrowserLayout.Controls {
+                        BrowserLayout.controls(pane: pane, lane: nil, addressAtTop: atTop, safeBottom: 34,
+                                               atBottom: atBottom, beside: true, onRight: onRight, fraction: 1,
+                                               handle: !atBottom, aside: aside) { min($0, 4) }
+                    }
+                    let rest = controls(aside: false), aside = controls(aside: true)
+                    for covered in [rest.address, rest.buttons] {
+                        #expect(aside.address.intersection(covered).isEmpty)
+                        #expect(aside.buttons.intersection(covered).isEmpty)
+                    }
+                    // Aside, the controls still stand inside the pane, clear of each other, with a button or more.
+                    #expect(CGRect(origin: .zero, size: pane).contains(aside.buttons))
+                    #expect(aside.room > 0)
+                    #expect(aside.address.intersection(aside.buttons).isEmpty)
+                }
+            }
+        }
+    }
+
+    @Test func controlsAtRestStandWhereTheirStoredEdgesPutThem() {
+        let pane = CGSize(width: 466, height: 562)
+        let address = BrowserLayout.addressFrame(pane: pane, lane: nil, atTop: false)
+        let side = BrowserLayout.controls(pane: pane, lane: nil, addressAtTop: false, atBottom: false, beside: true,
+                                          onRight: true, fraction: 0.5, handle: true) { _ in 4 }
+        #expect(side.address == address)
+        #expect(side.room == BrowserLayout.pillRoom(pane: pane, address: address))
+        #expect(side.buttons == BrowserLayout.pillFrame(onRight: true, fraction: 0.5, pane: pane, address: address,
+                                                        buttons: 4))
+        let bar = BrowserLayout.controls(pane: pane, lane: nil, addressAtTop: false, atBottom: true, beside: true,
+                                         onRight: true, fraction: 0.5, handle: false) { _ in 4 }
+        #expect(bar.bar)
+        #expect(bar.buttons == BrowserLayout.bottomBar(pane: pane, slots: 4, address: address, beside: true).bar)
+    }
+
     @Test func droppedButtonPillRestsOnTheNearerEdgeAtThatHeight() {
         let pane = CGSize(width: 466, height: 562)
         let address = BrowserLayout.addressFrame(pane: pane, lane: nil, atTop: false)

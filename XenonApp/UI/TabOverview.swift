@@ -6,6 +6,7 @@ import XenonCore
 struct TabOverview: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserAnimation) private var motion
+    @Environment(\.dynamicTypeSize) private var typeSize
     let supportsSplit: Bool
     /// The free run of the status band, where a page's title goes.
     let band: CGRect?
@@ -144,10 +145,16 @@ struct TabOverview: View {
     private func panel(_ set: TabSet, _ shape: PageShape) -> some View {
         let tabs = tabs(on: set)
         let title = !tools.query.isEmpty && set == page ? nil : set.isPrivate ? "Private" : browser.groups.first { $0.id == set.group }?.name
-        let heading = title.map { Text($0).font(.largeTitle.bold()).lineLimit(1).accessibilityAddTraits(.isHeader) }
+        // A long group name wraps at large text sizes instead of running off the screen.
+        let heading = title.map {
+            Text($0).font(.largeTitle.bold()).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                .accessibilityAddTraits(.isHeader)
+        }
         // One tab gets a single large card; more share a grid of two columns on a phone and three on a
         // wider display.
-        let least = max(150, shape.screen.width / 3.6)
+        let large = typeSize.isAccessibilitySize
+        // Large text makes cards wider, so their titles have room to wrap.
+        let least = max(150, shape.screen.width / 3.6) * (large ? 1.5 : 1)
         let columns: [GridItem]
         if tabs.count == 1 {
             columns = [GridItem(.fixed(shape.screen.width * 0.54))]
@@ -155,7 +162,8 @@ struct TabOverview: View {
             // Leave both captions above the controls on a portrait phone.
             let available = shape.screen.height - shape.insets.top - shape.insets.bottom - 230
             let width = max(108, available / 2 * shape.screen.width / shape.screen.height)
-            columns = Array(repeating: GridItem(.fixed(width), spacing: 24), count: 2)
+            columns = Array(repeating: GridItem(.fixed(width * (large ? 2 : 1)), spacing: 24),
+                            count: BrowserLayout.cardColumns(2, accessibilityText: large))
         } else {
             columns = [GridItem(.adaptive(minimum: least, maximum: least * 1.5), spacing: 18)]
         }
@@ -722,6 +730,7 @@ struct UndoCloseButton: View {
 /// The open tabs as a plain list, for a Tabs button set to open one.
 struct TabList: View {
     @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State var page: TabSet
     @State private var tools = TabTools()
     let close: () -> Void
@@ -741,9 +750,10 @@ struct TabList: View {
                     } label: {
                         Label {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(tab.title).lineLimit(1)
+                                Text(tab.title).lineLimit(typeSize.isAccessibilitySize ? 4 : 1)
                                 Text(tab.displayHost ?? tab.url?.absoluteString ?? "Start Page")
-                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    .font(.caption).foregroundStyle(.secondary)
+                                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                             }
                         } icon: {
                             if let selection = tools.selection {
@@ -818,6 +828,8 @@ private struct TabCard: View {
     let place: (CGRect) -> Void
     let select: () -> Void
     @Environment(\.browserAnimation) private var motion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .footnote) private var iconSize: CGFloat = 16
     /// How far the card has been dragged towards closing its tab; never to the right.
     @State private var swipe: CGFloat = 0
     /// Where on the card the finger took hold. The card turns about it, so that part leads and the rest trails.
@@ -853,11 +865,13 @@ private struct TabCard: View {
                     .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(uiColor: .separator)) }
                     .opacity(flying ? 0 : 1)
                     .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(TabOverview.space)) }, action: place)
+                // The symbols take the title's size, so large text grows them beside it instead of over it.
                 HStack(spacing: 6) {
                     if tab.isPinned { Image(systemName: "pin.fill").foregroundStyle(.tint) }
-                    favicon.frame(width: 16, height: 16).accessibilityHidden(true)
-                    Text(title).font(.footnote.weight(.medium)).lineLimit(1)
+                    favicon.frame(width: iconSize, height: iconSize).accessibilityHidden(true)
+                    Text(title).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 }
+                .font(.footnote.weight(.medium))
             }
             .contentShape(Rectangle())
         }

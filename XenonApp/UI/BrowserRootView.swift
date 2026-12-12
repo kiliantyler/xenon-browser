@@ -32,6 +32,7 @@ struct BrowserRootView: View {
     )
     @State private var viewportSize = CGSize.zero
     @State private var hasActiveFold = false
+    @AppStorage(BrowserWindow.foldsKey) private var deviceFolds = false
     @State private var compactWindow = true
     @State private var leftAt: Date?
     @Environment(\.scenePhase) private var scenePhase
@@ -52,6 +53,8 @@ struct BrowserRootView: View {
 
     var body: some View {
         NavigationStack { workspace.statusClusterInCorner() }
+        // A hardware keyboard's commands act on the tab in front, while no sheet or overview covers it.
+        .focusedSceneValue(\.browserTab, showsTabOverview || showsSettings || sheet != nil ? nil : browser.selectedTab)
         // The system hands a default browser its links here, and a page handed over from another device.
         .onOpenURL(perform: open)
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
@@ -260,6 +263,7 @@ struct BrowserRootView: View {
             .environment(\.showSheet) { destination, tab in
                 sheet = .init(destination: destination, tab: tab)
             }
+            .environment(\.browserWindow, BrowserWindow(size: viewportSize, folds: deviceFolds))
             .onChange(of: browser.tabs.map(\.id)) { _, ids in
                 if let sheet, sheet.destination != .tabs, !ids.contains(sheet.tab.id) { self.sheet = nil }
                 if let tab = pageFeedbackTab, !ids.contains(tab.id) {
@@ -288,6 +292,7 @@ struct BrowserRootView: View {
                         showsSettings = false
                     }
                 )
+                .environment(\.browserWindow, BrowserWindow(size: viewportSize, folds: deviceFolds))
             }
         }
         .background(XenonTheme.window.ignoresSafeArea())
@@ -299,7 +304,10 @@ struct BrowserRootView: View {
             let region = proxy.reservedRegions(kind: .division, layoutDirectionBehavior: .fixed).first?.frame
             let folded = region != nil
             if folded != hasActiveFold {
-                DispatchQueue.main.async { hasActiveFold = folded }
+                DispatchQueue.main.async {
+                    hasActiveFold = folded
+                    if folded { deviceFolds = true }
+                }
             }
             return region
         }
@@ -449,6 +457,8 @@ struct BrowserRootView: View {
                               }) { showsSettings = true }
             }
         }
+        // While focus is inside a pane, as when its address is being edited, the keyboard's commands act on it.
+        .focusedValue(\.browserTab, tab)
         .frame(width: page.width, height: page.height, alignment: .topLeading)
         .position(x: page.midX, y: page.midY)
     }
@@ -612,6 +622,16 @@ struct LibraryNotice: View {
     }
 }
 
+/// The window the browser lays out in, and whether the device has shown a fold, for views that describe its
+/// layouts.
+struct BrowserWindow: Equatable {
+    /// Set once a fold has divided the window; Toolbars then names its layouts Folded and Unfolded.
+    static let foldsKey = "xenon.device.folds"
+    var size: CGSize
+    var folds: Bool
+    var layout: ToolbarLayout { ToolbarLayout(window: size) }
+}
+
 enum BrowserSheet: String, Identifiable {
     struct Presentation: Identifiable {
         let id = UUID()
@@ -626,4 +646,5 @@ enum BrowserSheet: String, Identifiable {
 extension EnvironmentValues {
     /// Puts one of the browser's sheets up for a tab, for a view that does not hold them.
     @Entry var showSheet: (BrowserSheet, BrowserTab) -> Void = { _, _ in }
+    @Entry var browserWindow = BrowserWindow(size: ToolbarLayout.compact.sample(folds: false), folds: false)
 }

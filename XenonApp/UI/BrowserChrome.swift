@@ -61,6 +61,7 @@ extension ToolbarButton {
         case .favorites: "Favorites"
         case .downloads: "Downloads"
         case .siteSettings: "Website Settings"
+        case .moveAside: "Move Aside"
         }
     }
 
@@ -78,6 +79,7 @@ extension ToolbarButton {
         case .darkPage: "Turns this page dark or back."
         case .desktopSite: "Asks the site for its desktop or mobile layout."
         case .contentBlockers: "Turns blocking off or on for this page."
+        case .moveAside: "Moves the toolbars to their other edges until the next page, or until tapped again."
         default: nil
         }
     }
@@ -110,6 +112,7 @@ extension ToolbarButton {
         case .favorites: "star"
         case .downloads: "arrow.down.circle"
         case .siteSettings: "globe"
+        case .moveAside: PageMenuItem.moveAside.symbol
         }
     }
 
@@ -120,31 +123,7 @@ extension ToolbarButton {
     }
 }
 
-/// What the page menu can offer. Settings always shows; the rest can be turned off.
-enum PageMenuItem: String, CaseIterable, Identifiable {
-    case reader, share, favorite, bookmark, readingList, bookmarks, find, zoom, translate, kagiTranslate,
-         kagiSummary, darkPage,
-         contentBlockers, connection, shields, report, tabActions, desktopSite, hideToolbar, favorites, history,
-         readingListOpen, downloads
-
-    static let key = "xenon.menu.hidden"
-
-    static func hidden(_ raw: String) -> Set<PageMenuItem> {
-        Set(raw.split(separator: ",").compactMap { PageMenuItem(rawValue: String($0)) })
-    }
-
-    /// The menu's sections, top to bottom.
-    static let sections: [[PageMenuItem]] = [
-        [.reader],
-        [.share, .favorite, .bookmark, .readingList, .bookmarks],
-        [.find, .zoom, .translate, .kagiTranslate, .kagiSummary],
-        [.darkPage, .contentBlockers, .connection, .shields, .report],
-        [.tabActions, .desktopSite, .hideToolbar],
-        [.favorites, .history, .readingListOpen, .downloads]
-    ]
-
-    var id: Self { self }
-
+extension PageMenuItem {
     var title: String {
         switch self {
         case .reader: "Reader"
@@ -170,6 +149,7 @@ enum PageMenuItem: String, CaseIterable, Identifiable {
         case .hideToolbar: "Hide Toolbar"
         case .history: "History"
         case .readingListOpen: "Reading List"
+        case .moveAside: "Move Controls Aside"
         }
     }
 
@@ -197,6 +177,7 @@ enum PageMenuItem: String, CaseIterable, Identifiable {
         case .desktopSite: "desktopcomputer"
         case .hideToolbar: "arrow.down.right.and.arrow.up.left"
         case .history: "clock"
+        case .moveAside: "arrow.left.arrow.right"
         }
     }
 }
@@ -235,35 +216,42 @@ struct BrowserChrome: View {
     @State private var refill: String?
 
     private var onRight: Bool { pinnedRight ?? storedRight }
-    /// The stored buttons this pane has room for: fewer on a screen too short, or a bar too narrow, for them all.
-    private var buttons: [ToolbarButton] {
-        let alone = BrowserLayout.addressFrame(pane: size, lane: lane, atTop: addressAtTop, safeBottom: safeBottom)
-        return ToolbarButton.stored(storedButtons, room: atBottom ? BrowserLayout.barRoom(pane: size)
-            : BrowserLayout.pillRoom(pane: size, address: alone, handle: hasHandle))
-    }
     /// Whether the pill shows its grab handle. Without one it is a slot shorter, and its buttons move it.
     private var hasHandle: Bool { ToolbarButton.named(storedButtons).contains(.handle) }
-    /// The 44pt slots the pill's buttons take; Forward has one only while there is a page ahead.
-    private var buttonSlots: Int {
-        buttons.reduce(0) { $0 + ($1 == .backForward ? (tab.canGoForward ? 2 : 1) : $1.weight) }
+
+    /// The 44pt slots buttons take; Forward has one only while there is a page ahead.
+    private func slots(_ shown: [ToolbarButton]) -> Int {
+        shown.reduce(0) { $0 + ($1 == .backForward ? (tab.canGoForward ? 2 : 1) : $1.weight) }
+    }
+
+    /// Where the controls stand, and the stored buttons they have room for: fewer on a screen too short, or a
+    /// bar too narrow, for them all.
+    private var placement: (controls: BrowserLayout.Controls, buttons: [ToolbarButton]) {
+        var shown: [ToolbarButton] = []
+        // The layout asks last for the room of the place the buttons end up in.
+        let controls = BrowserLayout.controls(pane: size, lane: lane, addressAtTop: addressAtTop, safeBottom: safeBottom,
+                                              atBottom: atBottom, beside: beside, onRight: onRight, fraction: fraction,
+                                              handle: hasHandle, aside: tab.controlsAside) { room in
+            shown = ToolbarButton.stored(storedButtons, room: room)
+            return slots(shown)
+        }
+        return (controls, shown)
     }
 
     var body: some View {
-        let alone = BrowserLayout.addressFrame(pane: size, lane: lane, atTop: addressAtTop, safeBottom: safeBottom)
-        // Buttons along the bottom share that edge with the address.
-        let bar = atBottom ? BrowserLayout.bottomBar(pane: size, slots: buttonSlots, address: alone, beside: beside,
-                                                     safeBottom: safeBottom) : nil
-        let rest = bar?.address ?? alone
-        let address = isEditing ? BrowserLayout.addressFrame(pane: size, lane: lane, atTop: addressAtTop,
-                                                             editing: true, safeBottom: safeBottom) : rest
-        let pill = bar?.bar ?? BrowserLayout.pillFrame(onRight: onRight, fraction: fraction, pane: size,
-                                                       address: rest, buttons: buttonSlots, handle: hasHandle)
+        let (controls, buttons) = placement
+        let buttonSlots = slots(buttons)
+        let atTop = controls.addressAtTop
+        let rest = controls.address, alone = controls.alone
+        let address = isEditing ? BrowserLayout.addressFrame(pane: size, lane: atTop == addressAtTop ? lane : nil,
+                                                             atTop: atTop, editing: true, safeBottom: safeBottom) : rest
+        let pill = controls.buttons
         // Frames are in pane coordinates. An address in the status band sits above the pane.
         let band = max(0, -rest.minY)
         let hidden = tab.controls != .shown && !isEditing
         // A page behind the address while it is typed in keeps clear of the field.
-        let controlsEdge = addressAtTop ? VerticalEdge.top : .bottom
-        let controlsHeight = lane == nil || !addressAtTop ? BrowserLayout.addressHeight + 12 : 0
+        let controlsEdge = atTop ? VerticalEdge.top : .bottom
+        let controlsHeight = alone.minY < 0 ? 0 : BrowserLayout.addressHeight + 12
         ZStack {
             // A start page behind the field is left as it is, to be used or to show what is typed.
             let onStartPage = tab.url == nil || startPageWhenTapped
@@ -303,8 +291,11 @@ struct BrowserChrome: View {
                 .frame(maxWidth: rest.width)
                 .accessibilityLabel(tab.isPrivate ? "Show toolbars, Private Browsing" : "Show toolbars")
                 .accessibilityIdentifier("Show toolbars")
+                .accessibilityAction(named: tab.controlsAside ? "Return controls" : "Move controls aside") {
+                    tab.controlsAside.toggle()
+                }
                 .help("Show toolbars")
-                .position(x: alone.midX, y: (addressAtTop ? alone.minY + 15 : alone.maxY - 5) + band)
+                .position(x: alone.midX, y: (atTop ? alone.minY + 15 : alone.maxY - 5) + band)
                 .transition(.opacity)
             } else {
                 addressPill
@@ -312,21 +303,21 @@ struct BrowserChrome: View {
                     // Travel as one unit so buttons fading in or out stay inside the pill.
                     .geometryGroup()
                     .position(x: address.midX, y: address.midY + band)
-                    .transition(.scale(scale: 0.4, anchor: addressAtTop ? .top : .bottom).combined(with: .opacity))
+                    .transition(.scale(scale: 0.4, anchor: atTop ? .top : .bottom).combined(with: .opacity))
             }
             // With no buttons, the pill goes away.
             if !hidden && !isEditing && buttonSlots > 0 {
-                if atBottom {
-                    buttonBar
+                if controls.bar {
+                    buttonBar(buttons)
                         .frame(width: pill.width, height: pill.height)
                         .floatingBrowserControl()
                         .position(x: pill.midX, y: pill.midY + band)
                         .transition(.offset(y: 90).combined(with: .opacity))
                 } else {
-                    buttonPill(resting: pill, address: rest)
+                    buttonPill(buttons, resting: pill, address: rest, onRight: controls.onRight, slots: buttonSlots)
                         .offset(drag)
                         .position(x: pill.midX, y: pill.midY + band)
-                        .transition(.offset(x: onRight ? 90 : -90).combined(with: .opacity))
+                        .transition(.offset(x: controls.onRight ? 90 : -90).combined(with: .opacity))
                 }
             }
         }
@@ -340,6 +331,9 @@ struct BrowserChrome: View {
         .animation(motion, value: address)
         .animation(motion, value: buttonSlots)
         .animation(motion, value: atBottom)
+        .animation(motion, value: tab.controlsAside)
+        // Moved aside for a page, the controls return to their places with the next one.
+        .onChange(of: tab.url) { tab.controlsAside = false }
         // A page opened from the start page under the keyboard ends the typing.
         .onChange(of: tab.isLoading) { _, loading in if loading { isEditing = false } }
         .foregroundStyle(.primary)
@@ -358,7 +352,8 @@ struct BrowserChrome: View {
             })
     }
 
-    private func buttonPill(resting pill: CGRect, address: CGRect) -> some View {
+    private func buttonPill(_ buttons: [ToolbarButton], resting pill: CGRect, address: CGRect, onRight: Bool,
+                            slots buttonSlots: Int) -> some View {
         VStack(spacing: 0) {
             Group { ForEach(buttons) { pillButton($0) } }
                 // Without a handle, each button offers VoiceOver what the handle would: the pill's moves.
@@ -367,6 +362,9 @@ struct BrowserChrome: View {
                         Button("Move to the other edge") { if pinnedRight == nil { storedRight.toggle() } }
                         Button("Move up") { fraction = max(fraction - 0.1, 0) }
                         Button("Move down") { fraction = min(fraction + 0.1, 1) }
+                        Button(tab.controlsAside ? "Return controls" : "Move controls aside") {
+                            tab.controlsAside.toggle()
+                        }
                     }
                 }
         }
@@ -387,7 +385,9 @@ struct BrowserChrome: View {
                 let rest = BrowserLayout.pillRest(
                     droppedAt: CGPoint(x: pill.midX + move.width, y: pill.midY + move.height),
                     pane: size, address: address, buttons: buttonSlots, handle: hasHandle)
-                withAnimation(.smooth(duration: 0.3)) {
+                withAnimation(motion) {
+                    // A pill put down somewhere takes that place as its own.
+                    tab.controlsAside = false
                     if pinnedRight == nil { storedRight = rest.onRight }
                     fraction = rest.fraction
                 }
@@ -395,7 +395,7 @@ struct BrowserChrome: View {
     }
 
     /// The buttons in a row on the bottom edge. It has no handle; a swipe down sends the toolbars away.
-    private var buttonBar: some View {
+    private func buttonBar(_ buttons: [ToolbarButton]) -> some View {
         HStack(spacing: 0) {
             ForEach(buttons.filter { $0 != .handle }) { pillButton($0) }
         }
@@ -414,15 +414,26 @@ struct BrowserChrome: View {
             .contentShape(Rectangle())
             // A tap sends the toolbars away, for a page that does not scroll.
             .onTapGesture { tab.controls = .away }
+            .help("Hide toolbars. Drag to move the buttons.")
             .accessibilityElement()
             .accessibilityLabel("Move buttons")
-            .accessibilityHint("Hides the toolbars")
+            .accessibilityHint("Hides the toolbars. Swipe up or down to move the buttons along the edge.")
             .accessibilityAction { tab.controls = .away }
-            .accessibilityValue(onRight ? "Right edge" : "Left edge")
+            .accessibilityValue(handleValue)
             .accessibilityAdjustableAction { direction in
                 fraction = min(max(fraction + (direction == .increment ? -0.1 : 0.1), 0), 1)
             }
             .accessibilityAction(named: "Move to the other edge") { if pinnedRight == nil { storedRight.toggle() } }
+            .accessibilityAction(named: tab.controlsAside ? "Return controls" : "Move controls aside") {
+                tab.controlsAside.toggle()
+            }
+    }
+
+    /// Where the handle's buttons stand, as VoiceOver reads it.
+    private var handleValue: String {
+        let edge = (placement.controls.onRight ? "Right edge" : "Left edge")
+        let height = fraction.formatted(.percent.precision(.fractionLength(0))) + " down"
+        return [edge, height, tab.controlsAside ? "Moved aside" : nil].compactMap { $0 }.joined(separator: ", ")
     }
 
     @ViewBuilder private func pillButton(_ button: ToolbarButton) -> some View {
@@ -441,7 +452,9 @@ struct BrowserChrome: View {
             Button(action: showTabs) {
                 Image(systemName: button.symbol)
                     .overlay(alignment: .bottomTrailing) {
+                        // The badge sits on a symbol of fixed size, so it stops growing where it would cover it.
                         Text(count).font(.caption2.bold().monospacedDigit())
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                             .minimumScaleFactor(0.6).lineLimit(1)
                             .frame(minWidth: 15, maxWidth: 25, minHeight: 15)
                             .background(.background, in: Capsule())
@@ -464,7 +477,7 @@ struct BrowserChrome: View {
     private func historyButton(backwards: Bool) -> some View {
         let title = backwards ? "Back" : "Forward"
         return Button(title, systemImage: backwards ? "chevron.backward" : "chevron.forward") {
-            if backwards { tab.goBack() } else { tab.goForward() }
+            browser.perform(backwards ? .back : .forward, in: tab)
         }
         .disabled(backwards ? !tab.canGoBack : !tab.canGoForward)
         .help(title)
@@ -481,15 +494,15 @@ struct BrowserChrome: View {
 
     private func perform(_ button: ToolbarButton) {
         switch button {
-        case .search: tab.wantsAddressFocus = true
+        case .search: browser.perform(.focusAddress, in: tab)
         case .bookmarks: showSheet(.bookmarks, tab)
         case .history: showSheet(.history, tab)
         case .newTab: browser.newTab(isPrivate: tab.isPrivate)
         case .newPrivateTab: browser.newTab(isPrivate: true)
         case .closeTab: browser.close(tab)
-        case .reload: tab.reloadOrStop()
+        case .reload: browser.perform(.reload, in: tab)
         case .reader: tab.toggleReader()
-        case .find: tab.findOnPage()
+        case .find: browser.perform(.find, in: tab)
         case .addBookmark: browser.toggleBookmark(for: tab)
         case .addReadingList: browser.toggleReadingList(for: tab)
         case .copyLink: UIPasteboard.general.url = tab.url
@@ -502,6 +515,7 @@ struct BrowserChrome: View {
         case .favorites: showSheet(.favorites, tab)
         case .downloads: showSheet(.downloads, tab)
         case .siteSettings: showSheet(.shields, tab)
+        case .moveAside: tab.controlsAside.toggle()
         case .backForward, .handle, .share, .tabs, .pageMenu: break
         }
     }
@@ -509,17 +523,41 @@ struct BrowserChrome: View {
     private var pageMenu: some View {
         let hidden = PageMenuItem.hidden(hiddenMenuItems)
         return Menu("Xenon menu", systemImage: tab.isPrivate ? "hand.raised" : ToolbarButton.pageMenu.symbol) {
+            // Everyday items stand at the top level; the rest of a section waits in its submenu.
             ForEach(PageMenuItem.sections, id: \.self) { section in
+                let shown = section.shown(hiding: hidden)
                 Section {
-                    ForEach(section.filter { !hidden.contains($0) }) { menuItem($0) }
+                    if section.inOneRow {
+                        // The browser's own items share one row with Settings, so a phone shows them all.
+                        ControlGroup {
+                            ForEach(shown.items) { menuItem($0) }
+                            Button("Settings", systemImage: "gearshape", action: openSettings).keyboardShortcut(",")
+                        }
+                    } else {
+                        ForEach(shown.items) { menuItem($0) }
+                        if let title = section.moreTitle, shown.more.contains(where: offers) {
+                            Menu(title, systemImage: section.moreSymbol) {
+                                ForEach(shown.more) { menuItem($0) }
+                            }
+                        }
+                    }
                 }
             }
-            Button("Settings", systemImage: "gearshape", action: openSettings).keyboardShortcut(",")
         }
         // The page's own actions stay at the top, wherever the address pill sits.
         .menuOrder(.fixed)
         .foregroundStyle(.tint)
         .help("Xenon menu")
+    }
+
+    /// Whether the menu has an entry for the item in this tab: one about the page waits for a page.
+    private func offers(_ item: PageMenuItem) -> Bool {
+        switch item {
+        case .bookmarks, .history, .readingListOpen, .favorites, .downloads, .hideToolbar, .tabActions, .moveAside:
+            true
+        case .kagiTranslate, .kagiSummary: tab.url != nil && browser.preferences.searchEngine == .kagi
+        default: tab.url != nil
+        }
     }
 
     /// One page menu entry. Entries about the page show only while one is loaded.
@@ -541,12 +579,23 @@ struct BrowserChrome: View {
             Button(item.title, systemImage: item.symbol, action: openPageFeedback)
         case (.hideToolbar, _):
             Button(item.title, systemImage: item.symbol) { tab.controls = .away }
+        case (.moveAside, _):
+            Button(tab.controlsAside ? "Return Controls" : item.title, systemImage: item.symbol) {
+                tab.controlsAside.toggle()
+            }
         case (.tabActions, _):
             Menu(item.title, systemImage: item.symbol) {
                 Button("New Tab", systemImage: "plus") { browser.newTab() }.keyboardShortcut("t")
                 Button("New Private Tab", systemImage: "hand.raised") { browser.newTab(isPrivate: true) }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
                 Button("Close Tab", systemImage: "xmark") { browser.close(tab) }.keyboardShortcut("w")
+                if !tab.isPrivate, !browser.undoTabs.isEmpty || !browser.recentlyClosed.isEmpty {
+                    command(.reopenClosedTab, symbol: "arrow.uturn.backward")
+                }
+                if browser.siblings(of: tab).count > 1 {
+                    command(.nextTab, symbol: "chevron.forward.square")
+                    command(.previousTab, symbol: "chevron.backward.square")
+                }
                 if supportsSplit {
                     Button(browser.splitTab == nil ? "Open Split View" : "Close Split View",
                            systemImage: "rectangle.split.2x1", action: browser.toggleSplitView)
@@ -554,9 +603,7 @@ struct BrowserChrome: View {
                 if tab.url != nil {
                     Button("Copy Link", systemImage: "link") { UIPasteboard.general.url = tab.url }
                 }
-                if tab.canGoForward {
-                    Button("Forward", systemImage: "chevron.forward", action: tab.goForward)
-                }
+                if tab.canGoForward { command(.forward, symbol: "chevron.forward") }
             }
         case (.reader, .some):
             Button(tab.isReader ? "Hide Reader" : "Show Reader", systemImage: item.symbol, action: tab.toggleReader)
@@ -574,7 +621,7 @@ struct BrowserChrome: View {
             toggle(browser.isInReadingList(url), add: item.title, remove: "Remove from Reading List",
                    symbol: item.symbol) { browser.toggleReadingList(for: tab) }
         case (.find, .some):
-            Button(item.title, systemImage: item.symbol, action: tab.findOnPage)
+            command(.find, title: item.title, symbol: item.symbol)
         case (.zoom, .some):
             Picker(selection: Binding { tab.effectiveZoom } set: { tab.zoom = $0 }) {
                 ForEach(BrowserTab.zoomSteps, id: \.self) { Text($0.formatted(.percent)).tag($0) }
@@ -617,6 +664,11 @@ struct BrowserChrome: View {
         default:
             EmptyView()
         }
+    }
+
+    /// A menu item that runs a command a hardware keyboard also has, by the same code.
+    private func command(_ command: BrowserCommand, title: String? = nil, symbol: String) -> some View {
+        Button(title ?? command.title, systemImage: symbol) { browser.perform(command, in: tab) }
     }
 
     /// A menu item that adds the page to a list, or removes it once it is there.

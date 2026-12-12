@@ -1,0 +1,219 @@
+import Foundation
+
+/// What the page menu can offer. Settings always shows; the rest can be turned off. The stored setting is the
+/// hidden items' names, so a name never changes.
+public enum PageMenuItem: String, CaseIterable, Identifiable, Sendable {
+    case reader, share, favorite, bookmark, readingList, bookmarks, find, zoom, translate, kagiTranslate,
+         kagiSummary, darkPage,
+         contentBlockers, connection, shields, report, tabActions, desktopSite, hideToolbar, favorites, history,
+         readingListOpen, downloads, moveAside
+
+    public static let key = "xenon.menu.hidden"
+
+    public var id: Self { self }
+
+    public static func hidden(_ raw: String) -> Set<PageMenuItem> {
+        Set(raw.split(separator: ",").compactMap { PageMenuItem(rawValue: String($0)) })
+    }
+
+    public static func store(hidden: Set<PageMenuItem>) -> String {
+        hidden.map(\.rawValue).sorted().joined(separator: ",")
+    }
+
+    /// A part of the menu: the items it shows at the top level, and under them one submenu for the rest.
+    public struct Section: Hashable, Sendable {
+        public let title: String
+        /// The submenu's title and symbol; nil where the section has no submenu.
+        public let moreTitle: String?
+        public var moreSymbol: String { moreTitle == "Library" ? "books.vertical" : "ellipsis.circle" }
+        public let items: [PageMenuItem]
+        public let more: [PageMenuItem]
+        /// Whether the section's items stand side by side in one row, with Settings beside them.
+        public var inOneRow = false
+
+        /// The items of the section a person has left on, at the top level and in its submenu.
+        public func shown(hiding hidden: Set<PageMenuItem>) -> (items: [PageMenuItem], more: [PageMenuItem]) {
+            (items.filter { !hidden.contains($0) }, more.filter { !hidden.contains($0) })
+        }
+    }
+
+    /// The menu's sections, top to bottom: everyday page tools, the library, tabs, then the browser's own
+    /// utilities with Settings last. The less frequent items of a section wait in its submenu, so the top level
+    /// fits a phone's screen without scrolling.
+    public static let sections: [Section] = [
+        Section(title: "Page Tools", moreTitle: "More Page Tools", items: [.reader, .find, .zoom, .translate, .share],
+                more: [.darkPage, .desktopSite, .contentBlockers, .connection, .shields, .kagiTranslate,
+                       .kagiSummary, .report]),
+        Section(title: "Library", moreTitle: "Library", items: [.bookmark],
+                more: [.favorite, .readingList, .bookmarks, .favorites, .history, .readingListOpen, .downloads]),
+        Section(title: "Tabs", moreTitle: nil, items: [.tabActions], more: []),
+        Section(title: "Browser", moreTitle: nil, items: [.moveAside, .hideToolbar], more: [], inOneRow: true)
+    ]
+
+    /// The rows the top level of the menu shows: each item, each non-empty submenu, and the row Settings shares
+    /// with the browser's own items.
+    public static func topLevelRows(hiding hidden: Set<PageMenuItem>) -> Int {
+        sections.reduce(0) { rows, section in
+            if section.inOneRow { return rows + 1 }
+            let shown = section.shown(hiding: hidden)
+            return rows + shown.items.count + (shown.more.isEmpty ? 0 : 1)
+        }
+    }
+}
+
+/// A page of Settings, and the controls on it, as Settings lists them and as its search finds them.
+public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
+    case search, privacy, privateBrowsing, bookmarks, readingList, history, downloads, tabGroups, importExport,
+         appIcon, startPage, toolbars, websiteSettings, openLinks, features, about
+
+    public var id: Self { self }
+
+    public var title: String {
+        switch self {
+        case .search: "Search"
+        case .privacy: "Privacy & Security"
+        case .privateBrowsing: "Private Browsing"
+        case .bookmarks: "Bookmarks"
+        case .readingList: "Reading List"
+        case .history: "History"
+        case .downloads: "Downloads"
+        case .tabGroups: "Tab Groups"
+        case .importExport: "Import & Export"
+        case .appIcon: "App Icon"
+        case .startPage: "Start Page"
+        case .toolbars: "Toolbars"
+        case .websiteSettings: "Website Settings"
+        case .openLinks: "Open Links in Apps"
+        case .features: "Features"
+        case .about: "About"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .search: "magnifyingglass"
+        case .privacy: "hand.raised"
+        case .privateBrowsing: "hand.raised.fill"
+        case .bookmarks: "book"
+        case .readingList: "eyeglasses"
+        case .history: "clock"
+        case .downloads: "arrow.down.circle"
+        case .tabGroups: "square.on.square"
+        case .importExport: "arrow.up.arrow.down"
+        case .appIcon: "app"
+        case .startPage: "house"
+        case .toolbars: "dock.rectangle"
+        case .websiteSettings: "globe"
+        case .openLinks: "arrow.up.forward.app"
+        case .features: "sparkles"
+        case .about: "info.circle"
+        }
+    }
+
+    /// The controls the page holds, by the names they show, and words people search for them by.
+    public var controls: [(title: String, terms: [String])] {
+        switch self {
+        case .search: [("Search Engine", ["kagi", "google", "duckduckgo"]), ("Search Suggestions", []),
+                       ("Past Searches", ["address"]), ("Open Tabs", ["address"]),
+                       ("Fill In Addresses", ["autocomplete"]), ("Show Start Page When Tapped", []),
+                       ("Standard Keyboard", [])]
+        case .privacy: [("Block Ads and Trackers", ["content blockers", "shields"]),
+                        ("Global Privacy Control", []), ("Answer Cookie Popups", ["cookies"]),
+                        ("Filter Lists", ["protection", "fingerprint", "https", "scripts", "do not track"]),
+                        ("Website Data", ["cookies", "storage"]), ("Clear History and Website Data", [])]
+        case .privateBrowsing: [("Block Ads and Trackers", ["private"]), ("Dark Pages", ["private"]),
+                                ("Lock Private Tabs", ["private", "face id", "touch id", "passcode"])]
+        case .bookmarks: [("Bookmarks", ["folders"])]
+        case .readingList: [("Reading List", ["offline", "read later"])]
+        case .history: [("History", ["clear"])]
+        case .downloads: [("Downloads", ["files"])]
+        case .tabGroups: [("Tab Groups", ["rename", "reorder"])]
+        case .importExport: [("Import Bookmarks", []), ("Export Bookmarks", [])]
+        case .appIcon: [("App Icon", [])]
+        case .startPage: [("Start Page Sections", ["favorites", "recently closed"]), ("Glow", [])]
+        case .toolbars: [("Toolbar Buttons", ["pill", "toolbar"]), ("Toolbar Position", ["toolbar", "left", "right"]),
+                         ("Page Menu", ["toolbar"]), ("Address", ["toolbar", "top", "bottom"]),
+                         ("Hide Toolbars", ["toolbar", "scrolling"]), ("Move Buttons Clear of Camera", ["toolbar"]),
+                         ("Show Tabs Opens", ["toolbar"])]
+        case .websiteSettings: [("Dark Pages", []), ("Page Zoom", ["zoom", "text size"]), ("Scroll Bounce", []),
+                                ("Websites", ["site"])]
+        case .openLinks: [("Open Links in Apps", ["app links"])]
+        case .features: [("Link Previews", []), ("Tab Previews", []), ("Open Start Page After", []),
+                         ("Translate Pages Into", ["translate", "language"])]
+        case .about: [("What’s New", ["version"]), ("Send Feedback", []), ("License", [])]
+        }
+    }
+
+    /// A control found by a search, and the page it is on.
+    public struct Match: Hashable, Identifiable, Sendable {
+        public let page: SettingsPage
+        public let control: String
+        public var id: String { page.rawValue + "/" + control }
+
+        public init(page: SettingsPage, control: String) {
+            self.page = page
+            self.control = control
+        }
+    }
+
+    /// The controls `query` names, by their own name first, then by their page's name or a word they are
+    /// known by. An empty query finds nothing.
+    public static func search(_ query: String) -> [Match] {
+        let words = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !words.isEmpty else { return [] }
+        func finds(_ text: String) -> Bool { words.allSatisfy(text.lowercased().contains) }
+        var named: [Match] = [], related: [Match] = []
+        for page in allCases {
+            for control in page.controls {
+                let match = Match(page: page, control: control.title)
+                if finds(control.title) {
+                    named.append(match)
+                } else if finds(([page.title] + control.terms).joined(separator: " ")) {
+                    related.append(match)
+                }
+            }
+        }
+        return named + related
+    }
+}
+
+/// A browser action a menu and a hardware keyboard share, so both run the same code.
+public enum BrowserCommand: String, CaseIterable, Identifiable, Sendable {
+    case focusAddress, find, reload, reopenClosedTab, nextTab, previousTab, back, forward
+
+    public var id: Self { self }
+
+    public var title: String {
+        switch self {
+        case .focusAddress: "Open Location"
+        case .find: "Find on Page"
+        case .reload: "Reload Page"
+        case .reopenClosedTab: "Reopen Closed Tab"
+        case .nextTab: "Show Next Tab"
+        case .previousTab: "Show Previous Tab"
+        case .back: "Back"
+        case .forward: "Forward"
+        }
+    }
+
+    /// The key pressed with Command, and whether Shift goes with it.
+    public var shortcut: (key: Character, shift: Bool) {
+        switch self {
+        case .focusAddress: ("l", false)
+        case .find: ("f", false)
+        case .reload: ("r", false)
+        case .reopenClosedTab: ("t", true)
+        case .nextTab: ("]", true)
+        case .previousTab: ("[", true)
+        case .back: ("[", false)
+        case .forward: ("]", false)
+        }
+    }
+
+    /// The tab next to `index` among `count`, going round from the last to the first and back.
+    public static func adjacent(to index: Int, of count: Int, forward: Bool) -> Int? {
+        guard count > 1, (0..<count).contains(index) else { return nil }
+        return (index + (forward ? 1 : count - 1)) % count
+    }
+}
+

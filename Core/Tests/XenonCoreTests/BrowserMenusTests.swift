@@ -1,0 +1,81 @@
+import CoreGraphics
+import Testing
+import XenonCore
+
+@Suite("Browser menus")
+struct BrowserMenusTests {
+    /// A 6.3-inch phone at the default text size shows ten rows and their section gaps above the address
+    /// without scrolling the menu, so its everyday actions and Settings stay in those ten.
+    @Test func pageMenuTopLevelFitsAPhoneWithEveryItemStillOffered() {
+        #expect(PageMenuItem.topLevelRows(hiding: []) <= 10)
+        let offered = PageMenuItem.sections.flatMap { $0.items + $0.more }
+        #expect(offered.count == PageMenuItem.allCases.count)
+        #expect(Set(offered) == Set(PageMenuItem.allCases))
+    }
+
+    @Test func hiddenPageMenuItemsKeepTheirStoredNames() {
+        let stored = "darkPage,history,readingListOpen,unknown"
+        let hidden = PageMenuItem.hidden(stored)
+        #expect(hidden == [.darkPage, .history, .readingListOpen])
+        #expect(PageMenuItem.store(hidden: hidden) == "darkPage,history,readingListOpen")
+        // A submenu whose items are all hidden takes no row.
+        let library = PageMenuItem.sections[1]
+        #expect(library.shown(hiding: Set(library.more)).more.isEmpty)
+        #expect(PageMenuItem.topLevelRows(hiding: Set(library.more)) == PageMenuItem.topLevelRows(hiding: []) - 1)
+    }
+
+    @Test(arguments: [("zoom", SettingsPage.websiteSettings, "Page Zoom"),
+                      ("private", .privateBrowsing, "Lock Private Tabs"),
+                      ("toolbar", .toolbars, "Toolbar Buttons"),
+                      ("translate", .features, "Translate Pages Into")])
+    func settingsSearchFindsTheControlByItsNameOrWhatItDoes(query: String, page: SettingsPage, control: String) {
+        let found = SettingsPage.search(query)
+        #expect(found.contains(SettingsPage.Match(page: page, control: control)))
+        // A control named by the query comes before one found through its page or the words it is known by.
+        if let named = found.firstIndex(where: { $0.control.lowercased().contains(query) }),
+           let related = found.firstIndex(where: { !$0.control.lowercased().contains(query) }) {
+            #expect(named < related)
+        }
+        #expect(SettingsPage.search("  ").isEmpty)
+        #expect(SettingsPage.search("Zoom page").contains(SettingsPage.Match(page: .websiteSettings, control: "Page Zoom")))
+    }
+
+    /// The iPad Air window that opened Toolbars on Folded while it used the wide layout's settings.
+    @Test func toolbarsNameTheLayoutTheWindowUses() {
+        let iPadAir = CGSize(width: 820, height: 1180), phone = CGSize(width: 393, height: 852)
+        #expect(ToolbarLayout(window: iPadAir) == .wide)
+        #expect(ToolbarLayout(window: phone) == .compact)
+        #expect(ToolbarLayout(window: iPadAir).title(folds: false) == "Wide")
+        #expect(ToolbarLayout(window: CGSize(width: 466, height: 562)).title(folds: true) == "Folded")
+        for layout in ToolbarLayout.allCases {
+            for folds in [true, false] { #expect(ToolbarLayout(window: layout.sample(folds: folds)) == layout) }
+        }
+    }
+
+    @Test func aPreviewShowsWhichChosenButtonsTheRoomLeavesOut() {
+        let fit = ToolbarButton.fitting("backForward,handle,share,tabs,find,reload", room: 4)
+        #expect(fit.shown == [.backForward, .handle, .share, .tabs])
+        #expect(fit.left == [.find, .reload])
+    }
+
+    @Test func eachBrowserCommandHasItsOwnShortcut() {
+        let shortcuts = BrowserCommand.allCases.map { "\($0.shortcut.key)\($0.shortcut.shift)" }
+        #expect(Set(shortcuts).count == BrowserCommand.allCases.count)
+        #expect(BrowserCommand.focusAddress.shortcut == ("l", false))
+        #expect(BrowserCommand.reopenClosedTab.shortcut == ("t", true))
+    }
+
+    @Test func nextAndPreviousTabGoRoundTheGroup() {
+        #expect(BrowserCommand.adjacent(to: 2, of: 3, forward: true) == 0)
+        #expect(BrowserCommand.adjacent(to: 0, of: 3, forward: false) == 2)
+        #expect(BrowserCommand.adjacent(to: 1, of: 3, forward: true) == 2)
+        #expect(BrowserCommand.adjacent(to: 0, of: 1, forward: true) == nil)
+    }
+
+    @Test func accessibilityTextTakesAColumnFromCardGrids() {
+        #expect(BrowserLayout.cardColumns(2, accessibilityText: false) == 2)
+        #expect(BrowserLayout.cardColumns(2, accessibilityText: true) == 1)
+        #expect(BrowserLayout.cardColumns(3, accessibilityText: true) == 2)
+        #expect(BrowserLayout.cardColumns(1, accessibilityText: true) == 1)
+    }
+}

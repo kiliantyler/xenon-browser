@@ -9,6 +9,7 @@ struct SettingsView: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
+    @State private var query = ""
     var onShowReleaseNotes: (() -> Void)?
     var onSendFeedback: (() -> Void)?
 
@@ -18,53 +19,23 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    page("Search", "magnifyingglass") {
-                        SearchSettings { url in
-                            browser.newTab(url: url)
-                            dismiss()
+                if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    Section { pages(.search, .privacy, .privateBrowsing) }
+                    Section { pages(.bookmarks, .readingList, .history, .downloads, .tabGroups, .importExport) }
+                    Section {
+                        Picker(selection: $appearance) {
+                            ForEach(Self.appearances, id: \.self) { Text($0).tag($0) }
+                        } label: {
+                            Label("Appearance", systemImage: "circle.lefthalf.filled")
                         }
+                        pages(.appIcon, .startPage, .toolbars, .websiteSettings, .openLinks, .features)
                     }
-                    page("Privacy & Security", "hand.raised") { PrivacySettings() }
-                    page("Private Browsing", "hand.raised.fill") { PrivateBrowsingSettings() }
-                }
-                Section {
-                    library("Bookmarks", "book", .bookmarks)
-                    library("Reading List", "eyeglasses", .reading)
-                    library("History", "clock", .history)
-                    page("Downloads", "arrow.down.circle") { DownloadsList() }
-                    page("Tab Groups", "square.on.square") { TabGroupSettings() }
-                    page("Import & Export", "arrow.up.arrow.down") { ImportExportSettings() }
-                }
-                Section {
-                    Picker(selection: $appearance) {
-                        ForEach(Self.appearances, id: \.self) { Text($0).tag($0) }
-                    } label: {
-                        Label("Appearance", systemImage: "circle.lefthalf.filled")
-                    }
-                    page("App Icon", "app") { AppIconSettings() }
-                    page("Start Page", "house") { StartPageSettings() }
-                    page("Toolbars", "dock.rectangle") { ToolbarSettings() }
-                    page("Website Settings", "globe") { WebsiteSettings() }
-                    page("Open Links in Apps", "arrow.up.forward.app") { OpenLinksSettings() }
-                    page("Features", "sparkles") { FeatureSettings() }
-                }
-                Section {
-                    page("About", "info.circle") {
-                        AboutSettings(
-                            showNotes: {
-                                if let onShowReleaseNotes {
-                                    onShowReleaseNotes()
-                                } else {
-                                    browser.showReleaseNotes()
-                                    dismiss()
-                                }
-                            },
-                            sendFeedback: onSendFeedback
-                        )
-                    }
+                    Section { pages(.about) }
+                } else {
+                    results
                 }
             }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search Settings")
             .settingsPage("Settings")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -74,20 +45,81 @@ struct SettingsView: View {
         }
     }
 
-    private func page(_ title: String, _ symbol: String, @ViewBuilder to destination: () -> some View) -> some View {
-        NavigationLink {
-            destination().settingsPage(title)
-        } label: {
-            Label(title, systemImage: symbol)
+    /// The controls a search names, each a way to the page that holds it.
+    @ViewBuilder private var results: some View {
+        let matches = SettingsPage.search(query)
+        if matches.isEmpty {
+            ContentUnavailableView.search(text: query)
+        } else {
+            ForEach(matches) { match in
+                NavigationLink {
+                    destination(match.page).settingsPage(match.page.title)
+                } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(match.control)
+                            Text(match.page.title).font(.caption).foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: match.page.symbol)
+                    }
+                }
+                .accessibilityLabel(match.control + ", in " + match.page.title)
+            }
         }
     }
 
-    private func library(_ title: String, _ symbol: String, _ kind: BrowserSheet) -> some View {
-        page(title, symbol) {
-            LibraryList(kind: kind, tab: browser.selectedTab, finish: { dismiss() }) { url in
-                if let tab = browser.selectedTab { browser.navigate(url.absoluteString, in: tab) }
+    private func pages(_ pages: SettingsPage...) -> some View {
+        ForEach(pages) { page in
+            NavigationLink {
+                destination(page).settingsPage(page.title)
+            } label: {
+                Label(page.title, systemImage: page.symbol)
+            }
+        }
+    }
+
+    /// The page itself, the same whether the list or a search leads to it.
+    @ViewBuilder private func destination(_ page: SettingsPage) -> some View {
+        switch page {
+        case .search:
+            SearchSettings { url in
+                browser.newTab(url: url)
                 dismiss()
             }
+        case .privacy: PrivacySettings()
+        case .privateBrowsing: PrivateBrowsingSettings()
+        case .bookmarks: library(.bookmarks)
+        case .readingList: library(.reading)
+        case .history: library(.history)
+        case .downloads: DownloadsList()
+        case .tabGroups: TabGroupSettings()
+        case .importExport: ImportExportSettings()
+        case .appIcon: AppIconSettings()
+        case .startPage: StartPageSettings()
+        case .toolbars: ToolbarSettings()
+        case .websiteSettings: WebsiteSettings()
+        case .openLinks: OpenLinksSettings()
+        case .features: FeatureSettings()
+        case .about:
+            AboutSettings(
+                showNotes: {
+                    if let onShowReleaseNotes {
+                        onShowReleaseNotes()
+                    } else {
+                        browser.showReleaseNotes()
+                        dismiss()
+                    }
+                },
+                sendFeedback: onSendFeedback
+            )
+        }
+    }
+
+    private func library(_ kind: BrowserSheet) -> some View {
+        LibraryList(kind: kind, tab: browser.selectedTab, finish: { dismiss() }) { url in
+            if let tab = browser.selectedTab { browser.navigate(url.absoluteString, in: tab) }
+            dismiss()
         }
     }
 }
@@ -252,7 +284,7 @@ private struct PrivateBrowsingSettings: View {
                 Toggle("Dark Pages", isOn: $darkPages)
             }
             Section {
-                Toggle("Lock with " + PrivateLock.method.name, isOn: Binding { locks } set: { on in
+                Toggle("Lock Private Tabs with " + PrivateLock.method.name, isOn: Binding { locks } set: { on in
                     Task { await browser.setPrivateLock(on) }
                 })
             } footer: {
@@ -377,6 +409,7 @@ private struct TabGroupSettings: View {
 }
 
 private struct ToolbarSettings: View {
+    @Environment(\.browserWindow) private var window
     @AppStorage(ToolbarOptions.rightKey) private var onRight = true
     @AppStorage(ToolbarOptions.bottomKey) private var atBottom = false
     @AppStorage(ToolbarOptions.besideKey) private var beside = true
@@ -387,7 +420,11 @@ private struct ToolbarSettings: View {
     @AppStorage(AddressPosition.openKey) private var openAddress = AddressPosition.openDefault
     @AppStorage(ToolbarHiding.key) private var hideFolded = ToolbarHiding.onScroll.rawValue
     @AppStorage(ToolbarHiding.openKey) private var hideOpen = ToolbarHiding.onScroll.rawValue
-    @State private var folded = true
+    /// The layout picked here; until one is, the layout the window uses now.
+    @State private var picked: ToolbarLayout?
+
+    private var layout: ToolbarLayout { picked ?? window.layout }
+    private var compact: Bool { layout == .compact }
 
     private var position: Binding<String> {
         Binding { atBottom ? "Bottom" : onRight ? "Right" : "Left" } set: { choice in
@@ -399,6 +436,10 @@ private struct ToolbarSettings: View {
     var body: some View {
         Form {
             Section {
+                ToolbarPreview(window: layout == window.layout ? window.size : layout.sample(folds: window.folds),
+                               addressAtTop: (compact ? foldedAddress : openAddress) == AddressPosition.choices[0])
+            }
+            Section {
                 NavigationLink("Toolbar Buttons") {
                     ToolbarButtonSettings().settingsPage("Toolbar Buttons")
                 }
@@ -408,21 +449,21 @@ private struct ToolbarSettings: View {
                 }
             }
             Section {
-                Picker("Layout", selection: $folded) {
-                    Text("Folded").tag(true)
-                    Text("Unfolded").tag(false)
+                Picker("Layout", selection: Binding { layout } set: { picked = $0 }) {
+                    ForEach(ToolbarLayout.allCases) { Text($0.title(folds: window.folds)).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                choice("Address", folded ? $foldedAddress : $openAddress, AddressPosition.choices)
-                choice("Hide Toolbars", folded ? $hideFolded : $hideOpen, ToolbarHiding.allCases.map(\.rawValue))
-                Toggle("Move Buttons Clear of Camera", isOn: folded ? $clearsCameraFolded : $clearsCameraOpen)
-                if !folded {
+                choice("Address", compact ? $foldedAddress : $openAddress, AddressPosition.choices)
+                choice("Hide Toolbars", compact ? $hideFolded : $hideOpen, ToolbarHiding.allCases.map(\.rawValue))
+                Toggle("Move Buttons Clear of Camera", isOn: compact ? $clearsCameraFolded : $clearsCameraOpen)
+                if !compact {
                     Toggle("Address Beside Buttons", isOn: $beside).disabled(!atBottom)
                 }
             } header: {
                 Text("Layout")
             } footer: {
-                Text("Move Buttons Clear of Camera keeps a site's fixed top bar below the status icons while they "
+                Text("Xenon is using the \(window.layout.title(folds: window.folds)) layout now. "
+                     + "Move Buttons Clear of Camera keeps a site's fixed top bar below the status icons while they "
                      + "show instead of sliding under them. When the toolbars hide, it takes the whole screen. "
                      + "Website Settings can change this for one site.")
             }
@@ -430,6 +471,81 @@ private struct ToolbarSettings: View {
                 choice("Show Tabs Opens", $tabsOpen, ToolbarOptions.tabsOpen)
             }
         }
+    }
+}
+
+/// The toolbars as a window of the layout shows them, laid out by the rule the browser uses: where the address
+/// and the buttons stand, in what order, with or without the handle, and which chosen buttons do not fit.
+private struct ToolbarPreview: View {
+    let window: CGSize
+    let addressAtTop: Bool
+    @AppStorage(ToolbarOptions.rightKey) private var onRight = true
+    @AppStorage(ToolbarOptions.bottomKey) private var atBottom = false
+    @AppStorage(ToolbarOptions.besideKey) private var beside = true
+    @AppStorage("xenon.pill.fraction") private var fraction = 1.0
+    @AppStorage(ToolbarButton.key) private var stored = ToolbarButton.standard
+
+    var body: some View {
+        let handle = ToolbarButton.named(stored).contains(.handle)
+        var fit: (shown: [ToolbarButton], left: [ToolbarButton]) = ([], [])
+        let controls = BrowserLayout.controls(pane: window, lane: nil, addressAtTop: addressAtTop, atBottom: atBottom,
+                                              beside: beside, onRight: onRight, fraction: fraction,
+                                              handle: handle) { room in
+            fit = ToolbarButton.fitting(stored, room: room)
+            return fit.shown.reduce(0) { $0 + $1.weight }
+        }
+        let shown = controls.bar ? fit.shown.filter { $0 != .handle } : fit.shown
+        VStack(alignment: .leading, spacing: 10) {
+            GeometryReader { proxy in
+                let scale = min(proxy.size.width / window.width, proxy.size.height / window.height)
+                ZStack(alignment: .topLeading) {
+                    RoundedRectangle(cornerRadius: 14).fill(.background.secondary)
+                        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.separator) }
+                        .frame(width: window.width * scale, height: window.height * scale)
+                    Capsule().fill(.background).overlay { Capsule().strokeBorder(.separator) }
+                        .overlay { Text("example.com").font(.caption2).lineLimit(1).padding(.horizontal, 4) }
+                        .frame(width: controls.address.width * scale, height: controls.address.height * scale)
+                        .offset(x: controls.address.minX * scale, y: controls.address.minY * scale)
+                    buttons(shown, bar: controls.bar, scale: scale)
+                        .frame(width: controls.buttons.width * scale, height: controls.buttons.height * scale)
+                        .background(.background, in: Capsule())
+                        .overlay { Capsule().strokeBorder(.separator) }
+                        .offset(x: controls.buttons.minX * scale, y: controls.buttons.minY * scale)
+                }
+                .frame(width: proxy.size.width, height: proxy.size.height)
+            }
+            .frame(height: 220)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Toolbar preview")
+            .accessibilityValue(summary(shown, bar: controls.bar))
+            if !fit.left.isEmpty {
+                Text("No room for \(fit.left.map(\.title).formatted()) in this layout.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder private func buttons(_ shown: [ToolbarButton], bar: Bool, scale: CGFloat) -> some View {
+        let layout = bar ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+        layout {
+            ForEach(shown) { button in
+                Group {
+                    if button == .handle {
+                        Capsule().fill(.tertiary).frame(width: 30 * scale, height: 7 * scale)
+                    } else {
+                        Image(systemName: button == .backForward ? "chevron.backward" : button.symbol)
+                            .font(.system(size: max(8, 20 * scale)))
+                    }
+                }
+                .frame(width: 44 * scale, height: 44 * scale)
+            }
+        }
+    }
+
+    private func summary(_ shown: [ToolbarButton], bar: Bool) -> String {
+        let place = bar ? "Bottom bar" : (onRight ? "Right edge" : "Left edge")
+        return [place, "Address at the " + (addressAtTop ? "top" : "bottom"),
+                shown.map(\.title).formatted()].joined(separator: ", ")
     }
 }
 
@@ -568,16 +684,22 @@ private struct PageMenuSettings: View {
         Form {
             ForEach(PageMenuItem.sections, id: \.self) { section in
                 Section {
-                    ForEach(section) { item in
+                    ForEach(section.items + section.more) { item in
                         Toggle(isOn: Binding {
                             !PageMenuItem.hidden(stored).contains(item)
                         } set: { isOn in
                             var hidden = PageMenuItem.hidden(stored)
                             if isOn { hidden.remove(item) } else { hidden.insert(item) }
-                            stored = hidden.map(\.rawValue).sorted().joined(separator: ",")
+                            stored = PageMenuItem.store(hidden: hidden)
                         }) {
                             Label(item.title, systemImage: item.symbol)
                         }
+                    }
+                } header: {
+                    Text(section.title)
+                } footer: {
+                    if let more = section.moreTitle, !section.more.isEmpty {
+                        Text("\(section.items.map(\.title).formatted()) show at the top of the menu. The rest open from \(more).")
                     }
                 }
             }
@@ -592,6 +714,7 @@ private struct PageMenuSettings: View {
 
 private struct WebsiteSettings: View {
     @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.browserWindow) private var window
     @AppStorage(BrowserTab.darkPagesKey) private var darkPages = BrowserTab.darkPagesChoices[0]
     @AppStorage(BrowserTab.zoomFoldedKey) private var foldedZoom = 1.0
     @AppStorage(BrowserTab.zoomOpenKey) private var openZoom = 1.0
@@ -602,11 +725,15 @@ private struct WebsiteSettings: View {
             Section {
                 choice("Dark Pages", $darkPages, BrowserTab.darkPagesChoices)
             } footer: {
-                Text("Turns bright pages dark as they load.")
+                Text("Turns bright pages dark as they load, on all websites.")
             }
-            Section("Page Zoom") {
-                zoom("Folded", $foldedZoom)
-                zoom("Unfolded", $openZoom)
+            Section {
+                zoom(ToolbarLayout.compact.title(folds: window.folds), $foldedZoom)
+                zoom(ToolbarLayout.wide.title(folds: window.folds), $openZoom)
+            } header: {
+                Text("Page Zoom")
+            } footer: {
+                Text("These apply to all websites. Website Settings in the page menu changes one site.")
             }
             Section {
                 Toggle("Scroll Bounce", isOn: $bounces)

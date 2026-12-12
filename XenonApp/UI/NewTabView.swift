@@ -8,6 +8,7 @@ struct NewTabView: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.showSheet) private var show
     @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ObservedObject var tab: BrowserTab
     let controlsEdge: VerticalEdge
     let controlsHeight: CGFloat
@@ -68,7 +69,9 @@ struct NewTabView: View {
         switch section {
         case .favorites:
             StartHeading(section.title, all: browser.shortcuts.isEmpty ? nil : { show(.favorites, tab) })
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 76, maximum: 104))], alignment: .leading, spacing: 14) {
+            // Large text gives each tile room for its name.
+            let tile: CGFloat = typeSize.isAccessibilitySize ? 132 : 76
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: tile, maximum: tile * 1.4))], alignment: .leading, spacing: 14) {
                 ForEach(browser.shortcuts) { favorite in
                     Button { browser.navigate(favorite.address, in: tab) } label: {
                         StartTile(title: favorite.title) {
@@ -124,7 +127,8 @@ struct NewTabView: View {
                                                        @ViewBuilder card: @escaping (Page) -> Card) -> some View {
         if !pages.isEmpty {
             // A folded Duo and a phone hold two cards side by side; anything wider holds three.
-            let columns = width == .compact ? 2 : 3
+            let columns = BrowserLayout.cardColumns(width == .compact ? 2 : 3,
+                                                    accessibilityText: typeSize.isAccessibilitySize)
             StartHeading(section.title, all: all.map { list in { show(list, tab) } })
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: 10) {
                 ForEach(pages.prefix(columns * 2)) { card($0) }
@@ -416,6 +420,7 @@ struct StartCard: View {
     /// Whether the site may be asked for its icon while none is kept.
     let fetches: Bool
     let open: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let site = AddressSuggestions.site(of: url)
@@ -430,14 +435,17 @@ struct StartCard: View {
                              initial: (site ?? title).prefix(1).uppercased(), size: 36)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.subheadline.weight(.medium)).lineLimit(2)
-                    Text(detail ?? site ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    // Large text wraps a long title within the card, which grows to hold it.
+                    Text(title).font(.subheadline.weight(.medium)).lineLimit(typeSize.isAccessibilitySize ? 5 : 2)
+                    Text(detail ?? site ?? "").font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity)
-            .frame(height: 70)
+            .padding(.vertical, typeSize.isAccessibilitySize ? 10 : 0)
+            .frame(minHeight: 70)
             .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
@@ -451,11 +459,12 @@ struct StartCard: View {
 struct StartTile<Icon: View>: View {
     let title: String
     @ViewBuilder let icon: () -> Icon
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(spacing: 6) {
             icon()
-            Text(title).font(.caption).lineLimit(1)
+            Text(title).font(.caption).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).multilineTextAlignment(.center)
         }
     }
 }
