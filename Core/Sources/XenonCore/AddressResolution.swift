@@ -169,6 +169,41 @@ public struct SiteSuggestion: Hashable, Identifiable, Sendable {
 
 /// What the address field offers while it is typed in.
 public enum AddressSuggestions {
+    /// Shared by the address field and its suggestion page for the lifetime of one edit.
+    public final class LocalResults {
+        public let typed: String
+        public let sites: [SiteSuggestion]
+        private let pages: [(title: String, url: URL, symbol: String)]
+
+        public init(_ typed: String, visited: [HistoryEntry], bookmarks: [Bookmark], favorites: [URL], now: Date = Date()) {
+            self.typed = typed
+            sites = AddressSuggestions.sites(typed, visited: visited, saved: bookmarks.map(\.url) + favorites,
+                                              limit: 6, now: now)
+            var seen = Set<URL>()
+            let saved = bookmarks.filter { seen.insert($0.url).inserted }
+                .map { (title: $0.title, url: $0.url, symbol: "bookmark", weight: Double.infinity) }
+            let history = visited.filter { seen.insert($0.url).inserted }
+                .map { (title: $0.title, url: $0.url, symbol: "clock", weight: $0.weight(at: now)) }
+            pages = AddressSuggestions.matches(typed, in: saved + history, limit: .max,
+                                                orderedBy: { $0.weight > $1.weight }) {
+                [$0.title, $0.url.host ?? "", $0.url.absoluteString]
+            }.map { ($0.title, $0.url, $0.symbol) }
+        }
+
+        public func pages(besides listed: Set<URL>) -> [(title: String, url: URL, symbol: String)] {
+            Array(pages.lazy.filter { !listed.contains($0.url) }.prefix(6))
+        }
+
+        public var completion: (text: String, url: URL)? {
+            for site in sites.prefix(3) {
+                if let text = AddressSuggestions.completion(for: typed, hosts: [site.host]) {
+                    return (text, site.url)
+                }
+            }
+            return nil
+        }
+    }
+
     /// The provider response, kept separately from the local matches that are available immediately.
     public struct ProviderResults {
         private var url: URL?
@@ -176,6 +211,17 @@ public enum AddressSuggestions {
         private var accepted: [String] = []
 
         public init() {}
+
+        public static func request(for typed: String, engine: SearchEngine, enabled: Bool, isPrivate: Bool) -> URL? {
+            guard enabled, !isPrivate, typed.count >= 2 else { return nil }
+            return engine.suggestionsURL(for: typed)
+        }
+
+        @MainActor public static func fetch(_ url: URL?, using transport: @MainActor (URL) async throws -> (Data, URLResponse)) async -> [String] {
+            guard let url, !Task.isCancelled, let (data, response) = try? await transport(url),
+                  let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return [] }
+            return SearchEngine.suggestions(fromOpenSearch: data)
+        }
 
         public mutating func begin(for url: URL?) -> UUID {
             let request = UUID()
@@ -199,6 +245,7 @@ public enum AddressSuggestions {
     /// The items every typed word starts a word of, best first: a text that starts with what was typed, then
     /// the rest in their given order. `texts` names an item's searchable texts, most telling first.
     public static func matches<Item>(_ typed: String, in items: [Item], limit: Int,
+                                     orderedBy: ((Item, Item) -> Bool)? = nil,
                                      texts: (Item) -> [String]) -> [Item] {
         let words = typed.lowercased().split(whereSeparator: \.isWhitespace)
         guard !words.isEmpty else { return [] }
@@ -208,6 +255,10 @@ public enum AddressSuggestions {
             let candidates = texts(item).map { $0.lowercased() }
             guard words.allSatisfy({ word in candidates.contains { startsAWord(word, in: $0) } }) else { continue }
             if candidates.contains(where: { $0.hasPrefix(whole) }) { leading.append(item) } else { others.append(item) }
+        }
+        if let orderedBy {
+            leading.sort(by: orderedBy)
+            others.sort(by: orderedBy)
         }
         return Array((leading + others).prefix(limit))
     }
@@ -246,11 +297,12 @@ public enum AddressSuggestions {
         var weights: [String: Double] = [:], fronts: [String: URL] = [:]
         func count(_ url: URL, _ weight: Double) {
             guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
-                  let host = url.host, let site = site(of: url),
-                  let front = URL(string: scheme + "://" + host + (url.port.map { ":\($0)" } ?? "") + "/")
+                  let host = url.host, let site = site(of: url)
             else { return }
             weights[site, default: 0] += weight
-            if fronts[site] == nil { fronts[site] = front }
+            if fronts[site] == nil {
+                fronts[site] = URL(string: scheme + "://" + host + (url.port.map { ":\($0)" } ?? "") + "/")
+            }
         }
         // A saved site counts as five fresh visits.
         saved.forEach { count($0, 5) }

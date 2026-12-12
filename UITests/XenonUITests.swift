@@ -239,6 +239,21 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(offer.waitForNonExistence(timeout: 5))
     }
 
+    func testReturnOpensTheCompletedLocalService() throws {
+        let url = try readingFixture(title: "Local service")
+        let host = "127.0.0.1:\(try XCTUnwrap(url.port))"
+        openTab(named: "New Tab")
+        app.textFields.firstMatch.typeText(url.absoluteString + "\n")
+        XCTAssertTrue(app.webViews.staticTexts["Long article"].waitForExistence(timeout: 5))
+        openTab(named: "New Tab")
+        let address = app.textFields.firstMatch
+        address.typeText(String(host.dropLast()))
+        XCTAssertTrue(app.buttons[host + ", " + host].waitForExistence(timeout: 5))
+        XCTAssertEqual(address.value as? String, host)
+        address.typeText("\n")
+        XCTAssertTrue(app.webViews.staticTexts["Long article"].waitForExistence(timeout: 5))
+    }
+
     func testTypingAnAddressSuggestsASiteToOpen() {
         // A private tab asks no search engine, so the site comes from the list Xenon ships.
         openPrivateTab()

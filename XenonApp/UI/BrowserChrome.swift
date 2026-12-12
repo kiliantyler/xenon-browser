@@ -631,6 +631,7 @@ struct AddressField<Leading: View>: View {
     @State private var showsConnection = false
     /// The text as Xenon last set it, so its own changes are not read as typing.
     @State private var filled: String?
+    @State private var completionURL: URL?
     @AppStorage(ToolbarOptions.fillInKey) private var fillIn = true
     @AppStorage(ToolbarOptions.standardKeyboardKey) private var standardKeyboard = false
 
@@ -699,17 +700,19 @@ struct AddressField<Leading: View>: View {
             let typedForward = new.count > typed.count && new.hasPrefix(typed)
             typed = new
             filled = nil
+            completionURL = nil
             // Typing the start of a known address fills in the rest, selected so the next key replaces it.
             if typedForward, fillIn, #available(iOS 18.0, *),
-               let whole = AddressSuggestions.completion(for: new,
-                                                         hosts: browser.sites(for: new, in: tab, limit: 3).map(\.host)) {
-                filled = whole
-                text = whole
+               let completion = browser.suggestions(for: new, in: tab).completion {
+                filled = completion.text
+                completionURL = completion.url
+                text = completion.text
             }
         }
         .onChange(of: refill) { _, wanted in
             guard let wanted else { return }
             refill = nil
+            completionURL = nil
             text = wanted
         }
         // A tab the user just opened starts with the keyboard up.
@@ -721,6 +724,8 @@ struct AddressField<Leading: View>: View {
         .onChange(of: isEditing) { _, editing in
             if !editing { isFocused = false }
             if editing { tab.controls = .shown }
+            browser.endSuggestions(in: tab)
+            completionURL = nil
             typed = ""
             text = editing ? tab.editableAddress : displayedAddress
             filled = text
@@ -757,7 +762,8 @@ struct AddressField<Leading: View>: View {
             .focused($isFocused)
             .onSubmit {
                 guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                browser.navigate(text, in: tab)
+                if text == filled, let completionURL { tab.load(completionURL) }
+                else { browser.navigate(text, in: tab) }
                 isEditing = false
                 isFocused = false
             }

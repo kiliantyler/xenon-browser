@@ -8,6 +8,38 @@ import XenonCore
 
 @MainActor
 final class BrowserSessionTests: XCTestCase {
+    func testSuggestionsReuseOneRankingUntilTheEditOrLibraryChanges() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.browser()
+        defer { browser.noteLeaving() }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let privateTab = browser.newTab(isPrivate: true, select: false)
+        func matches() -> AddressSuggestions.LocalResults { browser.suggestions(for: "loc", in: tab) }
+        let original = matches()
+        XCTAssertTrue(matches() === original)
+        XCTAssertFalse(browser.suggestions(for: "local", in: tab) === original)
+        let page = try XCTUnwrap(URL(string: "http://localhost:8080/article"))
+        tab.load(page)
+        tab.onNavigation?(tab, page, "Local article", true)
+        let visited = matches()
+        XCTAssertTrue(visited === matches())
+        XCTAssertEqual(visited.completion?.url, visited.sites.first?.url)
+        XCTAssertEqual(visited.completion?.url.absoluteString, "http://localhost:8080/")
+        XCTAssertEqual(visited.pages(besides: []).first?.url, page)
+        XCTAssertTrue(visited.pages(besides: [page]).isEmpty)
+        XCTAssertFalse(browser.suggestions(for: "loc", in: privateTab).sites.contains { $0.host == "localhost:8080" })
+        browser.toggleBookmark(for: tab)
+        let saved = matches()
+        XCTAssertEqual(saved.pages(besides: []).first?.symbol, "bookmark")
+        XCTAssertFalse(visited === saved)
+        browser.addShortcut(name: "Other", address: "http://local.test:9000/")
+        XCTAssertTrue(matches().sites.contains { $0.host == "local.test:9000" })
+        XCTAssertFalse(saved === matches())
+        browser.clearHistory()
+        XCTAssertEqual(matches().pages(besides: []).map(\.url), [page])
+    }
+
     func testIncomingAddressStaysPublicAndPreservesItsScheme() throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

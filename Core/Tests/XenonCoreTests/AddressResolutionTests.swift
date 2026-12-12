@@ -4,6 +4,31 @@ import Testing
 
 @Suite("Address resolution")
 struct AddressResolutionTests {
+    @Test @MainActor func suggestionTransportHonorsPrivacyAndRecoversWithoutChangingSchemes() async {
+        typealias Provider = AddressSuggestions.ProviderResults
+        var requests = [URL]()
+        func rows(enabled: Bool, isPrivate: Bool) async -> [String] {
+            let url = Provider.request(for: "cats", engine: .duckDuckGo, enabled: enabled, isPrivate: isPrivate)
+            return await Provider.fetch(url) { url in
+                requests.append(url)
+                switch requests.count {
+                case 1: throw URLError(.notConnectedToInternet)
+                case 2: throw URLError(.serverCertificateUntrusted)
+                default:
+                    let data = Data(#"["cats",["cats in space"]]"#.utf8)
+                    return (data, HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+            }
+        }
+        #expect(await rows(enabled: true, isPrivate: true).isEmpty)
+        #expect(await rows(enabled: false, isPrivate: false).isEmpty)
+        #expect(requests.isEmpty)
+        #expect(await rows(enabled: true, isPrivate: false).isEmpty)
+        #expect(await rows(enabled: true, isPrivate: false).isEmpty)
+        #expect(await rows(enabled: true, isPrivate: false) == ["cats in space"])
+        #expect(requests.map(\.scheme) == ["https", "https", "https"])
+    }
+
     @Test func changingTheTextRetiresThePreviousProviderActions() throws {
         let first = try #require(SearchEngine.duckDuckGo.suggestionsURL(for: "cats"))
         let second = try #require(SearchEngine.duckDuckGo.suggestionsURL(for: "dogs"))

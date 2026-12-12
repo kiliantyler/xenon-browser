@@ -8,6 +8,8 @@
     {"category":"Fixed","summary":"The reading list now lets you save and remove sections of the same page separately."},
     {"category":"Fixed","summary":"Addresses with an @ in the path or another link in the query now open directly when you leave out the scheme."},
     {"category":"Fixed","summary":"Searches and suggestions now keep literal plus signs in terms such as C++."},
-    {"category":"Fixed","summary":"Kagi Session Links now keep sign-in details out of new tab addresses, saved tabs and diagnostic logs."}
+    {"category":"Fixed","summary":"Kagi Session Links now keep sign-in details out of new tab addresses, saved tabs and diagnostic logs."},
+    {"category":"Fixed","summary":"Pressing Return on a completed address now opens the same site and port as tapping its suggestion."},
+    {"category":"Changed","summary":"Address suggestions now appear faster when you have a long browsing history."}
   ]
 }

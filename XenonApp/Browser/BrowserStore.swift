@@ -7,7 +7,7 @@ import WebKit
 
 @MainActor
 final class BrowserStore: ObservableObject {
-    @Published private(set) var tabs: [BrowserTab] = []
+    @Published private(set) var tabs: [BrowserTab] = [] { didSet { localResults.removeAll() } }
     /// The tab in front. None when the last tab of the page that was up has been closed: the overview is up then.
     @Published var selectedTabID: UUID? {
         didSet { if selectedTabID == nil { splitTabID = nil } }
@@ -19,9 +19,9 @@ final class BrowserStore: ObservableObject {
             if preferences.privacy != oldValue.privacy { schedulePrivacyUpdate() }
         }
     }
-    @Published private(set) var bookmarks: [Bookmark]
-    @Published private(set) var shortcuts: [QuickLink]
-    @Published private(set) var history: [HistoryEntry]
+    @Published private(set) var bookmarks: [Bookmark] { didSet { localResults.removeAll() } }
+    @Published private(set) var shortcuts: [QuickLink] { didSet { localResults.removeAll() } }
+    @Published private(set) var history: [HistoryEntry] { didSet { localResults.removeAll() } }
     @Published private(set) var readingList: [Bookmark]
     @Published private(set) var recentlyClosed: [Bookmark]
     @Published private(set) var groups: [TabGroup]
@@ -370,12 +370,17 @@ final class BrowserStore: ObservableObject {
         keepShortcut(QuickLink(title: name, address: address))
     }
 
-    /// The sites a typed start points at: the user's own, then well-known ones. The address field fills in the
-    /// first, and its suggestions list them.
-    func sites(for typed: String, in tab: BrowserTab, limit: Int) -> [SiteSuggestion] {
-        let saved = bookmarks.map(\.url) + shortcuts.compactMap { AddressResolver.resolve($0.address) }
-        return AddressSuggestions.sites(typed, visited: suggestedActivity(in: tab).visits, saved: saved, limit: limit)
+    private var localResults: [UUID: AddressSuggestions.LocalResults] = [:]
+
+    func suggestions(for typed: String, in tab: BrowserTab) -> AddressSuggestions.LocalResults {
+        if let cached = localResults[tab.id], cached.typed == typed { return cached }
+        let results = AddressSuggestions.LocalResults(typed, visited: suggestedActivity(in: tab).visits,
+            bookmarks: bookmarks, favorites: shortcuts.compactMap { AddressResolver.resolve($0.address) })
+        localResults[tab.id] = results
+        return results
     }
+
+    func endSuggestions(in tab: BrowserTab) { localResults[tab.id] = nil }
 
     /// Regular activity is never suggested to a private tab. Bookmarks and favorites are explicitly saved.
     func suggestedActivity(in tab: BrowserTab) -> (visits: [HistoryEntry], closed: [Bookmark], searches: [String]) {
