@@ -47,7 +47,7 @@ jobs:
       notes-markdown: ${{ steps.resolve-notes.outputs.markdown }}
     steps:
       - id: check
-        uses: MaudeCode/.github/actions/release-preflight@0821541289e18fa9e75b087b02bdded24eb48378
+        uses: MaudeCode/.github/actions/release-preflight@718a14062b526a77077ab99b8f20a4a731addc6a
         with:
           rebuild: ${{ inputs.rebuild }}
           tag: ${{ inputs.tag }}
@@ -64,7 +64,7 @@ jobs:
           filter: blob:none
           persist-credentials: false
       - id: notes
-        uses: MaudeCode/.github/actions/release-notes@0821541289e18fa9e75b087b02bdded24eb48378
+        uses: MaudeCode/.github/actions/release-notes@718a14062b526a77077ab99b8f20a4a731addc6a
         with:
           base: ${{ steps.check.outputs.previous-build }}
           mode: render
@@ -141,7 +141,7 @@ jobs:
     permissions: { contents: write }
     steps:
       - if: inputs.rebuild
-        uses: MaudeCode/.github/actions/ios-release-build@0821541289e18fa9e75b087b02bdded24eb48378
+        uses: MaudeCode/.github/actions/ios-release-build@718a14062b526a77077ab99b8f20a4a731addc6a
         with:
           tag: ${{ needs.preflight.outputs.tag }}
           sha: ${{ needs.preflight.outputs.sha }}
@@ -149,7 +149,7 @@ jobs:
           number: ${{ needs.publish.outputs.build-number }}
           notes: ${{ needs.preflight.outputs.notes-markdown }}
       - if: ${{ !inputs.rebuild }}
-        uses: MaudeCode/.github/actions/release-tag@0821541289e18fa9e75b087b02bdded24eb48378
+        uses: MaudeCode/.github/actions/release-tag@718a14062b526a77077ab99b8f20a4a731addc6a
         with:
           tag: ${{ needs.preflight.outputs.tag }}
           sha: ${{ needs.preflight.outputs.sha }}
