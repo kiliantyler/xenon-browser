@@ -957,6 +957,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if let ruleList { controller.add(ruleList) }
         filtersOn = page.map(isExcepted) != true
         if filtersOn { filters.forEach(controller.add) }
+        darkPages?.requiresLoadedSheet = ruleList != nil || (filtersOn && !filters.isEmpty)
     }
 
     func configurePrivacy(ruleList: WKContentRuleList?, filters: [WKContentRuleList], settings: PrivacySettings) {

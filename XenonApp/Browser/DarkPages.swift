@@ -13,6 +13,13 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         return PageTools.darkPage(engine: engine) + """
         ;
         const bridge = webkit.messageHandlers.darkPages;
+        // A page-cache restore reuses the original script and its theme, including one-off toggles.
+        addEventListener('pageshow', async event => {
+          if (!event.persisted) return;
+          const wanted = await bridge.postMessage('restored');
+          __xenonSetDark(wanted);
+          globalThis.__xenonReportBackground?.();
+        });
         if (window !== top) {
           const id = crypto.getRandomValues(new Uint32Array(4)).join('-');
           addEventListener('pageshow', () => bridge.postMessage({id, active: true}));
@@ -44,14 +51,23 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             }
           };
           document.addEventListener('DOMContentLoaded', __xenonReportBackground, {once: true});
-          addEventListener('pageshow', () => { previous = null; __xenonReportBackground(); });
+          addEventListener('pageshow', event => { if (!event.persisted) __xenonReportBackground(); });
+          addEventListener('pagehide', () => { previous = null; });
         }
         """
     }
 
     var onBackground: (([Double]) -> Void)?
+    var requiresLoadedSheet = true
     private let session: URLSession
     private var frames: [String: WKFrameInfo] = [:]
+    // All frames share one document budget. Reserve before starting work so simultaneous
+    // responses cannot each consume the remaining allowance. Never queue excess requests.
+    private static let sheetLimit = 4 * 1024 * 1024
+    private static let documentLimit = 4 * sheetLimit
+    private var remainingBytes = DarkPages.documentLimit
+    private var attempts = 0
+    private var fetches: [UUID: Task<Void, Never>] = [:]
     private var library: WKUserScript?
     private(set) var enabled = false
     private(set) var installed = false
@@ -80,6 +96,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         guard let library else { return }
         installed = true
         self.enabled = enabled
+        if !enabled { cancelFetches() }
         controller.addUserScript(library)
         if enabled {
             controller.addUserScript(WKUserScript(source: "__xenonSetDark(true)", injectionTime: .atDocumentStart,
@@ -87,7 +104,17 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         }
     }
 
-    func committed() { frames.removeAll() }
+    func committed() {
+        frames.removeAll()
+        cancelFetches()
+        attempts = 0
+        remainingBytes = Self.documentLimit
+    }
+
+    private func cancelFetches() {
+        for task in fetches.values { task.cancel() }
+        fetches.removeAll()
+    }
 
     func apply(to view: WKWebView, enabled: Bool) {
         let script = "__xenonSetDark(\(enabled))"
@@ -108,14 +135,51 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             frames[id] = active ? message.frameInfo : nil
             return replyHandler(nil, nil)
         }
+        if message.body as? String == "restored" { return replyHandler(enabled, nil) }
         guard enabled, let address = message.body as? String, let url = URL(string: address),
               url.user == nil, url.password == nil, url.host != nil, url.scheme == "https", url.port == nil else {
             return replyHandler(nil, "Unsupported stylesheet URL")
         }
-        Task { [weak self, session] in
+        guard attempts < 32, fetches.count < 4, remainingBytes > 0 else {
+            return replyHandler(nil, "Stylesheet limit reached")
+        }
+        let id = UUID()
+        let limit = min(remainingBytes, Self.sheetLimit)
+        remainingBytes -= limit
+        attempts += 1
+        fetches[id] = Task { [weak self, session] in
+            var unused = limit
+            defer {
+                if self?.fetches.removeValue(forKey: id) != nil { self?.remainingBytes += unused }
+            }
             do {
-                let text = try await Self.stylesheet(url, session: session)
+                try Task.checkCancellation()
+                // WKContentRuleList has no standalone match API. Require the requesting frame's
+                // actual WebKit sheet, never just a link URL or the text of an @import.
+                if self?.requiresLoadedSheet != false {
+                    guard let view = message.webView,
+                          try await view.callAsyncJavaScript("""
+                            const seen = new Set();
+                            function loaded(sheet) {
+                              if (!sheet || seen.has(sheet)) return false;
+                              seen.add(sheet);
+                              if (sheet.href === address) return true;
+                              try {
+                                return [...sheet.cssRules].some(rule =>
+                                  rule instanceof CSSImportRule && loaded(rule.styleSheet));
+                              } catch { return false; }
+                            }
+                            return [...document.styleSheets].some(loaded);
+                            """, arguments: ["address": address], in: message.frameInfo, contentWorld: .defaultClient)
+                            as? Bool == true else { return replyHandler(nil, "Stylesheet not loaded by WebKit") }
+                }
                 guard self?.enabled == true else { return replyHandler(nil, "Dark Pages is off") }
+                try Task.checkCancellation()
+                // Charge the reservation on transport failure, including oversized responses.
+                unused = 0
+                let (text, count) = try await Self.stylesheet(url, session: session, limit: limit)
+                try Task.checkCancellation()
+                unused = limit - count
                 replyHandler(text, nil)
             } catch {
                 replyHandler(nil, "Could not read stylesheet")
@@ -123,26 +187,23 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         }
     }
 
-    /// Keep requests on the HTTPS origin that Dark Reader approved, including redirects.
+    /// A redirect target, even on the same host, has not passed WebKit's path rules.
     private final class StylesheetRedirect: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                        newRequest request: URLRequest) async -> URLRequest? {
-            guard let url = request.url, url.scheme == "https", url.port == nil, url.user == nil, url.password == nil,
-                  url.host == task.originalRequest?.url?.host else { return nil }
-            return request
-        }
+                        newRequest request: URLRequest) async -> URLRequest? { nil }
     }
 
-    nonisolated private static func stylesheet(_ url: URL, session: URLSession) async throws -> String {
+    nonisolated private static func stylesheet(_ url: URL, session: URLSession, limit: Int) async throws -> (String, Int) {
         let (bytes, response) = try await session.bytes(from: url, delegate: StylesheetRedirect())
-        let limit = 4 * 1024 * 1024
+        defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               http.mimeType == "text/css", http.expectedContentLength <= limit else { throw URLError(.badServerResponse) }
         var data = Data()
         for try await byte in bytes {
+            try Task.checkCancellation()
             guard data.count < limit else { throw URLError(.dataLengthExceedsMaximum) }
             data.append(byte)
         }
-        return String(decoding: data, as: UTF8.self)
+        return (String(decoding: data, as: UTF8.self), data.count)
     }
 }

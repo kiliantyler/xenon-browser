@@ -640,12 +640,13 @@ final class BrowserSessionTests: XCTestCase {
     /// session can see this sheet. WebKit itself never needs a live network connection.
     private final class FixtureSheet: URLProtocol, @unchecked Sendable {
         override class func canInit(with request: URLRequest) -> Bool {
-            request.url?.absoluteString == "https://assets.example/card.css"
+            request.url?.lastPathComponent == "card.css"
         }
 
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
         override func startLoading() {
+            if request.url?.host != "assets.example" { XCTFail("Blocked CSS reached the native network") }
             guard let url = request.url, let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
                   headerFields: ["Content-Type": "text/css"]) else { return }
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -656,10 +657,97 @@ final class BrowserSessionTests: XCTestCase {
         override func stopLoading() {}
     }
 
+    func testBackRestoresTheCurrentDarkPagePreference() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("""
+            <body style="background:white"><script>
+            addEventListener('pageshow', event => window.restored = event.persisted);
+            </script>Article</body>
+            """.utf8)) }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let first = try local.url("/first"), second = try local.url("/second")
+        await completedNavigation(of: tab) { tab.load(first) }
+        tab.toggleDarkPage()
+        let color = "getComputedStyle(document.body).backgroundColor"
+        let dark = try await view.evaluateJavaScript(color)
+        XCTAssertEqual(dark as? String, "rgb(24, 26, 27)")
+        await completedNavigation(of: tab) { tab.load(second) }
+        await completedNavigation(of: tab) { tab.goBack() }
+        let restored = try await view.evaluateJavaScript("window.restored")
+        XCTAssertEqual(restored as? Bool, true)
+        let current = try await view.evaluateJavaScript(color)
+        XCTAssertEqual(current as? String, "rgb(255, 255, 255)")
+        XCTAssertFalse(tab.isDarkPage)
+    }
+
+    func testDarkPageCannotFetchABlockedSheet() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(true, forKey: BrowserTab.privateDarkPagesKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("""
+            <meta http-equiv="Content-Security-Policy" content="style-src 'unsafe-inline'">
+            <style>@import url("https://ads.doubleclick.net/card.css");</style>
+            <body>Article</body>
+            """.utf8)) }
+        let tab = browser.newTab(isPrivate: true, select: false)
+        tab.stylesheetConfiguration.protocolClasses = [FixtureSheet.self]
+        let view = tab.displayWebView()
+        let url = try local.url()
+        await completedNavigation(of: tab) { tab.load(url) }
+        let blocked = try await view.callAsyncJavaScript("""
+            const bridge = webkit.messageHandlers.darkPages;
+            try {
+              await bridge.postMessage('https://ads.doubleclick.net/card.css');
+              return false;
+            } catch { return true; }
+            """, contentWorld: .defaultClient)
+        XCTAssertEqual(blocked as? Bool, true)
+    }
+
+    func testNativeStylesheetBudgetBelongsToTheDocument() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(true, forKey: BrowserTab.privateDarkPagesKey)
+        fixture.defaults.set(false, forKey: BrowserStore.privateBlockingKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("<body>Article</body>".utf8)) }
+        let tab = browser.newTab(isPrivate: true, select: false)
+        tab.stylesheetConfiguration.protocolClasses = [FixtureSheet.self]
+        let view = tab.displayWebView()
+        let first = try local.url("/article"), second = try local.url("/next")
+        await completedNavigation(of: tab) { tab.load(first) }
+        let load = """
+            const bridge = webkit.messageHandlers.darkPages;
+            let loaded = 0;
+            for (let i = 0; i < count; ++i) {
+              try {
+                await bridge.postMessage('https://assets.example/card.css?' + i);
+                loaded++;
+              } catch { break; }
+            }
+            return loaded;
+            """
+        let limited = try await view.callAsyncJavaScript(load, arguments: ["count": 33], contentWorld: .defaultClient)
+        XCTAssertEqual(limited as? Int, 32)
+        await completedNavigation(of: tab) { tab.load(second) }
+        let next = try await view.callAsyncJavaScript(load, arguments: ["count": 1], contentWorld: .defaultClient)
+        XCTAssertEqual(next as? Int, 1)
+    }
+
     func testPrivateDarkPageThemesCrossOriginSheet() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         fixture.defaults.set(true, forKey: BrowserTab.privateDarkPagesKey)
+        fixture.defaults.set(false, forKey: BrowserStore.privateBlockingKey)
         let browser = await fixture.browser()
         await browser.prepareContentRules()
         let local = try LocalPageFixture { _ in
