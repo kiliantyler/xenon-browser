@@ -735,21 +735,21 @@ struct AddressField<Leading: View>: View {
         }
     }
 
-    private func edited(_ new: String) -> String? {
-        guard isEditing, new != filled else { return nil }
+    private func edited(_ new: String) -> Bool {
+        guard isEditing, new != filled else { return false }
         let typedForward = new.count > typed.count && new.hasPrefix(typed)
         typed = new
         filled = nil
-        if typedForward, fillIn, #available(iOS 18.0, *) {
-            filled = AddressSuggestions.completion(for: new,
-                                                   hosts: browser.sites(for: new, in: tab, limit: 3).map(\.host))
-        }
-        return filled
+        return typedForward && fillIn && new.count >= 2
     }
 
     @ViewBuilder private var field: some View {
         if #available(iOS 18.0, *) {
-            FillingField(text: $text, edited: edited)
+            FillingField(text: $text, filled: $filled, edited: edited) { prefix in
+                guard isFocused, isEditing, typed == prefix, fillIn else { return nil }
+                let hosts = browser.sites(for: prefix, in: tab, limit: 3).map(\.host)
+                return AddressSuggestions.completion(for: prefix, hosts: hosts)
+            }
         } else {
             TextField("Search or enter website", text: $text)
                 .onChange(of: text) { _, new in _ = edited(new) }
@@ -813,17 +813,30 @@ struct AddressField<Leading: View>: View {
 @available(iOS 18.0, *)
 private struct FillingField: View {
     @Binding var text: String
-    let edited: (String) -> String?
+    @Binding var filled: String?
+    let edited: (String) -> Bool
+    let completion: (String) -> String?
     @State private var selection: TextSelection?
+    @State private var prefix: String?
 
     var body: some View {
         TextField("Search or enter website", text: $text, selection: $selection)
             .onChange(of: text) { _, new in
-                guard new == text, let whole = edited(new) else { return }
-                // Publish the completion and its selection together. A later selection can replace a
-                // character already entered by the next keystroke.
+                guard text == new else { return }
+                prefix = edited(new) ? new : nil
+            }
+            // Update results on every edit, but never select a generated suffix in the middle
+            // of a burst of keystrokes. The next edit cancels the previous completion.
+            .task(id: prefix) {
+                guard let prefix else { return }
+                do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+                guard !Task.isCancelled, text == prefix,
+                      case .selection(let range) = selection?.indices,
+                      range.isEmpty, range.lowerBound == text.endIndex,
+                      let whole = completion(prefix) else { return }
+                filled = whole
                 text = whole
-                selection = TextSelection(range: whole.index(whole.startIndex, offsetBy: new.count)..<whole.endIndex)
+                selection = TextSelection(range: whole.index(whole.startIndex, offsetBy: prefix.count)..<whole.endIndex)
             }
     }
 }
