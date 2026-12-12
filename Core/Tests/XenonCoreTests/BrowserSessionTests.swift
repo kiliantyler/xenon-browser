@@ -711,6 +711,26 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertTrue(browser.listedTabs(private: true).isEmpty)
     }
 
+    func testOnlyAForegroundNewTabDismissesUndoAndStillAllowsReopening() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let url = try XCTUnwrap(URL(string: "https://closed.example/"))
+        let page = browser.newTab(url: url)
+        browser.close(page)
+        XCTAssertEqual(browser.undoTabs.map(\.id), [page.id])
+
+        browser.newTab(select: false)
+        XCTAssertEqual(browser.undoTabs.map(\.id), [page.id])
+        let start = browser.newTab()
+        XCTAssertTrue(browser.undoTabs.isEmpty)
+        XCTAssertEqual(browser.recentlyClosed.map(\.url), [url])
+
+        browser.perform(.reopenClosedTab, in: start)
+        XCTAssertEqual(browser.selectedTab?.url, url)
+        await browser.noteLeaving().value
+    }
+
     func testReopeningFromStartPageKeepsTheCurrentTabAndRestoresTheGroupPosition() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

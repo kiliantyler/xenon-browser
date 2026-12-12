@@ -365,6 +365,7 @@ final class BrowserStore: ObservableObject {
 
     @discardableResult
     func newTab(isPrivate: Bool = false, select: Bool = true, url: URL? = nil) -> BrowserTab {
+        if select, !undoTabs.isEmpty { dismissUndo() }
         let tab = makeTab(url: url, isPrivate: isPrivate, group: currentGroup)
         tabs.append(tab)
         if select {
