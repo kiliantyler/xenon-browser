@@ -68,7 +68,8 @@ final class XenonUITests: XCTestCase {
         app.buttons["Page Zoom"].tap()
         let selected = app.buttons["125%"].isSelected
         app.buttons["125%"].tap()
-        chooseSiteZoom("Default")
+        // Default names the zoom every site gets.
+        chooseSiteZoom("Default (100%)")
         XCTAssertTrue(selected, "The menu must mark the 125% active on the page")
     }
 
@@ -681,7 +682,9 @@ final class XenonUITests: XCTestCase {
         // The site's own switches, and the way into the filter lists.
         XCTAssertTrue(app.switches["Content Blockers"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.switches["Request Desktop Website"].exists)
-        XCTAssertTrue(app.buttons["Show protection details"].exists)
+        let details = app.buttons["Show protection details"]
+        for _ in 0..<2 where !details.exists { app.collectionViews.firstMatch.swipeUp() }
+        XCTAssertTrue(details.exists)
 
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "Xenon iPad website settings"
