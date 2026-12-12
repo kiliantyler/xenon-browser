@@ -53,8 +53,8 @@ for (const page of pages) {
 }
 
 function checkouts(html) {
-  return Array.from(html.matchAll(/<a\b[^>]*href="(https:\/\/buy\.stripe\.com\/[^"]+)"[^>]*>([^<]+)<\/a>/gu),
-    ([, url, label]) => [label, url]);
+  return Array.from(html.matchAll(/<a\b[^>]*href="(https:\/\/buy\.stripe\.com\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/gu),
+    ([, url, body]) => [body.replace(/<[^>]+>/gu, " ").replace(/\s+/gu, " ").trim(), url]);
 }
 
 test("the footer opens a one-time tip first, then explicitly renewing USD choices", () => {

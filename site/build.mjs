@@ -361,12 +361,14 @@ function renderLayout(contributions = false) {
   return template("layout.html").replace("{{contributionLink}}", link);
 }
 
+const EXTERNAL_ARROW = `<svg class="arrow" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M4.5 11.5 11.5 4.5M6 4.5h5.5V10"/></svg>`;
+
 function renderContributionPage(env) {
   const choices = [
-    ["ONCE", "Choose a one-time amount", "once"],
-    ...[3, 5, 10].map((amount) => [`MONTHLY_${amount}`, `$${amount} / month`, "month"]),
-    ...[30, 50, 100].map((amount) => [`ANNUAL_${amount}`, `$${amount} / year`, "year"]),
-  ].map(([key, label, period]) => ({ label, period, url: env[`XENON_STRIPE_${key}`]?.trim() }))
+    { key: "ONCE", period: "once", label: "Choose a one-time amount" },
+    ...[3, 5, 10].map((amount) => ({ key: `MONTHLY_${amount}`, period: "month", amount })),
+    ...[30, 50, 100].map((amount) => ({ key: `ANNUAL_${amount}`, period: "year", amount })),
+  ].map((choice) => ({ ...choice, url: env[`XENON_STRIPE_${choice.key}`]?.trim() }))
     .filter(({ url }) => /^https:\/\/buy\.stripe\.com\/(?:test_)?[a-zA-Z0-9]+$/u.test(url))
     // A changelog rebuild can run between staging live URLs and approving publication.
     .filter(({ url }) => url.includes("/test_")
@@ -375,41 +377,66 @@ function renderContributionPage(env) {
 
   // A reused destination can't represent two different prices. Hide both until corrected.
   const groups = { once: [], month: [], year: [] };
-  for (const { label, period, url } of choices) {
-    if (choices.filter((choice) => choice.url === url).length !== 1) continue;
-    const style = period === "once" ? "cta-pill" : "ghost-link";
-    groups[period].push(`<a class="${style}" href="${esc(url)}">${label}</a>`);
+  for (const choice of choices) {
+    if (choices.filter((other) => other.url === choice.url).length !== 1) continue;
+    const once = choice.period === "once";
+    const label = once ? choice.label
+      : `<span class="tip-price"><span class="tip-amount">$${choice.amount}</span> <span class="tip-period">/ ${choice.period}</span></span>`;
+    groups[choice.period].push(
+      `<a class="cta-pill ${once ? "tip-once-cta" : "tip-pill"}" href="${esc(choice.url)}">${label}${EXTERNAL_ARROW}</a>`
+    );
   }
-  const recurring = [groups.month, groups.year]
-    .filter((group) => group.length)
-    .map((group) => `<div class="tip-prices">${group.join(" ")}</div>`).join("\n");
-  if (!groups.once.length && !recurring) return null;
+  const recurringGroups = [
+    ["Monthly", groups.month],
+    ["Annual", groups.year],
+  ]
+    .filter(([, items]) => items.length)
+    .map(([heading, items]) => `<div class="tip-group">
+            <h3>${heading}</h3>
+            <div class="tip-prices">${items.join("\n              ")}</div>
+          </div>`)
+    .join("\n          ");
+  if (!groups.once.length && !recurringGroups) return null;
   const sections = [];
   if (groups.once.length) {
-    sections.push(`<section>
-        <h2>One-time tip</h2>
-        <p>Enter your amount in USD on Stripe. This tip never renews.</p>
-        ${groups.once[0]}
+    sections.push(`<section class="tip-section tip-section-once">
+        <div class="tip-copy">
+          <h2>One-time tip</h2>
+          <p>Enter your amount in USD on Stripe. This tip never renews.</p>
+        </div>
+        <div class="tip-actions">
+          ${groups.once[0]}
+        </div>
       </section>`);
   }
-  if (recurring) {
-    sections.push(`<section>
-        <h2>Recurring tip</h2>
-        <p>Each tip renews automatically in USD until you cancel.</p>
-        ${recurring}
-        <p>Use the customer portal link in your Stripe email to manage or cancel your subscription.</p>
+  if (recurringGroups) {
+    sections.push(`<section class="tip-section">
+        <div class="tip-copy">
+          <h2>Recurring tip</h2>
+          <p>Each tip renews automatically in USD until you cancel.</p>
+        </div>
+        <div class="tip-actions tip-cadences">
+          ${recurringGroups}
+          <p class="tip-portal">Use the customer portal link in your Stripe email to manage or cancel your subscription.</p>
+        </div>
       </section>`);
   }
   return {
     title: "Support Xenon · Xenon Browser",
     description: "Leave a voluntary tip for using Xenon Browser through Stripe.",
-    hero: `    <section class="wrap hero plain">
-      <h1>Support Xenon</h1>
-      <p class="lead">Enjoy using Xenon? Leave an optional tip through Stripe. Browsing, Xenon accounts and Sync stay free.</p>
+    hero: `    <section class="wrap hero plain tip-hero">
+      <div>
+        <h1>Support Xenon</h1>
+        <p class="lead">Enjoy using Xenon? Leave an optional tip through Stripe. Browsing, Xenon accounts and Sync stay free.</p>
+      </div>
+      <div class="pledge-emblem tip-emblem" aria-hidden="true">
+        <span class="emblem-glow"></span>
+        <img src="/symbol.svg" alt="" width="180" height="180">
+      </div>
     </section>`,
-    content: `    <div class="wrap prose tips">
+    content: `    <div class="wrap tips">
       ${sections.join("\n      ")}
-      <p>Website tips don’t unlock Xenon Supporter benefits in the app.</p>
+      <p class="tip-footnote">Website tips don’t unlock Xenon Supporter benefits in the app.</p>
     </div>`,
   };
 }
