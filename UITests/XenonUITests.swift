@@ -261,6 +261,10 @@ final class XenonUITests: XCTestCase {
         let empty = app.staticTexts["No Tabs"]
         XCTAssertTrue(empty.waitForExistence(timeout: 5))
         XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        openSettings(from: "Tab options")
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+        XCTAssertTrue(empty.waitForExistence(timeout: 5))
         app.buttons["New tab"].firstMatch.tap()
         XCTAssertTrue(empty.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 5))
@@ -842,13 +846,11 @@ final class XenonUITests: XCTestCase {
         openTab(named: "New Private Tab")
     }
 
-    private func openSettings() {
-        let menu = app.buttons["Xenon menu"]
+    private func openSettings(from menuName: String = "Xenon menu") {
+        let menu = app.buttons[menuName]
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
         menu.tap()
-        let settings = app.buttons["Settings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 3))
-        settings.tap()
+        chooseMenuItem("Settings")
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 3))
     }
 

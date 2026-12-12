@@ -94,6 +94,10 @@ struct BrowserRootView: View {
         }
     }
 
+    private func openSettings() {
+        showsSettings = true
+    }
+
     /// Show a link the system sent, in front of whatever Xenon had up.
     private func open(_ url: URL) {
         showsTabOverview = false
@@ -145,7 +149,7 @@ struct BrowserRootView: View {
                     TabOverview(supportsSplit: layout.supportsSplit,
                                 band: addressLane(above: window, in: proxy, headerPadding: overviewPadding),
                                 addressEdge: address.atTop ? .top : .bottom, addressRoom: address.room,
-                                covers: $overviewCovers, close: {
+                                covers: $overviewCovers, openSettings: openSettings, close: {
                                     withAnimation(motion) { showsTabOverview = false }
                                 }, page: tab?.set ?? TabSet(isPrivate: false, group: browser.currentGroup),
                                 flying: flies ? tab : nil)
@@ -451,7 +455,7 @@ struct BrowserRootView: View {
                               safeBottom: bleed.bottom, supportsSplit: supportsSplit, pinnedRight: pinnedRight,
                               showTabs: showTabs, openPageFeedback: {
                                   presentPageFeedback(for: tab)
-                              }) { showsSettings = true }
+                              }, openSettings: openSettings)
             }
         }
         // While focus is inside a pane, as when its address is being edited, the keyboard's commands act on it.

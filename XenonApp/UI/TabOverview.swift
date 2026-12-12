@@ -15,6 +15,7 @@ struct TabOverview: View {
     let addressRoom: CGFloat
     /// Whether the overview has taken the screen from the page under it; that page's controls fade with it.
     @Binding var covers: Bool
+    let openSettings: () -> Void
     let close: () -> Void
     @State var page: TabSet?
     /// The tab whose page is shrinking into its card or growing out of it.
@@ -257,7 +258,8 @@ struct TabOverview: View {
             if !showsPrivate && !empty {
                 UndoCloseButton(finish: close).padding(.bottom, 62)
             }
-            TabOptions(tools: $tools, page: current, tabs: tabs(on: page), show: switchGroup)
+            TabOptions(tools: $tools, page: current, tabs: tabs(on: page), show: switchGroup,
+                       openSettings: openSettings)
                 .labelStyle(.iconOnly)
                 .buttonStyle(BrowserIconButtonStyle(size: CGSize(width: 52, height: 52)))
                 .foregroundStyle(.tint)
@@ -554,6 +556,7 @@ private struct TabOptions: View {
     let page: TabSet
     let tabs: [BrowserTab]
     let show: (UUID?) -> Void
+    var openSettings: (() -> Void)?
 
     var body: some View {
         Menu("Tab options", systemImage: "ellipsis") {
@@ -603,6 +606,12 @@ private struct TabOptions: View {
                     .pickerStyle(.menu)
                     if let group = browser.groups.first(where: { $0.id == page.group }) {
                         GroupActions(group: group, edit: $tools.group)
+                    }
+                }
+                if let openSettings {
+                    Section {
+                        Button(ToolbarButton.settings.title, systemImage: ToolbarButton.settings.symbol,
+                               action: openSettings)
                     }
                 }
             }
