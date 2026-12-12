@@ -24,6 +24,7 @@ final class BrowserStore: ObservableObject {
             if preferences.privacy != oldValue.privacy { schedulePrivacyUpdate() }
         }
     }
+    @Published private(set) var folders: [Bookmark.Path]
     @Published private(set) var bookmarks: [Bookmark] { didSet { localResults.removeAll() } }
     @Published private(set) var shortcuts: [QuickLink] { didSet { localResults.removeAll() } }
     @Published private(set) var history: [HistoryEntry] { didSet { localResults.removeAll() } }
@@ -67,6 +68,9 @@ final class BrowserStore: ObservableObject {
     /// The catalog apps iOS reports installed.
     @Published private(set) var installedApps: Set<String> = []
     let downloads = DownloadStore()
+    @Published private(set) var savingArticles: Set<UUID> = []
+    @Published private(set) var failedArticles: Set<UUID> = []
+    private let articles = OfflineArticles()
     private let defaults: UserDefaults
     private let snapshots: BrowserSnapshots
     private var lastSavedTabs: [SavedTab]?
@@ -123,6 +127,7 @@ final class BrowserStore: ObservableObject {
         self.handLink = handLink
         self.authenticateOwner = authenticateOwner
         preferences = Self.read(defaults, BrowserPreferences.self, key: Keys.preferences) ?? BrowserPreferences()
+        folders = Self.read(defaults, [Bookmark.Path].self, key: Keys.folders) ?? []
         bookmarks = Self.read(defaults, [Bookmark].self, key: Keys.bookmarks) ?? []
         // A first launch starts with Xenon's own site as a favorite, under the site's icon from the app itself
         // so that it shows before the site was ever asked. Favorites that were ever kept, even none of them,
@@ -433,29 +438,75 @@ final class BrowserStore: ObservableObject {
         persistSession()
     }
 
-    func isFavorite(_ url: URL) -> Bool { shortcuts.contains { $0.address == savedDestination(url) } }
+    struct Notice: Identifiable {
+        let id = UUID()
+        let message: String
+        let action: String
+        let perform: (BrowserStore) -> Void
+    }
+
+    @Published var notice: Notice?
+
+    /// Keep just the changed item. Undo must not roll back an unrelated visit or reorder.
+    private func keep<Item: Identifiable & Equatable & Encodable & Sendable>(
+        _ item: Item, in list: ReferenceWritableKeyPath<BrowserStore, [Item]>, key: String,
+        first: Bool = true, message: String, action: String
+    ) {
+        let old = self[keyPath: list].first { $0.id == item.id }
+        if let index = self[keyPath: list].firstIndex(where: { $0.id == item.id }) {
+            self[keyPath: list][index] = item
+        } else {
+            self[keyPath: list].insert(item, at: first ? 0 : self[keyPath: list].count)
+        }
+        persist(self[keyPath: list], key: key)
+        notice = Notice(message: old == nil ? message : "Changes saved", action: action) { store in
+            guard let index = store[keyPath: list].firstIndex(of: item) else { return }
+            if let old { store[keyPath: list][index] = old }
+            else { store[keyPath: list].remove(at: index) }
+            store.persist(store[keyPath: list], key: key)
+        }
+    }
+
+    private func remove<Item: Identifiable & Encodable & Sendable>(
+        _ id: Item.ID, from list: ReferenceWritableKeyPath<BrowserStore, [Item]>, key: String, message: String
+    ) {
+        guard let index = self[keyPath: list].firstIndex(where: { $0.id == id }) else { return }
+        let item = self[keyPath: list].remove(at: index)
+        persist(self[keyPath: list], key: key)
+        notice = Notice(message: message, action: "Undo removal") { store in
+            guard !store[keyPath: list].contains(where: { $0.id == id }) else { return }
+            store[keyPath: list].insert(item, at: min(index, store[keyPath: list].count))
+            store.persist(store[keyPath: list], key: key)
+        }
+    }
+
+    func moveFavorite(_ id: UUID, to index: Int) {
+        guard shortcuts.indices.contains(index), let source = shortcuts.firstIndex(where: { $0.id == id }),
+              source != index else { return }
+        let item = shortcuts.remove(at: source)
+        shortcuts.insert(item, at: index)
+        persist(shortcuts, key: Keys.shortcuts)
+    }
+
+    private func favorite(at url: URL) -> QuickLink? {
+        shortcuts.first { AddressResolver.resolve($0.address).map(savedDestination) == savedDestination(url) }
+    }
+
+    func isFavorite(_ url: URL) -> Bool { favorite(at: url) != nil }
 
     func toggleFavorite(for tab: BrowserTab) {
         if let url = tab.url { toggleFavorite(tab.title, url) }
     }
 
     func toggleFavorite(_ title: String, _ url: URL) {
-        if isFavorite(url) {
-            shortcuts.removeAll { $0.address == savedDestination(url) }
-            persist(shortcuts, key: Keys.shortcuts)
-        } else {
-            addShortcut(name: title, address: url.absoluteString)
-        }
+        if let favorite = favorite(at: url) { removeShortcut(favorite) }
+        else { addShortcut(name: title, address: url.absoluteString) }
     }
 
     /// Keeps a favorite: where it stands, or last when it is new.
     func keepShortcut(_ shortcut: QuickLink) {
-        if let place = shortcuts.firstIndex(where: { $0.id == shortcut.id }) {
-            shortcuts[place] = shortcut
-        } else {
-            shortcuts.append(shortcut)
-        }
-        persist(shortcuts, key: Keys.shortcuts)
+        keep(shortcut, in: \.shortcuts, key: Keys.shortcuts, first: false,
+             message: "Added to Favorites", action: "Undo favorite")
     }
 
     /// Pages a new favorite can be filled in from, under the heading each comes from: what is open, the sites
@@ -474,8 +525,7 @@ final class BrowserStore: ObservableObject {
     }
 
     func removeShortcut(_ shortcut: QuickLink) {
-        shortcuts.removeAll { $0.id == shortcut.id }
-        persist(shortcuts, key: Keys.shortcuts)
+        remove(shortcut.id, from: \.shortcuts, key: Keys.shortcuts, message: "Favorite removed")
     }
 
     func isInReadingList(_ url: URL) -> Bool {
@@ -484,19 +534,81 @@ final class BrowserStore: ObservableObject {
 
     func toggleReadingList(for tab: BrowserTab) {
         guard let url = tab.url else { return }
-        if isInReadingList(url) {
-            readingList.removeAll { savedDestination($0.url) == savedDestination(url) }
+        toggleReadingList(tab.title, url)
+    }
+
+    func toggleReadingList(_ title: String, _ url: URL) {
+        if let page = readingList.first(where: { savedDestination($0.url) == savedDestination(url) }) {
+            removeReading(page)
         } else {
-            readingList.insert(Bookmark(title: tab.title, url: url), at: 0)
+            keep(Bookmark(title: title, url: url), in: \.readingList, key: Keys.readingList,
+                 message: "Added to Reading List", action: "Undo reading list save")
         }
+    }
+
+    func removeReading(_ page: Bookmark) {
+        removeCopy(page)
+        remove(page.id, from: \.readingList, key: Keys.readingList, message: "Removed from Reading List")
+    }
+
+    func markRead(_ page: Bookmark, read: Bool) {
+        guard let index = readingList.firstIndex(where: { $0.id == page.id }) else { return }
+        readingList[index].readAt = read ? Date() : nil
         persist(readingList, key: Keys.readingList)
     }
 
-    func deleteReadingList(at offsets: IndexSet) {
-        for offset in offsets.sorted(by: >) where readingList.indices.contains(offset) {
-            readingList.remove(at: offset)
+    func saveOffline(_ page: Bookmark) async {
+        guard readingList.contains(where: { $0.id == page.id && $0.offlineCopy == nil }),
+              savingArticles.insert(page.id).inserted else { return }
+        failedArticles.remove(page.id)
+        defer { savingArticles.remove(page.id) }
+        do {
+            let html = try await articles.fetch(page.url)
+            // A detached template never loads the page's images or executes its scripts.
+            // Only plain article text goes to disk and to the offline viewer.
+            let config = WKWebViewConfiguration()
+            config.websiteDataStore = .nonPersistent()
+            let parser = WKWebView(frame: .zero, configuration: config)
+            let result = try await parser.callAsyncJavaScript(#"""
+                const template = document.createElement("template");
+                template.innerHTML = html;
+                const root = template.content;
+                root.querySelectorAll("script,style,nav,footer,form,noscript,iframe,template").forEach(el => el.remove());
+                const article = root.querySelector("article") || root.querySelector("main") || root;
+                const blocks = [...article.querySelectorAll("h1,h2,h3,h4,p,pre,li,blockquote")];
+                return blocks.length ? blocks.filter(b => !b.querySelector("p,li"))
+                    .map(b => b.textContent.trim()).filter(Boolean).join("\n\n") : article.textContent.trim();
+                """#, arguments: ["html": html], in: nil, contentWorld: .defaultClient)
+            guard let text = result as? String, !text.isEmpty else { throw URLError(.cannotDecodeContentData) }
+            let copy = try await articles.write(text)
+            guard let index = readingList.firstIndex(where: { $0.id == page.id }) else {
+                await articles.remove(copy)
+                return
+            }
+            readingList[index].offlineCopy = copy
+            persist(readingList, key: Keys.readingList)
+        } catch {
+            if readingList.contains(where: { $0.id == page.id }) { failedArticles.insert(page.id) }
         }
+    }
+
+    func offlineText(_ page: Bookmark) async -> String? {
+        guard let copy = page.offlineCopy else { return nil }
+        if let text = try? await articles.text(copy) { return text }
+        if readingList.contains(where: { $0.id == page.id && $0.offlineCopy == copy }) {
+            removeCopy(page)
+            failedArticles.insert(page.id)
+        }
+        return nil
+    }
+
+    func removeCopy(_ page: Bookmark) {
+        failedArticles.remove(page.id)
+        guard let index = readingList.firstIndex(where: { $0.id == page.id }),
+              let copy = readingList[index].offlineCopy else { return }
+        readingList[index].offlineCopy = nil
         persist(readingList, key: Keys.readingList)
+        Task { await articles.remove(copy) }
     }
 
     func addShortcut(name: String, address: String) {
@@ -630,12 +742,42 @@ final class BrowserStore: ObservableObject {
         updateSite(for: URL(string: "https://\(host)/")) { $0 = SiteSettings() }
     }
 
-    /// Adds the bookmarks that are not saved yet and returns how many that was.
+    func saveFolder(_ name: String, under parent: Bookmark.Path, replacing old: Bookmark.Path?) {
+        let path = parent + [Bookmark.Folder(name)]
+        guard !folders.contains(path), path.count <= 64 else { return }
+        if let old {
+            func renamed(_ current: Bookmark.Path) -> Bookmark.Path {
+                current.starts(with: old) ? path + current.dropFirst(old.count) : current
+            }
+            folders = folders.map(renamed)
+            bookmarks = bookmarks.map { page in
+                var copy = page
+                copy.path = renamed(page.path)
+                return copy
+            }
+            notice = nil
+            persist(bookmarks, key: Keys.bookmarks)
+        } else {
+            folders.append(path)
+        }
+        persist(folders, key: Keys.folders)
+    }
+
     @discardableResult
-    func importBookmarks(_ imported: [Bookmark]) -> Int {
+    func importBookmarks(_ imported: [Bookmark], folders importedFolders: [Bookmark.Path] = []) -> Int {
+        var paths = Set(folders)
+        var additions = importedFolders.filter { paths.insert($0).inserted }
         var known = Set(bookmarks.map { savedDestination($0.url) })
         let new = imported.filter { known.insert(savedDestination($0.url)).inserted }
-        bookmarks.append(contentsOf: new)
+        for page in new {
+            for length in page.path.indices {
+                let path = Array(page.path.prefix(length + 1))
+                if paths.insert(path).inserted { additions.append(path) }
+            }
+        }
+        folders += additions
+        bookmarks += new
+        persist(folders, key: Keys.folders)
         persist(bookmarks, key: Keys.bookmarks)
         return new.count
     }
@@ -728,26 +870,23 @@ final class BrowserStore: ObservableObject {
 
     func toggleBookmark(for tab: BrowserTab) {
         guard let url = tab.url else { return }
-        if let index = bookmarks.firstIndex(where: { savedDestination($0.url) == savedDestination(url) }) {
-            bookmarks.remove(at: index)
+        toggleBookmark(tab.title, url)
+    }
+
+    func toggleBookmark(_ title: String, _ url: URL) {
+        if let page = bookmarks.first(where: { savedDestination($0.url) == savedDestination(url) }) {
+            removeBookmark(page)
         } else {
-            bookmarks.insert(Bookmark(title: tab.title, url: url), at: 0)
+            keepBookmark(Bookmark(title: title, url: url))
         }
-        persist(bookmarks, key: Keys.bookmarks)
     }
 
-    func deleteBookmarks(at offsets: IndexSet) {
-        for offset in offsets.sorted(by: >) where bookmarks.indices.contains(offset) {
-            bookmarks.remove(at: offset)
-        }
-        persist(bookmarks, key: Keys.bookmarks)
+    func keepBookmark(_ page: Bookmark) {
+        keep(page, in: \.bookmarks, key: Keys.bookmarks, message: "Bookmark saved", action: "Undo bookmark")
     }
 
-    func deleteHistory(at offsets: IndexSet) {
-        for offset in offsets.sorted(by: >) where history.indices.contains(offset) {
-            history.remove(at: offset)
-        }
-        persist(history, key: Keys.history)
+    func removeBookmark(_ page: Bookmark) {
+        remove(page.id, from: \.bookmarks, key: Keys.bookmarks, message: "Bookmark removed")
     }
 
     /// Keep, for the next cold start, which tab is in front and a picture of its page to show until that page
@@ -785,7 +924,32 @@ final class BrowserStore: ObservableObject {
         let top: Double
     }
 
+    func clearHistory(in range: Range<Date>, only id: UUID? = nil) {
+        let old = history.first { $0.id == id }
+        history = history.compactMap { entry in
+            if let id, entry.id != id { return entry }
+            return entry.excluding(range)
+        }.sorted { $0.lastVisitedAt > $1.lastVisitedAt }
+        notice = nil
+        if let old {
+            let remaining = old.excluding(range)
+            notice = Notice(message: "Visit removed", action: "Undo removal") { store in
+                guard store.history.first(where: { $0.id == old.id }) == remaining,
+                      !store.history.contains(where: { $0.id != old.id && store.historyKey($0.url) == store.historyKey(old.url) })
+                else { return }
+                store.history.removeAll { $0.id == old.id }
+                store.history.append(old)
+                store.history.sort { $0.lastVisitedAt > $1.lastVisitedAt }
+                store.persist(store.history, key: Keys.history)
+            }
+        }
+        forgetLaunchPicture()
+        persist(history, key: Keys.history)
+        snapshots.flush()
+    }
+
     func clearHistory() {
+        notice = nil
         forgetLaunchPicture()
         history.removeAll()
         persist(history, key: Keys.history)
@@ -979,6 +1143,7 @@ final class BrowserStore: ObservableObject {
 
     private enum Keys {
         static let preferences = "browser.preferences.v1"
+        static let folders = "browser.bookmarkFolders.v1"
         static let bookmarks = "browser.bookmarks.v1"
         static let history = "browser.history.v1"
         static let shieldExceptions = "browser.shieldExceptions.v1"
@@ -1048,4 +1213,40 @@ struct FavoriteOffers: Identifiable {
 
 extension BrowserTab {
     var set: TabSet { TabSet(isPrivate: isPrivate, group: group) }
+}
+
+/// Downloaded articles are private app data, separate from the Files-visible Downloads directory.
+private actor OfflineArticles {
+    let directory = URL.applicationSupportDirectory.appending(path: "Reading")
+
+    func fetch(_ url: URL) async throws -> String {
+        guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { throw URLError(.unsupportedURL) }
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let (bytes, response) = try await session.bytes(from: url)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              ["text/html", "application/xhtml+xml", "text/plain"].contains(http.mimeType ?? "") else {
+            throw URLError(.badServerResponse)
+        }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < 8 * 1024 * 1024 else { throw URLError(.dataLengthExceedsMaximum) }
+            data.append(byte)
+        }
+        guard let html = String(data: data, encoding: .utf8) else { throw URLError(.cannotDecodeContentData) }
+        return html
+    }
+
+    func write(_ text: String) throws -> UUID {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let id = UUID()
+        try Data(text.utf8).write(to: directory.appending(path: id.uuidString), options: [.atomic, .completeFileProtection])
+        return id
+    }
+
+    func text(_ id: UUID) throws -> String {
+        try String(contentsOf: directory.appending(path: id.uuidString), encoding: .utf8)
+    }
+
+    func remove(_ id: UUID) { try? FileManager.default.removeItem(at: directory.appending(path: id.uuidString)) }
 }

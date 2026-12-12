@@ -84,7 +84,7 @@ struct SettingsView: View {
 
     private func library(_ title: String, _ symbol: String, _ kind: BrowserSheet) -> some View {
         page(title, symbol) {
-            LibraryList(kind: kind) { url in
+            LibraryList(kind: kind, tab: browser.selectedTab, finish: { dismiss() }) { url in
                 if let tab = browser.selectedTab { browser.navigate(url.absoluteString, in: tab) }
                 dismiss()
             }
@@ -302,7 +302,7 @@ private struct ImportExportSettings: View {
         Form {
             Section {
                 Button("Import Bookmarks") { importing = true }
-                Button("Export Bookmarks") { exporting = true }.disabled(browser.bookmarks.isEmpty)
+                Button("Export Bookmarks") { exporting = true }.disabled(browser.bookmarks.isEmpty && browser.folders.isEmpty)
             } footer: {
                 Text(result ?? "Bookmarks travel as the HTML file other browsers import and export.")
             }
@@ -315,11 +315,11 @@ private struct ImportExportSettings: View {
                 result = "That file could not be read."
                 return
             }
-            let found = BookmarkFile.bookmarks(fromHTML: html)
-            let added = browser.importBookmarks(found)
-            result = "Added \(added) of \(found.count) bookmarks; the rest were already saved."
+            let found = BookmarkFile.read(html)
+            let added = browser.importBookmarks(found.pages, folders: found.folders)
+            result = "Added \(added) of \(found.pages.count) bookmarks. The rest were already saved."
         }
-        .fileExporter(isPresented: $exporting, document: BookmarksDocument(html: BookmarkFile.html(for: browser.bookmarks)),
+        .fileExporter(isPresented: $exporting, document: BookmarksDocument(html: BookmarkFile.html(for: browser.bookmarks, folders: browser.folders)),
                       contentType: .html, defaultFilename: "Xenon Bookmarks") { saved in
             if case .success = saved { result = "Exported \(browser.bookmarks.count) bookmarks." }
         }

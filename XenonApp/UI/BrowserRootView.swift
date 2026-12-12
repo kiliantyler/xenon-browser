@@ -164,14 +164,23 @@ struct BrowserRootView: View {
                     .accessibilityHidden(showsTabOverview)
             }
             .overlay(alignment: .bottom) {
-                if !showsTabOverview, browser.selectedTab?.isPrivate == false {
-                    UndoCloseButton()
-                        .padding(.bottom, 90)
-                        .task(id: browser.undoTabs.first?.id) {
-                            guard !browser.undoTabs.isEmpty else { return }
-                            do { try await Task.sleep(for: .seconds(8)) } catch { return }
-                            browser.dismissUndo()
+                if !showsTabOverview, !showsSettings, sheet == nil, let current = browser.selectedTab {
+                    VStack {
+                        if browser.notice != nil {
+                            LibraryNotice()
+                        } else {
+                            DownloadNotice(downloads: browser.downloads) {
+                                sheet = .init(destination: .downloads, tab: current)
+                            }.frame(maxWidth: 420)
+                            if !current.isPrivate { UndoCloseButton() }
                         }
+                    }
+                    .padding(.bottom, 90)
+                    .task(id: browser.undoTabs.first?.id) {
+                        guard !browser.undoTabs.isEmpty else { return }
+                        do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                        browser.dismissUndo()
+                    }
                 }
             }
             // The overview that came up for want of a tab leaves like one that was asked for.
@@ -570,15 +579,36 @@ private struct BrowserPage: View {
             }
         }
     }
+}
 
-    private func toolNotice<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        HStack(spacing: 4, content: content)
-            .font(.subheadline)
-            .labelStyle(.titleAndIcon)
-            .padding(.leading, 14)
-            .padding(.trailing, 4)
-            .floatingBrowserControl()
-            .padding(12)
+@MainActor func toolNotice<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+    HStack(spacing: 4, content: content)
+        .font(.subheadline)
+        .labelStyle(.titleAndIcon)
+        .padding(.leading, 14)
+        .padding(.trailing, 4)
+        .floatingBrowserControl()
+        .padding(12)
+}
+
+struct LibraryNotice: View {
+    @EnvironmentObject private var browser: BrowserStore
+
+    var body: some View {
+        if let notice = browser.notice {
+            toolNotice {
+                Text(notice.message)
+                BrowserControl(title: notice.action, symbol: "arrow.uturn.backward") {
+                    browser.notice = nil
+                    notice.perform(browser)
+                }
+                BrowserControl(title: "Dismiss", symbol: "xmark") { browser.notice = nil }
+            }
+            .task(id: notice.id) {
+                do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                if browser.notice?.id == notice.id { browser.notice = nil }
+            }
+        }
     }
 }
 
