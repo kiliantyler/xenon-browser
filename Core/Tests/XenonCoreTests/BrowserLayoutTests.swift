@@ -122,7 +122,8 @@ struct BrowserLayoutTests {
     /// The bundled changelog's next-release link and a page's corner and footer targets lie under the controls
     /// at rest. Moved aside, no control covers any place a resting control covered, on a phone, a folded Duo
     /// or an open display, whatever edges the controls were given.
-    @Test(arguments: [CGSize(width: 390, height: 763), CGSize(width: 466, height: 562), CGSize(width: 951, height: 600)])
+    @Test(arguments: [CGSize(width: 390, height: 763), CGSize(width: 466, height: 562),
+                      CGSize(width: 951, height: 600), CGSize(width: 1180, height: 776)])
     func controlsMovedAsideUncoverEveryPlaceTheyRestedOn(pane: CGSize) {
         for atTop in [true, false] {
             for atBottom in [true, false] {
@@ -136,6 +137,13 @@ struct BrowserLayoutTests {
                     for covered in [rest.address, rest.buttons] {
                         #expect(aside.address.intersection(covered).isEmpty)
                         #expect(aside.buttons.intersection(covered).isEmpty)
+                    }
+                    // The non-scrolling edge fixture also has targets on the opposite side.
+                    for x in [CGFloat(4), pane.width - 124] {
+                        for y in [CGFloat(60), pane.height - 92] {
+                            let corner = CGRect(x: x, y: y, width: 120, height: 44)
+                            #expect(aside.buttons.intersection(corner).isEmpty)
+                        }
                     }
                     // Aside, the controls still stand inside the pane, clear of each other, with a button or more.
                     #expect(CGRect(origin: .zero, size: pane).contains(aside.buttons))
