@@ -1,9 +1,10 @@
 // Small self-hosted site interactions and Easter eggs for xenonbrowser.com.
 (() => {
+  const repository = document.documentElement.dataset.repository;
   // #6: Styled Element 54 periodic table badge in DevTools console.
   if (typeof console !== "undefined" && console.log) {
     console.log(
-      "%c 54   131.293 \n%c     Xe      \n%c Xenon · Noble Gas %c\n\nNative WebKit browser for iPhone, iPad, and Duo.\nSource: https://github.com/kiliantyler/xenon-browser\nTip: tap the glowing X at the bottom of the page.",
+      `%c 54   131.293 \n%c     Xe      \n%c Xenon · Noble Gas %c\n\nNative WebKit browser for iPhone, iPad, and Duo.\nSource: https://github.com/${repository}\nTip: tap the glowing X at the bottom of the page.`,
       "background:#0f1d52;color:#99d4ff;font:600 11px/1.6 ui-monospace,monospace;padding:6px 10px 0;border-top:1px solid #6cb8ff;border-left:1px solid #6cb8ff;border-right:1px solid #6cb8ff;border-radius:8px 8px 0 0;",
       "background:#0f1d52;color:#ffffff;font:700 22px/1.35 system-ui,-apple-system,sans-serif;padding:2px 10px;border-left:1px solid #6cb8ff;border-right:1px solid #6cb8ff;",
       "background:#0f1d52;color:#b8d4ff;font:500 10px/1.6 ui-monospace,monospace;padding:0 10px 6px;border-bottom:1px solid #6cb8ff;border-left:1px solid #6cb8ff;border-right:1px solid #6cb8ff;border-radius:0 0 8px 8px;",
@@ -67,7 +68,7 @@
       { bang: "!k", query: "summarize page", chip: "Translate with Kagi" },
       { bang: "!w", query: "xenon", chip: "Wikipedia" },
       { bang: "!maps", query: "callanish stones", chip: "Apple Maps" },
-      { bang: "!gh", query: "kiliantyler/xenon-browser", chip: "GitHub" },
+      { bang: "!gh", query: repository, chip: "GitHub" },
       { bang: "!bangs", query: "custom shortcuts", chip: "Local !bangs" },
     ];
     let idx = 0;

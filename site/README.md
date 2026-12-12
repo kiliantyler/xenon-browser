@@ -28,7 +28,7 @@ release, so that the release workflow's deploy hook, which builds whatever commi
 new release's notes.
 
 On Vercel (`VERCEL=1`) or with `FETCH_RELEASES=1`, `build.mjs` fetches published GitHub Releases for
-`kiliantyler/xenon-browser` (falling back to `src/releases.json` offline) and generates static changelog pages at
+`xenonbrowser/browser` (falling back to `src/releases.json` offline) and generates static changelog pages at
 `/changelog`, `/changelog/<version>`, `/changelog/latest`, and `/changelog/index.json` (with `/changelog/v<version>`
 redirecting to `/changelog/<version>`). `.github/workflows/release.yml` calls `secrets.VERCEL_DEPLOY_HOOK_URL` right
 after creating each GitHub release so every shipped version publishes automatically.

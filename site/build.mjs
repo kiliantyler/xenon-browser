@@ -6,10 +6,12 @@ import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { REPO } from "./repository.mjs";
 
-const REPO = "kiliantyler/xenon-browser";
 const SITE_ORIGIN = "https://xenonbrowser.com";
 const source = (name) => fileURLToPath(new URL(`src/${name}`, import.meta.url));
+
+const template = (file) => readFileSync(source(file), "utf8").replaceAll("{{repository}}", REPO);
 
 const pages = {
   "index.html": {
@@ -361,9 +363,9 @@ export function build(output, options = {}) {
   });
 
   const intakeOrigin = normalizeIntakeOrigin(options.intakeOrigin ?? process.env.XENON_INTAKE_ORIGIN ?? "");
-  const layout = readFileSync(source("layout.html"), "utf8");
+  const layout = template("layout.html");
   for (const [file, page] of Object.entries(pages)) {
-    const raw = readFileSync(source(file), "utf8").replaceAll("{{intakeOrigin}}", esc(intakeOrigin));
+    const raw = template(file).replaceAll("{{intakeOrigin}}", esc(intakeOrigin));
     const [hero, content] = raw.split("<!--main-->\n").map((part) => part.trimEnd());
     writeFileSync(join(output, file), wrapLayout(layout, { ...page, hero, content }));
   }
@@ -449,7 +451,7 @@ export function buildAppBundle(output, options = {}) {
   }
 
   const bundled = allReleases.slice(0, limit);
-  const layout = readFileSync(source("layout.html"), "utf8");
+  const layout = template("layout.html");
   const css = readFileSync(source("style.css"), "utf8");
   writeFileSync(join(output, "style.css"), css);
   cpSync(source("icon.png"), join(output, "icon.png"));

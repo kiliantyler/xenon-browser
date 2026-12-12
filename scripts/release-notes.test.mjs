@@ -10,7 +10,7 @@ test("parseCommitSubject keeps app feat/fix/perf commits and drops non-app or in
       heading: "What's New",
       summary: "Shrink the page into its card",
       pr: 10,
-      prUrl: "https://github.com/kiliantyler/xenon-browser/pull/10",
+      prUrl: "https://github.com/xenonbrowser/browser/pull/10",
     }
   );
 
@@ -20,7 +20,7 @@ test("parseCommitSubject keeps app feat/fix/perf commits and drops non-app or in
       heading: "Fixes",
       summary: "Stop photo inversion on dark pages",
       pr: 39,
-      prUrl: "https://github.com/kiliantyler/xenon-browser/pull/39",
+      prUrl: "https://github.com/xenonbrowser/browser/pull/39",
     }
   );
 
@@ -46,12 +46,12 @@ test("formatReleaseNotes groups user-facing app changes and links full changelog
     md,
     [
       "## What's New",
-      "* Add sculpted X app icon ([#12](https://github.com/kiliantyler/xenon-browser/pull/12))",
+      "* Add sculpted X app icon ([#12](https://github.com/xenonbrowser/browser/pull/12))",
       "",
       "## Fixes",
-      "* Keep zoomed pages still ([#8](https://github.com/kiliantyler/xenon-browser/pull/8))",
+      "* Keep zoomed pages still ([#8](https://github.com/xenonbrowser/browser/pull/8))",
       "",
-      "**Full Changelog**: https://github.com/kiliantyler/xenon-browser/compare/v0.1.0...v0.2.0",
+      "**Full Changelog**: https://github.com/xenonbrowser/browser/compare/v0.1.0...v0.2.0",
       "",
     ].join("\n")
   );

@@ -442,6 +442,7 @@ public struct XenonDiagnosticsSnapshot: Equatable, Sendable {
 @MainActor
 @Observable
 public final class XenonFeedbackStore {
+    public static let repositoryURL = URL(string: "https://github.com/xenonbrowser/browser")!
     public static let appId = "xenon"
     public static let storageKey = "xenon.feedback.draft.v1"
     public static let installKey = "xenon.feedback.installId.v1"
@@ -545,7 +546,7 @@ public final class XenonFeedbackStore {
     /// Fallback GitHub Issues URL used only in builds where `XENON_FEEDBACK_ORIGIN` is unset.
     /// Respects the user's site-sharing and Private-tab rules by using only `draft.reportTitle` and `draft.reportBody`.
     public func githubFallbackURL(diagnostics: String? = nil) -> URL? {
-        var components = URLComponents(string: "https://github.com/kiliantyler/xenon-browser/issues/new")
+        var components = URLComponents(url: Self.repositoryURL.appending(path: "issues/new"), resolvingAgainstBaseURL: false)
         let title = draft.reportTitle.isEmpty
             ? (draft.mode == .pageProblem ? "Problem with \(draft.sharedSite ?? "a page")" : "Xenon Browser feedback")
             : draft.reportTitle

@@ -194,7 +194,7 @@ test("buildAppBundle caps at 4 releases, prepends the current release, copies ra
   const currentHtml = readFileSync(join(dir, "1.4.0.html"), "utf8");
   assert.match(currentHtml, /Xenon 1\.4\.0/u);
   assert.match(currentHtml, /Read What's New offline\./u);
-  assert.match(currentHtml, /href="https:\/\/github\.com\/kiliantyler\/xenon-browser\/releases\/tag\/v1\.4\.0-rc\.1"/u);
+  assert.match(currentHtml, /href="https:\/\/github\.com\/xenonbrowser\/browser\/releases\/tag\/v1\.4\.0-rc\.1"/u);
   assert.match(currentHtml, /<link rel="stylesheet" href="\/style\.css">/u);
   assert.match(currentHtml, /<img src="\/icon\.png"/u);
   assert.doesNotMatch(currentHtml, /<link rel="(?:icon|apple-touch-icon)" href="\/icon\.png">/u);
@@ -227,7 +227,7 @@ test("support page injects HTTPS intake origin and privacy policy documents feed
   const supportHtml = readFileSync(join(dir, "support.html"), "utf8");
   assert.match(supportHtml, /data-intake="https:\/\/demo-intake\.convex\.site"/u);
   assert.match(supportHtml, /<script type="module" src="\/support\.js"><\/script>/u);
-  assert.match(supportHtml, /https:\/\/github\.com\/kiliantyler\/xenon-browser\/issues/u);
+  assert.match(supportHtml, /https:\/\/github\.com\/xenonbrowser\/browser\/issues/u);
 
   const privacyHtml = readFileSync(join(dir, "privacy.html"), "utf8");
   assert.match(privacyHtml, /Apple App Attest/u);

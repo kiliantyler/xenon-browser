@@ -261,6 +261,8 @@ final class FeedbackTests: XCTestCase {
         // Unconfigured fallback URL respects domain-only sharing (never leaks /page?secret=1).
         store.edit { $0.toggle(.darkPageWrong) }
         let fallback = try XCTUnwrap(store.githubFallbackURL())
+        XCTAssertEqual(fallback.host, "github.com")
+        XCTAssertEqual(fallback.path, "/xenonbrowser/browser/issues/new")
         XCTAssertTrue(fallback.absoluteString.contains("site-a.example"))
         XCTAssertFalse(fallback.absoluteString.contains("secret=1"))
 
