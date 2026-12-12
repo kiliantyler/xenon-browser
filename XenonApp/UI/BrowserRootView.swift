@@ -455,6 +455,7 @@ struct BrowserRootView: View {
 
 private struct BrowserPage: View {
     @ObservedObject var tab: BrowserTab
+    @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
     let addressEdge: VerticalEdge
     /// The room Xenon's own pages leave for an address pill; none when it sits in the status band.
     let addressInset: CGFloat
@@ -484,6 +485,9 @@ private struct BrowserPage: View {
         ZStack {
             if tab.url == nil {
                 NewTabView(tab: tab, controlsEdge: addressEdge, controlsHeight: addressInset)
+                    // Floating windows can have a smaller top inset than the system window controls.
+                    .safeAreaPadding(.top, supportsMultipleWindows && atWindowTop && addressEdge == .bottom
+                                     ? max(0, 36 - bleed.top) : 0)
                     .frame(width: chromeSize.width, height: chromeSize.height)
                     // Pinching Xenon's own page closed spreads the tabs out, as it does on a website.
                     .simultaneousGesture(MagnifyGesture().onEnded { if $0.magnification < 0.8 { showTabs() } })
