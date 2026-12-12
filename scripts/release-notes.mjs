@@ -3,8 +3,8 @@
 // so website (site/), CI (.github/), tooling, and internal build/docs commits never appear in app changelogs.
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { REPO } from "../site/repository.mjs";
 
-const REPO = "kiliantyler/xenon-browser";
 const APP_PATHS = ["XenonApp", "Core", "Config"];
 const EXCLUDED_SCOPES = new Set(["site", "web", "ci", "tooling", "docs", "release"]);
 const USER_GROUPS = [

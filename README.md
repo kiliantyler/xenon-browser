@@ -159,7 +159,7 @@ and [IOS.md](https://github.com/MaudeCode/.github/blob/main/IOS.md)). Dispatch `
 `main` with a version and, optionally, the full SHA of a commit on `main` since the last release:
 
 ```sh
-gh workflow run release.yml --repo kiliantyler/xenon-browser --ref main -f tag=v0.1.0
+gh workflow run release.yml --repo xenonbrowser/browser --ref main -f tag=v0.1.0
 ```
 
 The workflow reuses the `ios` suite when CI already passed it on that commit and runs it otherwise. It then archives
@@ -191,7 +191,7 @@ Releases page. It adds the build to the external `Public` TestFlight group and s
 testers get it once Apple approves. Dispatching it again for the same version sends nothing twice.
 
 ```sh
-gh workflow run testflight-public.yml --repo kiliantyler/xenon-browser --ref main -f tag=v0.1.0
+gh workflow run testflight-public.yml --repo xenonbrowser/browser --ref main -f tag=v0.1.0
 ```
 
 `Config/Info.plist` declares `ITSAppUsesNonExemptEncryption` as `false`: the app's only encryption is the HTTPS that

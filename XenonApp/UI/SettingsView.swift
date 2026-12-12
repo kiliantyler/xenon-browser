@@ -968,7 +968,7 @@ private struct AboutSettings: View {
                 if let sendFeedback {
                     Button(action: sendFeedback) { Label("Send Feedback", systemImage: "exclamationmark.bubble") }
                 }
-                Link(destination: URL(string: "https://github.com/kiliantyler/xenon-browser")!) {
+                Link(destination: XenonFeedbackStore.repositoryURL) {
                     Label {
                         Text("Xenon Browser source code")
                     } icon: {
