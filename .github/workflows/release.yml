@@ -1,5 +1,5 @@
 name: Release
-run-name: Release ${{ inputs.tag }}
+run-name: ${{ inputs.rebuild && 'Rebuild' || 'Release' }} ${{ inputs.tag }}
 
 # Tag-last release (RELEASES.md and IOS.md in MaudeCode/.github): dispatched with a version and any commit on main after
 # the last release, it publishes that commit to TestFlight and creates the tag as its last step. A failed release leaves
@@ -7,6 +7,11 @@ run-name: Release ${{ inputs.tag }}
 on:
   workflow_dispatch:
     inputs:
+      rebuild:
+        description: Publish a new TestFlight build of the latest stable tag at the explicit main head
+        required: false
+        default: false
+        type: boolean
       tag:
         description: Version to release, such as v1.2.3
         required: true
@@ -37,12 +42,14 @@ jobs:
       sha: ${{ steps.check.outputs.sha }}
       prerelease: ${{ steps.check.outputs.prerelease }}
       checks: ${{ steps.check.outputs.checks }}
+      previous-build: ${{ steps.check.outputs.previous-build }}
       notes-text: ${{ steps.notes.outputs.text }}
       notes-markdown: ${{ steps.resolve-notes.outputs.markdown }}
     steps:
       - id: check
-        uses: MaudeCode/.github/actions/release-preflight@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
+        uses: MaudeCode/.github/actions/release-preflight@0821541289e18fa9e75b087b02bdded24eb48378
         with:
+          rebuild: ${{ inputs.rebuild }}
           tag: ${{ inputs.tag }}
           sha: ${{ inputs.sha }}
           # The app's suite, as ci.yml's push run on main names its jobs. When it already passed on the release commit
@@ -57,8 +64,9 @@ jobs:
           filter: blob:none
           persist-credentials: false
       - id: notes
-        uses: MaudeCode/.github/actions/release-notes@94f95784980893e3fd9f1080b7ca96f1fef1f5ac
+        uses: MaudeCode/.github/actions/release-notes@0821541289e18fa9e75b087b02bdded24eb48378
         with:
+          base: ${{ steps.check.outputs.previous-build }}
           mode: render
           tag: ${{ steps.check.outputs.tag }}
           sha: ${{ steps.check.outputs.sha }}
@@ -124,7 +132,7 @@ jobs:
     secrets: inherit
 
   release:
-    name: Tag and Release
+    name: Publish release notes
     needs: [preflight, publish]
     # Only a processed TestFlight build gets the tag.
     if: ${{ !failure() && !cancelled() && needs.publish.result == 'success' }}
@@ -132,11 +140,21 @@ jobs:
     timeout-minutes: 5
     permissions: { contents: write }
     steps:
-      - uses: MaudeCode/.github/actions/release-tag@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
+      - if: inputs.rebuild
+        uses: MaudeCode/.github/actions/ios-release-build@0821541289e18fa9e75b087b02bdded24eb48378
+        with:
+          tag: ${{ needs.preflight.outputs.tag }}
+          sha: ${{ needs.preflight.outputs.sha }}
+          previous: ${{ needs.preflight.outputs.previous-build }}
+          number: ${{ needs.publish.outputs.build-number }}
+          notes: ${{ needs.preflight.outputs.notes-markdown }}
+      - if: ${{ !inputs.rebuild }}
+        uses: MaudeCode/.github/actions/release-tag@0821541289e18fa9e75b087b02bdded24eb48378
         with:
           tag: ${{ needs.preflight.outputs.tag }}
           sha: ${{ needs.preflight.outputs.sha }}
       - name: Publish GitHub release
+        if: ${{ !inputs.rebuild }}
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.preflight.outputs.tag }}

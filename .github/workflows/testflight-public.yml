@@ -15,6 +15,11 @@ on:
 permissions:
   contents: read
 
+# Resolve the processed build only after any publication has recorded it.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   public:
     name: TestFlight Public
@@ -25,25 +30,22 @@ jobs:
       - id: release
         env:
           TAG: ${{ inputs.tag }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::$TAG is not a released version such as v1.2.3."
             exit 1
           fi
-          if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --silent; then
-            echo "::error::$TAG is not a tag of this repository."
-            exit 1
-          fi
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
-          echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" >> "$GITHUB_OUTPUT"
-      # MaudeCode/.github merge of DOTGH-11, which adds ios-testflight-public.
-      - uses: MaudeCode/.github/actions/ios-testflight-public@9bbc0317c8e9c5e2b383646c31477a37f877f8e2
+      - id: build
+        uses: MaudeCode/.github/actions/ios-release-build@0821541289e18fa9e75b087b02bdded24eb48378
+        with:
+          tag: ${{ inputs.tag }}
+      - uses: MaudeCode/.github/actions/ios-testflight-public@0821541289e18fa9e75b087b02bdded24eb48378
         with:
           bundle-id: dev.kil.xenon
           group: Public
           version: ${{ steps.release.outputs.version }}
-          commit: ${{ steps.release.outputs.sha }}
+          commit: ${{ steps.build.outputs.sha }}
           app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}

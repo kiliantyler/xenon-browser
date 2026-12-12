@@ -101,12 +101,21 @@ test("parseReleaseBody keeps only user-facing app changes, supports both PR form
   }
 });
 
-test("a build is wanted when the site changed or a release is missing from the published changelog", () => {
-  const releases = [{ tag_name: "v1.0.0" }, { tag_name: "v0.2.0" }, { tag_name: "v1.1.0", draft: true }];
-  assert.equal(wantsBuild({ changed: false, releases, published: ["1.0.0", "0.2.0"] }), false);
-  // The release workflow's deploy hook builds a commit that left site/ alone.
-  assert.equal(wantsBuild({ changed: false, releases, published: ["0.2.0"] }), true);
+test("the deployed changelog stays current when another build revises an existing version", () => {
+  const dir = mkdtempSync(join(tmpdir(), "xenon-release-"));
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  const releases = [{ tag_name: "v1.0.0", body: "### New\n- Save tabs." }, { tag_name: "v1.1.0", draft: true }];
+  build(dir, { releases });
+  const published = JSON.parse(readFileSync(join(dir, "changelog/index.json"), "utf8")).releases;
+  assert.equal(wantsBuild({ changed: false, releases, published }), false);
+  assert.equal(wantsBuild({ changed: false, releases, published: [] }), true);
   assert.equal(wantsBuild({ changed: true, releases: [], published: [] }), true);
+  releases[0].body += "\n\n### Fixed\n- Restore tabs.\n\n<!-- testflight-build:2 " + "a".repeat(40) + " -->";
+  assert.equal(wantsBuild({ changed: false, releases, published }), true);
+  build(dir, { releases });
+  const page = readFileSync(join(dir, "changelog/1.0.0/index.html"), "utf8");
+  assert.match(page, /Restore tabs\./);
+  assert.doesNotMatch(page, /testflight-build/);
 });
 
 test("a release note shows the punctuation it escapes for Markdown, without the backslash", () => {
