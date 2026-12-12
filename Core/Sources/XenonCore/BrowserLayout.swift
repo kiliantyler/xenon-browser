@@ -181,7 +181,8 @@ public struct BrowserLayout {
         let rows = [alone, bar?.address ?? resting] + (bar.map { [$0.bar] } ?? [])
         let onRight = bar == nil ? !storedRight : storedRight
         let room = pillRoom(pane: pane, rows: rows, handle: handle)
-        let pill = pillFrame(onRight: onRight, fraction: bar == nil ? fraction : 0, pane: pane, rows: rows,
+        // Keeping the saved height here can cover the opposite corner. Center only the temporary pill.
+        let pill = pillFrame(onRight: onRight, fraction: 0.5, pane: pane, rows: rows,
                              buttons: slots(room), handle: handle)
         return Controls(address: alone, alone: alone, buttons: pill, room: room, bar: false, addressAtTop: atTop,
                         onRight: onRight)

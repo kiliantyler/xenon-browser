@@ -84,6 +84,9 @@ struct BrowserRootView: View {
                 leftAt = nil
             }
         }
+        .task(id: scenePhase) {
+            if scenePhase == .active { await browser.defaultBrowser.returnedToApp() }
+        }
         .task { browser.activate() }
         .background {
             Color.clear
@@ -127,6 +130,7 @@ struct BrowserRootView: View {
                     }
                 }
                 .animation(motion, value: splitTab != nil)
+                .environment(\.tabOverviewPresented, showsTabOverview ? nil : $showsTabOverview)
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
             }
             panes(false)
@@ -630,6 +634,8 @@ enum BrowserSheet: String, Identifiable {
 }
 
 extension EnvironmentValues {
+    /// Only uncovered, live panes get the binding. A pending task can still read it after Tabs opens.
+    @Entry var tabOverviewPresented: Binding<Bool>?
     /// Puts one of the browser's sheets up for a tab, for a view that does not hold them.
     @Entry var showSheet: (BrowserSheet, BrowserTab) -> Void = { _, _ in }
     @Entry var browserWindow = BrowserWindow(size: ToolbarLayout.compact.sample(folds: false), folds: false)

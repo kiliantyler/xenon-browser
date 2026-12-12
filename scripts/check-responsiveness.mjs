@@ -20,6 +20,8 @@ for (const owner of ["Browser/BrowserStore", "Core/Sources/XenonCore/LibraryMode
   check(owner, [[/\.sync\s*[{(]|\.wait\s*\(/, "Never join storage from a scene or clear action."]]);
 }
 check("Browser/BrowserStore", [
+  [/(?<!\bTask\.detached\s*\{\s*try\s+\w+\s*)\.\s*isDefault\s*\(/,
+    "Run the synchronous default-browser status query directly in a detached task."],
   [/(?<!await )\bkagiSession\.read\(\)/, "Read the session through the asynchronous Keychain owner."],
   [/\bAddressSuggestions\.LocalResults\s*\(/, "Schedule ranking through the shared suggestion request."],
 ]);
