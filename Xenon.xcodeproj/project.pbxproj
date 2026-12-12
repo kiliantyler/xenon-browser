@@ -23,6 +23,7 @@
 		331D197E37592474DA76FC52 /* AppLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03592A2AACDDB536D3DEB9AB /* AppLinks.swift */; };
 		422EBBCF53494F9639D47E14 /* Feedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6B7CCEDFF4F7814552E7AC3 /* Feedback.swift */; };
 		46977B9B08F4D99F85D9DBB4 /* Changelog in Resources */ = {isa = PBXBuildFile; fileRef = F4EBE621C99D4B752F635E5F /* Changelog */; };
+		4D20583DE2046F518B01EE16 /* LocalPageFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5B8B155CB05BFAC44BC8D25 /* LocalPageFixture.swift */; };
 		5346F0CCF0102CD4C2218F9E /* AppIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78E34B494B2F7CDD6B8B2A08 /* AppIcons.swift */; };
 		53AA9F29306C643D055272AE /* BrowserPrivacyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBC41D8E61DC59CF365569A0 /* BrowserPrivacyTests.swift */; };
 		5463F75B62ABB4A7A3C7A808 /* BrowserLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF632173E0AFAF523370C839 /* BrowserLayoutTests.swift */; };
@@ -537,6 +538,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				4D20583DE2046F518B01EE16 /* LocalPageFixture.swift in Sources */,
 				88218959869874C807A88D8F /* XenonUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

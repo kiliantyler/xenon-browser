@@ -1,15 +1,18 @@
-import Network
 import XCTest
 
 final class XenonUITests: XCTestCase {
     private static let readerFixtureScroll = 320
     private var app: XCUIApplication!
-    private var listener: NWListener?
+    private var origin: LocalPageFixture?
 
     override func setUpWithError() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .landscapeLeft
         app = XCUIApplication()
+        // A previous run may have left a regular tab pointing at its retired loopback server.
+        // NSArgumentDomain reads <5b5d> as Data containing the encoded empty array.
+        app.launchArguments += ["-browser.session.v1", "<5b5d>", "-browser.history.v1", "<5b5d>",
+                                "-browser.bookmarks.v1", "<5b5d>"]
         // The scrolling test reads the default hiding mode, whatever an earlier session chose.
         app.launchArguments += ["-xenon.toolbars.hide", "When scrolling down", "-xenon.toolbars.hide.open", "When scrolling down",
                                 "-xenon.search.suggestions", "NO"]
@@ -21,7 +24,7 @@ final class XenonUITests: XCTestCase {
     }
 
     override func tearDown() {
-        listener?.cancel()
+        origin = nil
     }
 
     func testAddressFloatsOverWebContent() throws {
@@ -48,6 +51,25 @@ final class XenonUITests: XCTestCase {
         XCTAssertEqual(page.frame.minY, app.frame.minY, accuracy: 1)
         XCTAssertEqual(page.frame.height, app.frame.height, accuracy: 1)
         assertVHMatchesWindow(in: page, zoom: 100)
+    }
+
+    func testZoomPickerReflectsTheSitesZoom() throws {
+        let page = try openReadingFixture()
+        func chooseSiteZoom(_ value: String) {
+            app.buttons["Xenon menu"].tap()
+            chooseMenuItem("Website Settings")
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page Zoom'")).firstMatch.tap()
+            app.buttons[value].tap()
+            app.buttons["Close"].firstMatch.tap()
+        }
+        chooseSiteZoom("125%")
+        assertVHMatchesWindow(in: page, zoom: 125)
+        app.buttons["Xenon menu"].tap()
+        app.buttons["Page Zoom"].tap()
+        let selected = app.buttons["125%"].isSelected
+        app.buttons["125%"].tap()
+        chooseSiteZoom("Default")
+        XCTAssertTrue(selected, "The menu must mark the 125% active on the page")
     }
 
     func testAZoomedPageIsLaidOutSmallerAndStillAsTallAsWhatShows() throws {
@@ -217,7 +239,7 @@ final class XenonUITests: XCTestCase {
     func testUndoReopensTheClosedPageAlongsideItsNeighbor() throws {
         let url = try readingFixture(title: "Closed article")
         openTab(named: "New Tab")
-        app.textFields.firstMatch.typeText(url.absoluteString + "\n")
+        openAddress(url.absoluteString)
         let article = app.webViews.firstMatch.staticTexts["Long article"]
         XCTAssertTrue(article.waitForExistence(timeout: 5))
         let tabs = app.buttons["Tabs"].firstMatch
@@ -226,10 +248,14 @@ final class XenonUITests: XCTestCase {
         app.buttons["Close Closed article"].firstMatch.tap()
         let undo = app.buttons["Undo close tab"].firstMatch
         XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        let reopened = try XCTUnwrap(origin).nextResponse(for: "/")
         undo.tap()
+        wait(for: [reopened], timeout: 5)
         XCTAssertTrue(article.waitForExistence(timeout: 5))
         XCTAssertEqual(tabs.value as? String, count)
-        openTab(named: "Close Tab")
+        app.buttons["Xenon menu"].tap()
+        chooseMenuItem("Tab Actions")
+        app.buttons["Close Tab"].tap()
     }
 
     func testTheStartPageShowsTheSectionsChosenForIt() {
@@ -257,6 +283,21 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(offer.waitForNonExistence(timeout: 5))
     }
 
+    func testReturnOpensTheCompletedLocalService() throws {
+        let url = try readingFixture(title: "Local service")
+        let host = "127.0.0.1:\(try XCTUnwrap(url.port))"
+        openTab(named: "New Tab")
+        openAddress(url.absoluteString)
+        XCTAssertTrue(app.webViews.staticTexts["Long article"].waitForExistence(timeout: 5))
+        openTab(named: "New Tab")
+        let address = app.textFields.firstMatch
+        address.typeText(String(host.dropLast()))
+        XCTAssertTrue(app.buttons[host + ", " + host].waitForExistence(timeout: 5))
+        XCTAssertEqual(address.value as? String, host)
+        address.typeText("\n")
+        XCTAssertTrue(app.webViews.staticTexts["Long article"].waitForExistence(timeout: 5))
+    }
+
     func testTypingAnAddressSuggestsASiteToOpen() {
         // A private tab asks no search engine, so the site comes from the list Xenon ships.
         openPrivateTab()
@@ -268,10 +309,10 @@ final class XenonUITests: XCTestCase {
         let title = "Regular suggestion fixture"
         let url = try readingFixture(title: title)
         openTab(named: "New Tab")
-        app.textFields.firstMatch.typeText(url.absoluteString + "\n")
+        openAddress(url.absoluteString)
         XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].waitForExistence(timeout: 5))
         app.buttons["Xenon menu"].tap()
-        app.buttons["Tab Actions"].tap()
+        chooseMenuItem("Tab Actions")
         app.buttons["Close Tab"].tap()
         openTab(named: "New Tab")
         app.textFields.firstMatch.typeText(title)
@@ -292,14 +333,15 @@ final class XenonUITests: XCTestCase {
         openPrivateTab()
         let address = app.textFields.firstMatch
         address.typeText("wikip")
-        XCTAssertTrue((address.value as? String)?.hasPrefix("wikip") == true)
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value BEGINSWITH 'wikip'"), object: address)
+        XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: 5), .completed)
         XCTAssertEqual(address.label, "Address, Private Browsing")
     }
 
     func testEditingAFailedDestinationKeepsTheAttemptedAddress() throws {
         let url = try readingFixture().appendingPathComponent("unreachable")
         openPrivateTab()
-        app.textFields.firstMatch.typeText(url.absoluteString + "\n")
+        openAddress(url.absoluteString)
         XCTAssertTrue(app.staticTexts["Couldn’t Open Page"].waitForExistence(timeout: 5))
 
         let edit = app.buttons["Edit Address"]
@@ -338,7 +380,7 @@ final class XenonUITests: XCTestCase {
     func testTranslationFailureLeavesThePageAndFormAvailable() throws {
         let url = try readingFixture(onlyAForm: true)
         openPrivateTab()
-        app.textFields.firstMatch.typeText(url.absoluteString + "\n")
+        openAddress(url.absoluteString)
         let page = app.webViews.firstMatch
         let note = page.textFields["Fixture note"]
         XCTAssertTrue(note.waitForExistence(timeout: 5))
@@ -356,7 +398,6 @@ final class XenonUITests: XCTestCase {
     func testTheStartPageStaysInUseWhileTheAddressHasTheKeyboard() {
         // A new tab opens with the keyboard up, and nothing lies over its start page.
         openPrivateTab()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         app.buttons["Add favorite"].firstMatch.tap()
         XCTAssertTrue(app.textFields["URL"].waitForExistence(timeout: 5))
     }
@@ -389,6 +430,67 @@ final class XenonUITests: XCTestCase {
             .matching(NSPredicate(format: "label CONTAINS 'GNU General Public License v3, with no warranty'"))
             .firstMatch.waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["GNU GENERAL PUBLIC LICENSE Version 3, 29 June 2007"].waitForExistence(timeout: 3))
+    }
+
+    func testSecondPaneBookmarkKeepsTheFirstFormAndScroll() throws {
+        app.terminate()
+        app.launchArguments += ["-xenon.pill.buttons", "tabs,bookmarks,newPrivateTab"]
+        app.launch()
+        let url = try readingFixture(title: "Saved section")
+        app.buttons["New Private Tab"].firstMatch.tap()
+        waitForAddressKeyboard()
+        openAddress(url.absoluteString + "saved")
+        XCTAssertTrue(app.webViews.staticTexts["Saved destination"].waitForExistence(timeout: 5))
+        app.buttons["Xenon menu"].tap()
+        app.buttons["Add Bookmark"].tap()
+        app.webViews.links["Continue"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["Long article"].waitForExistence(timeout: 5))
+        app.buttons["New Private Tab"].firstMatch.tap()
+        waitForAddressKeyboard()
+        openAddress(url.absoluteString + "primary")
+        XCTAssertTrue(app.webViews.staticTexts["Primary page"].waitForExistence(timeout: 5))
+        app.buttons["Tabs"].firstMatch.tap()
+        app.buttons["Private tab, Companion"].firstMatch.press(forDuration: 1)
+        app.buttons["Open in Split View"].tap()
+        let second = app.buttons.matching(identifier: "Bookmarks").element(boundBy: 1)
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
+        app.webViews.buttons["Edit note"].tap()
+        let marker = app.webViews.staticTexts["Edited at 320"]
+        XCTAssertTrue(marker.waitForExistence(timeout: 5))
+        second.tap()
+        let saved = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Saved section'")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        saved.tap()
+        let target = app.webViews.staticTexts["Saved destination"]
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(target.frame.midX, app.frame.midX)
+        XCTAssertTrue(marker.exists)
+        XCTAssertLessThan(marker.frame.midX, app.frame.midX)
+        XCTAssertEqual(app.webViews.textFields["Note"].value as? String, "Edited")
+    }
+
+    func testSecondPaneWebsiteSettingsReportItsPrivatePage() throws {
+        let url = try readingFixture(title: "Companion fixture")
+        openPrivateTab()
+        openAddress(url.absoluteString)
+        XCTAssertTrue(app.webViews.staticTexts["Long article"].waitForExistence(timeout: 5))
+        openTab(named: "New Tab")
+        openAddress(url.absoluteString + "primary")
+        XCTAssertTrue(app.webViews.staticTexts["Primary page"].waitForExistence(timeout: 5))
+        app.buttons["Tabs"].firstMatch.tap()
+        app.scrollViews["browser.previewGrid"].swipeRight()
+        app.buttons["Private tab, Companion fixture"].firstMatch.press(forDuration: 1)
+        app.buttons["Open in Split View"].tap()
+        let right = app.buttons.matching(identifier: "Xenon menu").element(boundBy: 1)
+        XCTAssertTrue(right.waitForExistence(timeout: 5))
+        right.tap()
+        chooseMenuItem("Website Settings")
+        XCTAssertTrue(app.navigationBars["Website Settings"].waitForExistence(timeout: 5))
+        let report = app.buttons["Report a Problem with This Page"]
+        for _ in 0..<2 where !report.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        report.tap()
+        XCTAssertTrue(app.navigationBars["Report a Problem"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Private tab: site address and page screenshot are omitted."].exists)
     }
 
     func testWebsiteSettingsPanel() throws {
@@ -455,7 +557,7 @@ final class XenonUITests: XCTestCase {
         let url = try readingFixture()
         openPrivateTab()
         // A new tab starts with its address focused.
-        app.textFields.firstMatch.typeText(url.absoluteString + path + "\n")
+        openAddress(url.absoluteString + path)
         let page = app.webViews.firstMatch
         XCTAssertTrue(page.staticTexts["Long article"].waitForExistence(timeout: 5))
         return page
@@ -465,21 +567,42 @@ final class XenonUITests: XCTestCase {
         openTab(named: "New Private Tab")
     }
 
+    private func chooseMenuItem(_ name: String) {
+        let item = app.buttons[name]
+        // Landscape phones show only the first group of page actions at a time.
+        let menu = app.collectionViews.firstMatch
+        for _ in 0..<6 where (!item.exists || !item.isHittable) && menu.exists {
+            menu.swipeUp(velocity: .slow)
+        }
+        item.tap()
+    }
+
     private func openTab(named title: String) {
         app.buttons["Xenon menu"].tap()
-        app.buttons["Tab Actions"].tap()
+        chooseMenuItem("Tab Actions")
         app.buttons[title].tap()
+        waitForAddressKeyboard()
+    }
+
+    private func openAddress(_ address: String) {
+        let field = app.textFields.firstMatch
+        field.typeText(address)
+        // Use the resolved row for fixture setup. The completion test submits Return itself.
+        let open = app.buttons[address + ", Open Address"]
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        guard let origin, let path = URL(string: address)?.path else { return XCTFail("Missing local origin") }
+        let sent = origin.nextResponse(for: path.isEmpty ? "/" : path)
+        open.tap()
+        // Start checking the rendered document only once its fixture actually served it.
+        wait(for: [sent], timeout: 5)
+    }
+
+    private func waitForAddressKeyboard() {
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
     }
 
     private func readingFixture(title: String = "Reading fixture", onlyAForm: Bool = false) throws -> URL {
         // A real, scrollable document exercises WebKit's pan gesture and viewport.
-        // Bind to loopback so the test owns its page on every simulator.
-        let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-        let listener = try NWListener(using: parameters)
-        let ready = expectation(description: "Reading fixture is listening")
-        let queue = DispatchQueue(label: "XenonUITests.readingPage")
-        listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
         let html = onlyAForm ? """
         <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
         <main style="padding:64px 20px">
@@ -492,6 +615,19 @@ final class XenonUITests: XCTestCase {
         <script>function measure(){document.getElementById('height').textContent='Viewport '+Math.round(visualViewport.height)
         document.getElementById('screen').textContent='Screen '+Math.round(document.getElementById('vh').offsetHeight-innerHeight)+' at '+Math.round(visualViewport.scale*100)+'%'
         document.getElementById('vhHeight').textContent='VH '+Math.round(document.getElementById('vh').offsetHeight*visualViewport.scale)+' at '+Math.round(visualViewport.scale*100)+'%'}
+        if(location.pathname=='/saved'){
+          const main=document.querySelector('main');
+          main.insertAdjacentHTML('afterbegin','<p>Saved destination</p><a href="/companion">Continue</a>');
+        }
+        if(location.pathname=='/companion')document.title='Companion';
+        if(location.pathname=='/primary'){
+          const main=document.querySelector('main');
+          main.insertAdjacentHTML('beforeend','<aside style="position:fixed;top:100px;left:20px"><input aria-label="Note" value="Initial"><button>Edit note</button><p id="report"></p></aside>');
+          const note=main.querySelector('aside input'), report=document.querySelector('#report');
+          const show=()=>report.textContent=note.value+' at '+Math.round(scrollY);
+          main.querySelector('button').onclick=()=>{note.value='Edited';scrollTo(0,320);show()};
+          addEventListener('scroll', show);
+        }
         if(location.pathname=='/pinned')document.body.insertAdjacentHTML('afterbegin','<header style="position:fixed;top:0;left:0;right:0;height:44px;background:#ddd">Site bar</header>')
         if(location.pathname=='/reader-scroll'){
           const main=document.querySelector('main');
@@ -508,21 +644,13 @@ final class XenonUITests: XCTestCase {
         }
         measure();visualViewport.addEventListener('resize',measure);new ResizeObserver(measure).observe(document.getElementById('vh'))</script>
         """
-        let response = Data("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(html.utf8.count)\r\nConnection: close\r\n\r\n\(html)".utf8)
-        listener.newConnectionHandler = { connection in
-            connection.start(queue: queue)
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { request, _, _, _ in
-                if let request, String(decoding: request, as: UTF8.self).hasPrefix("GET /unreachable ") {
-                    connection.cancel()
-                    return
-                }
-                connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
-            }
+        let primary = html.replacingOccurrences(of: "<title>\(title)</title>", with: "<title>Primary fixture</title>")
+            .replacingOccurrences(of: "Long article", with: "Primary page</p><p><input value='Keep this note'>")
+        let origin = try LocalPageFixture(timeout: 5) { path in
+            if path == "/unreachable" { return nil }
+            return ("text/html", Data((path == "/primary" ? primary : html).utf8))
         }
-        self.listener = listener
-        listener.start(queue: queue)
-        wait(for: [ready], timeout: 5)
-        let port = try XCTUnwrap(listener.port)
-        return try XCTUnwrap(URL(string: "http://127.0.0.1:\(port.rawValue)/"))
+        self.origin = origin
+        return try origin.url()
     }
 }

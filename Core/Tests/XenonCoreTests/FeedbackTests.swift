@@ -18,13 +18,17 @@ private final class StubTransport: @unchecked Sendable {
     private var responses: [(Data, Int, [String: String])]
     var requests: [URLRequest] = []
 
-    init(_ responses: [(Data, Int, [String: String])]) {
+    private var failures: [URLError.Code]
+
+    init(_ responses: [(Data, Int, [String: String])], failures: [URLError.Code] = []) {
+        self.failures = failures
         self.responses = responses
     }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let next = lock.withLock { () -> (Data, Int, [String: String]) in
+        let next = try lock.withLock { () -> (Data, Int, [String: String]) in
             requests.append(request)
+            if !failures.isEmpty { throw URLError(failures.removeFirst()) }
             precondition(!responses.isEmpty, "Unexpected request: \(request.url?.path ?? "")")
             return responses.removeFirst()
         }
@@ -248,19 +252,8 @@ final class FeedbackTests: XCTestCase {
         let siteA = XenonPageContext(url: URL(string: "https://site-a.example/page?secret=1")!, isPrivate: false)
         store.open(mode: .pageProblem, pageContext: siteA)
 
-        // Attach a valid 1x1 PNG image to Site A.
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
-        let ctx = try XCTUnwrap(CGContext(
-            data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 32,
-            space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ))
-        let cgImage = try XCTUnwrap(ctx.makeImage())
-        let imgData = NSMutableData()
-        let dest = try XCTUnwrap(CGImageDestinationCreateWithData(imgData, UTType.png.identifier as CFString, 1, nil))
-        CGImageDestinationAddImage(dest, cgImage, nil)
-        XCTAssertTrue(CGImageDestinationFinalize(dest))
-
-        await store.addImage(imgData as Data, format: .jpeg)
+        let imgData = try fixtureImage()
+        await store.addImage(imgData, format: .jpeg)
         XCTAssertEqual(store.draft.images.count, 1)
         let stagedFile = store.imageURL(for: try XCTUnwrap(store.draft.images.first))
         XCTAssertTrue(FileManager.default.fileExists(atPath: stagedFile.path))
@@ -276,5 +269,114 @@ final class FeedbackTests: XCTestCase {
         store.open(mode: .pageProblem, pageContext: privateTab)
         XCTAssertTrue(store.draft.images.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: stagedFile.path))
+    }
+
+    private func fixtureImage() throws -> Data {
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let ctx = try XCTUnwrap(CGContext(
+            data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 32,
+            space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        let cgImage = try XCTUnwrap(ctx.makeImage())
+        let imgData = NSMutableData()
+        let dest = try XCTUnwrap(CGImageDestinationCreateWithData(imgData, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(dest, cgImage, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+
+        return imgData as Data
+    }
+
+    @MainActor
+    func testTransportFailureKeepsTheDraftUntilASuccessfulSend() async throws {
+        let name = "FeedbackTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        let directory = FileManager.default.temporaryDirectory.appending(path: name)
+        defer {
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let endpoint = try XCTUnwrap(FeedbackEndpoint.parse(origin: "https://intake.example.org", appId: "xenon"))
+        let transport = StubTransport([
+            (Data(#"{"challenge":"fixture"}"#.utf8), 200, [:]),
+            (Data(#"{"status":"registered"}"#.utf8), 200, [:]),
+            (Data(#"{"reportId":"abcdef1234567890","attachments":[]}"#.utf8), 202, [:])
+        ], failures: [.notConnectedToInternet, .serverCertificateUntrusted])
+        let store = XenonFeedbackStore(endpoint: endpoint, transport: transport.send, device: StubDeviceAttestation(),
+            defaults: defaults, directory: directory, diagnosticStore: FeedbackDiagnosticStore(directory: directory))
+        store.open(mode: .general, pageContext: nil)
+        store.edit { $0.toggle(.controlsAndDuo); $0.notes = "Keep this report" }
+        for _ in 0..<2 {
+            await store.send(snapshot: nil)
+            XCTAssertNotNil(store.error)
+            XCTAssertEqual(store.draft.notes, "Keep this report")
+            XCTAssertNil(store.confirmation)
+        }
+        await store.send(snapshot: nil)
+        XCTAssertNotNil(store.confirmation)
+        XCTAssertEqual(transport.requests.map { $0.url?.scheme }, Array(repeating: "https", count: 5))
+    }
+
+    @MainActor
+    func testReviewedPageFieldsMatchTheSubmittedReport() async throws {
+        let page = try XCTUnwrap(URL(string: "https://news.example.org/article?q=1"))
+        let endpoint = try XCTUnwrap(FeedbackEndpoint.parse(origin: "https://intake.example.org", appId: "xenon"))
+        let snapshot = XenonDiagnosticsSnapshot(
+            appVersion: "1", buildNumber: "42", osVersion: "iOS", deviceModel: "Fixture",
+            viewportSummary: "wide", searchEngineName: "Kagi", privacy: PrivacySettings(), layoutSummary: "Top"
+        )
+        for (isPrivate, sharing, diagnostics, expected) in [
+            (false, XenonSiteSharingMode.domainOnly, true, "news.example.org"),
+            (false, .fullURL, false, page.absoluteString),
+            (false, .omit, true, nil),
+            (true, .omit, false, nil)
+        ] {
+            let name = "FeedbackTests.\(UUID())"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+            let directory = FileManager.default.temporaryDirectory.appending(path: name)
+            defer {
+                defaults.removePersistentDomain(forName: name)
+                try? FileManager.default.removeItem(at: directory)
+            }
+            let transport = StubTransport([
+                (Data(#"{"challenge":"fixture"}"#.utf8), 200, [:]),
+                (Data(#"{"status":"registered"}"#.utf8), 200, [:]),
+                (try JSONEncoder().encode(FeedbackAcceptedResponse(reportId: "abcdef1234567890", attachments: [
+                    FeedbackAdmission(index: 0, status: "accepted", uploadToken: "tok-0")
+                ])), 202, [:]),
+                (Data(#"{"status":"stored"}"#.utf8), 200, [:])
+            ])
+            let store = XenonFeedbackStore(endpoint: endpoint, transport: transport.send,
+                device: StubDeviceAttestation(), defaults: defaults, directory: directory,
+                diagnosticStore: FeedbackDiagnosticStore(directory: directory.appending(path: "reports")))
+            let context = XenonPageContext(url: page, isPrivate: isPrivate)
+            store.open(mode: .pageProblem, pageContext: context)
+            store.edit {
+                $0.siteSharing = sharing
+                $0.includeDiagnostics = diagnostics
+                $0.toggle(.darkPageWrong)
+                $0.notes = "Keep this note"
+            }
+            XCTAssertTrue(store.draft.images.isEmpty)
+            await store.addImage(try fixtureImage())
+            let reviewed = store.draft
+            let image = try Data(contentsOf: store.imageURL(for: XCTUnwrap(reviewed.images.first)))
+            let preview = store.diagnosticsPreview(snapshot: snapshot)
+            XCTAssertEqual(context.sharedSiteValue(for: sharing), expected)
+            XCTAssertEqual(preview != nil, diagnostics)
+            XCTAssertTrue(transport.requests.isEmpty)
+            await store.send(snapshot: snapshot)
+            let requests = transport.requests
+            XCTAssertTrue(requests.allSatisfy { $0.url?.scheme == "https" })
+            let body = try XCTUnwrap(requests.first { $0.url?.lastPathComponent == "feedback" }?.httpBody)
+            let report = try JSONDecoder().decode(FeedbackSubmissionPayload.self, from: body)
+            XCTAssertEqual(report.title, reviewed.reportTitle)
+            XCTAssertEqual(report.body, reviewed.reportBody)
+            XCTAssertTrue(report.body.contains("Keep this note"))
+            XCTAssertEqual(report.body.contains("news.example.org"), expected != nil)
+            XCTAssertEqual(report.body.contains("/article?q=1"), sharing == .fullURL)
+            XCTAssertEqual(report.diagnostics, preview)
+            XCTAssertEqual(report.attachments, reviewed.images.map(\.manifest))
+            XCTAssertEqual(requests.last?.httpBody, image)
+        }
     }
 }

@@ -6,7 +6,7 @@ struct LibraryView: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
     @State var selection: BrowserSheet
-    /// The tab a chosen page opens in; the one in front when none is named.
+    /// Recently Closed can open from an empty overview. Other lists keep their presenting tab.
     var tab: BrowserTab?
     var didRecover: () -> Void = {}
     @State private var confirmsClear = false
@@ -29,7 +29,7 @@ struct LibraryView: View {
                     dismiss()
                     didRecover()
                 }) { url in
-                    if let tab = tab ?? browser.selectedTab { browser.navigate(url.absoluteString, in: tab) }
+                    if let tab, browser.tabs.contains(where: { $0 === tab }) { browser.navigate(url.absoluteString, in: tab) }
                     dismiss()
                 }
             }

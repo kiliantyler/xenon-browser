@@ -13,6 +13,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var group: UUID?
     var isPinned = false
     private(set) var loadedWebView: WKWebView?
+    private let defaults: UserDefaults
     private let regularWebsiteDataStore: WKWebsiteDataStore
 
     @Published var title: String
@@ -77,7 +78,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     var onNavigation: ((BrowserTab, URL, String, Bool) -> Void)?
     /// A link asked for a tab of its own; the question it raised, if any, goes along.
-    var onOpenWindow: ((URL, LinkPrompt?) -> Void)?
+    var onOpenWindow: ((WKWebViewConfiguration, URL, LinkPrompt?) -> WKWebView?)?
+    var handLink: @MainActor (URL, LinkApp?) async -> Bool = LinkApp.hand
     /// Where a followed link goes; the store answers from Open Links in Apps.
     var linkVerdict: (URL) -> LinkVerdict = { _ in .stay }
     /// A site with no known app was taken by one.
@@ -120,13 +122,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         group: UUID? = nil,
         prefersBundled: Bool = false,
         restoring: Bool = false,
+        defaults: UserDefaults = .standard,
         websiteDataStore: WKWebsiteDataStore = .default()
     ) {
         self.id = id
         self.group = isPrivate ? nil : group
-        self.url = url
+        self.url = url.map(Self.publicURL)
         self.title = title
         self.isPrivate = isPrivate
+        self.defaults = defaults
         self.regularWebsiteDataStore = websiteDataStore
         pendingLoad = url.map { PendingLoad(url: $0, prefersBundled: prefersBundled, countsAsVisit: !restoring) }
         super.init()
@@ -146,6 +150,20 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             BundledChangelogSchemeHandler(tabShortID: String(id.uuidString.prefix(6)), isPrivate: isPrivate),
             forURLScheme: ReleaseNotes.bundledScheme
         )
+        return activate(configuration)
+    }
+
+    /// WebKit owns the initial navigation in a new window, including any form data.
+    func openWindow(_ configuration: WKWebViewConfiguration, url: URL, prompt: LinkPrompt?) -> WKWebView {
+        self.url = Self.publicURL(url)
+        linkPrompt = prompt
+        ownLoad = url
+        // Each tab applies its own per-site exceptions and scripts.
+        configuration.userContentController = WKUserContentController()
+        return activate(configuration)
+    }
+
+    private func activate(_ configuration: WKWebViewConfiguration) -> WKWebView {
         let webView = WKWebView(frame: .zero, configuration: configuration)
         loadedWebView = webView
         webView.navigationDelegate = self
@@ -470,7 +488,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             reload(countsAsVisit: false)
         }
         if new.zoom != old.zoom { applyZoom() }
-        if new.darkPage != old.darkPage, (new.darkPage ?? isDarkPage) != isDarkPage { toggleDarkPage() }
+        if new.darkPage != old.darkPage { applyDarkPagesSetting() }
     }
 
     /// The language pages are translated into: the stored choice, or the device's own.
@@ -539,8 +557,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Zooms the page through its viewport: a page at 125% is laid out four fifths as wide and shown at 1.25,
     /// so text wraps and `vh` still measures the screen. CSS `zoom` and `WKWebView.pageZoom` both leave a
     /// `100vh` page taller than the screen.
+    var effectiveZoom: Double { zoom ?? siteSettings(url).zoom ?? defaultZoom }
+
     private func applyZoom() {
-        let zoom = zoom ?? siteSettings(url).zoom ?? defaultZoom
+        let zoom = effectiveZoom
         Task { _ = await run("(\(Self.zoomScript))(\(zoom))") }
     }
 
@@ -596,16 +616,19 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     """
 
     func toggleDarkPage() {
-        Task { await turnDark(onlyIfBright: false) }
+        turnDark(onlyIfBright: false)
     }
 
     /// Updates `isDarkPage` and `underPageBackgroundColor` as soon as the dark stylesheet applies so the
     /// status band switches with the page instead of lagging frames behind it.
-    private func turnDark(onlyIfBright: Bool) async {
+    private func turnDark(onlyIfBright: Bool, enabled: Bool? = nil) {
         let document = documents
-        let dark = await run(PageTools.darkPage(onlyIfBright: onlyIfBright)) as? Bool ?? false
-        // A document that replaced this one in the meantime has started bright again.
-        if documents == document { setDarkPage(dark) }
+        let script = PageTools.darkPage(onlyIfBright: onlyIfBright, enabled: enabled)
+        loadedWebView?.evaluateJavaScript(script, in: nil, in: .defaultClient) { [weak self] result in
+            guard let self, documents == document, case .success(let value) = result,
+                  let dark = value as? Bool else { return }
+            setDarkPage(dark)
+        }
     }
 
     private func setDarkPage(_ dark: Bool) {
@@ -625,14 +648,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Bright pages turn dark as they load where the site, private browsing or Website Settings says so.
     private func applyDarkPagesSetting() {
         guard let webView = loadedWebView else { return }
-        let defaults = UserDefaults.standard
         let choice = defaults.string(forKey: Self.darkPagesKey) ?? Self.darkPagesChoices[0]
         let systemIsDark = webView.traitCollection.userInterfaceStyle == .dark
-        let wanted = siteSettings(url).darkPage
+        let override = siteSettings(url).darkPage
+        let wanted = override
             ?? (isPrivate && defaults.bool(forKey: Self.privateDarkPagesKey)
                 || choice == Self.darkPagesChoices[1] || (choice == Self.darkPagesChoices[2] && systemIsDark))
-        guard wanted, !isDarkPage else { return }
-        Task { await turnDark(onlyIfBright: true) }
+        turnDark(onlyIfBright: override == nil, enabled: wanted)
     }
 
     // ponytail: cookie popups are answered by pressing a button whose words decline, inside something
@@ -985,6 +1007,7 @@ extension BrowserTab: WKNavigationDelegate {
         translationCleanup?.cancel()
         translationCleanup = nil
         documents += 1
+        faviconURL = nil
         setDarkPage(false)
         pinsItsTop = false
         uncover(waiting: true)
@@ -1021,12 +1044,13 @@ extension BrowserTab: WKNavigationDelegate {
             }
             guard documents == document else { return }
             let large = links.first ?? nil, small = links.last ?? nil
-            if let small { faviconURL = small }
+            faviconURL = small
             // A visit keeps the site's icon for the start page and the suggestions, the largest it can
             // find. A private one keeps nothing.
             guard countsAsVisit, !isPrivate, let site = AddressSuggestions.site(of: url),
                   siteIcons.kept(for: site) == nil else { return }
             for icon in [large, IconTile.siteIcon(host: url.host), small].compactMap({ $0 }) {
+                guard document == documents, iconGeneration == siteIcons.generation else { break }
                 if await siteIcons.keep(from: icon, for: site, since: iconGeneration) != nil { break }
             }
         }
@@ -1093,6 +1117,13 @@ extension BrowserTab: WKNavigationDelegate {
             linkPrompt = await route(url).prompt
             return (.cancel, preferences)
         }
+        // Decide external handoff while WebKit can still cancel the popup. Its UI delegate
+        // must return the new view synchronously and cannot wait for another app.
+        if navigationAction.targetFrame == nil, scheme.hasPrefix("http"),
+           url.host != webView.url?.host, !navigationAction.shouldPerformDownload,
+           await route(url).handed {
+            return (.cancel, preferences)
+        }
         if navigationAction.targetFrame?.isMainFrame == true, scheme.hasPrefix("http") {
             let currentHost = webView.url?.host?.lowercased()
             let onXenonSite = currentHost == "xenonbrowser.com" || currentHost == "www.xenonbrowser.com"
@@ -1138,7 +1169,7 @@ extension BrowserTab: WKNavigationDelegate {
         case .ask(let prompt):
             return (false, prompt)
         case .open(let app):
-            guard await LinkApp.hand(url, to: app) else { return (false, nil) }
+            guard await handLink(url, app) else { return (false, nil) }
             if app == nil { onAppFound?(url) }
             return (true, nil)
         }
@@ -1183,14 +1214,10 @@ extension BrowserTab: WKUIDelegate {
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
-            let sameSite = url.host == webView.url?.host
-            Task {
-                let (handed, prompt) = sameSite ? (false, nil) : await route(url)
-                if !handed { onOpenWindow?(url, prompt) }
-            }
-        }
-        return nil
+        guard navigationAction.targetFrame == nil, let url = navigationAction.request.url else { return nil }
+        var prompt: LinkPrompt?
+        if url.host != webView.url?.host, case .ask(let question) = linkVerdict(url) { prompt = question }
+        return onOpenWindow?(configuration, url, prompt)
     }
 }
 

@@ -95,7 +95,9 @@ final class BrowserPrivacyTests: XCTestCase {
             now: { instant },
             fetch: { url in
                 requests += 1
+                XCTAssertEqual(url.scheme, "https")
                 guard url.lastPathComponent == "easylist.txt" else { throw URLError(.notConnectedToInternet) }
+                if remote.isEmpty { throw URLError(.serverCertificateUntrusted) }
                 return remote
             },
             compiler: { store, id, json in
@@ -122,6 +124,12 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(requests, 2)
 
         instant.addTimeInterval(86_401)
+        remote = Data()
+        let declined = await filters.refresh()
+        XCTAssertTrue(declined.isEmpty)
+        XCTAssertEqual(requests, 4)
+        XCTAssertEqual(filters.compiledVersions(), ["easylist": "2"])
+        instant.addTimeInterval(86_401)
         remote = edition("3", rule: "/wrong.png$image\n##.advert")
         let rejected = await filters.refresh()
         XCTAssertTrue(rejected.isEmpty)
@@ -135,6 +143,11 @@ final class BrowserPrivacyTests: XCTestCase {
         let afterRelaunch = await reopened.load()
         XCTAssertEqual(afterRelaunch[.ads]?.count, 2)
         XCTAssertEqual(reopened.compiledVersions(), ["easylist": "2"])
+        instant.addTimeInterval(86_401)
+        remote = edition("4", rule: "/later.png$image")
+        let recovered = await filters.refresh()
+        XCTAssertNotNil(recovered[.ads])
+        XCTAssertEqual(filters.compiledVersions(), ["easylist": "4"])
     }
 
     private func edition(_ version: String, rule: String) -> Data {

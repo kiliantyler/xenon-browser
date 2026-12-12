@@ -4,6 +4,31 @@ import Testing
 
 @Suite("Address resolution")
 struct AddressResolutionTests {
+    @Test @MainActor func suggestionTransportHonorsPrivacyAndRecoversWithoutChangingSchemes() async {
+        typealias Provider = AddressSuggestions.ProviderResults
+        var requests = [URL]()
+        func rows(enabled: Bool, isPrivate: Bool) async -> [String] {
+            let url = Provider.request(for: "cats", engine: .duckDuckGo, enabled: enabled, isPrivate: isPrivate)
+            return await Provider.fetch(url) { url in
+                requests.append(url)
+                switch requests.count {
+                case 1: throw URLError(.notConnectedToInternet)
+                case 2: throw URLError(.serverCertificateUntrusted)
+                default:
+                    let data = Data(#"["cats",["cats in space"]]"#.utf8)
+                    return (data, HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+            }
+        }
+        #expect(await rows(enabled: true, isPrivate: true).isEmpty)
+        #expect(await rows(enabled: false, isPrivate: false).isEmpty)
+        #expect(requests.isEmpty)
+        #expect(await rows(enabled: true, isPrivate: false).isEmpty)
+        #expect(await rows(enabled: true, isPrivate: false).isEmpty)
+        #expect(await rows(enabled: true, isPrivate: false) == ["cats in space"])
+        #expect(requests.map(\.scheme) == ["https", "https", "https"])
+    }
+
     @Test func changingTheTextRetiresThePreviousProviderActions() throws {
         let first = try #require(SearchEngine.duckDuckGo.suggestionsURL(for: "cats"))
         let second = try #require(SearchEngine.duckDuckGo.suggestionsURL(for: "dogs"))
@@ -37,6 +62,9 @@ struct AddressResolutionTests {
     }
 
     @Test func schemelessDomainGetsHTTPS() {
+        for input in ["example.com/@alice", "example.com/redirect?next=https://example.org/"] {
+            #expect(BrowserAddressResolver().resolve(input)?.absoluteString == "https://" + input)
+        }
         #expect(
             BrowserAddressResolver().resolve("example.com/articles/1")?.absoluteString
                 == "https://example.com/articles/1"
@@ -111,14 +139,18 @@ struct AddressResolutionTests {
     }
 
     @Test func allSearchProvidersRoundTripQueryAsOneItem() throws {
+        let query = "C++ & x=5% + %2B"
         for engine in SearchEngine.allCases {
-            let url = try #require(engine.searchURL(for: "a&b = c"))
-            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
-            #expect(items == [URLQueryItem(name: "q", value: "a&b = c")])
-            // What is typed reaches the suggestion service the same way, as one item's whole value.
-            let suggest = try #require(engine.suggestionsURL(for: "a&b = c"))
-            let typed = URLComponents(url: suggest, resolvingAgainstBaseURL: false)?.queryItems?.first
-            #expect(typed?.value == "a&b = c")
+            for url in [try #require(engine.searchURL(for: query)), try #require(engine.suggestionsURL(for: query))] {
+                #expect(url.scheme == "https")
+                let encoded = try #require(url.query(percentEncoded: true))
+                let values = encoded.split(separator: "&").compactMap { pair -> String? in
+                    let fields = pair.split(separator: "=", maxSplits: 1)
+                    guard fields.count == 2, fields[0] == "q" || fields[0] == "query" else { return nil }
+                    return fields[1].replacingOccurrences(of: "+", with: " ").removingPercentEncoding
+                }
+                #expect(values == [query])
+            }
         }
     }
 

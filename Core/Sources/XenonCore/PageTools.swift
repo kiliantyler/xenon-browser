@@ -8,9 +8,11 @@ public enum PageTools {
     // it joined the page stays turned; watch class and style changes if that shows.
     /// Turns the page dark, or back if Xenon turned it dark. With `onlyIfBright`, a page with a dark ground of
     /// its own is left alone. Answers whether the page is now turned dark.
-    public static func darkPage(onlyIfBright: Bool) -> String { #"""
+    public static func darkPage(onlyIfBright: Bool, enabled: Bool? = nil) -> String { #"""
     (() => {
       const shown = globalThis.__xenonDark;
+      const enabled = \#(enabled.map(String.init) ?? "null");
+      if (enabled === Boolean(shown)) return enabled;
       if (shown) {
         document.adoptedStyleSheets = document.adoptedStyleSheets.filter(sheet => sheet !== shown.sheet);
         shown.watch.disconnect();
@@ -196,22 +198,41 @@ public enum PageTools {
     })()
     """#
 
-    // ponytail: every text the page has shown stays held until translation ends, and text a page rewrites in
-    // place (a clock, a counter) keeps its translation. Drop what left the page if a long-lived page grows.
     /// Answers the page's next texts to translate, each as a number to hand its translation back under and the
     /// text. It starts with the page as it is and goes on to whatever the page adds; none left answers empty.
     public static let textsToTranslate = #"""
     (globalThis.__xenonTranslation ??= (() => {
-      const nodes = [], originals = [], seen = new WeakSet();
-      // Numbers go on from the last translation's, so a late answer to that one names nothing in this one.
-      const first = globalThis.__xenonTextCount || 0;
-      let stale = true, walker = null, waiting = [];
-      const watch = new MutationObserver(() => { stale = true; });
-      watch.observe(document.documentElement, { childList: true, subtree: true });
+      const nodes = new Map(), pending = new Map();
+      globalThis.__xenonTextCount ??= 0;
+      let stale = true, walker = null;
+      function forget(node) {
+        pending.delete(nodes.get(node)?.id);
+        nodes.delete(node);
+        stale = true;
+      }
+      const watch = new MutationObserver(records => {
+        if (records.some(change => change.removedNodes.length)) {
+          walker = null;
+          for (const node of nodes.keys()) if (!document.body?.contains(node)) forget(node);
+        }
+        for (const change of records) {
+          if (change.type === 'characterData') {
+            const node = change.target, state = nodes.get(node);
+            if (node.nodeValue !== (state?.applied ?? state?.source)) forget(node);
+          } else {
+            stale = true;
+          }
+        }
+      });
+      watch.observe(document, { childList: true, characterData: true, subtree: true });
       return {
         take(limit) {
-          // Texts handed out and never answered, as when translation is cut short, go out again.
-          const texts = waiting.map(number => [String(first + number), originals[number]]);
+          const texts = [];
+          for (const [id, node] of pending) {
+            const state = nodes.get(node);
+            if (!document.body?.contains(node) || node.nodeValue !== state.source) forget(node);
+            else texts.push([id, state.source]);
+          }
           if (!walker && stale && document.body) {
             stale = false;
             walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -219,26 +240,34 @@ public enum PageTools {
           while (walker && texts.length < limit) {
             const node = walker.nextNode(), parent = node && node.parentElement;
             if (!node) { walker = null; break; }
-            if (seen.has(node) || !parent || node.nodeValue.trim().length < 2) continue;
+            if (nodes.has(node) || !parent || node.nodeValue.trim().length < 2) continue;
             if (/^(SCRIPT|STYLE|NOSCRIPT|CODE|PRE|TEXTAREA)$/.test(parent.tagName)) continue;
-            seen.add(node);
-            originals.push(node.nodeValue);
-            texts.push([String(first + nodes.push(node) - 1), node.nodeValue]);
+            const id = String(globalThis.__xenonTextCount++);
+            nodes.set(node, { id, source: node.nodeValue });
+            pending.set(id, node);
+            texts.push([id, node.nodeValue]);
           }
-          waiting = texts.map(text => text[0] - first);
           return texts;
         },
         put(answers) {
-          for (const [number, text] of answers) {
-            const node = nodes[number - first], was = originals[number - first];
-            if (node) node.nodeValue = was.match(/^\s*/)[0] + text + was.match(/\s*$/)[0];
+          for (const [id, text] of answers) {
+            const node = pending.get(id);
+            if (!node) continue;
+            const state = nodes.get(node);
+            if (!document.body?.contains(node) || node.nodeValue !== state.source) {
+              forget(node);
+              continue;
+            }
+            pending.delete(id);
+            state.applied = state.source.match(/^\s*/)[0] + text + state.source.match(/\s*$/)[0];
+            node.nodeValue = state.applied;
           }
-          waiting = [];
         },
         stop() {
           watch.disconnect();
-          globalThis.__xenonTextCount = first + nodes.length;
-          nodes.forEach((node, number) => { node.nodeValue = originals[number]; });
+          for (const [node, state] of nodes) {
+            if (document.body?.contains(node) && node.nodeValue === state.applied) node.nodeValue = state.source;
+          }
           globalThis.__xenonTranslation = null;
         }
       };

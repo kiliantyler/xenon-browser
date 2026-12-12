@@ -32,8 +32,8 @@ struct AddressSuggestionsPage: View {
     private var start: String { typed.trimmingCharacters(in: .whitespaces) }
 
     private var providerURL: URL? {
-        guard searchSuggestions, !tab.isPrivate, typed.count >= 2 else { return nil }
-        return browser.preferences.searchEngine.suggestionsURL(for: typed)
+        AddressSuggestions.ProviderResults.request(for: typed, engine: browser.preferences.searchEngine,
+                                                   enabled: searchSuggestions, isPrivate: tab.isPrivate)
     }
 
     var body: some View {
@@ -42,9 +42,10 @@ struct AddressSuggestionsPage: View {
         let resolved = BrowserAddressResolver(searchEngine: engine).resolveDetailed(typed)
         // An address typed in full is opened as it stands, so it is not also offered as a search.
         let address = resolved?.kind == .direct ? resolved?.url : nil
-        let sites = browser.sites(for: typed, in: tab, limit: 6).filter { $0.url != address }
+        let local = browser.suggestions(for: typed, in: tab)
+        let sites = local.sites.filter { $0.url != address }
         let tabs = matchingTabs
-        let pages = matchingPages(besides: Set(sites.map(\.url) + tabs.compactMap(\.url) + [address].compactMap { $0 }))
+        let pages = local.pages(besides: Set(sites.map(\.url) + tabs.compactMap(\.url) + [address].compactMap { $0 }))
         let searches = searches(leadingWithTyped: address == nil, provider: remote.rows(for: requestURL))
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
@@ -123,14 +124,11 @@ struct AddressSuggestionsPage: View {
         // The local sections stay on screen while the provider answers the current edit.
         .task(id: requestURL) {
             let request = remote.begin(for: requestURL)
-            guard let requestURL else { return }
-            let response = try? await suggestionSession.data(from: requestURL)
-            guard !Task.isCancelled else { return }
-            if let response, let http = response.1 as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
-                remote.receive(SearchEngine.suggestions(fromOpenSearch: response.0), from: request)
-            } else {
-                remote.receive([], from: request)
+            let rows = await AddressSuggestions.ProviderResults.fetch(requestURL) {
+                try await suggestionSession.data(from: $0)
             }
+            guard !Task.isCancelled else { return }
+            remote.receive(rows, from: request)
         }
     }
 
@@ -176,19 +174,6 @@ struct AddressSuggestionsPage: View {
         guard openTabs else { return [] }
         return AddressSuggestions.matches(typed, in: browser.suggestedTabs(in: tab), limit: 3) {
             [$0.title, $0.displayHost ?? "", $0.url?.absoluteString ?? ""]
-        }
-    }
-
-    /// Saved pages, then visited ones by how often and how lately, without those already listed above.
-    private func matchingPages(besides listed: Set<URL>) -> [(title: String, url: URL, symbol: String)] {
-        let now = Date()
-        let visited = browser.suggestedActivity(in: tab).visits.map { ($0, $0.weight(at: now)) }
-            .sorted { $0.1 > $1.1 }.map(\.0)
-        let pages = browser.bookmarks.map { (title: $0.title, url: $0.url, symbol: "bookmark") }
-            + visited.map { (title: $0.title, url: $0.url, symbol: "clock") }
-        var seen = listed
-        return AddressSuggestions.matches(typed, in: pages.filter { seen.insert($0.url).inserted }, limit: 6) {
-            [$0.title, $0.url.host ?? "", $0.url.absoluteString]
         }
     }
 }

@@ -1,0 +1,21 @@
+{
+  "entries": [
+    {"category":"Fixed","summary":"Website Settings now opens for the chosen pane in Split View."},
+    {"category":"Fixed","summary":"Bookmarks, favorites, history and reading list links open in the pane you used."},
+    {"category":"Fixed","summary":"Page reports now respect the chosen pane’s private browsing setting."},
+    {"category":"Fixed","summary":"Forms that open a new tab send your entries once and stay in the same group or private session."},
+    {"category":"Fixed","summary":"Importing or removing bookmarks now keeps links to different sections separate."},
+    {"category":"Fixed","summary":"You can now keep separate reading list entries for sections of one page."},
+    {"category":"Fixed","summary":"Addresses like example.com/@alice and links containing another address now open directly."},
+    {"category":"Fixed","summary":"Search and suggestions keep plus signs in terms like C++."},
+    {"category":"Fixed","summary":"Kagi sign-in details stay out of new tab addresses, saved tabs and diagnostic logs."},
+    {"category":"Fixed","summary":"Return now opens the same site and port as tapping the suggested address."},
+    {"category":"Changed","summary":"Suggestions appear faster with long browsing histories."},
+    {"category":"Fixed","summary":"Translation follows live edits, and Show Original restores the latest text."},
+    {"category":"Fixed","summary":"Page Zoom shows the current website’s zoom level."},
+    {"category":"Fixed","summary":"Resetting Dark Page to Default updates the open page immediately."},
+    {"category":"Fixed","summary":"Pages without an icon no longer show the last page’s icon."},
+    {"category":"Fixed","summary":"Choosing letters or a new photo for a favorite cancels the previous photo choice."},
+    {"category":"Changed","summary":"Saved icons load without holding up scrolling in favorites and suggestions."}
+  ]
+}
