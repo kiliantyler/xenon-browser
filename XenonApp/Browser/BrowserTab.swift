@@ -988,6 +988,7 @@ extension BrowserTab: WKNavigationDelegate {
         translationCleanup?.cancel()
         translationCleanup = nil
         documents += 1
+        faviconURL = nil
         setDarkPage(false)
         pinsItsTop = false
         uncover(waiting: true)
@@ -1024,12 +1025,13 @@ extension BrowserTab: WKNavigationDelegate {
             }
             guard documents == document else { return }
             let large = links.first ?? nil, small = links.last ?? nil
-            if let small { faviconURL = small }
+            faviconURL = small
             // A visit keeps the site's icon for the start page and the suggestions, the largest it can
             // find. A private one keeps nothing.
             guard countsAsVisit, !isPrivate, let site = AddressSuggestions.site(of: url),
                   siteIcons.kept(for: site) == nil else { return }
             for icon in [large, IconTile.siteIcon(host: url.host), small].compactMap({ $0 }) {
+                guard document == documents, iconGeneration == siteIcons.generation else { break }
                 if await siteIcons.keep(from: icon, for: site, since: iconGeneration) != nil { break }
             }
         }

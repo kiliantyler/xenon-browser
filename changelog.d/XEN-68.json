@@ -13,6 +13,9 @@
     {"category":"Changed","summary":"Address suggestions now appear faster when you have a long browsing history."},
     {"category":"Fixed","summary":"Translation now follows text that changes on the page, and Show Original restores the latest wording."},
     {"category":"Fixed","summary":"The Page Zoom menu now shows the zoom level in use for the current website."},
-    {"category":"Fixed","summary":"Resetting Dark Page to Default now updates the open page immediately."}
+    {"category":"Fixed","summary":"Resetting Dark Page to Default now updates the open page immediately."},
+    {"category":"Fixed","summary":"A page without an icon now shows the fallback instead of the previous page’s icon."},
+    {"category":"Fixed","summary":"Choosing letters or a new photo for a favorite now cancels the previous photo choice."},
+    {"category":"Changed","summary":"Pages of favorites and suggestions now load saved icons without interrupting scrolling."}
   ]
 }

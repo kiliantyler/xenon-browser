@@ -18,3 +18,114 @@ struct SiteIconsTests {
         #expect(store.data(for: "example.com:8080") == nil)
     }
 }
+
+#if !SWIFT_PACKAGE && os(iOS)
+import Combine
+import WebKit
+import XCTest
+@testable import Xenon
+
+@MainActor
+final class SiteIconLifecycleTests: XCTestCase {
+    func testOnlyTheCurrentFavoritePhotoCanFinishEditing() async {
+        let photos = FavoritePhoto()
+        var icon: QuickLink.Icon?
+        let letters = QuickLink.Icon.mark("X", colour: 1)
+        func delayed() -> (AsyncStream<Data>.Continuation, Task<Void, Never>) {
+            let gate = AsyncStream<Data>.makeStream()
+            let task = photos.load {
+                var iterator = gate.stream.makeAsyncIterator()
+                return await iterator.next()
+            } apply: { icon = $0 }
+            return (gate.continuation, task)
+        }
+        let (first, a) = delayed()
+        photos.reset()
+        icon = letters
+        first.yield(LocalPageFixture.pixel)
+        first.finish()
+        await a.value
+        XCTAssertEqual(icon, letters)
+        XCTAssertFalse(photos.loading)
+
+        let (second, b) = delayed()
+        let (latest, c) = delayed()
+        second.yield(LocalPageFixture.pixel)
+        second.finish()
+        await b.value
+        XCTAssertEqual(icon, letters)
+        XCTAssertTrue(photos.loading)
+        latest.yield(LocalPageFixture.pixel)
+        latest.finish()
+        await c.value
+        guard case .picture(let data) = icon else { return XCTFail("Expected the current picture") }
+        XCTAssertFalse(data.isEmpty)
+        XCTAssertFalse(photos.loading)
+    }
+
+    func testSameSiteLinkDropsThePreviousDocumentsIcon() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { path in
+            if path == "/mark.png" { return ("image/png", LocalPageFixture.pixel) }
+            let html = path == "/" ? "<link rel='icon' href='/mark.png'><a href='/next'>Next</a>" : "<p>Next</p>"
+            return ("text/html", Data(html.utf8))
+        }
+        let browser = fixture.browser()
+        await browser.prepareContentRules()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let first = try local.url()
+        let mark = try local.url("/mark.png")
+        let icon = expectation(description: "Discovered the first document's icon")
+        let observation = tab.$faviconURL.first { $0 == mark }.sink { _ in icon.fulfill() }
+        defer { observation.cancel() }
+        await completedNavigation(of: tab) { tab.load(first); _ = tab.displayWebView() }
+        await fulfillment(of: [icon], timeout: 15)
+        let view = try XCTUnwrap(tab.loadedWebView)
+        await completedNavigation(of: tab) { view.evaluateJavaScript("document.querySelector('a').click()", completionHandler: nil) }
+        XCTAssertEqual(tab.url, try local.url("/next"))
+        XCTAssertNil(tab.faviconURL)
+    }
+
+    func testConcurrentMissesShareOneFetchAndRenderingNeverReadsTheFile() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let site = "icons.test"
+        let url = try XCTUnwrap(URL(string: "https://icons.test/icon.png"))
+        let directory = fixture.directory.appending(path: "Icons")
+        let initial = SiteIconStore(directory: directory)
+        initial.keep(LocalPageFixture.pixel, for: "cached.test")
+        let started = expectation(description: "The first fetch began")
+        let gate = AsyncStream<Data>.makeStream()
+        var calls = [URL]()
+        let icons = SiteIcons(directory: directory) { request in
+            calls.append(request)
+            if calls.count == 1 {
+                started.fulfill()
+                var iterator = gate.stream.makeAsyncIterator()
+                return await iterator.next()
+            }
+            return LocalPageFixture.pixel
+        }
+        XCTAssertNil(icons.kept(for: "cached.test"))
+        let localOnly = await icons.keep(from: nil, for: site, since: icons.generation)
+        XCTAssertNil(localOnly)
+        XCTAssertTrue(calls.isEmpty)
+        XCTAssertNil(initial.data(for: site))
+        let first = Task { await icons.keep(from: url, for: site, since: 0) }
+        await fulfillment(of: [started], timeout: 15)
+        let second = Task { await icons.keep(from: url, for: site, since: 0) }
+        gate.continuation.yield(LocalPageFixture.pixel)
+        gate.continuation.finish()
+        let firstResult = await first.value
+        let secondResult = await second.value
+        XCTAssertNotNil(firstResult)
+        XCTAssertNotNil(secondResult)
+        XCTAssertNotNil(icons.kept(for: site))
+        XCTAssertEqual(initial.data(for: site), LocalPageFixture.pixel)
+        let restored = await icons.keep(from: url, for: "cached.test", since: 0)
+        XCTAssertNotNil(restored)
+        XCTAssertEqual(calls, [url])
+    }
+}
+#endif

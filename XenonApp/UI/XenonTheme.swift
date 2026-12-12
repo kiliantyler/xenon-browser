@@ -108,10 +108,12 @@ struct IconTile: View {
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: size * 0.23))
         .accessibilityHidden(true)
-        .task(id: url) {
-            guard let site, let url, icons.kept(for: site) == nil else { return }
+        .task(id: [site, url?.absoluteString]) {
+            guard let site, icons.kept(for: site) == nil else { return }
             let generation = icons.generation
-            fetched = await icons.keep(from: url, for: site, since: generation).map { (site, $0, generation) }
+            let image = await icons.keep(from: url, for: site, since: generation)
+            guard !Task.isCancelled, generation == icons.generation else { return }
+            fetched = image.map { (site, $0, generation) }
         }
     }
 }
@@ -119,6 +121,9 @@ struct IconTile: View {
 /// Site icons kept on the device, so that a tile shows one at once and asks the site for it once.
 @MainActor final class SiteIcons: ObservableObject {
     static let shared = SiteIcons(directory: URL.cachesDirectory.appending(path: "SiteIcons"))
+    // Reads, writes and clears stay ordered, even across instances using the same directory.
+    private static let files = DispatchQueue(label: "Xenon.SiteIcons", qos: .utility)
+    private var pending: [String: Task<UIImage?, Never>] = [:]
     private let store: SiteIconStore
     private let shown = NSCache<NSString, UIImage>()
     private let fetch: (URL) async -> Data?
@@ -132,23 +137,40 @@ struct IconTile: View {
 
     func kept(for site: String?) -> UIImage? {
         guard let site else { return nil }
-        if let icon = shown.object(forKey: site as NSString) { return icon }
-        guard let icon = store.data(for: site).flatMap(UIImage.init(data:)) else { return nil }
-        shown.setObject(icon, forKey: site as NSString)
-        return icon
+        return shown.object(forKey: site as NSString)
     }
 
-    // ponytail: an icon is kept until the history is cleared and never asked for again. Ask again by age
-    // if sites changing their icons matters.
-    /// Asks `url` for a site's icon and keeps what comes back, if it is a picture.
-    @discardableResult func keep(from url: URL, for site: String, since started: Int) async -> UIImage? {
-        guard started == generation, let data = await fetch(url), started == generation,
-              let icon = UIImage(data: data) else {
-            return nil
+    private func onDisk<T: Sendable>(_ work: @escaping @Sendable (SiteIconStore) -> T) async -> T {
+        await withCheckedContinuation { continuation in
+            Self.files.async { [store] in continuation.resume(returning: work(store)) }
         }
-        store.keep(data, for: site)
-        shown.setObject(icon, forKey: site as NSString)
-        return icon
+    }
+
+    /// A nil source is local-only. A private tile must never start or join a remote fetch.
+    @discardableResult func keep(from url: URL?, for site: String, since started: Int) async -> UIImage? {
+        guard started == generation, !Task.isCancelled else { return nil }
+        if let icon = kept(for: site) { return icon }
+        guard let url else { return nil }
+        if let task = pending[site] { return await task.value }
+        let task = Task<UIImage?, Never> {
+            defer { if generation == started { pending[site] = nil } }
+            let cached = await onDisk { $0.data(for: site) }
+            guard generation == started else { return nil }
+            let image: UIImage
+            if let cached, let stored = UIImage(data: cached) {
+                image = stored
+            } else {
+                guard let data = await fetch(url), generation == started,
+                      let downloaded = UIImage(data: data) else { return nil }
+                await onDisk { $0.keep(data, for: site) }
+                guard generation == started else { return nil }
+                image = downloaded
+            }
+            shown.setObject(image, forKey: site as NSString)
+            return image
+        }
+        pending[site] = task
+        return await task.value
     }
 
     /// What `url` answers with, given up on once it is larger than an icon has reason to be.
@@ -167,7 +189,9 @@ struct IconTile: View {
 
     func clear() {
         generation += 1
-        store.clear()
+        pending.values.forEach { $0.cancel() }
+        pending.removeAll()
+        Self.files.async { [store] in store.clear() }
         shown.removeAllObjects()
     }
 }
