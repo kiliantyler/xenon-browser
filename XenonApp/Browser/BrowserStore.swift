@@ -251,11 +251,14 @@ final class BrowserStore: ObservableObject {
             guard !tab.isPrivate else { return }
             if !undoTabs.isEmpty { undoClose() } else if let last = recentlyClosed.first { reopen(last) }
         case .nextTab, .previousTab:
-            let peers = siblings(of: tab)
+            // Each pane goes round on its own, passing over the tab the other pane shows.
+            let inSplit = tab.id == splitTabID
+            let other = inSplit ? selectedTabID : splitTabID
+            let peers = siblings(of: tab).filter { $0.id != other }
             guard let index = peers.firstIndex(where: { $0.id == tab.id }),
                   let next = BrowserCommand.adjacent(to: index, of: peers.count, forward: command == .nextTab)
             else { return }
-            select(peers[next])
+            if inSplit { splitTabID = peers[next].id } else { select(peers[next]) }
         }
     }
 

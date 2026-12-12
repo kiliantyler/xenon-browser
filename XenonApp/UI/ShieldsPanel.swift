@@ -10,6 +10,7 @@ struct SiteSettingsPanel: View {
     var onReportProblem: (() -> Void)?
     @State private var showsDetails = false
     @AppStorage(BrowserTab.darkPagesKey) private var darkPages = BrowserTab.darkPagesChoices[0]
+    @AppStorage(BrowserTab.privateDarkPagesKey) private var privateDarkPages = false
     @AppStorage(BrowserTab.zoomFoldedKey) private var foldedZoom = 1.0
     @AppStorage(BrowserTab.zoomOpenKey) private var openZoom = 1.0
     @AppStorage(ToolbarOptions.clearCameraKey) private var clearsCameraFolded = ToolbarOptions.clearCameraFoldedDefault
@@ -35,7 +36,8 @@ struct SiteSettingsPanel: View {
                     }
                     .disabled(browser.preferences.privacy.shieldLevel == .off)
                     Picker(selection: binding(\.darkPage)) {
-                        inherited(darkPages).tag(Bool?.none)
+                        // Private tabs can be dark whatever the choice for every tab, as the page itself resolves it.
+                        inherited(tab.isPrivate && privateDarkPages ? "On" : darkPages).tag(Bool?.none)
                         Text("On").tag(Bool?.some(true))
                         Text("Off").tag(Bool?.some(false))
                     } label: {

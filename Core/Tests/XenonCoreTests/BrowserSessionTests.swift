@@ -103,6 +103,23 @@ final class BrowserSessionTests: XCTestCase {
         }
     }
 
+    func testNextTabInTheSecondPaneChangesOnlyThatPane() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.browser()
+        defer { browser.noteLeaving() }
+        let first = try XCTUnwrap(browser.selectedTab)
+        let second = browser.newTab(select: false), third = browser.newTab(select: false)
+        browser.openInSplitView(second)
+        browser.perform(.nextTab, in: second)
+        XCTAssertEqual(browser.selectedTabID, first.id)
+        XCTAssertEqual(browser.splitTabID, third.id)
+        // The tab the other pane shows is passed over, so the next press keeps going round.
+        browser.perform(.nextTab, in: third)
+        XCTAssertEqual(browser.splitTabID, second.id)
+        XCTAssertEqual(browser.selectedTabID, first.id)
+    }
+
     func testResettingOneSiteLeavesAnotherSitesSettings() throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
