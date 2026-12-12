@@ -96,8 +96,8 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
   -xcconfig Config/Dev.xcconfig CURRENT_PROJECT_VERSION=<build-number> archive
 ```
 
-A build without the xcconfig is Xenon Browser, `dev.kil.xenon`; the release workflow passes none. `project.yml` holds
-the three settings the xcconfig overrides. `AppIconDev.icon` carries copies of `AppIcon.icon`'s layers under the
+A build without the xcconfig is Xenon Browser, `dev.kil.xenon`. The release workflow uses that identity.
+`AppIconDev.icon` carries copies of `AppIcon.icon`'s layers under the
 banner, because an Icon Composer icon cannot reference another's files: change the two together.
 
 ## Tool updates
@@ -199,9 +199,14 @@ WebKit and the system provide. Review that value before adding any other cryptog
 
 ## Default-browser entitlement
 
-Apple separately approves the `com.apple.developer.web-browser` entitlement. After Apple grants it for your App ID, copy the keys from `Config/DefaultBrowser.entitlements.example` into a real entitlements file and add it to the target's code-signing settings. Do not add the entitlement to an unapproved signing profile.
+Apple approved `com.apple.developer.web-browser` for `dev.kil.xenon`. Only the Xenon app target requests it,
+using `Config/Xenon.entitlements` in Release builds. The distribution workflow selects the approved App Store
+profile manually. Sign these builds only with a profile that includes the entitlement.
 
-Xenon is built to the requirements on Apple's request form, and a change must keep each of them true:
+Xenon Dev uses a separate App ID (`dev.kil.xenon.dev`) without this approval. `Config/Dev.xcconfig` clears
+`APP_ENTITLEMENTS_FILE` so even Release builds of Xenon Dev omit the entitlement.
+
+Keep these browser requirements intact when changing Xenon.
 
 | Apple requires | How Xenon meets it |
 |---|---|
@@ -211,8 +216,6 @@ Xenon is built to the requirements on Apple's request form, and a change must ke
 | No Universal Links claimed for specific domains | The app has no associated-domains entitlement |
 | None of the restricted usage keys (photo library, always-on location, HomeKit, always-on Bluetooth, Health) | `Config/Info.plist` holds only `NSFaceIDUsageDescription`, for the private-tab lock |
 | A link opens its destination directly and renders what the site sent | `BrowserRootView` hands an incoming link to `BrowserStore.open`, which loads that URL unchanged in a tab. The rule that rewrote every `http://` request to HTTPS is off unless the user turns it on, and dark pages, cookie-popup answering, reader and zoom are off by default |
-
-Until Apple grants the entitlement, iOS sends links to Safari, so the incoming-link path cannot be exercised on a device or simulator.
 
 ## Privacy model
 

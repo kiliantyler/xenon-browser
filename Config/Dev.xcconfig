@@ -9,4 +9,6 @@
 APP_IDENTIFIER_SUFFIX = .dev
 APP_DISPLAY_NAME = Xenon Dev
 APP_ICON_NAME = AppIconDev
+// Only the production App ID is approved as a default browser.
+APP_ENTITLEMENTS_FILE =
 SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) XENON_DEV
