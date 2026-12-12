@@ -22,6 +22,7 @@ final class DefaultBrowserTests {
         let browser = launch()
         await browser.prepareOffer(isPrivate: true, owesNotes: false)
         await browser.prepareOffer(isPrivate: false, owesNotes: true)
+        await browser.prepareOffer(isPrivate: false, owesNotes: false, isVisible: false)
         #expect(!browser.showsOffer)
         #expect(calls == 0)
         await browser.prepareOffer(isPrivate: false, owesNotes: false)

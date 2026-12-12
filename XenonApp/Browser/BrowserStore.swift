@@ -135,14 +135,12 @@ final class BrowserStore: ObservableObject {
         #endif
         defaultBrowser = DefaultBrowser(eligible: eligible, defaults: defaults) {
             let app = UIApplication.shared
-            return try await Task.detached {
-                do {
-                    return try app.isDefault(.webBrowser)
-                } catch let error as UIApplication.CategoryDefaultError where error.code == .rateLimited {
-                    let key = UIApplication.CategoryDefaultError.retryAvailableDateErrorKey
-                    throw DefaultBrowser.RateLimit(retry: (error as NSError).userInfo[key] as? Date)
-                }
-            }.value
+            do {
+                return try await Task.detached { try app.isDefault(.webBrowser) }.value
+            } catch let error as UIApplication.CategoryDefaultError where error.code == .rateLimited {
+                let key = UIApplication.CategoryDefaultError.retryAvailableDateErrorKey
+                throw DefaultBrowser.RateLimit(retry: (error as NSError).userInfo[key] as? Date)
+            }
         }
         self.snapshots = BrowserSnapshots(defaults: defaults)
         self.launchPictureFile = cachesDirectory.appending(path: "LaunchPicture.jpg")
@@ -308,11 +306,11 @@ final class BrowserStore: ObservableObject {
         pendingLibraryWrites.removeAll()
     }
 
-    func prepareDefaultBrowserOffer(in tab: BrowserTab) async {
+    func prepareDefaultBrowserOffer(in tab: BrowserTab, isVisible: () -> Bool) async {
         // The temporary start tab may be replaced by a restored website.
         await restoreSession?.value
         guard !Task.isCancelled, selectedTab === tab || splitTab === tab else { return }
-        await defaultBrowser.prepareOffer(isPrivate: tab.isPrivate, owesNotes: owesNotes)
+        await defaultBrowser.prepareOffer(isPrivate: tab.isPrivate, owesNotes: owesNotes, isVisible: isVisible())
     }
 
     func openDefaultApps() {

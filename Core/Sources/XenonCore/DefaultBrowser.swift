@@ -48,8 +48,8 @@ public final class DefaultBrowser {
         }
     }
 
-    public func prepareOffer(isPrivate: Bool, owesNotes: Bool) async {
-        guard eligible, !isPrivate, !owesNotes, !done, !attempted else { return }
+    public func prepareOffer(isPrivate: Bool, owesNotes: Bool, isVisible: Bool = true) async {
+        guard eligible, isVisible, !isPrivate, !owesNotes, !done, !attempted else { return }
         defaults.set(true, forKey: Key.attempted)
         attempted = true
         await refresh()

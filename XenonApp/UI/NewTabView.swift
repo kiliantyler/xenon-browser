@@ -12,7 +12,7 @@ struct NewTabView: View {
     @ObservedObject var tab: BrowserTab
     let controlsEdge: VerticalEdge
     let controlsHeight: CGFloat
-    var isPreview = false
+    @Environment(\.tabOverviewPresented) private var overview
     @AppStorage(StartSection.key) private var sections = StartSection.standard
     /// The favorite being changed, or a new one being made.
     @State private var edited: QuickLink?
@@ -65,9 +65,9 @@ struct NewTabView: View {
         }
         .safeAreaInset(edge: controlsEdge, spacing: 0) { Color.clear.frame(height: controlsHeight) }
         .background { StartGround() }
-        .task(id: browser.owesNotes ? nil : tab.id) {
-            guard !isPreview, browser.defaultBrowser.eligible else { return }
-            await browser.prepareDefaultBrowserOffer(in: tab)
+        .task(id: overview?.wrappedValue == false && !browser.owesNotes ? tab.id : nil) {
+            guard let overview, !overview.wrappedValue, browser.defaultBrowser.eligible else { return }
+            await browser.prepareDefaultBrowserOffer(in: tab) { !overview.wrappedValue }
         }
         .sheet(item: $edited) { FavoriteEditor(favorite: $0, tab: tab) }
     }
