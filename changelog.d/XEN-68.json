@@ -1,21 +1,21 @@
 {
   "entries": [
-    {"category":"Fixed","summary":"In Split View, Website Settings now opens for the page you chose."},
-    {"category":"Fixed","summary":"Bookmarks, favorites, history and reading list links now open in the pane where you selected them."},
-    {"category":"Fixed","summary":"Reporting a page in Split View now uses that page’s details and respects its private browsing setting."},
-    {"category":"Fixed","summary":"Forms that open a new tab now send your entries once and keep the tab in the same group or private session."},
-    {"category":"Fixed","summary":"Bookmarks now keep separate links to different sections of the same page when you import or remove them."},
-    {"category":"Fixed","summary":"The reading list now lets you save and remove sections of the same page separately."},
-    {"category":"Fixed","summary":"Addresses with an @ in the path or another link in the query now open directly when you leave out the scheme."},
-    {"category":"Fixed","summary":"Searches and suggestions now keep literal plus signs in terms such as C++."},
-    {"category":"Fixed","summary":"Kagi Session Links now keep sign-in details out of new tab addresses, saved tabs and diagnostic logs."},
-    {"category":"Fixed","summary":"Pressing Return on a completed address now opens the same site and port as tapping its suggestion."},
-    {"category":"Changed","summary":"Address suggestions now appear faster when you have a long browsing history."},
-    {"category":"Fixed","summary":"Translation now follows text that changes on the page, and Show Original restores the latest wording."},
-    {"category":"Fixed","summary":"The Page Zoom menu now shows the zoom level in use for the current website."},
-    {"category":"Fixed","summary":"Resetting Dark Page to Default now updates the open page immediately."},
-    {"category":"Fixed","summary":"A page without an icon now shows the fallback instead of the previous page’s icon."},
-    {"category":"Fixed","summary":"Choosing letters or a new photo for a favorite now cancels the previous photo choice."},
-    {"category":"Changed","summary":"Pages of favorites and suggestions now load saved icons without interrupting scrolling."}
+    {"category":"Fixed","summary":"Website Settings now opens for the chosen pane in Split View."},
+    {"category":"Fixed","summary":"Bookmarks, favorites, history and reading list links open in the pane you used."},
+    {"category":"Fixed","summary":"Page reports now respect the chosen pane’s private browsing setting."},
+    {"category":"Fixed","summary":"Forms that open a new tab send your entries once and stay in the same group or private session."},
+    {"category":"Fixed","summary":"Importing or removing bookmarks now keeps links to different sections separate."},
+    {"category":"Fixed","summary":"You can now keep separate reading list entries for sections of one page."},
+    {"category":"Fixed","summary":"Addresses like example.com/@alice and links containing another address now open directly."},
+    {"category":"Fixed","summary":"Search and suggestions keep plus signs in terms like C++."},
+    {"category":"Fixed","summary":"Kagi sign-in details stay out of new tab addresses, saved tabs and diagnostic logs."},
+    {"category":"Fixed","summary":"Return now opens the same site and port as tapping the suggested address."},
+    {"category":"Changed","summary":"Suggestions appear faster with long browsing histories."},
+    {"category":"Fixed","summary":"Translation follows live edits, and Show Original restores the latest text."},
+    {"category":"Fixed","summary":"Page Zoom shows the current website’s zoom level."},
+    {"category":"Fixed","summary":"Resetting Dark Page to Default updates the open page immediately."},
+    {"category":"Fixed","summary":"Pages without an icon no longer show the last page’s icon."},
+    {"category":"Fixed","summary":"Choosing letters or a new photo for a favorite cancels the previous photo choice."},
+    {"category":"Changed","summary":"Saved icons load without holding up scrolling in favorites and suggestions."}
   ]
 }
