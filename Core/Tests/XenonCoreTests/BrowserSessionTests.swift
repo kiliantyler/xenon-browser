@@ -1,5 +1,7 @@
 #if !SWIFT_PACKAGE && os(iOS)
+import Combine
 import Foundation
+import UIKit
 import WebKit
 import XCTest
 @testable import Xenon
@@ -7,6 +9,252 @@ import XenonCore
 
 @MainActor
 final class BrowserSessionTests: XCTestCase {
+    func testSuggestionsReuseOneRankingUntilTheEditOrLibraryChanges() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.browser()
+        defer { browser.noteLeaving() }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let privateTab = browser.newTab(isPrivate: true, select: false)
+        func matches() -> AddressSuggestions.LocalResults { browser.suggestions(for: "loc", in: tab) }
+        let original = matches()
+        XCTAssertTrue(matches() === original)
+        XCTAssertFalse(browser.suggestions(for: "local", in: tab) === original)
+        let page = try XCTUnwrap(URL(string: "http://localhost:8080/article"))
+        tab.load(page)
+        tab.onNavigation?(tab, page, "Local article", true)
+        let visited = matches()
+        XCTAssertTrue(visited === matches())
+        XCTAssertEqual(visited.completion?.url, visited.sites.first?.url)
+        XCTAssertEqual(visited.completion?.url.absoluteString, "http://localhost:8080/")
+        XCTAssertEqual(visited.pages(besides: []).first?.url, page)
+        XCTAssertTrue(visited.pages(besides: [page]).isEmpty)
+        XCTAssertFalse(browser.suggestions(for: "loc", in: privateTab).sites.contains { $0.host == "localhost:8080" })
+        browser.toggleBookmark(for: tab)
+        let saved = matches()
+        XCTAssertEqual(saved.pages(besides: []).first?.symbol, "bookmark")
+        XCTAssertFalse(visited === saved)
+        browser.addShortcut(name: "Other", address: "http://local.test:9000/")
+        XCTAssertTrue(matches().sites.contains { $0.host == "local.test:9000" })
+        XCTAssertFalse(saved === matches())
+        browser.clearHistory()
+        XCTAssertEqual(matches().pages(besides: []).map(\.url), [page])
+    }
+
+    func testRemovingDarkPageOverrideRestoresTheOpenDocument() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("<body style='background:white'>Light</body>".utf8)) }
+        let page = try local.url()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        await completedNavigation(of: tab) { tab.load(page); _ = tab.displayWebView() }
+        let view = try XCTUnwrap(tab.loadedWebView)
+        let dark = expectation(description: "The page was darkened")
+        let state = tab.$isDarkPage.first { $0 }.sink { _ in dark.fulfill() }
+        defer { state.cancel() }
+        browser.updateSite(for: page) { $0.darkPage = true }
+        await fulfillment(of: [dark], timeout: 15)
+        browser.updateSite(for: page) { $0.darkPage = nil }
+        let filter = try await view.callAsyncJavaScript("""
+            return getComputedStyle(document.documentElement).filter;
+            """, contentWorld: .defaultClient)
+        XCTAssertEqual(filter as? String, "none")
+        XCTAssertFalse(tab.isDarkPage)
+        XCTAssertEqual(local.count("/"), 1)
+    }
+
+    func testDarkPageDefaultsAndZoomFollowTheCurrentSite() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("<body style='background:white'>Light</body>".utf8)) }
+        let page = try local.url()
+        for (choice, privateMode, style) in [("On", false, UIUserInterfaceStyle.light), ("Off", true, .light),
+                                              ("Match System", false, .dark), ("Match System", false, .light)] {
+            fixture.defaults.set(choice, forKey: BrowserTab.darkPagesKey)
+            fixture.defaults.set(privateMode, forKey: BrowserTab.privateDarkPagesKey)
+            let tab = browser.newTab(isPrivate: privateMode)
+            let view = tab.displayWebView()
+            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            let host = UIViewController()
+            host.view = view
+            window.rootViewController = host
+            window.overrideUserInterfaceStyle = style
+            window.isHidden = false
+            defer { window.isHidden = true; window.rootViewController = nil }
+            view.updateTraitsIfNeeded()
+            XCTAssertEqual(view.traitCollection.userInterfaceStyle, style)
+            browser.updateSite(for: page) { $0.darkPage = false; $0.zoom = 1.25 }
+            await completedNavigation(of: tab) { tab.load(page) }
+            tab.defaultZoom = 1
+            XCTAssertEqual(tab.effectiveZoom, 1.25)
+            tab.zoom = 1.5
+            XCTAssertEqual(tab.effectiveZoom, 1.5)
+            browser.forgetSite("127.0.0.1")
+            tab.zoom = nil
+            XCTAssertEqual(tab.effectiveZoom, 1)
+            let applied = try await view.evaluateJavaScript("!!globalThis.__xenonDark", contentWorld: .defaultClient)
+            XCTAssertEqual(applied as? Bool, privateMode || choice == "On" || style == .dark)
+            browser.close(tab)
+        }
+    }
+
+    func testIncomingAddressStaysPublicAndPreservesItsScheme() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.browser()
+        let incoming = try XCTUnwrap(URL(string: "http://example.test:8080/path"))
+        browser.open(incoming)
+        XCTAssertEqual(browser.selectedTab?.url, incoming)
+        XCTAssertFalse(browser.preferences.privacy.upgradeConnections)
+        let marker = UUID().uuidString
+        let page = try XCTUnwrap(SearchEngine.kagi.searchURL(for: "ordinary"))
+        let signed = Kagi.signedIn(page, token: marker)
+        browser.open(signed)
+        let tab = try XCTUnwrap(browser.selectedTab)
+        XCTAssertTrue(tab.url == page && tab.editableAddress == page.absoluteString)
+        if DiagnosticLog.isEnabled {
+            let line = DiagnosticLog.redacted(signed, isPrivate: false)
+            XCTAssertTrue(line.contains("ordinary") && !line.contains(marker))
+            XCTAssertEqual(DiagnosticLog.redacted(signed, isPrivate: true), "<private>")
+        }
+        browser.noteLeaving()
+    }
+
+    func testSessionSettingStaysOutOfPublicAndSavedAddresses() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var stored: String?
+        let isolated = KagiSession(read: { stored }, write: { stored = $0 })
+        let browser = fixture.browser(kagi: isolated)
+        let first = UUID().uuidString
+        let marker = UUID().uuidString
+        XCTAssertTrue(browser.setKagiSession(first))
+        XCTAssertTrue(fixture.browser(kagi: isolated).kagiToken == first)
+        XCTAssertFalse(browser.setKagiSession("not a link"))
+        XCTAssertTrue(stored == first)
+        XCTAssertTrue(browser.setKagiSession(marker))
+        XCTAssertTrue(fixture.browser(kagi: isolated).kagiToken == marker)
+        let publicPage = try XCTUnwrap(SearchEngine.kagi.searchURL(for: "ordinary"))
+        let signed = Kagi.signedIn(publicPage, token: marker)
+        XCTAssertTrue(signed.absoluteString.contains(marker))
+        let tab = try XCTUnwrap(browser.selectedTab)
+        tab.load(signed)
+        tab.onNavigation?(tab, signed, "Ordinary page", true)
+        browser.noteLeaving()
+        let page = try XCTUnwrap(tab.url)
+        XCTAssertTrue(page == publicPage && tab.editableAddress == publicPage.absoluteString)
+        XCTAssertTrue(browser.history.first?.url == publicPage)
+        XCTAssertEqual(browser.history.first?.title, "Ordinary page")
+        let session = try fixture.read([BrowserFixture.Tab].self, key: "browser.session.v1")
+        XCTAssertTrue(session.first?.url == publicPage)
+        let data = try PropertyListSerialization.data(fromPropertyList: fixture.defaults.dictionaryRepresentation(),
+                                                       format: .binary, options: 0)
+        XCTAssertNil(data.range(of: Data(marker.utf8)))
+        var draft = XenonFeedbackDraft()
+        draft.open(mode: .pageProblem, pageContext: XenonPageContext(url: page, isPrivate: false))
+        draft.siteSharing = .fullURL
+        XCTAssertTrue(draft.reportBody.contains("ordinary") && !draft.reportBody.contains(marker))
+        XCTAssertFalse(DiagnosticLog.redacted(signed, isPrivate: false).contains(marker))
+        XCTAssertTrue(browser.setKagiSession(nil))
+        XCTAssertNil(fixture.browser(kagi: isolated).kagiToken)
+    }
+
+    func testSavedSectionsReopenIndependentlyWhileVisitsAggregate() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.browser()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let sections = try ["one", "two"].map { try XCTUnwrap(URL(string: "https://example.test/page#\($0)")) }
+        let imported = BookmarkFile.bookmarks(fromHTML: BookmarkFile.html(for:
+            sections.map { Bookmark(title: "Section", url: $0) }))
+        XCTAssertEqual(browser.importBookmarks(imported), 2)
+        XCTAssertEqual(browser.importBookmarks(imported), 0)
+        let exported = BookmarkFile.bookmarks(fromHTML: BookmarkFile.html(for: browser.bookmarks))
+        XCTAssertEqual(exported.map(\.url), sections)
+        for page in exported {
+            browser.navigate(page.url.absoluteString, in: tab)
+            XCTAssertEqual(tab.url, page.url)
+            browser.toggleReadingList(for: tab)
+            tab.onNavigation?(tab, page.url, page.title, true)
+        }
+        XCTAssertEqual(browser.history.map(\.visitCount), [2])
+        XCTAssertEqual(browser.readingList.map(\.url), Array(sections.reversed()))
+        browser.toggleReadingList(for: tab)
+        browser.toggleBookmark(for: tab)
+        XCTAssertEqual(browser.readingList.map(\.url), [sections[0]])
+        XCTAssertEqual(browser.bookmarks.map(\.url), [sections[0]])
+        browser.noteLeaving()
+    }
+
+    func testNewWindowSubmitsTheOriginalFormOnce() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { path in
+            let form = """
+            <form method="post" action="/receipt" target="_blank">
+            <input name="note" value="one+two"></form>
+            """
+            return ("text/html", Data((path == "/receipt" ? "<!doctype html><title>Receipt</title><p>Saved</p>" : form).utf8))
+        }
+        let browser = fixture.browser()
+        await browser.prepareContentRules()
+        browser.newGroup(named: "Source")
+        let source = try XCTUnwrap(browser.selectedTab)
+        let url = try local.url()
+        await completedNavigation(of: source) { source.load(url); _ = source.displayWebView() }
+        let view = try XCTUnwrap(source.loadedWebView)
+        view.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        let opened = expectation(description: "The new tab finished loading")
+        let titled = expectation(description: "WebKit published the receipt title")
+        var titleObserver: AnyCancellable?
+        let observer = browser.$tabs.dropFirst().sink { tabs in
+            guard let child = tabs.last else { return }
+            titleObserver = child.$title.first { $0 == "Receipt" }.sink { _ in titled.fulfill() }
+            let record = child.onNavigation
+            child.onNavigation = { tab, url, title, counts in
+                record?(tab, url, title, counts)
+                opened.fulfill()
+            }
+            _ = child.displayWebView()
+        }
+        defer { observer.cancel(); titleObserver?.cancel() }
+        _ = try await view.evaluateJavaScript("document.forms[0].submit()")
+        await fulfillment(of: [opened, titled], timeout: 15)
+        XCTAssertEqual(local.submissions("/receipt"), ["POST note=one%2Btwo"])
+        XCTAssertEqual(browser.selectedTab?.title, "Receipt")
+        XCTAssertEqual(browser.selectedTab?.group, source.group)
+        XCTAssertTrue(source.loadedWebView === view)
+    }
+
+    func testPrivateCompanionWindowKeepsItsStoreAndLeavesTheFrontPageAlone() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.browser()
+        await browser.prepareContentRules()
+        let primary = try XCTUnwrap(browser.selectedTab)
+        let source = browser.newTab(isPrivate: true, select: false)
+        browser.openInSplitView(source)
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Companion</title>".utf8)) }
+        let page = try local.url()
+        await completedNavigation(of: source) { source.load(page); _ = source.displayWebView() }
+        let configuration = try XCTUnwrap(source.loadedWebView?.configuration)
+        let child = try XCTUnwrap(source.onOpenWindow?(configuration, try local.url("/link"), nil))
+        let window = try XCTUnwrap(browser.splitTab)
+        XCTAssertTrue(window.isPrivate)
+        XCTAssertTrue(window.displayWebView() === child)
+        XCTAssertTrue(child.configuration.websiteDataStore === configuration.websiteDataStore)
+        XCTAssertFalse(child.configuration.userContentController === source.loadedWebView?.configuration.userContentController)
+        XCTAssertTrue(browser.selectedTab === primary)
+        browser.close(source)
+        XCTAssertNil(source.onOpenWindow?(configuration, page, nil))
+        XCTAssertTrue(browser.splitTab === window)
+    }
+
     func testPrivateLockNeedsOwnerConfirmationAndRelocksOnBackground() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -209,14 +457,16 @@ struct BrowserFixture {
         data: WKWebsiteDataStore = .nonPersistent(),
         filterLists: FilterLists? = nil,
         icons: SiteIcons? = nil,
-        authenticateOwner: @escaping @MainActor (String) async -> Bool = { _ in false }
+        kagi: KagiSession = KagiSession(read: { nil }, write: { _ in }),
+        authenticateOwner: @escaping @MainActor (String) async -> Bool = { _ in false },
+        handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = { _, _ in false }
     ) -> BrowserStore {
         BrowserStore(
-            defaults: defaults, cachesDirectory: directory, kagiToken: nil, websiteDataStore: data,
+            defaults: defaults, cachesDirectory: directory, kagiSession: kagi, websiteDataStore: data,
             siteIcons: icons ?? SiteIcons(directory: directory.appending(path: "Icons"), fetch: { _ in nil }),
             filterLists: filterLists ?? FilterLists(defaults: defaults, directory: directory.appending(path: "Fetched"),
                                                      bundled: [:], store: ruleStore),
-            authenticateOwner: authenticateOwner
+            handLink: handLink, authenticateOwner: authenticateOwner
         )
     }
 

@@ -148,7 +148,7 @@ private struct FavoriteEditor: View {
     @State private var offers: [FavoriteOffers] = []
     @State private var photo: PhotosPickerItem?
     /// Whether a chosen photo is still on its way, as one kept in iCloud can be for a while.
-    @State private var awaitsPhoto = false
+    @State private var photos = FavoritePhoto()
 
     private var isNew: Bool { !browser.shortcuts.contains { $0.id == favorite.id } }
 
@@ -189,26 +189,20 @@ private struct FavoriteEditor: View {
                     BrowserControl(title: "Close", symbol: "xmark") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(isNew ? "Add" : "Save", action: keep).disabled(kept == nil || awaitsPhoto)
+                    Button(isNew ? "Add" : "Save", action: keep).disabled(kept == nil || photos.loading)
                 }
             }
         }
         .presentationDetents(isNew && offers.isEmpty ? [.medium, .large] : [.large])
         .onAppear { offers = browser.favoriteOffers(in: tab) }
-        .onChange(of: photo) { _, chosen in
-            Task {
-                awaitsPhoto = true
-                defer { awaitsPhoto = false }
-                guard let data = try? await chosen?.loadTransferable(type: Data.self),
-                      let picture = UIImage(data: data) else { return }
-                // ponytail: the picture is kept with the favorite in the app's settings, cut down to a tile's
-                // size. Keep it in a file of its own if favorites come to hold many.
-                let scale = 120 / min(picture.size.width, picture.size.height)
-                let size = CGSize(width: picture.size.width * scale, height: picture.size.height * scale)
-                if let small = (picture.preparingThumbnail(of: size) ?? picture).jpegData(compressionQuality: 0.8) {
-                    favorite.icon = .picture(small)
-                }
-            }
+        .onDisappear { photos.reset() }
+    }
+
+    private var photoSelection: Binding<PhotosPickerItem?> {
+        Binding { photo } set: { chosen in
+            photo = chosen
+            guard let chosen else { photos.reset(); return }
+            photos.load { try? await chosen.loadTransferable(type: Data.self) } apply: { favorite.icon = $0 }
         }
     }
 
@@ -251,6 +245,7 @@ private struct FavoriteEditor: View {
                 case .picture: 2
                 }
             } set: { kind in
+                photoSelection.wrappedValue = nil
                 favorite.icon = [nil, .mark(String(favorite.title.prefix(1)).uppercased(), colour: 0),
                                  .picture(Data())][kind]
             }) {
@@ -279,7 +274,7 @@ private struct FavoriteEditor: View {
                     }
                 }
             case .picture:
-                PhotosPicker(selection: $photo, matching: .images) {
+                PhotosPicker(selection: photoSelection, matching: .images) {
                     Label("Choose Photo", systemImage: "photo").labelStyle(.titleAndIcon)
                 }
             case nil:
@@ -463,5 +458,33 @@ struct FavoriteIcon: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: size * 0.23))
         .accessibilityHidden(true)
+    }
+}
+
+/// Only the latest photo selection can change the icon or enable saving again.
+@MainActor @Observable
+final class FavoritePhoto {
+    private var current: UUID?
+    var loading: Bool { current != nil }
+
+    func reset() { current = nil }
+
+    @discardableResult
+    func load(_ data: @escaping @MainActor () async -> Data?,
+              apply: @escaping @MainActor (QuickLink.Icon) -> Void) -> Task<Void, Never> {
+        let request = UUID()
+        current = request
+        return Task {
+            defer { if current == request { reset() } }
+            guard let data = await data(), current == request, !Task.isCancelled,
+                  let picture = UIImage(data: data) else { return }
+            // ponytail: the picture is kept with the favorite in the app's settings, cut down to a tile's
+            // size. Keep it in a file of its own if favorites come to hold many.
+            let scale = 120 / min(picture.size.width, picture.size.height)
+            let size = CGSize(width: picture.size.width * scale, height: picture.size.height * scale)
+            if let small = (picture.preparingThumbnail(of: size) ?? picture).jpegData(compressionQuality: 0.8) {
+                apply(.picture(small))
+            }
+        }
     }
 }

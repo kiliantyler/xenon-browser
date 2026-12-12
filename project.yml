@@ -97,6 +97,7 @@ targets:
     platform: iOS
     sources:
       - path: UITests
+      - path: Core/Tests/XenonCoreTests/LocalPageFixture.swift
     dependencies:
       - target: Xenon
     settings:

@@ -206,7 +206,7 @@ struct BrowserChrome: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserAnimation) private var motion
     @ObservedObject var tab: BrowserTab
-    @Binding var sheet: BrowserSheet?
+    @Environment(\.showSheet) private var showSheet
     let size: CGSize
     let lane: CGRect?
     let addressAtTop: Bool
@@ -471,8 +471,8 @@ struct BrowserChrome: View {
     private func perform(_ button: ToolbarButton) {
         switch button {
         case .search: tab.wantsAddressFocus = true
-        case .bookmarks: sheet = .bookmarks
-        case .history: sheet = .history
+        case .bookmarks: showSheet(.bookmarks, tab)
+        case .history: showSheet(.history, tab)
         case .newTab: browser.newTab(isPrivate: tab.isPrivate)
         case .newPrivateTab: browser.newTab(isPrivate: true)
         case .closeTab: browser.close(tab)
@@ -488,9 +488,9 @@ struct BrowserChrome: View {
         case .contentBlockers: browser.toggleShields(for: tab)
         case .hideToolbars: tab.controls = .away
         case .settings: openSettings()
-        case .favorites: sheet = .favorites
-        case .downloads: sheet = .downloads
-        case .siteSettings: sheet = .shields
+        case .favorites: showSheet(.favorites, tab)
+        case .downloads: showSheet(.downloads, tab)
+        case .siteSettings: showSheet(.shields, tab)
         case .backForward, .handle, .share, .tabs, .pageMenu: break
         }
     }
@@ -515,17 +515,17 @@ struct BrowserChrome: View {
     @ViewBuilder private func menuItem(_ item: PageMenuItem) -> some View {
         switch (item, tab.url) {
         case (.bookmarks, _):
-            Button(item.title, systemImage: item.symbol) { sheet = .bookmarks }
+            Button(item.title, systemImage: item.symbol) { showSheet(.bookmarks, tab) }
         case (.history, _):
-            Button(item.title, systemImage: item.symbol) { sheet = .history }
+            Button(item.title, systemImage: item.symbol) { showSheet(.history, tab) }
         case (.readingListOpen, _):
-            Button(item.title, systemImage: item.symbol) { sheet = .reading }
+            Button(item.title, systemImage: item.symbol) { showSheet(.reading, tab) }
         case (.favorites, _):
-            Button(item.title, systemImage: item.symbol) { sheet = .favorites }
+            Button(item.title, systemImage: item.symbol) { showSheet(.favorites, tab) }
         case (.downloads, _):
-            Button(item.title, systemImage: item.symbol) { sheet = .downloads }
+            Button(item.title, systemImage: item.symbol) { showSheet(.downloads, tab) }
         case (.shields, .some):
-            Button(item.title, systemImage: item.symbol) { sheet = .shields }
+            Button(item.title, systemImage: item.symbol) { showSheet(.shields, tab) }
         case (.report, .some):
             Button(item.title, systemImage: item.symbol, action: openPageFeedback)
         case (.hideToolbar, _):
@@ -565,7 +565,7 @@ struct BrowserChrome: View {
         case (.find, .some):
             Button(item.title, systemImage: item.symbol, action: tab.findOnPage)
         case (.zoom, .some):
-            Picker(selection: Binding { tab.zoom ?? tab.defaultZoom } set: { tab.zoom = $0 }) {
+            Picker(selection: Binding { tab.effectiveZoom } set: { tab.zoom = $0 }) {
                 ForEach(BrowserTab.zoomSteps, id: \.self) { Text($0.formatted(.percent)).tag($0) }
             } label: {
                 Label(item.title, systemImage: item.symbol)
@@ -631,6 +631,7 @@ struct AddressField<Leading: View>: View {
     @State private var showsConnection = false
     /// The text as Xenon last set it, so its own changes are not read as typing.
     @State private var filled: String?
+    @State private var completionURL: URL?
     @AppStorage(ToolbarOptions.fillInKey) private var fillIn = true
     @AppStorage(ToolbarOptions.standardKeyboardKey) private var standardKeyboard = false
 
@@ -699,17 +700,19 @@ struct AddressField<Leading: View>: View {
             let typedForward = new.count > typed.count && new.hasPrefix(typed)
             typed = new
             filled = nil
+            completionURL = nil
             // Typing the start of a known address fills in the rest, selected so the next key replaces it.
             if typedForward, fillIn, #available(iOS 18.0, *),
-               let whole = AddressSuggestions.completion(for: new,
-                                                         hosts: browser.sites(for: new, in: tab, limit: 3).map(\.host)) {
-                filled = whole
-                text = whole
+               let completion = browser.suggestions(for: new, in: tab).completion {
+                filled = completion.text
+                completionURL = completion.url
+                text = completion.text
             }
         }
         .onChange(of: refill) { _, wanted in
             guard let wanted else { return }
             refill = nil
+            completionURL = nil
             text = wanted
         }
         // A tab the user just opened starts with the keyboard up.
@@ -721,6 +724,8 @@ struct AddressField<Leading: View>: View {
         .onChange(of: isEditing) { _, editing in
             if !editing { isFocused = false }
             if editing { tab.controls = .shown }
+            browser.endSuggestions(in: tab)
+            completionURL = nil
             typed = ""
             text = editing ? tab.editableAddress : displayedAddress
             filled = text
@@ -757,7 +762,8 @@ struct AddressField<Leading: View>: View {
             .focused($isFocused)
             .onSubmit {
                 guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                browser.navigate(text, in: tab)
+                if text == filled, let completionURL { tab.load(completionURL) }
+                else { browser.navigate(text, in: tab) }
                 isEditing = false
                 isFocused = false
             }
