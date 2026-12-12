@@ -881,7 +881,7 @@ private struct TabCard: View {
         .accessibilityAddTraits(marked ?? (tab.id == browser.selectedTabID) ? .isSelected : [])
         .help(title)
         .onGeometryChange(for: CGSize.self, of: \.size) { size = $0 }
-        .swipedAway(enabled: marked == nil && !sorting, swiped)
+        .gesture(SwipeAway(enabled: marked == nil && !sorting, action: swiped))
         .overlay(alignment: .topTrailing) {
             if let marked {
                 Image(systemName: marked ? "checkmark.circle.fill" : "circle")
@@ -934,19 +934,8 @@ private struct TabCard: View {
     }
 }
 
-private extension View {
-    /// Reports a drag to the left across the view: where on the view it began, how far it has gone, how fast, and
-    /// whether it has ended.
-    @ViewBuilder func swipedAway(enabled: Bool,
-                                 _ action: @escaping (CGPoint, CGFloat, CGFloat, Bool) -> Void) -> some View {
-        // ponytail: iOS 17 has no way to make the scroll views wait on a gesture, so it closes with the button alone.
-        if #available(iOS 18.0, *) { gesture(SwipeAway(enabled: enabled, action: action)) } else { self }
-    }
-}
-
 /// A pan to the left that the scroll views around it wait on: the grid still scrolls up and down, and the pages
 /// still turn from a pan to the right or one that starts off a card.
-@available(iOS 18.0, *)
 private struct SwipeAway: UIGestureRecognizerRepresentable {
     let enabled: Bool
     let action: (CGPoint, CGFloat, CGFloat, Bool) -> Void

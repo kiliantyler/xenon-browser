@@ -2,7 +2,7 @@ name: Xenon
 options:
   bundleIdPrefix: dev.kil
   deploymentTarget:
-    iOS: "17.0"
+    iOS: "18.3"
   developmentLanguage: en
   xcodeVersion: "16.0"
 settings:
