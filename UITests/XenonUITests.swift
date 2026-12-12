@@ -10,6 +10,10 @@ final class XenonUITests: XCTestCase {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .landscapeLeft
         app = XCUIApplication()
+        // A previous run may have left a regular tab pointing at its retired loopback server.
+        // NSArgumentDomain reads <5b5d> as Data containing the encoded empty array.
+        app.launchArguments += ["-browser.session.v1", "<5b5d>", "-browser.history.v1", "<5b5d>",
+                                "-browser.bookmarks.v1", "<5b5d>"]
         // The scrolling test reads the default hiding mode, whatever an earlier session chose.
         app.launchArguments += ["-xenon.toolbars.hide", "When scrolling down", "-xenon.toolbars.hide.open", "When scrolling down",
                                 "-xenon.search.suggestions", "NO"]
@@ -308,7 +312,8 @@ final class XenonUITests: XCTestCase {
         openPrivateTab()
         let address = app.textFields.firstMatch
         address.typeText("wikip")
-        XCTAssertTrue((address.value as? String)?.hasPrefix("wikip") == true)
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value BEGINSWITH 'wikip'"), object: address)
+        XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: 5), .completed)
         XCTAssertEqual(address.label, "Address, Private Browsing")
     }
 
@@ -372,7 +377,6 @@ final class XenonUITests: XCTestCase {
     func testTheStartPageStaysInUseWhileTheAddressHasTheKeyboard() {
         // A new tab opens with the keyboard up, and nothing lies over its start page.
         openPrivateTab()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         app.buttons["Add favorite"].firstMatch.tap()
         XCTAssertTrue(app.textFields["URL"].waitForExistence(timeout: 5))
     }
@@ -405,6 +409,43 @@ final class XenonUITests: XCTestCase {
             .matching(NSPredicate(format: "label CONTAINS 'GNU General Public License v3, with no warranty'"))
             .firstMatch.waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["GNU GENERAL PUBLIC LICENSE Version 3, 29 June 2007"].waitForExistence(timeout: 3))
+    }
+
+    func testSecondPaneBookmarkKeepsTheFirstFormAndScroll() throws {
+        app.terminate()
+        app.launchArguments += ["-xenon.pill.buttons", "tabs,bookmarks,newPrivateTab"]
+        app.launch()
+        let url = try readingFixture(title: "Saved section")
+        app.buttons["New Private Tab"].firstMatch.tap()
+        waitForAddressKeyboard()
+        app.textFields.firstMatch.typeText(url.absoluteString + "saved\n")
+        XCTAssertTrue(app.webViews.staticTexts["Saved destination"].waitForExistence(timeout: 5))
+        app.buttons["Xenon menu"].tap()
+        app.buttons["Add Bookmark"].tap()
+        app.webViews.links["Continue"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["Long article"].waitForExistence(timeout: 5))
+        app.buttons["New Private Tab"].firstMatch.tap()
+        waitForAddressKeyboard()
+        app.textFields.firstMatch.typeText(url.absoluteString + "primary\n")
+        XCTAssertTrue(app.webViews.staticTexts["Primary page"].waitForExistence(timeout: 5))
+        app.buttons["Tabs"].firstMatch.tap()
+        app.buttons["Private tab, Companion"].firstMatch.press(forDuration: 1)
+        app.buttons["Open in Split View"].tap()
+        let second = app.buttons.matching(identifier: "Bookmarks").element(boundBy: 1)
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
+        app.webViews.buttons["Edit note"].tap()
+        let marker = app.webViews.staticTexts["Edited at 320"]
+        XCTAssertTrue(marker.waitForExistence(timeout: 5))
+        second.tap()
+        let saved = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Saved section'")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        saved.tap()
+        let target = app.webViews.staticTexts["Saved destination"]
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(target.frame.midX, app.frame.midX)
+        XCTAssertTrue(marker.exists)
+        XCTAssertLessThan(marker.frame.midX, app.frame.midX)
+        XCTAssertEqual(app.webViews.textFields["Note"].value as? String, "Edited")
     }
 
     func testSecondPaneWebsiteSettingsReportItsPrivatePage() throws {
@@ -509,6 +550,11 @@ final class XenonUITests: XCTestCase {
         app.buttons["Xenon menu"].tap()
         app.buttons["Tab Actions"].tap()
         app.buttons[title].tap()
+        waitForAddressKeyboard()
+    }
+
+    private func waitForAddressKeyboard() {
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
     }
 
     private func readingFixture(title: String = "Reading fixture", onlyAForm: Bool = false) throws -> URL {
@@ -532,6 +578,19 @@ final class XenonUITests: XCTestCase {
         <script>function measure(){document.getElementById('height').textContent='Viewport '+Math.round(visualViewport.height)
         document.getElementById('screen').textContent='Screen '+Math.round(document.getElementById('vh').offsetHeight-innerHeight)+' at '+Math.round(visualViewport.scale*100)+'%'
         document.getElementById('vhHeight').textContent='VH '+Math.round(document.getElementById('vh').offsetHeight*visualViewport.scale)+' at '+Math.round(visualViewport.scale*100)+'%'}
+        if(location.pathname=='/saved'){
+          const main=document.querySelector('main');
+          main.insertAdjacentHTML('afterbegin','<p>Saved destination</p><a href="/companion">Continue</a>');
+        }
+        if(location.pathname=='/companion')document.title='Companion';
+        if(location.pathname=='/primary'){
+          const main=document.querySelector('main');
+          main.insertAdjacentHTML('beforeend','<aside style="position:fixed;top:100px;left:20px"><input aria-label="Note" value="Initial"><button>Edit note</button><p id="report"></p></aside>');
+          const note=main.querySelector('aside input'), report=document.querySelector('#report');
+          const show=()=>report.textContent=note.value+' at '+Math.round(scrollY);
+          main.querySelector('button').onclick=()=>{note.value='Edited';scrollTo(0,320);show()};
+          addEventListener('scroll', show);
+        }
         if(location.pathname=='/pinned')document.body.insertAdjacentHTML('afterbegin','<header style="position:fixed;top:0;left:0;right:0;height:44px;background:#ddd">Site bar</header>')
         if(location.pathname=='/reader-scroll'){
           const main=document.querySelector('main');
