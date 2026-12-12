@@ -56,3 +56,119 @@ public enum PageMenuItem: String, CaseIterable, Identifiable, Sendable {
         }
     }
 }
+
+/// A page of Settings, and the controls on it, as Settings lists them and as its search finds them.
+public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
+    case search, privacy, privateBrowsing, bookmarks, readingList, history, downloads, tabGroups, importExport,
+         appIcon, startPage, toolbars, websiteSettings, openLinks, features, about
+
+    public var id: Self { self }
+
+    public var title: String {
+        switch self {
+        case .search: "Search"
+        case .privacy: "Privacy & Security"
+        case .privateBrowsing: "Private Browsing"
+        case .bookmarks: "Bookmarks"
+        case .readingList: "Reading List"
+        case .history: "History"
+        case .downloads: "Downloads"
+        case .tabGroups: "Tab Groups"
+        case .importExport: "Import & Export"
+        case .appIcon: "App Icon"
+        case .startPage: "Start Page"
+        case .toolbars: "Toolbars"
+        case .websiteSettings: "Website Settings"
+        case .openLinks: "Open Links in Apps"
+        case .features: "Features"
+        case .about: "About"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .search: "magnifyingglass"
+        case .privacy: "hand.raised"
+        case .privateBrowsing: "hand.raised.fill"
+        case .bookmarks: "book"
+        case .readingList: "eyeglasses"
+        case .history: "clock"
+        case .downloads: "arrow.down.circle"
+        case .tabGroups: "square.on.square"
+        case .importExport: "arrow.up.arrow.down"
+        case .appIcon: "app"
+        case .startPage: "house"
+        case .toolbars: "dock.rectangle"
+        case .websiteSettings: "globe"
+        case .openLinks: "arrow.up.forward.app"
+        case .features: "sparkles"
+        case .about: "info.circle"
+        }
+    }
+
+    /// The controls the page holds, by the names they show, and words people search for them by.
+    public var controls: [(title: String, terms: [String])] {
+        switch self {
+        case .search: [("Search Engine", ["kagi", "google", "duckduckgo"]), ("Search Suggestions", []),
+                       ("Past Searches", ["address"]), ("Open Tabs", ["address"]),
+                       ("Fill In Addresses", ["autocomplete"]), ("Show Start Page When Tapped", []),
+                       ("Standard Keyboard", [])]
+        case .privacy: [("Block Ads and Trackers", ["content blockers", "shields"]),
+                        ("Global Privacy Control", []), ("Answer Cookie Popups", ["cookies"]),
+                        ("Filter Lists", ["protection", "fingerprint", "https", "scripts", "do not track"]),
+                        ("Website Data", ["cookies", "storage"]), ("Clear History and Website Data", [])]
+        case .privateBrowsing: [("Block Ads and Trackers", ["private"]), ("Dark Pages", ["private"]),
+                                ("Lock Private Tabs", ["private", "face id", "touch id", "passcode"])]
+        case .bookmarks: [("Bookmarks", ["folders"])]
+        case .readingList: [("Reading List", ["offline", "read later"])]
+        case .history: [("History", ["clear"])]
+        case .downloads: [("Downloads", ["files"])]
+        case .tabGroups: [("Tab Groups", ["rename", "reorder"])]
+        case .importExport: [("Import Bookmarks", []), ("Export Bookmarks", [])]
+        case .appIcon: [("App Icon", [])]
+        case .startPage: [("Start Page Sections", ["favorites", "recently closed"]), ("Glow", [])]
+        case .toolbars: [("Toolbar Buttons", ["pill", "toolbar"]), ("Toolbar Position", ["toolbar", "left", "right"]),
+                         ("Page Menu", ["toolbar"]), ("Address", ["toolbar", "top", "bottom"]),
+                         ("Hide Toolbars", ["toolbar", "scrolling"]), ("Move Buttons Clear of Camera", ["toolbar"]),
+                         ("Show Tabs Opens", ["toolbar"])]
+        case .websiteSettings: [("Dark Pages", []), ("Page Zoom", ["zoom", "text size"]), ("Scroll Bounce", []),
+                                ("Websites", ["site"])]
+        case .openLinks: [("Open Links in Apps", ["app links"])]
+        case .features: [("Link Previews", []), ("Tab Previews", []), ("Open Start Page After", []),
+                         ("Translate Pages Into", ["translate", "language"])]
+        case .about: [("What’s New", ["version"]), ("Send Feedback", []), ("License", [])]
+        }
+    }
+
+    /// A control found by a search, and the page it is on.
+    public struct Match: Hashable, Identifiable, Sendable {
+        public let page: SettingsPage
+        public let control: String
+        public var id: String { page.rawValue + "/" + control }
+
+        public init(page: SettingsPage, control: String) {
+            self.page = page
+            self.control = control
+        }
+    }
+
+    /// The controls `query` names, by their own name first, then by their page's name or a word they are
+    /// known by. An empty query finds nothing.
+    public static func search(_ query: String) -> [Match] {
+        let words = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !words.isEmpty else { return [] }
+        func finds(_ text: String) -> Bool { words.allSatisfy(text.lowercased().contains) }
+        var named: [Match] = [], related: [Match] = []
+        for page in allCases {
+            for control in page.controls {
+                let match = Match(page: page, control: control.title)
+                if finds(control.title) {
+                    named.append(match)
+                } else if finds(([page.title] + control.terms).joined(separator: " ")) {
+                    related.append(match)
+                }
+            }
+        }
+        return named + related
+    }
+}

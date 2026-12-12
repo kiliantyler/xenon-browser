@@ -274,6 +274,38 @@ public struct BrowserLayout {
     }
 }
 
+/// The two layouts Toolbars keeps settings for, told apart by the rule that lays the window out.
+public enum ToolbarLayout: String, CaseIterable, Identifiable, Sendable {
+    case compact, wide
+
+    public var id: Self { self }
+
+    /// The layout a window of `size` uses.
+    public init(window size: CGSize) {
+        self = BrowserLayout.usesCompactToolbar(in: size) ? .compact : .wide
+    }
+
+    /// The layout's name: the display it is for on a device that folds, the window's width elsewhere.
+    public func title(folds: Bool) -> String {
+        switch (self, folds) {
+        case (.compact, true): "Folded"
+        case (.wide, true): "Unfolded"
+        case (.compact, false): "Compact"
+        case (.wide, false): "Wide"
+        }
+    }
+
+    /// A window of the layout's kind, to preview it on a display that shows the other.
+    public func sample(folds: Bool) -> CGSize {
+        switch (self, folds) {
+        case (.compact, true): CGSize(width: 466, height: 562)
+        case (.wide, true): CGSize(width: 951, height: 600)
+        case (.compact, false): CGSize(width: 393, height: 760)
+        case (.wide, false): CGSize(width: 1180, height: 800)
+        }
+    }
+}
+
 /// Whether a pane's floating controls are on screen. Hidden, the address is a small domain pill.
 public enum ControlsVisibility: Equatable, Sendable {
     case shown
@@ -356,6 +388,12 @@ public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
     /// The shown buttons in their stored order: each once, unknown names dropped, and nothing past the limit
     /// or past the `room` a short or narrow pane has. The handle is shown where it was put, or not at all: any
     /// button moves the pill.
+    /// The stored buttons that fit `room`, and the rest a person chose that it leaves out.
+    public static func fitting(_ raw: String, room: Int) -> (shown: [ToolbarButton], left: [ToolbarButton]) {
+        let shown = stored(raw, room: room)
+        return (shown, named(raw).filter { !shown.contains($0) })
+    }
+
     public static func stored(_ raw: String, room: Int = limit) -> [ToolbarButton] {
         var shown: [ToolbarButton] = []
         for button in named(raw) where shown.reduce(0, { $0 + $1.weight }) + button.weight <= min(room, limit) {

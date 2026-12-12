@@ -5,40 +5,50 @@ import XenonCore
 struct SiteSettingsPanel: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.browserWindow) private var window
     @ObservedObject var tab: BrowserTab
     var onReportProblem: (() -> Void)?
     @State private var showsDetails = false
+    @AppStorage(BrowserTab.darkPagesKey) private var darkPages = BrowserTab.darkPagesChoices[0]
+    @AppStorage(BrowserTab.zoomFoldedKey) private var foldedZoom = 1.0
+    @AppStorage(BrowserTab.zoomOpenKey) private var openZoom = 1.0
+    @AppStorage(ToolbarOptions.clearCameraKey) private var clearsCameraFolded = ToolbarOptions.clearCameraFoldedDefault
+    @AppStorage(ToolbarOptions.clearCameraOpenKey) private var clearsCameraOpen = ToolbarOptions.clearCameraOpenDefault
 
     private var site: SiteSettings { browser.site(for: tab.url) }
+    private var compact: Bool { window.layout == .compact }
 
     private func binding<Value>(_ key: WritableKeyPath<SiteSettings, Value>) -> Binding<Value> {
         Binding { site[keyPath: key] } set: { value in browser.updateSite(for: tab.url) { $0[keyPath: key] = value } }
     }
 
+    /// The Default choice, naming the value a site without its own setting gets.
+    private func inherited(_ value: String) -> Text { Text("Default (\(value))") }
+
     var body: some View {
         NavigationStack {
             List {
-                Section(tab.displayHost ?? "") {
+                Section {
                     Toggle(isOn: Binding(get: { browser.shieldsAreEnabled(for: tab.url) },
                                          set: { _ in browser.toggleShields(for: tab) })) {
                         Label("Content Blockers", systemImage: "shield.lefthalf.filled")
                     }
                     .disabled(browser.preferences.privacy.shieldLevel == .off)
                     Picker(selection: binding(\.darkPage)) {
-                        Text("Default").tag(Bool?.none)
+                        inherited(darkPages).tag(Bool?.none)
                         Text("On").tag(Bool?.some(true))
                         Text("Off").tag(Bool?.some(false))
                     } label: {
                         Label("Dark Page", systemImage: "moon")
                     }
                     Picker(selection: binding(\.zoom)) {
-                        Text("Default").tag(Double?.none)
+                        inherited((compact ? foldedZoom : openZoom).formatted(.percent)).tag(Double?.none)
                         ForEach(BrowserTab.zoomSteps, id: \.self) { Text($0.formatted(.percent)).tag(Double?.some($0)) }
                     } label: {
                         Label("Page Zoom", systemImage: "plus.magnifyingglass")
                     }
                     Picker(selection: binding(\.clearCamera)) {
-                        Text("Default").tag(Bool?.none)
+                        inherited((compact ? clearsCameraFolded : clearsCameraOpen) ? "On" : "Off").tag(Bool?.none)
                         Text("On").tag(Bool?.some(true))
                         Text("Off").tag(Bool?.some(false))
                     } label: {
@@ -49,6 +59,15 @@ struct SiteSettingsPanel: View {
                     }) {
                         Label("Request Desktop Website", systemImage: "desktopcomputer")
                     }
+                    Button("Reset This Website", systemImage: "arrow.counterclockwise", role: .destructive) {
+                        browser.resetSite(for: tab)
+                    }
+                    .disabled(!browser.siteHasOwnSettings(tab.url))
+                } header: {
+                    Text(tab.displayHost ?? "")
+                } footer: {
+                    Text("These settings apply to \(tab.displayHost ?? "this website") only. "
+                         + "Default uses the choice Settings makes for all websites, named beside it.")
                 }
                 Section {
                     DisclosureGroup(isExpanded: $showsDetails) {
@@ -58,6 +77,10 @@ struct SiteSettingsPanel: View {
                         Label("Protection details", systemImage: "slider.horizontal.3")
                             .accessibilityLabel("Show protection details")
                     }
+                } header: {
+                    Text("All Websites")
+                } footer: {
+                    Text("Protection details apply to all websites, not only \(tab.displayHost ?? "this one").")
                 }
                 if let onReportProblem {
                     Section {

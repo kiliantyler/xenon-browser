@@ -103,6 +103,26 @@ final class BrowserSessionTests: XCTestCase {
         }
     }
 
+    func testResettingOneSiteLeavesAnotherSitesSettings() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.browser()
+        defer { browser.noteLeaving() }
+        let first = try XCTUnwrap(browser.selectedTab), second = browser.newTab(select: false)
+        first.url = URL(string: "https://first.test/a")
+        second.url = URL(string: "https://second.test/b")
+        for tab in [first, second] {
+            browser.updateSite(for: tab.url) { $0.zoom = 1.25; $0.darkPage = true }
+            browser.toggleShields(for: tab)
+        }
+        XCTAssertTrue(browser.siteHasOwnSettings(first.url))
+        browser.resetSite(for: first)
+        XCTAssertFalse(browser.siteHasOwnSettings(first.url))
+        XCTAssertTrue(browser.shieldsAreEnabled(for: first.url))
+        XCTAssertEqual(browser.site(for: second.url), SiteSettings(zoom: 1.25, darkPage: true))
+        XCTAssertFalse(browser.shieldsAreEnabled(for: second.url))
+    }
+
     func testIncomingAddressStaysPublicAndPreservesItsScheme() throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

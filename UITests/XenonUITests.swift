@@ -649,6 +649,71 @@ final class XenonUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Attach Current Page Screenshot"].exists)
     }
 
+    func testSettingsSearchLandsOnEachControlAndToolbarsOpenOnTheActiveLayout() {
+        for (query, control, page) in [("zoom", "Page Zoom", "Website Settings"),
+                                       ("private", "Lock Private Tabs", "Private Browsing"),
+                                       ("toolbar", "Toolbar Buttons", "Toolbars"),
+                                       ("translate", "Translate Pages Into", "Features")] {
+            openSettings()
+            let search = app.searchFields["Search Settings"]
+            XCTAssertTrue(search.waitForExistence(timeout: 5))
+            search.tap()
+            waitForAddressKeyboard()
+            // The list under the field changes with each letter, so the letters go to whatever has focus.
+            app.typeText(query)
+            let result = app.buttons[control + ", in " + page]
+            XCTAssertTrue(result.waitForExistence(timeout: 5), "Searching \(query) must find \(control)")
+            result.tap()
+            XCTAssertTrue(app.navigationBars[page].waitForExistence(timeout: 5))
+            if page == "Toolbars" {
+                // The iPad's wide window opens the layout it uses, and the preview names where the buttons stand.
+                XCTAssertTrue(app.segmentedControls.buttons["Wide"].isSelected)
+                XCTAssertTrue(app.descendants(matching: .any)["Toolbar preview"].exists)
+                let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                shot.name = "Toolbars on the active layout"
+                shot.lifetime = .keepAlways
+                add(shot)
+            }
+            app.navigationBars[page].buttons.firstMatch.tap()
+            app.buttons["Done"].tap()
+            XCTAssertTrue(app.buttons["Done"].waitForNonExistence(timeout: 5))
+        }
+    }
+
+    func testToolbarsNameFoldedLayoutsOnADeviceThatFolds() {
+        app.terminate()
+        app.launchArguments += ["-xenon.device.folds", "YES"]
+        app.launch()
+        openSettings()
+        let toolbars = app.buttons["Toolbars"]
+        for _ in 0..<3 where !toolbars.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        toolbars.tap()
+        XCTAssertTrue(app.segmentedControls.buttons["Unfolded"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.segmentedControls.buttons["Unfolded"].isSelected)
+        XCTAssertTrue(app.segmentedControls.buttons["Folded"].exists)
+    }
+
+    func testWebsiteSettingsNameInheritedValuesAndResetOnlyThisSite() throws {
+        _ = try openReadingFixture()
+        app.buttons["Xenon menu"].tap()
+        chooseMenuItem("More Page Tools", "Website Settings")
+        XCTAssertTrue(app.staticTexts["Default (100%)"].waitForExistence(timeout: 5),
+                      "Default names the zoom the site inherits")
+        let reset = app.buttons["Reset This Website"]
+        XCTAssertFalse(reset.isEnabled)
+        let blockers = app.switches["Content Blockers"]
+        blockers.switches.firstMatch.tap()
+        XCTAssertEqual(blockers.value as? String, "0")
+        XCTAssertTrue(reset.isEnabled)
+        reset.tap()
+        XCTAssertFalse(reset.isEnabled)
+        XCTAssertEqual(blockers.value as? String, "1")
+        let global = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Protection details apply to all websites'"))
+            .firstMatch
+        for _ in 0..<2 where !global.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        XCTAssertTrue(global.exists, "The protections every site shares say so")
+    }
+
     func testSettingsAboutOpensGeneralFeedbackSheet() {
         app.buttons["Xenon menu"].tap()
         app.buttons["Settings"].tap()
@@ -690,6 +755,16 @@ final class XenonUITests: XCTestCase {
 
     private func openPrivateTab() {
         openTab(named: "New Private Tab")
+    }
+
+    private func openSettings() {
+        let menu = app.buttons["Xenon menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        menu.tap()
+        let settings = app.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 3))
+        settings.tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 3))
     }
 
     /// Taps a page menu item, opening the submenus named before it on the way.

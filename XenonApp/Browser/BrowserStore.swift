@@ -842,6 +842,19 @@ final class BrowserStore: ObservableObject {
         }
     }
 
+    /// Whether a site has a setting of its own, its content blockers included.
+    func siteHasOwnSettings(_ url: URL?) -> Bool {
+        guard let host = normalizedHost(url?.host) else { return false }
+        return siteSettings[host] != nil || shieldExceptions.contains(host)
+    }
+
+    /// Put the tab's site back on the settings every site gets, leaving every other site as it is.
+    func resetSite(for tab: BrowserTab) {
+        guard let host = normalizedHost(tab.url?.host) else { return }
+        forgetSite(host)
+        if shieldExceptions.contains(host) { toggleShields(for: tab) }
+    }
+
     func shieldsAreEnabled(for url: URL?) -> Bool {
         guard preferences.privacy.shieldLevel != .off else { return false }
         guard let host = normalizedHost(url?.host) else { return true }
