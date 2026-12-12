@@ -53,6 +53,8 @@ struct BrowserRootView: View {
 
     var body: some View {
         NavigationStack { workspace.statusClusterInCorner() }
+        // A hardware keyboard's commands act on the tab in front, while no sheet or overview covers it.
+        .focusedSceneValue(\.browserTab, showsTabOverview || showsSettings || sheet != nil ? nil : browser.selectedTab)
         // The system hands a default browser its links here, and a page handed over from another device.
         .onOpenURL(perform: open)
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
@@ -455,6 +457,8 @@ struct BrowserRootView: View {
                               }) { showsSettings = true }
             }
         }
+        // While focus is inside a pane, as when its address is being edited, the keyboard's commands act on it.
+        .focusedValue(\.browserTab, tab)
         .frame(width: page.width, height: page.height, alignment: .topLeading)
         .position(x: page.midX, y: page.midY)
     }

@@ -29,6 +29,12 @@ public struct BrowserLayout {
         return CGRect(x: lane.0, y: 14 - safeTop, width: lane.1 - lane.0, height: safeTop - 14)
     }
 
+    /// How many cards stand side by side in a grid that holds `columns` at the default text size. Accessibility
+    /// text sizes take a column away, so long titles wrap within their card instead of being cut short.
+    public static func cardColumns(_ columns: Int, accessibilityText: Bool) -> Int {
+        accessibilityText ? max(1, columns - 1) : columns
+    }
+
     public static let addressHeight: CGFloat = 46
     /// The button pill holds `buttons` buttons, and a grab handle while it has one, one 44pt slot each.
     public static func pillSize(buttons: Int = 3, handle: Bool = true) -> CGSize {

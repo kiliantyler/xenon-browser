@@ -238,6 +238,27 @@ final class BrowserStore: ObservableObject {
     /// The tabs `tab` shares its overview page and swipe order with, itself included.
     func siblings(of tab: BrowserTab) -> [BrowserTab] { tabs.filter { $0.set == tab.set } }
 
+    /// Run a command the page menu and a hardware keyboard share, on `tab`.
+    func perform(_ command: BrowserCommand, in tab: BrowserTab) {
+        switch command {
+        case .focusAddress: tab.wantsAddressFocus = true
+        case .find: if tab.url != nil { tab.findOnPage() }
+        case .reload: if tab.url != nil { tab.reloadOrStop() }
+        case .back: if tab.canGoBack { tab.goBack() }
+        case .forward: if tab.canGoForward { tab.goForward() }
+        case .reopenClosedTab:
+            // The tabs just closed come back first, then the page closed most recently.
+            guard !tab.isPrivate else { return }
+            if !undoTabs.isEmpty { undoClose() } else if let last = recentlyClosed.first { reopen(last) }
+        case .nextTab, .previousTab:
+            let peers = siblings(of: tab)
+            guard let index = peers.firstIndex(where: { $0.id == tab.id }),
+                  let next = BrowserCommand.adjacent(to: index, of: peers.count, forward: command == .nextTab)
+            else { return }
+            select(peers[next])
+        }
+    }
+
     func tabs(inGroup group: UUID?) -> [BrowserTab] { tabs.filter { !$0.isPrivate && $0.group == group } }
 
     /// The tabs a tab view lists: one side at a time, and none of the private side while it is locked, so

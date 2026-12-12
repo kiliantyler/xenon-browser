@@ -57,4 +57,25 @@ struct BrowserMenusTests {
         #expect(fit.shown == [.backForward, .handle, .share, .tabs])
         #expect(fit.left == [.find, .reload])
     }
+
+    @Test func eachBrowserCommandHasItsOwnShortcut() {
+        let shortcuts = BrowserCommand.allCases.map { "\($0.shortcut.key)\($0.shortcut.shift)" }
+        #expect(Set(shortcuts).count == BrowserCommand.allCases.count)
+        #expect(BrowserCommand.focusAddress.shortcut == ("l", false))
+        #expect(BrowserCommand.reopenClosedTab.shortcut == ("t", true))
+    }
+
+    @Test func nextAndPreviousTabGoRoundTheGroup() {
+        #expect(BrowserCommand.adjacent(to: 2, of: 3, forward: true) == 0)
+        #expect(BrowserCommand.adjacent(to: 0, of: 3, forward: false) == 2)
+        #expect(BrowserCommand.adjacent(to: 1, of: 3, forward: true) == 2)
+        #expect(BrowserCommand.adjacent(to: 0, of: 1, forward: true) == nil)
+    }
+
+    @Test func accessibilityTextTakesAColumnFromCardGrids() {
+        #expect(BrowserLayout.cardColumns(2, accessibilityText: false) == 2)
+        #expect(BrowserLayout.cardColumns(2, accessibilityText: true) == 1)
+        #expect(BrowserLayout.cardColumns(3, accessibilityText: true) == 2)
+        #expect(BrowserLayout.cardColumns(1, accessibilityText: true) == 1)
+    }
 }

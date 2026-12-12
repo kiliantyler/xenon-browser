@@ -172,3 +172,44 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         return named + related
     }
 }
+
+/// A browser action a menu and a hardware keyboard share, so both run the same code.
+public enum BrowserCommand: String, CaseIterable, Identifiable, Sendable {
+    case focusAddress, find, reload, reopenClosedTab, nextTab, previousTab, back, forward
+
+    public var id: Self { self }
+
+    public var title: String {
+        switch self {
+        case .focusAddress: "Open Location"
+        case .find: "Find on Page"
+        case .reload: "Reload Page"
+        case .reopenClosedTab: "Reopen Closed Tab"
+        case .nextTab: "Show Next Tab"
+        case .previousTab: "Show Previous Tab"
+        case .back: "Back"
+        case .forward: "Forward"
+        }
+    }
+
+    /// The key pressed with Command, and whether Shift goes with it.
+    public var shortcut: (key: Character, shift: Bool) {
+        switch self {
+        case .focusAddress: ("l", false)
+        case .find: ("f", false)
+        case .reload: ("r", false)
+        case .reopenClosedTab: ("t", true)
+        case .nextTab: ("]", true)
+        case .previousTab: ("[", true)
+        case .back: ("[", false)
+        case .forward: ("]", false)
+        }
+    }
+
+    /// The tab next to `index` among `count`, going round from the last to the first and back.
+    public static func adjacent(to index: Int, of count: Int, forward: Bool) -> Int? {
+        guard count > 1, (0..<count).contains(index) else { return nil }
+        return (index + (forward ? 1 : count - 1)) % count
+    }
+}
+

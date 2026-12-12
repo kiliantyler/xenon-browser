@@ -452,7 +452,9 @@ struct BrowserChrome: View {
             Button(action: showTabs) {
                 Image(systemName: button.symbol)
                     .overlay(alignment: .bottomTrailing) {
+                        // The badge sits on a symbol of fixed size, so it stops growing where it would cover it.
                         Text(count).font(.caption2.bold().monospacedDigit())
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                             .minimumScaleFactor(0.6).lineLimit(1)
                             .frame(minWidth: 15, maxWidth: 25, minHeight: 15)
                             .background(.background, in: Capsule())
@@ -475,7 +477,7 @@ struct BrowserChrome: View {
     private func historyButton(backwards: Bool) -> some View {
         let title = backwards ? "Back" : "Forward"
         return Button(title, systemImage: backwards ? "chevron.backward" : "chevron.forward") {
-            if backwards { tab.goBack() } else { tab.goForward() }
+            browser.perform(backwards ? .back : .forward, in: tab)
         }
         .disabled(backwards ? !tab.canGoBack : !tab.canGoForward)
         .help(title)
@@ -492,15 +494,15 @@ struct BrowserChrome: View {
 
     private func perform(_ button: ToolbarButton) {
         switch button {
-        case .search: tab.wantsAddressFocus = true
+        case .search: browser.perform(.focusAddress, in: tab)
         case .bookmarks: showSheet(.bookmarks, tab)
         case .history: showSheet(.history, tab)
         case .newTab: browser.newTab(isPrivate: tab.isPrivate)
         case .newPrivateTab: browser.newTab(isPrivate: true)
         case .closeTab: browser.close(tab)
-        case .reload: tab.reloadOrStop()
+        case .reload: browser.perform(.reload, in: tab)
         case .reader: tab.toggleReader()
-        case .find: tab.findOnPage()
+        case .find: browser.perform(.find, in: tab)
         case .addBookmark: browser.toggleBookmark(for: tab)
         case .addReadingList: browser.toggleReadingList(for: tab)
         case .copyLink: UIPasteboard.general.url = tab.url
@@ -580,6 +582,13 @@ struct BrowserChrome: View {
                 Button("New Private Tab", systemImage: "hand.raised") { browser.newTab(isPrivate: true) }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
                 Button("Close Tab", systemImage: "xmark") { browser.close(tab) }.keyboardShortcut("w")
+                if !tab.isPrivate, !browser.undoTabs.isEmpty || !browser.recentlyClosed.isEmpty {
+                    command(.reopenClosedTab, symbol: "arrow.uturn.backward")
+                }
+                if browser.siblings(of: tab).count > 1 {
+                    command(.nextTab, symbol: "chevron.forward.square")
+                    command(.previousTab, symbol: "chevron.backward.square")
+                }
                 if supportsSplit {
                     Button(browser.splitTab == nil ? "Open Split View" : "Close Split View",
                            systemImage: "rectangle.split.2x1", action: browser.toggleSplitView)
@@ -587,9 +596,7 @@ struct BrowserChrome: View {
                 if tab.url != nil {
                     Button("Copy Link", systemImage: "link") { UIPasteboard.general.url = tab.url }
                 }
-                if tab.canGoForward {
-                    Button("Forward", systemImage: "chevron.forward", action: tab.goForward)
-                }
+                if tab.canGoForward { command(.forward, symbol: "chevron.forward") }
             }
         case (.reader, .some):
             Button(tab.isReader ? "Hide Reader" : "Show Reader", systemImage: item.symbol, action: tab.toggleReader)
@@ -607,7 +614,7 @@ struct BrowserChrome: View {
             toggle(browser.isInReadingList(url), add: item.title, remove: "Remove from Reading List",
                    symbol: item.symbol) { browser.toggleReadingList(for: tab) }
         case (.find, .some):
-            Button(item.title, systemImage: item.symbol, action: tab.findOnPage)
+            command(.find, title: item.title, symbol: item.symbol)
         case (.zoom, .some):
             Picker(selection: Binding { tab.effectiveZoom } set: { tab.zoom = $0 }) {
                 ForEach(BrowserTab.zoomSteps, id: \.self) { Text($0.formatted(.percent)).tag($0) }
@@ -650,6 +657,11 @@ struct BrowserChrome: View {
         default:
             EmptyView()
         }
+    }
+
+    /// A menu item that runs a command a hardware keyboard also has, by the same code.
+    private func command(_ command: BrowserCommand, title: String? = nil, symbol: String) -> some View {
+        Button(title ?? command.title, systemImage: symbol) { browser.perform(command, in: tab) }
     }
 
     /// A menu item that adds the page to a list, or removes it once it is there.

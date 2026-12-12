@@ -389,6 +389,59 @@ final class XenonUITests: XCTestCase {
         XCTAssertEqual(app.textFields.firstMatch.frame, address)
     }
 
+    func testKeyboardCommandsActOnTheTabInFrontWithoutInterruptingTyping() throws {
+        let url = try readingFixture(title: "Keyboard article")
+        openTab(named: "New Tab")
+        openAddress(url.absoluteString)
+        let page = app.webViews.firstMatch
+        XCTAssertTrue(page.staticTexts["Long article"].waitForExistence(timeout: 5))
+        app.typeKey("l", modifierFlags: .command)
+        openAddress(url.absoluteString + "saved")
+        let saved = page.staticTexts["Saved destination"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        // Back and Forward.
+        app.typeKey("[", modifierFlags: .command)
+        XCTAssertTrue(saved.waitForNonExistence(timeout: 5))
+        app.typeKey("]", modifierFlags: .command)
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        // Reload asks the page again.
+        let reloaded = try XCTUnwrap(origin).nextResponse(for: "/saved")
+        app.typeKey("r", modifierFlags: .command)
+        wait(for: [reloaded], timeout: 5)
+        // Find on Page opens the page's find bar.
+        app.typeKey("f", modifierFlags: .command)
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5))
+        app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+        // Command-L puts the address in front, and letters typed there stay letters.
+        let address = app.textFields.firstMatch
+        app.typeKey("l", modifierFlags: .command)
+        let focused = NSPredicate { _, _ in address.value(forKey: "hasKeyboardFocus") as? Bool == true }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: focused, object: nil)], timeout: 5),
+                       .completed)
+        app.typeText("frt")
+        let typed = NSPredicate { _, _ in (address.value as? String)?.hasSuffix("frt") == true }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: typed, object: nil)], timeout: 5),
+                       .completed)
+        XCTAssertTrue(saved.exists, "Typing in the address leaves the page where it is")
+        app.buttons["Cancel"].firstMatch.tap()
+        // Next and Previous Tab go round the group; Reopen Closed Tab brings back the one just closed.
+        let tabs = app.buttons["Tabs"].firstMatch
+        let count = try XCTUnwrap(tabs.value as? String)
+        XCTAssertGreaterThan(Int(count) ?? 0, 1)
+        app.typeKey("]", modifierFlags: [.command, .shift])
+        XCTAssertTrue(saved.waitForNonExistence(timeout: 5))
+        app.typeKey("[", modifierFlags: [.command, .shift])
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        app.buttons["Xenon menu"].tap()
+        chooseMenuItem("Tab Actions", "Close Tab")
+        XCTAssertTrue(saved.waitForNonExistence(timeout: 5))
+        let reopened = try XCTUnwrap(origin).nextResponse(for: "/saved")
+        app.typeKey("t", modifierFlags: [.command, .shift])
+        wait(for: [reopened], timeout: 5)
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        XCTAssertEqual(tabs.value as? String, count)
+    }
+
     func testReaderExplainsWhenThePageHasNoArticle() throws {
         let page = try openReadingFixture()
         app.buttons["Xenon menu"].tap()
