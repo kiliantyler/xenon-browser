@@ -578,11 +578,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     nonisolated static let cookiePopupsKey = "xenon.privacy.cookiePopups"
 
     /// A site's stored choice changed while this tab shows it.
-    func siteSettingsChanged(from old: SiteSettings) {
+    func siteSettingsChanged(from old: SiteSettings, reload: () -> Void) {
         let new = siteSettings(url)
         if new.desktop != old.desktop {
             desktopRequest = nil
-            reload(countsAsVisit: false)
+            reload()
         }
         if new.zoom != old.zoom { applyZoom() }
         if new.darkPage != old.darkPage { applyDarkPagesSetting() }

@@ -1136,7 +1136,9 @@ final class BrowserStore: ObservableObject {
         siteSettings[host] = settings == SiteSettings() ? nil : settings
         persist(siteSettings, key: Keys.sites)
         for window in profile.windows.allObjects {
-            for tab in window.tabs where normalizedHost(tab.url?.host) == host { tab.siteSettingsChanged(from: before) }
+            for tab in window.tabs where normalizedHost(tab.url?.host) == host {
+                tab.siteSettingsChanged(from: before) { window.reloadForSettings(tab) }
+            }
         }
     }
 
@@ -1593,8 +1595,14 @@ final class BrowserStore: ObservableObject {
             applyPrivacyToTabs()
             let reload = reloadAfterPrivacy
             reloadAfterPrivacy.removeAll()
-            for tab in tabs where reload.contains(tab.id) { tab.reload(countsAsVisit: false) }
+            for tab in tabs where reload.contains(tab.id) { reloadForSettings(tab) }
         }
+    }
+
+    private func reloadForSettings(_ tab: BrowserTab) {
+        // A privacy change can finish after the window has locked again.
+        guard !isLocked(tab) else { return }
+        tab.reload(countsAsVisit: false)
     }
 
     private func applyPrivacyToTabs() {

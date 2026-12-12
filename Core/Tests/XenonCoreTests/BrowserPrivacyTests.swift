@@ -119,6 +119,34 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(local.count("/blocked.png?slot=private"), 1)
     }
 
+    func testSettingsDoNotReloadLockedPrivatePages() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Private</title>".utf8)) }
+        let url = try local.url()
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        await browser.setPrivateLock(true)
+        browser.updateSite(for: url) { $0.desktop = true }
+        let tab = browser.newTab(isPrivate: true, url: url)
+        await completedNavigation(of: tab) { _ = tab.displayWebView() }
+        let view = try XCTUnwrap(tab.loadedWebView)
+        var loads = 0
+        let observer = view.publisher(for: \.isLoading, options: [.new]).sink { if $0 { loads += 1 } }
+        defer { observer.cancel() }
+
+        fixture.defaults.set(false, forKey: BrowserStore.privateBlockingKey)
+        browser.refreshPrivacy()
+        // Relock before the queued rules update can run on the main actor.
+        browser.noteBackgrounding()
+        XCTAssertTrue(browser.isLocked(tab))
+        await browser.prepareContentRules()
+        XCTAssertEqual(loads, 0, "A queued privacy refresh must respect the current lock")
+        browser.forgetSite(try XCTUnwrap(url.host))
+        XCTAssertNil(browser.site(for: url).desktop)
+        XCTAssertEqual(loads, 0, "Forgetting desktop mode must not reload a locked page")
+    }
+
     func testRefreshKeepsTheLastCompleteEditionAndHonorsTheForegroundInterval() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
