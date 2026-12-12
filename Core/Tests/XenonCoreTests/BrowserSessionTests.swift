@@ -9,6 +9,26 @@ import XenonCore
 
 @MainActor
 final class BrowserSessionTests: XCTestCase {
+    func testSessionSaveNotifiesDefaultsObserversOnMainBeforeSceneExit() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.browser()
+        let saved = expectation(description: "The session was saved without a scene change")
+        let observer = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: fixture.defaults)
+            .first { @Sendable in ($0.object as? UserDefaults)?.data(forKey: "browser.session.v1") != nil }
+            .sink { @Sendable _ in
+                XCTAssertTrue(Thread.isMainThread, "A snapshot worker must never enter SwiftUI's defaults observers")
+                saved.fulfill()
+            }
+        defer { observer.cancel() }
+
+        let page = try XCTUnwrap(URL(string: "https://saved.example/"))
+        browser.newTab(url: page)
+        await fulfillment(of: [saved], timeout: 15)
+        browser.noteLeaving()
+        XCTAssertEqual(fixture.browser().selectedTab?.url, page)
+    }
+
     func testSuggestionsReuseOneRankingUntilTheEditOrLibraryChanges() throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

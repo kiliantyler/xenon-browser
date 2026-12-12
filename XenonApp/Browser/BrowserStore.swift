@@ -1198,37 +1198,52 @@ final class BrowserStore: ObservableObject {
     }
 }
 
-/// Coalesces snapshots by key before encoding, and commits on one queue so a slow write can never
-/// win over a newer save or clear. UserDefaults supports concurrent reads while the queue writes.
+/// Only encode on the worker. UserDefaults synchronously notifies SwiftUI, which can already
+/// hold its layout lock on the main thread while flushing snapshots during a scene change.
 private final class BrowserSnapshots: @unchecked Sendable {
     private let defaults: UserDefaults
     private let queue = DispatchQueue(label: "dev.kil.xenon.snapshots", qos: .utility)
     private let lock = NSLock()
-    private var pending: [String: @Sendable () -> Void] = [:]
+    private var pending: [String: @Sendable () -> Data?] = [:]
+    private var encoded: [String: Data] = [:]
 
     init(defaults: UserDefaults) { self.defaults = defaults }
 
-    func save(_ value: some Encodable & Sendable, key: String) {
+    @MainActor func save(_ value: some Encodable & Sendable, key: String) {
         let schedule = lock.withLock {
             let wasEmpty = pending.isEmpty
-            pending[key] = { [self] in
-                guard let data = try? JSONEncoder().encode(value) else { return }
-                defaults.set(data, forKey: key)
-            }
+            encoded[key] = nil
+            pending[key] = { try? JSONEncoder().encode(value) }
             return wasEmpty
         }
-        if schedule { queue.async { self.drain() } }
+        if schedule { queue.async { self.encodePending() } }
     }
 
-    func flush() { queue.sync { drain() } }
+    @MainActor func flush() {
+        // Wait for encoding only. A queued main-actor commit may not run before suspension.
+        queue.sync {}
+        commit()
+    }
 
-    private func drain() {
+    private func encodePending() {
         let writes = lock.withLock {
             let writes = pending
             pending.removeAll(keepingCapacity: true)
             return writes
         }
-        for write in writes.values { write() }
+        let data = writes.compactMapValues { $0() }
+        lock.withLock {
+            // A save or clear may have superseded this value during encoding.
+            for (key, value) in data where pending[key] == nil { encoded[key] = value }
+        }
+        DispatchQueue.main.async { self.commit() }
+    }
+
+    @MainActor private func commit() {
+        // Take each value once, releasing the lock before notifying observers.
+        while let (key, data) = lock.withLock({ encoded.popFirst() }) {
+            defaults.set(data, forKey: key)
+        }
     }
 }
 

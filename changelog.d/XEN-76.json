@@ -1,0 +1,8 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Xenon no longer freezes and closes when saving tabs shortly after launch or when switching apps."
+    }
+  ]
+}
