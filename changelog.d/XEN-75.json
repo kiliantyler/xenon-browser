@@ -1,0 +1,8 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Start pages in the tab overview now fill their cards from top to bottom instead of showing black bars at the top and bottom."
+    }
+  ]
+}
