@@ -345,7 +345,7 @@ final class BrowserStore: ObservableObject {
     var filterLists: FilterLists { profile.filterLists }
     private var privacyUpdateTask: Task<Void, Never>?
     private var privacyUpdateNeeded = false
-    private var pendingSettingsReloads: Set<UUID> = []
+    private var pendingSettingsReloads: [UUID: BrowserTab.SettingsReload] = [:]
     private var currentRuleList: WKContentRuleList?
     private var currentRuleJSON: String?
     private var rulesReady = false
@@ -744,7 +744,10 @@ final class BrowserStore: ObservableObject {
             return successor == nil || companion == successor?.id ? nil : companion
         }
 
-        for tab in tabs where ids.contains(tab.id) { tab.clearPagePreview() }
+        for tab in tabs where ids.contains(tab.id) {
+            pendingSettingsReloads.removeValue(forKey: tab.id)
+            tab.clearPagePreview()
+        }
         tabs = remaining
         if let successor, !successor.isPrivate, currentGroup != successor.group { currentGroup = successor.group }
         if selectedTabID != successor?.id { selectedTabID = successor?.id }
@@ -1144,7 +1147,7 @@ final class BrowserStore: ObservableObject {
         persist(siteSettings, key: Keys.sites)
         for window in profile.windows.allObjects {
             for tab in window.tabs where normalizedHost(tab.url?.host) == host {
-                tab.siteSettingsChanged(from: before) { window.reloadForSettings(tab) }
+                tab.siteSettingsChanged(from: before) { window.reloadForSettings(tab, request: $0) }
             }
         }
     }
@@ -1570,7 +1573,7 @@ final class BrowserStore: ObservableObject {
     }
 
     private func schedulePrivacyUpdate(reload tabToReload: BrowserTab? = nil) {
-        if let tabToReload, tabToReload.loadedWebView != nil { pendingSettingsReloads.insert(tabToReload.id) }
+        if let tabToReload, tabToReload.loadedWebView != nil { pendingSettingsReloads[tabToReload.id] = .privacy }
         privacyUpdateNeeded = true
         guard profile.filtersReady, privacyUpdateTask == nil else { return }
         privacyUpdateTask = Task { [weak self] in
@@ -1608,16 +1611,20 @@ final class BrowserStore: ObservableObject {
         guard !pendingSettingsReloads.isEmpty else { return }
         let reload = pendingSettingsReloads
         pendingSettingsReloads.removeAll()
-        for tab in tabs where reload.contains(tab.id) { reloadForSettings(tab) }
+        for tab in tabs {
+            if let request = reload[tab.id] { reloadForSettings(tab, request: request) }
+        }
     }
 
-    private func reloadForSettings(_ tab: BrowserTab) {
+    private func reloadForSettings(_ tab: BrowserTab, request: BrowserTab.SettingsReload) {
         guard tab.loadedWebView != nil else { return }
+        // A pending privacy refresh already covers a desktop change, even if the page moves on.
+        if case .privacy = pendingSettingsReloads[tab.id] { return }
         // A privacy change can finish after the window has locked again.
         if isLocked(tab) {
-            pendingSettingsReloads.insert(tab.id)
+            pendingSettingsReloads[tab.id] = request
         } else {
-            tab.reload(countsAsVisit: false)
+            tab.applySettingsReload(request)
         }
     }
 

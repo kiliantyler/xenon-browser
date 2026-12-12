@@ -158,6 +158,36 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(local.count("/"), 2)
     }
 
+    func testDeferredDesktopReloadBelongsToTheOriginalDocument() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Private</title>".utf8)) }
+        let browser = await fixture.browser(authenticateOwner: { _ in true })
+        await browser.prepareContentRules()
+        await browser.setPrivateLock(true)
+        let original = try local.url("/original")
+        let desktopOnly = browser.newTab(isPrivate: true, url: original)
+        let privacy = browser.newTab(isPrivate: true, url: original)
+        for tab in [desktopOnly, privacy] {
+            await completedNavigation(of: tab) { _ = tab.displayWebView() }
+        }
+        browser.noteBackgrounding()
+        browser.refreshPrivacy()
+        await browser.prepareContentRules()
+        browser.updateSite(for: original) { $0.desktop = true }
+
+        // Both pages navigate while hidden. Only the privacy refresh still applies.
+        let replacement = try local.url("/replacement")
+        for tab in [desktopOnly, privacy] {
+            await completedNavigation(of: tab) { tab.load(replacement) }
+        }
+        let desktopView = try XCTUnwrap(desktopOnly.loadedWebView)
+        let privacyView = try XCTUnwrap(privacy.loadedWebView)
+        await browser.unlockPrivate()
+        XCTAssertFalse(desktopView.isLoading, "An old desktop change must not reload the replacement page")
+        XCTAssertTrue(privacyView.isLoading, "The privacy refresh applies across documents")
+    }
+
     func testRefreshKeepsTheLastCompleteEditionAndHonorsTheForegroundInterval() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
