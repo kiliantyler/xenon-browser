@@ -705,19 +705,6 @@ struct AddressField<Leading: View>: View {
         .onChange(of: displayedAddress, initial: true) { _, value in
             if !isEditing { text = value }
         }
-        .onChange(of: text) { _, new in
-            guard isEditing, new != filled else { return }
-            let typedForward = new.count > typed.count && new.hasPrefix(typed)
-            typed = new
-            filled = nil
-            // Typing the start of a known address fills in the rest, selected so the next key replaces it.
-            if typedForward, fillIn, #available(iOS 18.0, *),
-               let whole = AddressSuggestions.completion(for: new,
-                                                         hosts: browser.sites(for: new, in: tab, limit: 3).map(\.host)) {
-                filled = whole
-                text = whole
-            }
-        }
         .onChange(of: refill) { _, wanted in
             guard let wanted else { return }
             refill = nil
@@ -748,11 +735,24 @@ struct AddressField<Leading: View>: View {
         }
     }
 
+    private func edited(_ new: String) -> String? {
+        guard isEditing, new != filled else { return nil }
+        let typedForward = new.count > typed.count && new.hasPrefix(typed)
+        typed = new
+        filled = nil
+        if typedForward, fillIn, #available(iOS 18.0, *) {
+            filled = AddressSuggestions.completion(for: new,
+                                                   hosts: browser.sites(for: new, in: tab, limit: 3).map(\.host))
+        }
+        return filled
+    }
+
     @ViewBuilder private var field: some View {
         if #available(iOS 18.0, *) {
-            FillingField(text: $text, filledFrom: filled == text ? typed.count : nil)
+            FillingField(text: $text, edited: edited)
         } else {
             TextField("Search or enter website", text: $text)
+                .onChange(of: text) { _, new in _ = edited(new) }
         }
     }
 
@@ -813,15 +813,17 @@ struct AddressField<Leading: View>: View {
 @available(iOS 18.0, *)
 private struct FillingField: View {
     @Binding var text: String
-    /// How many leading characters the user typed, while the rest is a filled-in ending.
-    let filledFrom: Int?
+    let edited: (String) -> String?
     @State private var selection: TextSelection?
 
     var body: some View {
         TextField("Search or enter website", text: $text, selection: $selection)
-            .onChange(of: filledFrom) { _, from in
-                guard let from, from > 0, from < text.count else { return }
-                selection = TextSelection(range: text.index(text.startIndex, offsetBy: from)..<text.endIndex)
+            .onChange(of: text) { _, new in
+                guard new == text, let whole = edited(new) else { return }
+                // Publish the completion and its selection together. A later selection can replace a
+                // character already entered by the next keystroke.
+                text = whole
+                selection = TextSelection(range: whole.index(whole.startIndex, offsetBy: new.count)..<whole.endIndex)
             }
     }
 }

@@ -12,6 +12,8 @@
     {"category": "Added", "summary": "Move a tab to another group from its menu."},
     {"category": "Added", "summary": "Switch groups and select several tabs in the tab list as well as the grid."},
     {"category": "Added", "summary": "Close all unpinned tabs from Tab Options or by holding Done."},
-    {"category": "Fixed", "summary": "Deleting a group asks whether to keep its tabs or close them. Pinned tabs stay in the main list."}
+    {"category": "Fixed", "summary": "Deleting a group asks whether to keep its tabs or close them. Pinned tabs stay in the main list."},
+    {"category": "Fixed", "summary": "When the toolbars return, a website’s fixed header stays below the status bar."},
+    {"category": "Fixed", "summary": "Typing quickly in the address bar keeps your letters as Xenon fills in a suggested address."}
   ]
 }

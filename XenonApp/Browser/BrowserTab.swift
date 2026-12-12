@@ -708,8 +708,18 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         pinCheck = Task {
             while pinIsStale {
                 pinIsStale = false
-                let pinned = await run(Self.pinnedTopScript) as? Bool ?? false
-                if pinsItsTop != pinned { pinsItsTop = pinned }
+                let document = documents
+                if let pinned = await run(Self.pinnedTopScript) as? Bool,
+                   document == documents, pinsItsTop != pinned {
+                    // Rubber-banding can briefly move a fixed header off the hit-test line. Recheck
+                    // after the scroll settles before taking its space away.
+                    if !pinned, let scroll = loadedWebView?.scrollView,
+                       scroll.isDragging || scroll.isDecelerating || pinIsStale {
+                        pinIsStale = true
+                    } else {
+                        pinsItsTop = pinned
+                    }
+                }
                 try? await Task.sleep(for: .milliseconds(200))
             }
             pinCheck = nil
