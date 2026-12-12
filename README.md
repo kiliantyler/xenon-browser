@@ -203,8 +203,12 @@ Apple approved `com.apple.developer.web-browser` for `dev.kil.xenon`. Only the X
 using `Config/Xenon.entitlements` in Release builds. The distribution workflow selects the approved App Store
 profile manually. Sign these builds only with a profile that includes the entitlement.
 
-Xenon Dev uses a separate App ID (`dev.kil.xenon.dev`) without this approval. `Config/Dev.xcconfig` clears
-`APP_ENTITLEMENTS_FILE` so even Release builds of Xenon Dev omit the entitlement.
+The production Release build also requests the production App Attest environment. Debug builds use
+`Config/Development.entitlements`, which requests only the development App Attest environment.
+`Config/Dev.xcconfig` selects that same file even for Release archives of Xenon Dev (`dev.kil.xenon.dev`),
+whose App ID lacks default-browser approval. When Xcode exports a Xenon Dev archive for ad hoc distribution
+(`release-testing`), it re-signs the app with the production App Attest environment. The exported app still
+uses the Dev App ID and has no default-browser entitlement.
 
 Keep these browser requirements intact when changing Xenon.
 
