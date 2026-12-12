@@ -1,6 +1,7 @@
 // Builds xenonbrowser.com into dist/: each page in src/ wrapped in src/layout.html,
 // static changelog pages (/changelog, /changelog/<version>, /changelog/latest, /changelog/index.json),
 // beside the other files in src/.
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -83,7 +84,7 @@ export function parseReleaseBody(body) {
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
-    if (!line) continue;
+    if (!line || line.startsWith("<!-- testflight-build:")) continue;
 
     const compareMatch = line.match(/^\*\*Full Changelog\*\*:\s*(https:\/\/\S+)$/u);
     if (compareMatch) {
@@ -171,6 +172,7 @@ function normalizeReleases(raw) {
         prerelease: Boolean(r.prerelease),
         githubUrl: r.html_url || `https://github.com/${REPO}/releases/tag/${encodeURIComponent(tag)}`,
         url: `/changelog/${version}`,
+        notesHash: createHash("sha256").update(JSON.stringify(parsed)).digest("hex"),
         ...parsed,
       };
     })
@@ -328,12 +330,11 @@ export async function fetchReleases() {
   return response.json();
 }
 
-/**
- * Whether a build is wanted: the site's files changed, or GitHub has a release that the changelog the site
- * serves, whose versions are `published`, does not list.
- */
+// A new TestFlight build can revise the notes without changing the version.
 export function wantsBuild({ changed, releases, published }) {
-  return changed || normalizeReleases(releases).some((release) => !published.includes(release.version));
+  if (changed) return true;
+  const served = new Map(published.map(({ version, notesHash }) => [version, notesHash]));
+  return normalizeReleases(releases).some((release) => served.get(release.version) !== release.notesHash);
 }
 
 export function loadFallbackReleases() {
@@ -390,6 +391,7 @@ export function build(output, options = {}) {
     latest: releases[0]?.version ?? null,
     releases: releases.map((r) => ({
       version: r.version,
+      notesHash: r.notesHash,
       tag: r.tag,
       publishedAt: r.publishedAt,
       prerelease: r.prerelease,
@@ -490,7 +492,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       const changed = spawnSync("git", ["diff", "--quiet", "HEAD^", "HEAD", "--", "."]).status !== 0;
       if (!changed) {
         const served = await (await fetch(`${SITE_ORIGIN}/changelog/index.json`)).json();
-        const published = served.releases.map((release) => release.version);
+        const published = served.releases;
         wanted = wantsBuild({ changed, releases: await fetchReleases(), published });
       }
     } catch (err) {
