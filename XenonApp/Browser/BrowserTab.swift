@@ -82,6 +82,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var onNavigation: ((BrowserTab, URL, String, Bool) -> Void)?
     /// A link asked for a tab of its own; the question it raised, if any, goes along.
     var onOpenWindow: ((WKWebViewConfiguration, URL, LinkPrompt?) -> WKWebView?)?
+    var onCloseWindow: ((BrowserTab, UUID) -> Void)?
+    /// Only a live WebKit child has an opener. Restoring a tab never restores this permission.
+    private var openerID: UUID?
+    private var isCallbackDocument = false
     var handLink: @MainActor (URL, LinkApp?) async -> Bool = LinkApp.hand
     /// Where a followed link goes; the store answers from Open Links in Apps.
     var linkVerdict: (URL) -> LinkVerdict = { _ in .stay }
@@ -157,13 +161,33 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     /// WebKit owns the initial navigation in a new window, including any form data.
-    func openWindow(_ configuration: WKWebViewConfiguration, url: URL, prompt: LinkPrompt?) -> WKWebView {
+    func openWindow(_ configuration: WKWebViewConfiguration, from openerID: UUID, url: URL, prompt: LinkPrompt?) -> WKWebView {
+        self.openerID = openerID
         self.url = Self.publicURL(url)
         linkPrompt = prompt
         ownLoad = url
         // Each tab applies its own per-site exceptions and scripts.
         configuration.userContentController = WKUserContentController()
         return activate(configuration)
+    }
+
+    /// Leave authorization results available to the page, but never keep a copy of the callback.
+    /// The initial session save precedes WebKit's load, and URL observation can lag a redirect.
+    var canKeepPage: Bool {
+        guard openerID != nil else { return true }
+        return !isCallbackDocument && !Self.hasAuthorizationResult(url) && !Self.hasAuthorizationResult(loadedWebView?.url)
+    }
+
+    private static func hasAuthorizationResult(_ url: URL?) -> Bool {
+        guard let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
+        var fields = parts.queryItems ?? []
+        if let fragment = parts.percentEncodedFragment {
+            parts.percentEncodedQuery = fragment
+            fields += parts.queryItems ?? []
+        }
+        return fields.contains {
+            $0.value != nil && ["code", "access_token", "id_token"].contains($0.name.lowercased())
+        }
     }
 
     private func activate(_ configuration: WKWebViewConfiguration) -> WKWebView {
@@ -380,7 +404,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Keep a small image of the page as its pane shows it with this tab, in memory only. `shown` gets that
     /// image at full size, of a page still loading too, to stand in for the page as the tab overview opens.
     func capturePagePreview(shown: (@MainActor (UIImage?) -> Void)? = nil) {
-        guard let webView = loadedWebView else {
+        guard canKeepPage, let webView = loadedWebView else {
             shown?(nil)
             return
         }
@@ -410,7 +434,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             // WebKit can reply inline as SwiftUI dismantles the pane. Publish the completed image
             // after that update, while still taking the snapshot while the pane is mounted.
             Task { @MainActor in
-                guard let self, self.previewRequest == request, self.url == expectedURL, let snapshot else {
+                guard let self, self.previewRequest == request, self.url == expectedURL, self.canKeepPage, let snapshot else {
                     shown?(nil)
                     return
                 }
@@ -999,6 +1023,12 @@ extension BrowserTab: WKNavigationDelegate {
         clearPagePreview()
         failedNavigation = nil
         url = webView.url.map(Self.publicURL)
+        // A callback can replace its address without replacing its title or contents.
+        // Only a new document releases those restrictions.
+        if openerID != nil {
+            if isCallbackDocument { title = url?.host ?? Self.startTitle }
+            isCallbackDocument = Self.hasAuthorizationResult(url)
+        }
         followsTap = false
         if linkPrompt?.concerns(webView.url.map(Self.publicURL)) == false { linkPrompt = nil }
         controls = .shown
@@ -1210,6 +1240,11 @@ extension BrowserTab {
 }
 
 extension BrowserTab: WKUIDelegate {
+    func webViewDidClose(_ webView: WKWebView) {
+        guard webView === loadedWebView, let openerID else { return }
+        onCloseWindow?(self, openerID)
+    }
+
     func webView(
         _ webView: WKWebView,
         createWebViewWith configuration: WKWebViewConfiguration,

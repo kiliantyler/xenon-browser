@@ -265,11 +265,17 @@ final class BrowserSessionTests: XCTestCase {
         let url = try local.url()
         await completedNavigation(of: source) { source.load(url); _ = source.displayWebView() }
         let view = try XCTUnwrap(source.loadedWebView)
+        view.uiDelegate?.webViewDidClose?(view)
+        XCTAssertTrue(browser.selectedTab === source)
+        let previous = browser.newTab(select: false, url: try local.url("/previous"))
+        browser.close(previous)
+        // The ordinary close successor is deliberately not the opener.
+        browser.newTab(select: false, url: try local.url("/other"))
         view.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
         let opened = expectation(description: "The new tab finished loading")
         let titled = expectation(description: "WebKit published the receipt title")
         var titleObserver: AnyCancellable?
-        let observer = browser.$tabs.dropFirst().sink { tabs in
+        let observer = browser.$tabs.dropFirst().first().sink { tabs in
             guard let child = tabs.last else { return }
             titleObserver = child.$title.first { $0 == "Receipt" }.sink { _ in titled.fulfill() }
             let record = child.onNavigation
@@ -286,6 +292,23 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(browser.selectedTab?.title, "Receipt")
         XCTAssertEqual(browser.selectedTab?.group, source.group)
         XCTAssertTrue(source.loadedWebView === view)
+        let receipt = try XCTUnwrap(browser.selectedTab)
+        browser.noteLeaving()
+        let restored = fixture.browser()
+        XCTAssertEqual(restored.history.first?.url, receipt.url)
+        XCTAssertEqual(restored.selectedTab?.url, receipt.url)
+        let restoredView = try XCTUnwrap(restored.selectedTab?.displayWebView())
+        restoredView.uiDelegate?.webViewDidClose?(restoredView)
+        XCTAssertEqual(restored.selectedTab?.url, receipt.url)
+
+        let closed = expectation(description: "WebKit closed the receipt")
+        let removal = browser.$tabs.first { !$0.contains { $0 === receipt } }.sink { _ in closed.fulfill() }
+        defer { removal.cancel() }
+        _ = try await receipt.displayWebView().evaluateJavaScript("window.close()")
+        await fulfillment(of: [closed], timeout: 15)
+        XCTAssertTrue(browser.selectedTab === source)
+        XCTAssertEqual(browser.undoTabs.map(\.id), [previous.id])
+        XCTAssertEqual(browser.recentlyClosed.map(\.id), [previous.id])
     }
 
     func testPrivateCompanionWindowKeepsItsStoreAndLeavesTheFrontPageAlone() async throws {
@@ -307,9 +330,116 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertTrue(child.configuration.websiteDataStore === configuration.websiteDataStore)
         XCTAssertFalse(child.configuration.userContentController === source.loadedWebView?.configuration.userContentController)
         XCTAssertTrue(browser.selectedTab === primary)
+        child.uiDelegate?.webViewDidClose?(child)
+        XCTAssertTrue(browser.splitTab === source)
+        XCTAssertTrue(browser.selectedTab === primary)
+        let orphan = try XCTUnwrap(source.onOpenWindow?(configuration, page, nil))
         browser.close(source)
         XCTAssertNil(source.onOpenWindow?(configuration, page, nil))
-        XCTAssertTrue(browser.splitTab === window)
+        XCTAssertTrue(browser.splitTab?.loadedWebView === orphan)
+        orphan.uiDelegate?.webViewDidClose?(orphan)
+        XCTAssertNil(browser.splitTab)
+        XCTAssertTrue(browser.history.isEmpty)
+    }
+
+    func testWindowCloseRequiresTheLiveChildAndKeepsBackgroundFocus() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.browser()
+        let source = try XCTUnwrap(browser.selectedTab)
+        let view = source.displayWebView()
+        let url = try XCTUnwrap(URL(string: "about:blank#child"))
+        let child = try XCTUnwrap(source.onOpenWindow?(view.configuration, url, nil))
+        let window = try XCTUnwrap(browser.selectedTab)
+        child.uiDelegate?.webViewDidClose?(view)
+        XCTAssertTrue(browser.selectedTab === window)
+        let front = browser.newTab()
+        child.uiDelegate?.webViewDidClose?(child)
+        XCTAssertEqual(browser.tabs.map(\.id), [source.id, front.id])
+        XCTAssertTrue(browser.selectedTab === front)
+
+        browser.select(source)
+        let orphan = try XCTUnwrap(source.onOpenWindow?(view.configuration, url, nil))
+        browser.close(source)
+        child.uiDelegate?.webViewDidClose?(child)
+        XCTAssertTrue(browser.selectedTab?.loadedWebView === orphan)
+        orphan.uiDelegate?.webViewDidClose?(orphan)
+        XCTAssertTrue(browser.selectedTab === front)
+        XCTAssertEqual(browser.tabs.map(\.id), [front.id])
+    }
+
+    func testChildCallbackStaysLiveButOutOfSavedBrowsingData() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { path in
+            ("text/html", Data("<title>\(path)</title><p>Finished</p>".utf8))
+        }
+        let browser = fixture.browser()
+        await browser.prepareContentRules()
+        let source = try XCTUnwrap(browser.selectedTab)
+        let page = try local.url("/article?code=ordinary")
+        await completedNavigation(of: source) { source.load(page); _ = source.displayWebView() }
+        let callback = try local.url("/return?state=local&code=fixture-result")
+        let view = try XCTUnwrap(source.onOpenWindow?(source.displayWebView().configuration, callback, nil))
+        let child = try XCTUnwrap(browser.selectedTab)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIViewController()
+        window.rootViewController?.view = view
+        window.isHidden = false
+        defer { window.isHidden = true; window.rootViewController = nil }
+        await completedNavigation(of: child) { child.load(callback) }
+        let location = try await view.evaluateJavaScript("location.href")
+        XCTAssertEqual(location as? String, callback.absoluteString)
+        let preview: UIImage? = await withCheckedContinuation { continuation in
+            child.capturePagePreview { continuation.resume(returning: $0) }
+        }
+        XCTAssertNil(preview)
+        func checkSavedPages() throws {
+            browser.noteLeaving()
+            XCTAssertEqual(browser.history.map(\.url), [page])
+            let saved = try fixture.read([BrowserFixture.Tab].self, key: "browser.session.v1")
+            XCTAssertEqual(saved.map(\.url), [page])
+            let restored = fixture.browser()
+            XCTAssertEqual(restored.tabs.map(\.url), [page])
+            XCTAssertEqual(restored.history.map(\.url), [page])
+            XCTAssertTrue(restored.recentlyClosed.isEmpty)
+            XCTAssertTrue(browser.undoTabs.isEmpty)
+            XCTAssertNil(fixture.defaults.data(forKey: "browser.launchPicture.v1"))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.directory.appending(path: "LaunchPicture.jpg").path))
+        }
+        try checkSavedPages()
+        // Removing the result from the address does not replace the callback document or its title.
+        let clean = try local.url("/return")
+        let rewritten = expectation(description: "The callback replaced its history entry")
+        let address = child.$url.first { $0 == clean }.sink { _ in rewritten.fulfill() }
+        defer { address.cancel() }
+        _ = try await view.evaluateJavaScript("history.replaceState(null, '', '/return')")
+        await fulfillment(of: [rewritten], timeout: 15)
+        try checkSavedPages()
+        view.uiDelegate?.webViewDidClose?(view)
+        XCTAssertTrue(browser.selectedTab === source)
+        try checkSavedPages()
+    }
+
+    func testManualCloseOmitsOnlyTheCallbackChild() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.browser()
+        let source = try XCTUnwrap(browser.selectedTab)
+        let page = try XCTUnwrap(URL(string: "https://example.test/receipt"))
+        let configuration = source.displayWebView().configuration
+        _ = try XCTUnwrap(source.onOpenWindow?(configuration, page, nil))
+        let receipt = try XCTUnwrap(browser.selectedTab)
+        let callback = try XCTUnwrap(URL(string: "https://example.test/return#access_token=fixture-result"))
+        _ = try XCTUnwrap(receipt.onOpenWindow?(receipt.displayWebView().configuration, callback, nil))
+        let child = try XCTUnwrap(browser.selectedTab)
+        XCTAssertEqual(child.url, callback)
+        browser.noteLeaving()
+        XCTAssertEqual(fixture.browser().tabs.compactMap(\.url), [page])
+        browser.close([receipt.id, child.id])
+        XCTAssertEqual(browser.undoTabs.map(\.url), [page])
+        XCTAssertEqual(browser.recentlyClosed.map(\.url), [page])
     }
 
     func testPrivateLockNeedsOwnerConfirmationAndRelocksOnBackground() async throws {
