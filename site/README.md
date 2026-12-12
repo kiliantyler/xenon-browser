@@ -37,8 +37,8 @@ Update the privacy policy, and its date, in the same change as any app change to
 
 ## Website tips
 
-The heart in the shared website footer opens `/contribute`. The static build includes only the choices with
-distinct, public Stripe Payment Links. With none, it omits both the link and the page. The offline app changelog
+The hearts in the website header and footer open `/contribute`. The static build includes only the choices with
+distinct, public Stripe Payment Links. With none, it omits both hearts and the page. The offline app changelog
 never includes the link. Tips for using Xenon give no in-app benefits.
 
 Create one [Payment Link](https://docs.stripe.com/payment-links/create) per row. For the first, select

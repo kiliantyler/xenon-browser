@@ -57,14 +57,26 @@ function checkouts(html) {
     ([, url, body]) => [body.replace(/<[^>]+>/gu, " ").replace(/\s+/gu, " ").trim(), url]);
 }
 
-test("the footer opens a one-time tip first, then explicitly renewing USD choices", () => {
+test("the header and footer offer the same support and GitHub icons on every page", () => {
   for (const page of pages) {
-    const footer = read(page).split("<footer")[1];
-    const entries = footer.match(/<a\b[^>]*href="\/contribute"[^>]*>/gu);
-    assert.equal(entries?.length, 1, page);
-    assert.match(entries[0], /aria-label="Support Xenon"/u);
-    assert.match(entries[0], /title="Support Xenon"/u);
+    const html = read(page);
+    for (const region of ["header", "footer"]) {
+      const content = html.split(`<${region}`)[1].split(`</${region}>`)[0];
+      const links = [...content.matchAll(/<a\b([^>]+)>([\s\S]*?)<\/a>/gu)];
+      for (const [href, label] of [
+        ["/contribute", "Support Xenon"],
+        ["https://github.com/xenonbrowser/browser", "Xenon Browser on GitHub"],
+      ]) {
+        const matches = links.filter(([, attrs]) => attrs.includes(`href="${href}"`) && attrs.includes(`aria-label="${label}"`));
+        assert.equal(matches.length, 1, `${page} ${region} ${label}`);
+        assert.match(matches[0][2].trim(), /^<svg\b[\s\S]*<\/svg>$/u);
+        assert.match(matches[0][1], /title="[^"]+"/u);
+      }
+    }
   }
+});
+
+test("the contribution page offers a one-time tip first, then explicitly renewing USD choices", () => {
   const html = read("contribute.html");
   assert.match(html, /renews automatically/iu);
   assert.deepEqual(checkouts(html), [
