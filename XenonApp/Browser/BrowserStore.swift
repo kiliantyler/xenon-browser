@@ -10,7 +10,12 @@ final class BrowserStore: ObservableObject {
     @Published private(set) var tabs: [BrowserTab] = []
     /// The tab in front. None when the last tab of the page that was up has been closed: the overview is up then.
     @Published var selectedTabID: UUID? {
-        didSet { if selectedTabID == nil { splitTabID = nil } }
+        didSet {
+            if selectedTabID == nil { splitTabID = nil }
+            if let oldValue, oldValue != selectedTabID {
+                tabs.first { $0.id == oldValue }?.discardUnusedWebView()
+            }
+        }
     }
     @Published var splitTabID: UUID?
     @Published var preferences: BrowserPreferences {
@@ -196,6 +201,9 @@ final class BrowserStore: ObservableObject {
         if select {
             selectedTabID = tab.id
             tab.wantsAddressFocus = url == nil
+            // Let WebKit start its content process alongside the keyboard, before the first
+            // address is submitted. A restored tab still waits until its page is displayed.
+            if url == nil, !isLocked(tab) { _ = tab.displayWebView() }
         }
         persistSession()
         return tab

@@ -212,6 +212,28 @@ final class BrowserSessionTests: XCTestCase {
         browser.noteLeaving()
     }
 
+    func testOnlyAnActiveNewTabPreparesWebKitBeforeTheFirstAddress() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.browser()
+        defer { browser.noteLeaving() }
+        let start = try XCTUnwrap(browser.selectedTab)
+        let background = browser.newTab(select: false)
+        XCTAssertNil(start.loadedWebView)
+        XCTAssertNil(background.loadedWebView)
+
+        let blank = browser.newTab(isPrivate: true)
+        let prepared = try XCTUnwrap(blank.loadedWebView)
+        XCTAssertFalse(prepared.configuration.websiteDataStore.isPersistent)
+        XCTAssertNil(prepared.url)
+        XCTAssertFalse(prepared.isLoading)
+        browser.select(start)
+        XCTAssertNil(blank.loadedWebView)
+        fixture.defaults.set(true, forKey: BrowserStore.privateLockKey)
+        XCTAssertNil(browser.newTab(isPrivate: true).loadedWebView)
+        XCTAssertTrue(browser.recentlyClosed.isEmpty)
+    }
+
     func testBulkCloseWritesOnlyTheFinalSessionAndTenMostRecentTabs() throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

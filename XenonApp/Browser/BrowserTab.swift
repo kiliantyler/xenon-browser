@@ -158,6 +158,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         return webView
     }
 
+    /// A blank tab left before the first navigation needs no web process in the background.
+    func discardUnusedWebView() {
+        guard url == nil, pendingLoad == nil, let webView = loadedWebView,
+              webView.url == nil, !webView.isLoading else { return }
+        observations.removeAll()
+        loadedWebView = nil
+    }
+
     deinit {
         observations.forEach { $0.invalidate() }
     }
