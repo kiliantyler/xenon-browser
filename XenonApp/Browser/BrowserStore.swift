@@ -373,38 +373,43 @@ final class BrowserStore: ObservableObject {
         close(ids, includingPinned: false)
     }
 
-    private func close(_ requested: Set<UUID>, includingPinned: Bool) {
+    private func close(_ requested: Set<UUID>, includingPinned: Bool, scriptOpenerID: UUID? = nil) {
         let ids = includingPinned ? requested : requested.subtracting(tabs.filter(\.isPinned).map(\.id))
-        let closed = tabs.filter { ids.contains($0.id) }
-        guard !closed.isEmpty else { return }
+        guard let closing = tabs.first(where: { ids.contains($0.id) }) else { return }
         let remaining = tabs.filter { !ids.contains($0.id) }
-        var positions: [TabSet: Int] = [:]
-        undoTabs = tabs.compactMap { tab in
-            guard !tab.isPrivate else { return nil }
-            let position = positions[tab.set, default: 0]
-            positions[tab.set] = position + 1
-            guard ids.contains(tab.id) else { return nil }
-            return ClosedTab(id: tab.id, title: tab.title, url: tab.url.map(Kagi.withoutToken),
-                             group: tab.group, position: position, pinned: tab.isPinned,
-                             selected: tab.id == selectedTabID)
-        }
-        let recents = undoTabs.reversed().filter { $0.url != nil }
+        if scriptOpenerID == nil { rememberClosedTabs(ids) }
+        let opener = remaining.first { $0.id == scriptOpenerID && $0.set == closing.set }
         let successor = selectedTabID.flatMap { selected in
-            ids.contains(selected) ? nextTab(closing: selected, excluding: ids) : selectedTab
+            ids.contains(selected) ? opener ?? nextTab(closing: selected, excluding: ids) : selectedTab
         }
-        let nextSplit = splitTabID.flatMap { id in
-            ids.contains(id) || successor == nil || id == successor?.id ? nil : id
+        let nextSplit = splitTabID.flatMap { id -> UUID? in
+            let companion = ids.contains(id) ? opener?.id : id
+            return successor == nil || companion == successor?.id ? nil : companion
         }
 
         tabs = remaining
         if let successor, !successor.isPrivate, currentGroup != successor.group { currentGroup = successor.group }
         if selectedTabID != successor?.id { selectedTabID = successor?.id }
         if splitTabID != nextSplit { splitTabID = nextSplit }
+        persistSession()
+    }
+
+    private func rememberClosedTabs(_ ids: Set<UUID>) {
+        var positions: [TabSet: Int] = [:]
+        undoTabs = tabs.compactMap { tab in
+            guard !tab.isPrivate else { return nil }
+            let position = positions[tab.set, default: 0]
+            positions[tab.set] = position + 1
+            guard ids.contains(tab.id), tab.canKeepPage else { return nil }
+            return ClosedTab(id: tab.id, title: tab.title, url: tab.url.map(Kagi.withoutToken),
+                             group: tab.group, position: position, pinned: tab.isPinned,
+                             selected: tab.id == selectedTabID)
+        }
+        let recents = undoTabs.reversed().filter { $0.url != nil }
         if !recents.isEmpty {
             recentlyClosed = Array((recents + recentlyClosed).prefix(10))
             persist(recentlyClosed, key: Keys.recentlyClosed)
         }
-        persistSession()
     }
 
     func close(_ tab: BrowserTab) { close([tab.id], includingPinned: true) }
@@ -933,7 +938,8 @@ final class BrowserStore: ObservableObject {
         // Complete writes before the scene can suspend. Navigation itself never waits on the writer.
         snapshots.flush()
         forgetLaunchPicture()
-        guard let tab = selectedTab, !tab.isPrivate, let url = tab.url, let webView = tab.loadedWebView else { return }
+        guard let tab = selectedTab, !tab.isPrivate, tab.canKeepPage,
+              let url = tab.url, let webView = tab.loadedWebView else { return }
         let scroll = webView.scrollView
         let top = scroll.contentOffset.y + scroll.contentInset.top
         let request = launchPictureRequest
@@ -1028,12 +1034,16 @@ final class BrowserStore: ObservableObject {
         tab.onOpenWindow = { [weak self, weak tab] configuration, url, prompt in
             guard let self, let tab, tabs.contains(where: { $0 === tab }) else { return nil }
             let child = makeTab(isPrivate: tab.isPrivate, group: tab.group)
-            let view = child.openWindow(configuration, url: url, prompt: prompt)
+            let view = child.openWindow(configuration, from: tab.id, url: url, prompt: prompt)
             tabs.append(child)
             if splitTabID == tab.id { splitTabID = child.id }
             else if selectedTabID == tab.id { select(child) }
             persistSession()
             return view
+        }
+        tab.onCloseWindow = { [weak self] child, openerID in
+            guard let self, tabs.contains(where: { $0 === child }) else { return }
+            close([child.id], includingPinned: true, scriptOpenerID: openerID)
         }
         tab.linkVerdict = { [weak self] url in
             guard let self else { return .stay }
@@ -1061,7 +1071,7 @@ final class BrowserStore: ObservableObject {
         guard !tab.isPrivate, tabs.contains(where: { $0.id == tab.id }) else { return }
         persistSession()
         let url = Kagi.withoutToken(url)
-        guard countsAsVisit, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
+        guard tab.canKeepPage, countsAsVisit, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
 
         let key = historyKey(url)
         if let index = history.firstIndex(where: { historyKey($0.url) == key }) {
@@ -1131,7 +1141,7 @@ final class BrowserStore: ObservableObject {
 
     private func persistSession() {
         let saved = tabs.compactMap { tab -> SavedTab? in
-            guard !tab.isPrivate else { return nil }
+            guard !tab.isPrivate, tab.canKeepPage else { return nil }
             return SavedTab(title: tab.title, url: tab.url, group: tab.group, pinned: tab.isPinned ? true : nil,
                             selected: tab.id == selectedTabID ? true : nil)
         }
