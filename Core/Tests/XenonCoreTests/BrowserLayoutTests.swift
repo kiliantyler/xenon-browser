@@ -283,6 +283,14 @@ struct BrowserLayoutTests {
         )
         #expect(pinnedTucked == BrowserLayout.PageTop(band: 0, inset: 0, shownTop: 82, clipsToBounds: true, offset: 200))
 
+        // The controls can be back before UIKit restores the status bar's safe area.
+        let pinnedReturning = BrowserLayout.pageTop(
+            top: 0, previousShownTop: pinnedTucked.shownTop, controls: .shown, keepsBarsBelowTop: true,
+            pinsItsTop: true, previousBand: pinnedTucked.band, previousInset: pinnedTucked.inset,
+            offset: pinnedTucked.offset, mounted: true
+        )
+        #expect(pinnedReturning == BrowserLayout.PageTop(band: 82, inset: 0, shownTop: 82, clipsToBounds: true, offset: 282))
+
         let pinnedAtTopReturned = BrowserLayout.pageTop(
             top: 82, previousShownTop: 82, controls: .shown, keepsBarsBelowTop: true, pinsItsTop: true,
             previousBand: 0, previousInset: 0, offset: 0, mounted: true

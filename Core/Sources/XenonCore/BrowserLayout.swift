@@ -151,7 +151,7 @@ public struct BrowserLayout {
         // still touches the top edge so `contentInset.top` never dips to 0 and jumps the scroll.
         let shownTop = !atWindowTop ? 0 : (controlsShown && top > 0 ? top : previousShownTop)
         let clearsTop = keepsBarsBelowTop && pinsItsTop
-        let band = clearsTop ? (controlsShown ? top : 0) : 0
+        let band = clearsTop && controlsShown ? shownTop : 0
         // Hiding the controls explicitly (`.away`, when not mid-drag) drops the top inset so the page
         // glides up to fill the freed status band, and restores it smoothly when controls return.
         let inset = clearsTop ? 0 : (controls == .away && !dragging ? 0 : shownTop)

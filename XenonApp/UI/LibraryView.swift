@@ -6,23 +6,30 @@ struct LibraryView: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
     @State var selection: BrowserSheet
-    let tab: BrowserTab
+    /// Recently Closed can open from an empty overview. Other lists keep their presenting tab.
+    var tab: BrowserTab?
+    var didRecover: () -> Void = {}
     @State private var confirmsClear = false
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Picker("Library", selection: $selection) {
-                    Image(systemName: "star").accessibilityLabel("Favorites").tag(BrowserSheet.favorites)
-                    Image(systemName: "book").accessibilityLabel("Bookmarks").tag(BrowserSheet.bookmarks)
-                    Image(systemName: "eyeglasses").accessibilityLabel("Reading List").tag(BrowserSheet.reading)
-                    Image(systemName: "clock").accessibilityLabel("History").tag(BrowserSheet.history)
+                if selection != .recentlyClosed {
+                    Picker("Library", selection: $selection) {
+                        Image(systemName: "star").accessibilityLabel("Favorites").tag(BrowserSheet.favorites)
+                        Image(systemName: "book").accessibilityLabel("Bookmarks").tag(BrowserSheet.bookmarks)
+                        Image(systemName: "eyeglasses").accessibilityLabel("Reading List").tag(BrowserSheet.reading)
+                        Image(systemName: "clock").accessibilityLabel("History").tag(BrowserSheet.history)
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal)
+                    .padding(.bottom, 8)
                 }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
-                .padding(.bottom, 8)
-                LibraryList(kind: selection) { url in
-                    if browser.tabs.contains(where: { $0 === tab }) { browser.navigate(url.absoluteString, in: tab) }
+                LibraryList(kind: selection, recovered: {
+                    dismiss()
+                    didRecover()
+                }) { url in
+                    if let tab, browser.tabs.contains(where: { $0 === tab }) { browser.navigate(url.absoluteString, in: tab) }
                     dismiss()
                 }
             }
@@ -30,7 +37,9 @@ struct LibraryView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    if selection == .history && !browser.history.isEmpty {
+                    if selection == .recentlyClosed && !browser.recentlyClosed.isEmpty {
+                        BrowserControl(title: "Clear All", symbol: "trash") { confirmsClear = true }
+                    } else if selection == .history && !browser.history.isEmpty {
                         BrowserControl(title: "Clear history", symbol: "trash") { confirmsClear = true }
                     }
                 }
@@ -38,8 +47,13 @@ struct LibraryView: View {
                     BrowserControl(title: "Close", symbol: "xmark") { dismiss() }
                 }
             }
-            .confirmationDialog("Clear browsing history?", isPresented: $confirmsClear) {
-                Button("Clear History", role: .destructive, action: browser.clearHistory)
+            .confirmationDialog(selection == .recentlyClosed ? "Clear all recently closed tabs?" : "Clear browsing history?",
+                                isPresented: $confirmsClear, titleVisibility: .visible) {
+                if selection == .recentlyClosed {
+                    Button("Clear All", role: .destructive, action: browser.clearClosed)
+                } else {
+                    Button("Clear History", role: .destructive, action: browser.clearHistory)
+                }
             }
         }
     }
@@ -50,11 +64,22 @@ struct LibraryView: View {
 struct LibraryList: View {
     @EnvironmentObject private var browser: BrowserStore
     let kind: BrowserSheet
+    var recovered: () -> Void = {}
     let open: (URL) -> Void
 
     var body: some View {
         List {
             switch kind {
+            case .recentlyClosed:
+                let entries = browser.recentlyClosed
+                ForEach(entries) { entry in
+                    LibraryRow(title: Text(entry.title), detail: entry.url?.host ?? entry.url?.absoluteString,
+                               symbol: "arrow.uturn.backward") {
+                        browser.reopen(entry)
+                        recovered()
+                    }
+                }
+                .onDelete { offsets in browser.removeClosed(Set(offsets.map { entries[$0].id })) }
             case .history:
                 ForEach(browser.history) { visit in
                     LibraryRow(title: visit.title, url: visit.url,
@@ -78,6 +103,8 @@ struct LibraryList: View {
         }
         .overlay {
             switch kind {
+            case .recentlyClosed where browser.recentlyClosed.isEmpty:
+                ContentUnavailableView("No recently closed tabs", systemImage: "arrow.uturn.backward")
             case .history where browser.history.isEmpty:
                 ContentUnavailableView("No history", systemImage: "clock",
                                        description: Text("Pages you visit in regular tabs appear here."))
@@ -100,6 +127,7 @@ struct LibraryList: View {
 extension BrowserSheet {
     var libraryTitle: String {
         switch self {
+        case .recentlyClosed: "Recently Closed"
         case .favorites: "Favorites"
         case .reading: "Reading List"
         case .history: "History"

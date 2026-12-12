@@ -437,8 +437,19 @@ struct BrowserChrome: View {
         case .share:
             ShareLink(item: tab.url ?? URL(filePath: "/")).disabled(tab.url == nil).help(button.title)
         case .tabs:
-            Button("Tabs", systemImage: button.symbol, action: showTabs)
-                .accessibilityValue(String(browser.siblings(of: tab).count))
+            let count = String(browser.siblings(of: tab).count)
+            Button(action: showTabs) {
+                Image(systemName: button.symbol)
+                    .overlay(alignment: .bottomTrailing) {
+                        Text(count).font(.caption2.bold().monospacedDigit())
+                            .minimumScaleFactor(0.6).lineLimit(1)
+                            .frame(minWidth: 15, maxWidth: 25, minHeight: 15)
+                            .background(.background, in: Capsule())
+                            .offset(x: 6, y: 5)
+                    }
+            }
+                .accessibilityLabel("Tabs")
+                .accessibilityValue(count)
                 .help(button.title)
         case .pageMenu:
             pageMenu.foregroundStyle(.primary)
@@ -695,20 +706,6 @@ struct AddressField<Leading: View>: View {
         .onChange(of: displayedAddress, initial: true) { _, value in
             if !isEditing { text = value }
         }
-        .onChange(of: text) { _, new in
-            guard isEditing, new != filled else { return }
-            let typedForward = new.count > typed.count && new.hasPrefix(typed)
-            typed = new
-            filled = nil
-            completionURL = nil
-            // Typing the start of a known address fills in the rest, selected so the next key replaces it.
-            if typedForward, fillIn, #available(iOS 18.0, *),
-               let completion = browser.suggestions(for: new, in: tab).completion {
-                filled = completion.text
-                completionURL = completion.url
-                text = completion.text
-            }
-        }
         .onChange(of: refill) { _, wanted in
             guard let wanted else { return }
             refill = nil
@@ -742,11 +739,26 @@ struct AddressField<Leading: View>: View {
         }
     }
 
+    private func edited(_ new: String) -> Bool {
+        guard isEditing, new != filled else { return false }
+        let typedForward = new.count > typed.count && new.hasPrefix(typed)
+        typed = new
+        filled = nil
+        completionURL = nil
+        return typedForward && fillIn && new.count >= 2
+    }
+
     @ViewBuilder private var field: some View {
         if #available(iOS 18.0, *) {
-            FillingField(text: $text, filledFrom: filled == text ? typed.count : nil)
+            FillingField(text: $text, filled: $filled, edited: edited) { prefix in
+                guard isFocused, isEditing, typed == prefix, fillIn else { return nil }
+                guard let match = browser.suggestions(for: prefix, in: tab).completion else { return nil }
+                completionURL = match.url
+                return match.text
+            }
         } else {
             TextField("Search or enter website", text: $text)
+                .onChange(of: text) { _, new in _ = edited(new) }
         }
     }
 
@@ -808,15 +820,30 @@ struct AddressField<Leading: View>: View {
 @available(iOS 18.0, *)
 private struct FillingField: View {
     @Binding var text: String
-    /// How many leading characters the user typed, while the rest is a filled-in ending.
-    let filledFrom: Int?
+    @Binding var filled: String?
+    let edited: (String) -> Bool
+    let completion: (String) -> String?
     @State private var selection: TextSelection?
+    @State private var prefix: String?
 
     var body: some View {
         TextField("Search or enter website", text: $text, selection: $selection)
-            .onChange(of: filledFrom) { _, from in
-                guard let from, from > 0, from < text.count else { return }
-                selection = TextSelection(range: text.index(text.startIndex, offsetBy: from)..<text.endIndex)
+            .onChange(of: text) { _, new in
+                guard text == new else { return }
+                prefix = edited(new) ? new : nil
+            }
+            // Update results on every edit, but never select a generated suffix in the middle
+            // of a burst of keystrokes. The next edit cancels the previous completion.
+            .task(id: prefix) {
+                guard let prefix else { return }
+                do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+                guard !Task.isCancelled, text == prefix,
+                      case .selection(let range) = selection?.indices,
+                      range.isEmpty, range.lowerBound == text.endIndex,
+                      let whole = completion(prefix) else { return }
+                filled = whole
+                text = whole
+                selection = TextSelection(range: whole.index(whole.startIndex, offsetBy: prefix.count)..<whole.endIndex)
             }
     }
 }

@@ -236,6 +236,28 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 5))
     }
 
+    func testUndoReopensTheClosedPageAlongsideItsNeighbor() throws {
+        let url = try readingFixture(title: "Closed article")
+        openTab(named: "New Tab")
+        openAddress(url.absoluteString)
+        let article = app.webViews.firstMatch.staticTexts["Long article"]
+        XCTAssertTrue(article.waitForExistence(timeout: 5))
+        let tabs = app.buttons["Tabs"].firstMatch
+        let count = try XCTUnwrap(tabs.value as? String)
+        tabs.tap()
+        app.buttons["Close Closed article"].firstMatch.tap()
+        let undo = app.buttons["Undo close tab"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        let reopened = try XCTUnwrap(origin).nextResponse(for: "/")
+        undo.tap()
+        wait(for: [reopened], timeout: 5)
+        XCTAssertTrue(article.waitForExistence(timeout: 5))
+        XCTAssertEqual(tabs.value as? String, count)
+        app.buttons["Xenon menu"].tap()
+        chooseMenuItem("Tab Actions")
+        app.buttons["Close Tab"].tap()
+    }
+
     func testTheStartPageShowsTheSectionsChosenForIt() {
         // The choice is given to this launch alone, so it is not left behind for the next test.
         app.terminate()

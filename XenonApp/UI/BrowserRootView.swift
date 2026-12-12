@@ -163,6 +163,17 @@ struct BrowserRootView: View {
                     .allowsHitTesting(!showsTabOverview)
                     .accessibilityHidden(showsTabOverview)
             }
+            .overlay(alignment: .bottom) {
+                if !showsTabOverview, browser.selectedTab?.isPrivate == false {
+                    UndoCloseButton()
+                        .padding(.bottom, 90)
+                        .task(id: browser.undoTabs.first?.id) {
+                            guard !browser.undoTabs.isEmpty else { return }
+                            do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                            browser.dismissUndo()
+                        }
+                }
+            }
             // The overview that came up for want of a tab leaves like one that was asked for.
             .onChange(of: browser.selectedTabID == nil) { _, none in
                 guard none, !showsTabOverview else { return }
@@ -187,7 +198,7 @@ struct BrowserRootView: View {
                         .presentationDetents([.medium, .large])
                         .presentationDragIndicator(.visible)
                     }
-                case .bookmarks, .history, .reading, .favorites:
+                case .bookmarks, .history, .reading, .recentlyClosed, .favorites:
                     LibraryView(selection: presentation.destination, tab: tab)
                 case .downloads:
                     NavigationStack {
@@ -201,7 +212,10 @@ struct BrowserRootView: View {
                             }
                     }
                 case .tabs:
-                    TabList(showsPrivate: tab.isPrivate) { sheet = nil }
+                    TabList(page: tab.set) {
+                        sheet = nil
+                        if browser.selectedTab != nil { showsTabOverview = false }
+                    }
                 case .startPage:
                     NavigationStack {
                         StartPageSettings()
@@ -238,7 +252,7 @@ struct BrowserRootView: View {
                 sheet = .init(destination: destination, tab: tab)
             }
             .onChange(of: browser.tabs.map(\.id)) { _, ids in
-                if let sheet, !ids.contains(sheet.tab.id) { self.sheet = nil }
+                if let sheet, sheet.destination != .tabs, !ids.contains(sheet.tab.id) { self.sheet = nil }
                 if let tab = pageFeedbackTab, !ids.contains(tab.id) {
                     pageFeedbackTab = nil
                     opensFeedbackAfterShields = false
@@ -575,7 +589,7 @@ enum BrowserSheet: String, Identifiable {
         let tab: BrowserTab
     }
 
-    case shields, bookmarks, history, reading, favorites, downloads, tabs, startPage
+    case shields, bookmarks, history, reading, recentlyClosed, favorites, downloads, tabs, startPage
     var id: Self { self }
 }
 

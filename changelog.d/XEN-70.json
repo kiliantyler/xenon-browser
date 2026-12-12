@@ -1,0 +1,20 @@
+{
+  "entries": [
+    {"category": "Added", "summary": "Undo closing a tab or a set of tabs, even after closing the last one."},
+    {"category": "Fixed", "summary": "Reopening a page restores its place in its tab group without replacing the page you’re on."},
+    {"category": "Added", "summary": "Open Recently Closed from the tab overview, tab list or Start Page to see your last ten closed pages."},
+    {"category": "Added", "summary": "Remove individual pages from Recently Closed or clear the whole list."},
+    {"category": "Added", "summary": "Find open tabs by title, website or group name, with separate results for private browsing."},
+    {"category": "Added", "summary": "Pin regular tabs to keep them at the front of their group and out of bulk closes."},
+    {"category": "Added", "summary": "Reorder tabs by dragging them in the grid or list, or choose Move Earlier or Move Later."},
+    {"category": "Changed", "summary": "The Tabs button shows how many tabs are in the current group or private session."},
+    {"category": "Added", "summary": "Rename tab groups and change their order from Tab Options or Settings."},
+    {"category": "Added", "summary": "Move a tab to another group from its menu."},
+    {"category": "Added", "summary": "Switch groups and select several tabs in the tab list as well as the grid."},
+    {"category": "Added", "summary": "Close all unpinned tabs from Tab Options or by holding Done."},
+    {"category": "Fixed", "summary": "Deleting a group asks whether to keep its tabs or close them. Pinned tabs stay in the main list."},
+    {"category": "Fixed", "summary": "When the toolbars return, a website’s fixed header stays below the status bar."},
+    {"category": "Fixed", "summary": "Typing quickly in the address bar keeps your letters as Xenon fills in a suggested address."},
+    {"category": "Changed", "summary": "New tabs get ready to load a page while you type its address."}
+  ]
+}
