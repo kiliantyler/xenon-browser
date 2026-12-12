@@ -116,8 +116,18 @@ struct PageToolsTests {
         try await translate()
         #expect(try await run(paragraph("last-child"), in: view) as? String == "ADDED")
 
+        let edit = "document.querySelector('p:first-child').firstChild.nodeValue"
+        try await run(edit + " = 'second'", in: view)
+        let delayed = try await run(PageTools.textsToTranslate, in: view) as? [[String]] ?? []
+        #expect(delayed.map { $0[1] } == ["second"])
+        try await run(edit + " = 'latest'", in: view)
+        try await run(PageTools.putTranslations, in: view, with: ["answers": delayed.map { [$0[0], "SECOND"] }])
+        #expect(try await run(edit, in: view) as? String == "latest")
+        try await translate()
+        #expect(try await run(edit, in: view) as? String == "LATEST")
+        try await run("document.querySelector('p:last-child').firstChild.nodeValue = 'page edit'", in: view)
         try await run(PageTools.endTranslation, in: view)
-        #expect(try await run(paragraph("first-child"), in: view) as? String == "first")
-        #expect(try await run(paragraph("last-child"), in: view) as? String == "added")
+        #expect(try await run(paragraph("first-child"), in: view) as? String == "latest")
+        #expect(try await run(paragraph("last-child"), in: view) as? String == "page edit")
     }
 }

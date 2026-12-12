@@ -1,6 +1,7 @@
 #if !SWIFT_PACKAGE && os(iOS)
 import Combine
 import Foundation
+import UIKit
 import WebKit
 import XCTest
 @testable import Xenon
@@ -38,6 +39,68 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertFalse(saved === matches())
         browser.clearHistory()
         XCTAssertEqual(matches().pages(besides: []).map(\.url), [page])
+    }
+
+    func testRemovingDarkPageOverrideRestoresTheOpenDocument() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("<body style='background:white'>Light</body>".utf8)) }
+        let page = try local.url()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        await completedNavigation(of: tab) { tab.load(page); _ = tab.displayWebView() }
+        let view = try XCTUnwrap(tab.loadedWebView)
+        let dark = expectation(description: "The page was darkened")
+        let state = tab.$isDarkPage.first { $0 }.sink { _ in dark.fulfill() }
+        defer { state.cancel() }
+        browser.updateSite(for: page) { $0.darkPage = true }
+        await fulfillment(of: [dark], timeout: 15)
+        browser.updateSite(for: page) { $0.darkPage = nil }
+        let filter = try await view.callAsyncJavaScript("""
+            return getComputedStyle(document.documentElement).filter;
+            """, contentWorld: .defaultClient)
+        XCTAssertEqual(filter as? String, "none")
+        XCTAssertFalse(tab.isDarkPage)
+        XCTAssertEqual(local.count("/"), 1)
+    }
+
+    func testDarkPageDefaultsAndZoomFollowTheCurrentSite() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("<body style='background:white'>Light</body>".utf8)) }
+        let page = try local.url()
+        for (choice, privateMode, style) in [("On", false, UIUserInterfaceStyle.light), ("Off", true, .light),
+                                              ("Match System", false, .dark), ("Match System", false, .light)] {
+            fixture.defaults.set(choice, forKey: BrowserTab.darkPagesKey)
+            fixture.defaults.set(privateMode, forKey: BrowserTab.privateDarkPagesKey)
+            let tab = browser.newTab(isPrivate: privateMode)
+            let view = tab.displayWebView()
+            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            let host = UIViewController()
+            host.view = view
+            window.rootViewController = host
+            window.overrideUserInterfaceStyle = style
+            window.isHidden = false
+            defer { window.isHidden = true; window.rootViewController = nil }
+            view.updateTraitsIfNeeded()
+            XCTAssertEqual(view.traitCollection.userInterfaceStyle, style)
+            browser.updateSite(for: page) { $0.darkPage = false; $0.zoom = 1.25 }
+            await completedNavigation(of: tab) { tab.load(page) }
+            tab.defaultZoom = 1
+            XCTAssertEqual(tab.effectiveZoom, 1.25)
+            tab.zoom = 1.5
+            XCTAssertEqual(tab.effectiveZoom, 1.5)
+            browser.forgetSite("127.0.0.1")
+            tab.zoom = nil
+            XCTAssertEqual(tab.effectiveZoom, 1)
+            let applied = try await view.evaluateJavaScript("!!globalThis.__xenonDark", contentWorld: .defaultClient)
+            XCTAssertEqual(applied as? Bool, privateMode || choice == "On" || style == .dark)
+            browser.close(tab)
+        }
     }
 
     func testIncomingAddressStaysPublicAndPreservesItsScheme() throws {

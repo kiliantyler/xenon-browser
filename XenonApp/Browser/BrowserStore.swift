@@ -684,7 +684,7 @@ final class BrowserStore: ObservableObject {
         restoring: Bool = false
     ) -> BrowserTab {
         let tab = BrowserTab(url: url, title: title, isPrivate: isPrivate, group: group,
-                             prefersBundled: prefersBundled, restoring: restoring, websiteDataStore: websiteDataStore)
+                             prefersBundled: prefersBundled, restoring: restoring, defaults: defaults, websiteDataStore: websiteDataStore)
         tab.onNavigation = { [weak self] tab, url, title, countsAsVisit in
             self?.recordNavigation(tab: tab, url: url, title: title, countsAsVisit: countsAsVisit)
         }

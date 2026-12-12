@@ -12,6 +12,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// The tab group a regular tab belongs to; `nil` is the ungrouped set.
     var group: UUID?
     private(set) var loadedWebView: WKWebView?
+    private let defaults: UserDefaults
     private let regularWebsiteDataStore: WKWebsiteDataStore
 
     @Published var title: String
@@ -120,6 +121,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         group: UUID? = nil,
         prefersBundled: Bool = false,
         restoring: Bool = false,
+        defaults: UserDefaults = .standard,
         websiteDataStore: WKWebsiteDataStore = .default()
     ) {
         self.id = id
@@ -127,6 +129,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         self.url = url.map(Self.publicURL)
         self.title = title
         self.isPrivate = isPrivate
+        self.defaults = defaults
         self.regularWebsiteDataStore = websiteDataStore
         pendingLoad = url.map { PendingLoad(url: $0, prefersBundled: prefersBundled, countsAsVisit: !restoring) }
         super.init()
@@ -476,7 +479,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             reload(countsAsVisit: false)
         }
         if new.zoom != old.zoom { applyZoom() }
-        if new.darkPage != old.darkPage, (new.darkPage ?? isDarkPage) != isDarkPage { toggleDarkPage() }
+        if new.darkPage != old.darkPage { applyDarkPagesSetting() }
     }
 
     /// The language pages are translated into: the stored choice, or the device's own.
@@ -545,8 +548,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Zooms the page through its viewport: a page at 125% is laid out four fifths as wide and shown at 1.25,
     /// so text wraps and `vh` still measures the screen. CSS `zoom` and `WKWebView.pageZoom` both leave a
     /// `100vh` page taller than the screen.
+    var effectiveZoom: Double { zoom ?? siteSettings(url).zoom ?? defaultZoom }
+
     private func applyZoom() {
-        let zoom = zoom ?? siteSettings(url).zoom ?? defaultZoom
+        let zoom = effectiveZoom
         Task { _ = await run("(\(Self.zoomScript))(\(zoom))") }
     }
 
@@ -602,16 +607,19 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     """
 
     func toggleDarkPage() {
-        Task { await turnDark(onlyIfBright: false) }
+        turnDark(onlyIfBright: false)
     }
 
     /// Updates `isDarkPage` and `underPageBackgroundColor` as soon as the dark stylesheet applies so the
     /// status band switches with the page instead of lagging frames behind it.
-    private func turnDark(onlyIfBright: Bool) async {
+    private func turnDark(onlyIfBright: Bool, enabled: Bool? = nil) {
         let document = documents
-        let dark = await run(PageTools.darkPage(onlyIfBright: onlyIfBright)) as? Bool ?? false
-        // A document that replaced this one in the meantime has started bright again.
-        if documents == document { setDarkPage(dark) }
+        let script = PageTools.darkPage(onlyIfBright: onlyIfBright, enabled: enabled)
+        loadedWebView?.evaluateJavaScript(script, in: nil, in: .defaultClient) { [weak self] result in
+            guard let self, documents == document, case .success(let value) = result,
+                  let dark = value as? Bool else { return }
+            setDarkPage(dark)
+        }
     }
 
     private func setDarkPage(_ dark: Bool) {
@@ -631,14 +639,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Bright pages turn dark as they load where the site, private browsing or Website Settings says so.
     private func applyDarkPagesSetting() {
         guard let webView = loadedWebView else { return }
-        let defaults = UserDefaults.standard
         let choice = defaults.string(forKey: Self.darkPagesKey) ?? Self.darkPagesChoices[0]
         let systemIsDark = webView.traitCollection.userInterfaceStyle == .dark
-        let wanted = siteSettings(url).darkPage
+        let override = siteSettings(url).darkPage
+        let wanted = override
             ?? (isPrivate && defaults.bool(forKey: Self.privateDarkPagesKey)
                 || choice == Self.darkPagesChoices[1] || (choice == Self.darkPagesChoices[2] && systemIsDark))
-        guard wanted, !isDarkPage else { return }
-        Task { await turnDark(onlyIfBright: true) }
+        turnDark(onlyIfBright: override == nil, enabled: wanted)
     }
 
     // ponytail: cookie popups are answered by pressing a button whose words decline, inside something

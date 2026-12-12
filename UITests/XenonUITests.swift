@@ -50,6 +50,25 @@ final class XenonUITests: XCTestCase {
         assertVHMatchesWindow(in: page, zoom: 100)
     }
 
+    func testZoomPickerReflectsTheSitesZoom() throws {
+        let page = try openReadingFixture()
+        func chooseSiteZoom(_ value: String) {
+            app.buttons["Xenon menu"].tap()
+            app.buttons["Website Settings"].tap()
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page Zoom'")).firstMatch.tap()
+            app.buttons[value].tap()
+            app.buttons["Close"].firstMatch.tap()
+        }
+        chooseSiteZoom("125%")
+        assertVHMatchesWindow(in: page, zoom: 125)
+        app.buttons["Xenon menu"].tap()
+        app.buttons["Page Zoom"].tap()
+        let selected = app.buttons["125%"].isSelected
+        app.buttons["125%"].tap()
+        chooseSiteZoom("Default")
+        XCTAssertTrue(selected, "The menu must mark the 125% active on the page")
+    }
+
     func testAZoomedPageIsLaidOutSmallerAndStillAsTallAsWhatShows() throws {
         let page = try openReadingFixture()
         app.buttons["Xenon menu"].tap()

@@ -565,7 +565,7 @@ struct BrowserChrome: View {
         case (.find, .some):
             Button(item.title, systemImage: item.symbol, action: tab.findOnPage)
         case (.zoom, .some):
-            Picker(selection: Binding { tab.zoom ?? tab.defaultZoom } set: { tab.zoom = $0 }) {
+            Picker(selection: Binding { tab.effectiveZoom } set: { tab.zoom = $0 }) {
                 ForEach(BrowserTab.zoomSteps, id: \.self) { Text($0.formatted(.percent)).tag($0) }
             } label: {
                 Label(item.title, systemImage: item.symbol)

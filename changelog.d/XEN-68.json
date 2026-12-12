@@ -10,6 +10,9 @@
     {"category":"Fixed","summary":"Searches and suggestions now keep literal plus signs in terms such as C++."},
     {"category":"Fixed","summary":"Kagi Session Links now keep sign-in details out of new tab addresses, saved tabs and diagnostic logs."},
     {"category":"Fixed","summary":"Pressing Return on a completed address now opens the same site and port as tapping its suggestion."},
-    {"category":"Changed","summary":"Address suggestions now appear faster when you have a long browsing history."}
+    {"category":"Changed","summary":"Address suggestions now appear faster when you have a long browsing history."},
+    {"category":"Fixed","summary":"Translation now follows text that changes on the page, and Show Original restores the latest wording."},
+    {"category":"Fixed","summary":"The Page Zoom menu now shows the zoom level in use for the current website."},
+    {"category":"Fixed","summary":"Resetting Dark Page to Default now updates the open page immediately."}
   ]
 }
