@@ -385,7 +385,7 @@ private struct TabPreview: View {
 
     var body: some View {
         if tab.url == nil {
-            NewTabView(tab: tab, controlsEdge: shape.addressEdge, controlsHeight: shape.addressRoom)
+            NewTabView(tab: tab, controlsEdge: shape.addressEdge, controlsHeight: shape.addressRoom, isPreview: true)
                 .safeAreaPadding(shape.insets)
                 .ignoresSafeArea()
                 .allowsHitTesting(false)

@@ -65,6 +65,7 @@ final class BrowserStore: ObservableObject {
     /// Whether what changed in the running version is still on offer: from the first launch after an update
     /// until the notes are opened or the offer is closed.
     @Published var owesNotes: Bool { didSet { defaults.set(owesNotes, forKey: Keys.owesNotes) } }
+    let defaultBrowser: DefaultBrowser
     /// The catalog apps iOS reports installed.
     @Published private(set) var installedApps: Set<String> = []
     let downloads = DownloadStore()
@@ -126,6 +127,23 @@ final class BrowserStore: ObservableObject {
         authenticateOwner: @escaping @MainActor (String) async -> Bool = BrowserStore.authenticate
     ) {
         self.defaults = defaults
+        #if XENON_DEV
+        let eligible = false
+        #else
+        let eligible = Bundle.main.object(forInfoDictionaryKey: "XenonBrowserEntitlements") as? String
+            == "Config/Xenon.entitlements" && Bundle.main.bundleIdentifier == "dev.kil.xenon"
+        #endif
+        defaultBrowser = DefaultBrowser(eligible: eligible, defaults: defaults) {
+            let app = UIApplication.shared
+            return try await Task.detached {
+                do {
+                    return try app.isDefault(.webBrowser)
+                } catch let error as UIApplication.CategoryDefaultError where error.code == .rateLimited {
+                    let key = UIApplication.CategoryDefaultError.retryAvailableDateErrorKey
+                    throw DefaultBrowser.RateLimit(retry: (error as NSError).userInfo[key] as? Date)
+                }
+            }.value
+        }
         self.snapshots = BrowserSnapshots(defaults: defaults)
         self.launchPictureFile = cachesDirectory.appending(path: "LaunchPicture.jpg")
         self.kagiSession = kagiSession
@@ -288,6 +306,22 @@ final class BrowserStore: ObservableObject {
             }
         }
         pendingLibraryWrites.removeAll()
+    }
+
+    func prepareDefaultBrowserOffer(in tab: BrowserTab) async {
+        // The temporary start tab may be replaced by a restored website.
+        await restoreSession?.value
+        guard !Task.isCancelled, selectedTab === tab || splitTab === tab else { return }
+        await defaultBrowser.prepareOffer(isPrivate: tab.isPrivate, owesNotes: owesNotes)
+    }
+
+    func openDefaultApps() {
+        Task {
+            await defaultBrowser.openSettings {
+                guard let url = URL(string: UIApplication.openDefaultApplicationsSettingsURLString) else { return false }
+                return await UIApplication.shared.open(url)
+            }
+        }
     }
 
     func finishRestoration() async {

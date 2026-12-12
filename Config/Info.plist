@@ -101,6 +101,8 @@
 	<string>Xenon uses Face ID to unlock your private tabs when you turn on the lock.</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
+	<key>XenonBrowserEntitlements</key>
+	<string>$(CODE_SIGN_ENTITLEMENTS)</string>
 	<key>XenonFeedbackOrigin</key>
 	<string>$(XENON_FEEDBACK_ORIGIN)</string>
 	<key>UILaunchScreen</key>
