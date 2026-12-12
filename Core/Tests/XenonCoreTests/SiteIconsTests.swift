@@ -114,16 +114,29 @@ final class SiteIconLifecycleTests: XCTestCase {
         XCTAssertNil(initial.data(for: site))
         let first = Task { await icons.keep(from: url, for: site, since: 0) }
         await fulfillment(of: [started], timeout: 15)
+        let localFinished = expectation(description: "Local-only lookup finishes while the download is held")
+        let privateTile = Task {
+            let result = await icons.keep(from: nil, for: site, since: icons.generation)
+            XCTAssertNil(result)
+            localFinished.fulfill()
+        }
+        await fulfillment(of: [localFinished], timeout: 15)
         let second = Task { await icons.keep(from: url, for: site, since: 0) }
         gate.continuation.yield(LocalPageFixture.pixel)
         gate.continuation.finish()
+        await privateTile.value
         let firstResult = await first.value
         let secondResult = await second.value
         XCTAssertNotNil(firstResult)
         XCTAssertNotNil(secondResult)
         XCTAssertNotNil(icons.kept(for: site))
         XCTAssertEqual(initial.data(for: site), LocalPageFixture.pixel)
-        let restored = await icons.keep(from: url, for: "cached.test", since: 0)
+        // A private tile can restore an earlier regular visit without a source URL.
+        let localHit = await icons.keep(from: nil, for: "cached.test", since: icons.generation)
+        XCTAssertNotNil(localHit)
+        XCTAssertNotNil(icons.kept(for: "cached.test"))
+        let reopened = SiteIcons(directory: directory) { request in calls.append(request); return nil }
+        let restored = await reopened.keep(from: url, for: "cached.test", since: reopened.generation)
         XCTAssertNotNil(restored)
         XCTAssertEqual(calls, [url])
     }

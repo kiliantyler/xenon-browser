@@ -123,7 +123,8 @@ struct IconTile: View {
     static let shared = SiteIcons(directory: URL.cachesDirectory.appending(path: "SiteIcons"))
     // Reads, writes and clears stay ordered, even across instances using the same directory.
     private static let files = DispatchQueue(label: "Xenon.SiteIcons", qos: .utility)
-    private var pending: [String: Task<UIImage?, Never>] = [:]
+    private var diskReads: [String: Task<UIImage?, Never>] = [:]
+    private var downloads: [String: Task<UIImage?, Never>] = [:]
     private let store: SiteIconStore
     private let shown = NSCache<NSString, UIImage>()
     private let fetch: (URL) async -> Data?
@@ -146,30 +147,39 @@ struct IconTile: View {
         }
     }
 
-    /// A nil source is local-only. A private tile must never start or join a remote fetch.
-    @discardableResult func keep(from url: URL?, for site: String, since started: Int) async -> UIImage? {
-        guard started == generation, !Task.isCancelled else { return nil }
-        if let icon = kept(for: site) { return icon }
-        guard let url else { return nil }
-        if let task = pending[site] { return await task.value }
+    private func restore(_ site: String, since started: Int) async -> UIImage? {
+        if let task = diskReads[site] { return await task.value }
         let task = Task<UIImage?, Never> {
-            defer { if generation == started { pending[site] = nil } }
-            let cached = await onDisk { $0.data(for: site) }
-            guard generation == started else { return nil }
-            let image: UIImage
-            if let cached, let stored = UIImage(data: cached) {
-                image = stored
-            } else {
-                guard let data = await fetch(url), generation == started,
-                      let downloaded = UIImage(data: data) else { return nil }
-                await onDisk { $0.keep(data, for: site) }
-                guard generation == started else { return nil }
-                image = downloaded
-            }
+            defer { if generation == started { diskReads[site] = nil } }
+            guard let data = await onDisk({ $0.data(for: site) }), generation == started,
+                  let image = UIImage(data: data) else { return nil }
             shown.setObject(image, forKey: site as NSString)
             return image
         }
-        pending[site] = task
+        diskReads[site] = task
+        return await task.value
+    }
+
+    /// Private tiles may share a disk lookup but never start or join a download.
+    @discardableResult func keep(from url: URL?, for site: String, since started: Int) async -> UIImage? {
+        guard started == generation, !Task.isCancelled else { return nil }
+        if let icon = kept(for: site) { return icon }
+        if url != nil, let task = downloads[site] { return await task.value }
+        let cached = await restore(site, since: started)
+        guard generation == started, !Task.isCancelled else { return nil }
+        if let cached { return cached }
+        guard let url else { return nil }
+        if let task = downloads[site] { return await task.value }
+        let task = Task<UIImage?, Never> {
+            defer { if generation == started { downloads[site] = nil } }
+            guard generation == started, let data = await fetch(url), generation == started,
+                  let image = UIImage(data: data) else { return nil }
+            await onDisk { $0.keep(data, for: site) }
+            guard generation == started else { return nil }
+            shown.setObject(image, forKey: site as NSString)
+            return image
+        }
+        downloads[site] = task
         return await task.value
     }
 
@@ -189,8 +199,10 @@ struct IconTile: View {
 
     func clear() {
         generation += 1
-        pending.values.forEach { $0.cancel() }
-        pending.removeAll()
+        diskReads.values.forEach { $0.cancel() }
+        diskReads.removeAll()
+        downloads.values.forEach { $0.cancel() }
+        downloads.removeAll()
         Self.files.async { [store] in store.clear() }
         shown.removeAllObjects()
     }
