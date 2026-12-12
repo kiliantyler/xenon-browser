@@ -163,8 +163,8 @@ struct FavoriteEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State var favorite: QuickLink
     @State var bookmark: Bookmark? = nil
-    let tab: BrowserTab
-    private var isPrivate: Bool { tab.isPrivate }
+    let tab: BrowserTab?
+    private var isPrivate: Bool { tab?.isPrivate == true }
     @State private var offers: [FavoriteOffers] = []
     @State private var photo: PhotosPickerItem?
     /// Whether a chosen photo is still on its way, as one kept in iCloud can be for a while.
@@ -224,7 +224,9 @@ struct FavoriteEditor: View {
             }
         }
         .presentationDetents(isNew && offers.isEmpty ? [.medium, .large] : [.large])
-        .onAppear { offers = browser.favoriteOffers(in: tab) }
+        .onAppear {
+            if isNew, let tab { offers = browser.favoriteOffers(in: tab) }
+        }
         .onReceive(browser.profile.folderRenamed) { renamed in
             if let path = bookmark?.path { bookmark?.path = renamed(path) }
         }

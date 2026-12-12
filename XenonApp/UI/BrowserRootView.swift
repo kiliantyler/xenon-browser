@@ -98,12 +98,16 @@ struct BrowserRootView: View {
         showsSettings = true
     }
 
-    /// Show a link the system sent, in front of whatever Xenon had up.
-    private func open(_ url: URL) {
+    /// Page-opening actions leave the overview. Simply dismissing Settings keeps it in place.
+    private func revealPage() {
         showsTabOverview = false
         overviewCovers = false
         showsSettings = false
         sheet = nil
+    }
+
+    private func open(_ url: URL) {
+        revealPage()
         browser.open(url)
     }
 
@@ -285,9 +289,10 @@ struct BrowserRootView: View {
                 }
             }) {
                 SettingsView(
+                    onShowPage: revealPage,
                     onShowReleaseNotes: {
                         opensReleaseNotes = true
-                        showsSettings = false
+                        revealPage()
                     },
                     onSendFeedback: {
                         opensFeedbackAfterSettings = true
