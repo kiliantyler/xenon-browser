@@ -62,5 +62,6 @@ email. Contributors use their checkout email address to sign in to the portal an
 Use only the original public `https://buy.stripe.com/…` URLs without query parameters. No Stripe keys are needed.
 Use sandbox links for local checks. The build ignores `test_` links when `VERCEL_ENV=production`. Open each live
 link with the owner and confirm the recipient, currency, amount and renewal interval without submitting payment.
-The build cannot infer a price from a URL. With approval, set the verified URLs on the site project in Vercel’s
-Production environment. Deploy separately with approval and check each destination again.
+The build cannot infer a price from a URL. With approval, stage the verified URLs in Vercel’s Production
+environment. Leave `XENON_STRIPE_ENABLED` unset so routine changelog builds keep live links hidden.
+Only after deployment approval, set `XENON_STRIPE_ENABLED=1` in Production, rebuild and check each destination again.

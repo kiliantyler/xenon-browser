@@ -368,7 +368,10 @@ function renderContributionPage(env) {
     ...[30, 50, 100].map((amount) => [`ANNUAL_${amount}`, `$${amount} / year`, "year"]),
   ].map(([key, label, period]) => ({ label, period, url: env[`XENON_STRIPE_${key}`]?.trim() }))
     .filter(({ url }) => /^https:\/\/buy\.stripe\.com\/(?:test_)?[a-zA-Z0-9]+$/u.test(url))
-    .filter(({ url }) => env.VERCEL_ENV !== "production" || !url.includes("/test_"));
+    // A changelog rebuild can run between staging live URLs and approving publication.
+    .filter(({ url }) => url.includes("/test_")
+      ? env.VERCEL_ENV !== "production"
+      : env.XENON_STRIPE_ENABLED === "1");
 
   // A reused destination can't represent two different prices. Hide both until corrected.
   const groups = { once: [], month: [], year: [] };

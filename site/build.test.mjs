@@ -82,6 +82,7 @@ test("partial Stripe configuration omits invalid or missing choices and hides an
   const dir = mkdtempSync(join(tmpdir(), "xenon-tips-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const invalid = {
+    XENON_STRIPE_ENABLED: "1",
     XENON_STRIPE_ONCE: "http://buy.stripe.com/insecure",
     XENON_STRIPE_MONTHLY_3: "https://buy.stripe.com.example.org/wrong",
     XENON_STRIPE_MONTHLY_5: "https://buy.stripe.com/",
@@ -94,12 +95,13 @@ test("partial Stripe configuration omits invalid or missing choices and hides an
   assert.deepEqual(checkouts(html), [["$50 / year", annual]]);
   assert.doesNotMatch(html, /one-time|monthly/iu);
   const once = "https://buy.stripe.com/ExampleOnce";
-  build(dir, { env: { ...stripeLinks, VERCEL_ENV: "production", XENON_STRIPE_ONCE: once } });
+  const staged = { ...stripeLinks, VERCEL_ENV: "production", XENON_STRIPE_ONCE: once };
+  build(dir, { env: { ...staged, XENON_STRIPE_ENABLED: "1" } });
   const production = readFileSync(join(dir, "contribute.html"), "utf8");
   assert.deepEqual(checkouts(production), [["Choose a one-time amount", once]]);
   assert.doesNotMatch(production, /recurring|subscription/iu);
   const duplicate = { XENON_STRIPE_MONTHLY_5: annual, XENON_STRIPE_ANNUAL_50: annual };
-  for (const env of [invalid, duplicate, {}]) {
+  for (const env of [invalid, duplicate, {}, staged]) {
     build(dir, { env });
     assert.ok(!collectHtml(dir).includes("contribute.html"));
     assert.doesNotMatch(readFileSync(join(dir, "index.html"), "utf8"), /\/contribute/u);
