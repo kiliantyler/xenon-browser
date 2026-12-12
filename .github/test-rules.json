@@ -20,10 +20,20 @@
       ],
       "message": "test-audit host: leave a mode through the control that ends it (its Cancel or Done), never a tap at a screen position assumed to hold nothing"
     },
+    "host-compact-menu": {
+      "paths": ["UITests"],
+      "patterns": ["app\\.buttons\\[\"(?:Tab Actions|Website Settings)\"\\]\\.tap\\("],
+      "message": "test-audit host: reveal the intended page menu item in compact windows with chooseMenuItem before tapping"
+    },
+    "ready-fixture-response": {
+      "paths": ["UITests"],
+      "patterns": ["\\.receive\\(minimumIncompleteLength:\\s*1,"],
+      "message": "test-audit ready: use LocalPageFixture to receive a complete HTTP request and observe its response before checking the page"
+    },
     "ready-address-submit": {
       "paths": ["UITests"],
       "patterns": ["\\.typeText\\([^\\n]*\\.absoluteString[^\\n]*\\\\n\"\\)"],
-      "message": "test-audit ready: use openAddress to wait for the parsed address before submitting Return"
+      "message": "test-audit ready: use openAddress for resolved fixture URLs and keep Return in its own interaction test"
     },
     "ready-address-value": {
       "paths": ["UITests"],

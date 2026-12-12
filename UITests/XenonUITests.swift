@@ -1,10 +1,9 @@
-import Network
 import XCTest
 
 final class XenonUITests: XCTestCase {
     private static let readerFixtureScroll = 320
     private var app: XCUIApplication!
-    private var listener: NWListener?
+    private var origin: LocalPageFixture?
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -25,7 +24,7 @@ final class XenonUITests: XCTestCase {
     }
 
     override func tearDown() {
-        listener?.cancel()
+        origin = nil
     }
 
     func testAddressFloatsOverWebContent() throws {
@@ -58,7 +57,7 @@ final class XenonUITests: XCTestCase {
         let page = try openReadingFixture()
         func chooseSiteZoom(_ value: String) {
             app.buttons["Xenon menu"].tap()
-            app.buttons["Website Settings"].tap()
+            chooseMenuItem("Website Settings")
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page Zoom'")).firstMatch.tap()
             app.buttons[value].tap()
             app.buttons["Close"].firstMatch.tap()
@@ -291,7 +290,7 @@ final class XenonUITests: XCTestCase {
         openAddress(url.absoluteString)
         XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].waitForExistence(timeout: 5))
         app.buttons["Xenon menu"].tap()
-        app.buttons["Tab Actions"].tap()
+        chooseMenuItem("Tab Actions")
         app.buttons["Close Tab"].tap()
         openTab(named: "New Tab")
         app.textFields.firstMatch.typeText(title)
@@ -463,7 +462,7 @@ final class XenonUITests: XCTestCase {
         let right = app.buttons.matching(identifier: "Xenon menu").element(boundBy: 1)
         XCTAssertTrue(right.waitForExistence(timeout: 5))
         right.tap()
-        app.buttons["Website Settings"].tap()
+        chooseMenuItem("Website Settings")
         XCTAssertTrue(app.navigationBars["Website Settings"].waitForExistence(timeout: 5))
         let report = app.buttons["Report a Problem with This Page"]
         for _ in 0..<2 where !report.isHittable { app.collectionViews.firstMatch.swipeUp() }
@@ -546,9 +545,19 @@ final class XenonUITests: XCTestCase {
         openTab(named: "New Private Tab")
     }
 
+    private func chooseMenuItem(_ name: String) {
+        let item = app.buttons[name]
+        // Landscape phones show only the first group of page actions at a time.
+        let menu = app.collectionViews.firstMatch
+        for _ in 0..<6 where (!item.exists || !item.isHittable) && menu.exists {
+            menu.swipeUp(velocity: .slow)
+        }
+        item.tap()
+    }
+
     private func openTab(named title: String) {
         app.buttons["Xenon menu"].tap()
-        app.buttons["Tab Actions"].tap()
+        chooseMenuItem("Tab Actions")
         app.buttons[title].tap()
         waitForAddressKeyboard()
     }
@@ -556,9 +565,14 @@ final class XenonUITests: XCTestCase {
     private func openAddress(_ address: String) {
         let field = app.textFields.firstMatch
         field.typeText(address)
-        // The resolver must have consumed the entire edit before Return submits it.
-        XCTAssertTrue(app.buttons[address + ", Open Address"].waitForExistence(timeout: 5))
-        field.typeText("\n")
+        // Use the resolved row for fixture setup. The completion test submits Return itself.
+        let open = app.buttons[address + ", Open Address"]
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        guard let origin, let path = URL(string: address)?.path else { return XCTFail("Missing local origin") }
+        let sent = origin.nextResponse(for: path.isEmpty ? "/" : path)
+        open.tap()
+        // Start checking the rendered document only once its fixture actually served it.
+        wait(for: [sent], timeout: 5)
     }
 
     private func waitForAddressKeyboard() {
@@ -567,13 +581,6 @@ final class XenonUITests: XCTestCase {
 
     private func readingFixture(title: String = "Reading fixture", onlyAForm: Bool = false) throws -> URL {
         // A real, scrollable document exercises WebKit's pan gesture and viewport.
-        // Bind to loopback so the test owns its page on every simulator.
-        let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-        let listener = try NWListener(using: parameters)
-        let ready = expectation(description: "Reading fixture is listening")
-        let queue = DispatchQueue(label: "XenonUITests.readingPage")
-        listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
         let html = onlyAForm ? """
         <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
         <main style="padding:64px 20px">
@@ -615,28 +622,13 @@ final class XenonUITests: XCTestCase {
         }
         measure();visualViewport.addEventListener('resize',measure);new ResizeObserver(measure).observe(document.getElementById('vh'))</script>
         """
-        func response(for html: String) -> Data {
-            Data("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(html.utf8.count)\r\nConnection: close\r\n\r\n\(html)".utf8)
-        }
-        let article = response(for: html)
         let primary = html.replacingOccurrences(of: "<title>\(title)</title>", with: "<title>Primary fixture</title>")
             .replacingOccurrences(of: "Long article", with: "Primary page</p><p><input value='Keep this note'>")
-        let primaryResponse = response(for: primary)
-        listener.newConnectionHandler = { connection in
-            connection.start(queue: queue)
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { request, _, _, _ in
-                if let request, String(decoding: request, as: UTF8.self).hasPrefix("GET /unreachable ") {
-                    connection.cancel()
-                    return
-                }
-                let isPrimary = request?.starts(with: "GET /primary ".utf8) == true
-                connection.send(content: isPrimary ? primaryResponse : article, completion: .contentProcessed { _ in connection.cancel() })
-            }
+        let origin = try LocalPageFixture(timeout: 5) { path in
+            if path == "/unreachable" { return nil }
+            return ("text/html", Data((path == "/primary" ? primary : html).utf8))
         }
-        self.listener = listener
-        listener.start(queue: queue)
-        wait(for: [ready], timeout: 5)
-        let port = try XCTUnwrap(listener.port)
-        return try XCTUnwrap(URL(string: "http://127.0.0.1:\(port.rawValue)/"))
+        self.origin = origin
+        return try origin.url()
     }
 }
