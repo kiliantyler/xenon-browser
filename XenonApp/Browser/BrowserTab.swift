@@ -580,12 +580,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Privacy follows the tab. A desktop change belongs only to the page that used the old mode.
     enum SettingsReload {
         case privacy
-        case desktop(document: Int, navigation: WKNavigation?, url: URL?)
+        case desktop(navigation: WKNavigation, url: URL?)
     }
 
     func applySettingsReload(_ request: SettingsReload) {
-        if case let .desktop(document, navigation, target) = request {
-            guard documents == document, currentNavigation === navigation, url == target else { return }
+        // Changing settings never requests a retry of a failed destination.
+        guard failedNavigation == nil else { return }
+        if case let .desktop(navigation, target) = request {
+            // A provisional navigation keeps its identity when it commits a new document.
+            guard currentNavigation === navigation, url == target else { return }
         }
         reload(countsAsVisit: false)
     }
@@ -595,7 +598,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let new = siteSettings(url)
         if new.desktop != old.desktop {
             desktopRequest = nil
-            reload(.desktop(document: documents, navigation: currentNavigation, url: url))
+            if let currentNavigation { reload(.desktop(navigation: currentNavigation, url: url)) }
         }
         if new.zoom != old.zoom { applyZoom() }
         if new.darkPage != old.darkPage { applyDarkPagesSetting() }
