@@ -59,6 +59,19 @@ struct LibraryModelsTests {
             from: JSONEncoder().encode(history)
         )
         #expect(decoded == history)
+
+        var visited = decoded
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: history.lastVisitedAt)
+        let next = try #require(calendar.date(byAdding: .day, value: 1, to: start))
+        let end = try #require(calendar.date(byAdding: .day, value: 2, to: start))
+        visited.recordVisit(at: next)
+        visited.recordVisit(at: end.addingTimeInterval(-1))
+        visited.recordVisit(at: end)
+        let restored = try JSONDecoder().decode(HistoryEntry.self, from: JSONEncoder().encode(visited))
+        let kept = try #require(restored.excluding(next..<end))
+        #expect(kept.visitCount == 8)
+        #expect(kept.days == [history.lastVisitedAt: 7, end: 1])
     }
 
     @Test func bookmarkFileKeepsTitlesAndLinksBothWays() {

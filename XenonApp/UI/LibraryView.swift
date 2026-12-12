@@ -39,21 +39,15 @@ struct LibraryView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     if selection == .recentlyClosed && !browser.recentlyClosed.isEmpty {
                         BrowserControl(title: "Clear All", symbol: "trash") { confirmsClear = true }
-                    } else if selection == .history && !browser.history.isEmpty {
-                        BrowserControl(title: "Clear history", symbol: "trash") { confirmsClear = true }
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     BrowserControl(title: "Close", symbol: "xmark") { dismiss() }
                 }
             }
-            .confirmationDialog(selection == .recentlyClosed ? "Clear all recently closed tabs?" : "Clear browsing history?",
+            .confirmationDialog("Clear all recently closed tabs?",
                                 isPresented: $confirmsClear, titleVisibility: .visible) {
-                if selection == .recentlyClosed {
-                    Button("Clear All", role: .destructive, action: browser.clearClosed)
-                } else {
-                    Button("Clear History", role: .destructive, action: browser.clearHistory)
-                }
+                Button("Clear All", role: .destructive, action: browser.clearClosed)
             }
         }
     }
@@ -78,6 +72,7 @@ private struct PageActions: ViewModifier {
     let tab: BrowserTab?
     var favorite: QuickLink?
     var bookmark: Bookmark?
+    var reading: Bookmark?
     let finish: () -> Void
     @State private var editing = false
 
@@ -101,6 +96,22 @@ private struct PageActions: ViewModifier {
                 }
                 if !browser.isInReadingList(url) {
                     Button("Add to Reading List", systemImage: "eyeglasses") { browser.toggleReadingList(title, url) }
+                }
+            }
+            if let reading {
+                let read = reading.readAt != nil
+                Button(read ? "Mark Unread" : "Mark Read", systemImage: read ? "circle" : "checkmark.circle") {
+                    browser.markRead(reading, read: !read)
+                }
+                if reading.offlineCopy != nil {
+                    Button("Remove Offline Copy", systemImage: "minus.circle") { browser.removeCopy(reading) }
+                } else {
+                    Button(browser.failedArticles.contains(reading.id) ? "Retry Offline Save" : "Save Offline",
+                           systemImage: "arrow.down.circle") { Task { await browser.saveOffline(reading) } }
+                        .disabled(browser.savingArticles.contains(reading.id))
+                }
+                Button("Remove from Reading List", systemImage: "trash", role: .destructive) {
+                    browser.removeReading(reading)
                 }
             }
             if let bookmark {
@@ -154,6 +165,79 @@ private struct PageActions: ViewModifier {
     }
 }
 
+/// Both the start card and the list row read the copy without starting a navigation.
+struct ReadingLink<Content: View>: View {
+    @EnvironmentObject private var browser: BrowserStore
+    let page: Bookmark
+    let tab: BrowserTab?
+    var finish: () -> Void = {}
+    let open: (URL) -> Void
+    @ViewBuilder let content: (@escaping () -> Void) -> Content
+    @State private var showing = false
+    @State private var article: String?
+
+    var body: some View {
+        content {
+            if page.offlineCopy == nil { open(page.url) }
+            else { showing = true }
+        }
+        .modifier(PageActions(title: page.title, url: page.url, tab: tab, reading: page, finish: finish))
+        .sheet(isPresented: $showing) {
+            NavigationStack {
+                ScrollView {
+                    if let article {
+                        Text(article).font(.body).lineSpacing(5).textSelection(.enabled)
+                            .frame(maxWidth: 640, alignment: .leading).padding()
+                    } else { ProgressView() }
+                }
+                .navigationTitle(page.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    BrowserControl(title: "Close offline article", symbol: "xmark") { showing = false }
+                }
+                .task {
+                    article = await browser.offlineText(page)
+                    if article == nil { showing = false }
+                }
+            }
+        }
+    }
+}
+
+private struct HistoryRange: View {
+    @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.dismiss) private var dismiss
+    @State var start: Date
+    @State var end: Date
+    @State private var all = false
+    @State private var confirming = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                DatePicker("From", selection: $start, in: ...end, displayedComponents: .date)
+                DatePicker("Through", selection: $end, in: start..., displayedComponents: .date)
+                Button("Clear Selected Dates", role: .destructive) { all = false; confirming = true }
+                Button("Clear All History", role: .destructive) { all = true; confirming = true }
+            }
+            .navigationTitle("Clear history")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { BrowserControl(title: "Cancel", symbol: "xmark") { dismiss() } }
+            .confirmationDialog(all ? "Clear all browsing history?" :
+                "Clear visits from \(start.formatted(date: .abbreviated, time: .omitted)) through \(end.formatted(date: .abbreviated, time: .omitted))?",
+                                isPresented: $confirming, titleVisibility: .visible) {
+                Button("Confirm Clear", role: .destructive) {
+                    if all { browser.clearHistory() }
+                    else if let upper = Calendar.current.dateInterval(of: .day, for: end)?.end {
+                        browser.clearHistory(in: Calendar.current.startOfDay(for: start)..<upper)
+                    }
+                    dismiss()
+                }
+            }
+        }.presentationDetents([.medium, .large])
+    }
+}
+
 struct LibraryList: View {
     @EnvironmentObject private var browser: BrowserStore
     let kind: BrowserSheet
@@ -161,6 +245,8 @@ struct LibraryList: View {
     var finish: () -> Void = {}
     var recovered: () -> Void = {}
     let open: (URL) -> Void
+    @State private var clearing = false
+    @State private var read: Bool?
     @State private var filtering = false
     @State private var query = ""
     @State private var folder: Bookmark.Path = []
@@ -198,6 +284,56 @@ struct LibraryList: View {
         query.isEmpty || title.localizedStandardContains(query) || address.localizedStandardContains(query)
     }
 
+    @ViewBuilder private var historyRows: some View {
+        let calendar = Calendar.current
+        let visits = browser.history.filter { matches($0.title, $0.url.absoluteString) }.flatMap { visit in
+            visit.days.keys.map { date in
+                var row = visit
+                row.lastVisitedAt = date
+                return row
+            }
+        }
+        let groups = Dictionary(grouping: visits) { calendar.startOfDay(for: $0.lastVisitedAt) }
+        ForEach(groups.keys.sorted(by: >), id: \.self) { date in
+            Section(date.formatted(date: .long, time: .omitted)) {
+                ForEach(groups[date, default: []].sorted { $0.lastVisitedAt > $1.lastVisitedAt }) { visit in
+                    let time = visit.lastVisitedAt.formatted(date: .omitted, time: .shortened)
+                    LibraryRow(title: visit.title, url: visit.url, detail: "\(visit.url.host ?? "") · \(time)", open: open)
+                        .pageActions(visit.title, visit.url, tab: tab, finish: finish)
+                        .swipeActions {
+                            delete {
+                                if let day = calendar.dateInterval(of: .day, for: date) {
+                                    browser.clearHistory(in: day.start..<day.end, only: visit.id)
+                                }
+                            }
+                        }
+                }
+            }
+        }
+        if visits.isEmpty { empty("No history", "clock") }
+    }
+
+    private func status(_ page: Bookmark) -> String {
+        if browser.savingArticles.contains(page.id) { return "Saving…" }
+        if browser.failedArticles.contains(page.id) { return "Save failed · Hold to retry" }
+        return page.offlineCopy == nil ? "Online only" : "Available offline"
+    }
+
+    @ViewBuilder private var readingRows: some View {
+        let pages = browser.readingList.filter {
+            (read == nil || read == ($0.readAt != nil)) && matches($0.title, $0.url.absoluteString)
+        }
+        ForEach(pages) { page in
+            ReadingLink(page: page, tab: tab, finish: finish, open: open) { action in
+                let state = page.readAt == nil ? "Unread" : "Read"
+                LibraryRow(title: Text(page.title), detail: "\(page.url.host ?? "") · \(state) · \(status(page))",
+                           symbol: page.offlineCopy == nil ? "eyeglasses" : "arrow.down.circle.fill", action: action)
+            }
+            .swipeActions { delete { browser.removeReading(page) } }
+        }
+        if pages.isEmpty { empty(read == nil ? "No reading list" : "No matching articles", "eyeglasses") }
+    }
+
     var body: some View {
         List {
             switch kind {
@@ -212,15 +348,8 @@ struct LibraryList: View {
                 }
                 .onDelete { offsets in browser.removeClosed(Set(offsets.map { entries[$0].id })) }
                 if entries.isEmpty { ContentUnavailableView("No recently closed tabs", systemImage: "arrow.uturn.backward") }
-            case .history:
-                let visits = browser.history.filter { matches($0.title, $0.url.absoluteString) }
-                ForEach(visits) { visit in
-                    LibraryRow(title: visit.title, url: visit.url,
-                               detail: visit.lastVisitedAt.formatted(date: .abbreviated, time: .shortened), open: open)
-                        .pageActions(visit.title, visit.url, tab: tab, finish: finish)
-                        .swipeActions { delete { browser.removeVisit(visit.id) } }
-                }
-                if visits.isEmpty { empty("No history", "clock") }
+            case .history: historyRows
+            case .reading: readingRows
             case .favorites:
                 let favorites = browser.shortcuts.filter { matches($0.title, $0.address) }
                 ForEach(favorites) { item in
@@ -232,28 +361,32 @@ struct LibraryList: View {
                 }
                 if favorites.isEmpty { empty("No favorites", "star") }
             default:
-                let reading = kind == .reading
-                if !reading { folderRows }
-                let pages = (reading ? browser.readingList : browser.bookmarks).filter {
-                    (reading || (query.isEmpty ? $0.path == folder : $0.path.starts(with: folder))) &&
+                folderRows
+                let pages = browser.bookmarks.filter {
+                    (query.isEmpty ? $0.path == folder : $0.path.starts(with: folder)) &&
                         matches($0.title, $0.url.absoluteString)
                 }
                 ForEach(pages) { page in
                     LibraryRow(title: page.title, url: page.url, open: open)
-                        .pageActions(page.title, page.url, tab: tab, bookmark: reading ? nil : page, finish: finish)
-                        .swipeActions { delete { reading ? browser.removeReading(page) : browser.removeBookmark(page) } }
+                        .pageActions(page.title, page.url, tab: tab, bookmark: page, finish: finish)
+                        .swipeActions { delete { browser.removeBookmark(page) } }
                 }
-                if pages.isEmpty, reading || !query.isEmpty || children.isEmpty { empty(reading ? "No reading list" : "No bookmarks", reading ? "eyeglasses" : "bookmark") }
+                if pages.isEmpty, !query.isEmpty || children.isEmpty { empty("No bookmarks", "bookmark") }
             }
         }
         .safeAreaInset(edge: .bottom) { LibraryNotice() }
         .safeAreaInset(edge: .top) {
-            if !query.isEmpty, kind != .recentlyClosed {
+            if !query.isEmpty || (read != nil && kind == .reading) {
                 HStack {
-                    chip(query) { query = "" }
+                    if !query.isEmpty { chip(query) { query = "" } }
+                    if let read, kind == .reading { chip(read ? "Read" : "Unread") { self.read = nil } }
                     Spacer()
                 }.padding(.horizontal)
             }
+        }
+        .sheet(isPresented: $clearing) {
+            let latest = browser.history.first?.lastVisitedAt ?? Date()
+            HistoryRange(start: latest, end: latest)
         }
         .alert(renaming == nil ? "New Folder" : "Rename Folder", isPresented: $naming) {
             TextField("Folder name", text: $folderName)
@@ -262,6 +395,11 @@ struct LibraryList: View {
                 .disabled(trimmed.isEmpty || children.contains(folder + [Bookmark.Folder(trimmed)]))
         }
         .toolbar {
+            if kind == .history && !browser.history.isEmpty {
+                ToolbarItem(placement: .primaryAction) {
+                    BrowserControl(title: "Clear history", symbol: "trash") { clearing = true }
+                }
+            }
             if kind == .bookmarks && folder.count < 64 {
                 ToolbarItem(placement: .primaryAction) {
                     BrowserControl(title: "New Folder", symbol: "folder.badge.plus") {
@@ -282,7 +420,14 @@ struct LibraryList: View {
                                         .textInputAutocapitalization(.never)
                                         .autocorrectionDisabled()
                                         .onSubmit { filtering = false }
-                                    BrowserControl(title: "Clear", symbol: "xmark.circle") { query = "" }
+                                    BrowserControl(title: "Clear", symbol: "xmark.circle") { query = ""; read = nil }
+                                }
+                                if kind == .reading {
+                                    Picker("Reading status", selection: $read) {
+                                        Text("All").tag(nil as Bool?)
+                                        Text("Unread").tag(false as Bool?)
+                                        Text("Read").tag(true as Bool?)
+                                    }.pickerStyle(.segmented)
                                 }
                             }
                             .padding().frame(idealWidth: 310)

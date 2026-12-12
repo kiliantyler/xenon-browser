@@ -68,6 +68,9 @@ final class BrowserStore: ObservableObject {
     /// The catalog apps iOS reports installed.
     @Published private(set) var installedApps: Set<String> = []
     let downloads = DownloadStore()
+    @Published private(set) var savingArticles: Set<UUID> = []
+    @Published private(set) var failedArticles: Set<UUID> = []
+    private let articles = OfflineArticles()
     private let defaults: UserDefaults
     private let snapshots: BrowserSnapshots
     private var lastSavedTabs: [SavedTab]?
@@ -544,7 +547,68 @@ final class BrowserStore: ObservableObject {
     }
 
     func removeReading(_ page: Bookmark) {
+        removeCopy(page)
         remove(page.id, from: \.readingList, key: Keys.readingList, message: "Removed from Reading List")
+    }
+
+    func markRead(_ page: Bookmark, read: Bool) {
+        guard let index = readingList.firstIndex(where: { $0.id == page.id }) else { return }
+        readingList[index].readAt = read ? Date() : nil
+        persist(readingList, key: Keys.readingList)
+    }
+
+    func saveOffline(_ page: Bookmark) async {
+        guard readingList.contains(where: { $0.id == page.id && $0.offlineCopy == nil }),
+              savingArticles.insert(page.id).inserted else { return }
+        failedArticles.remove(page.id)
+        defer { savingArticles.remove(page.id) }
+        do {
+            let html = try await articles.fetch(page.url)
+            // A detached template never loads the page's images or executes its scripts.
+            // Only plain article text goes to disk and to the offline viewer.
+            let config = WKWebViewConfiguration()
+            config.websiteDataStore = .nonPersistent()
+            let parser = WKWebView(frame: .zero, configuration: config)
+            let result = try await parser.callAsyncJavaScript(#"""
+                const template = document.createElement("template");
+                template.innerHTML = html;
+                const root = template.content;
+                root.querySelectorAll("script,style,nav,footer,form,noscript,iframe,template").forEach(el => el.remove());
+                const article = root.querySelector("article") || root.querySelector("main") || root;
+                const blocks = [...article.querySelectorAll("h1,h2,h3,h4,p,pre,li,blockquote")];
+                return blocks.length ? blocks.filter(b => !b.querySelector("p,li"))
+                    .map(b => b.textContent.trim()).filter(Boolean).join("\n\n") : article.textContent.trim();
+                """#, arguments: ["html": html], in: nil, contentWorld: .defaultClient)
+            guard let text = result as? String, !text.isEmpty else { throw URLError(.cannotDecodeContentData) }
+            let copy = try await articles.write(text)
+            guard let index = readingList.firstIndex(where: { $0.id == page.id }) else {
+                await articles.remove(copy)
+                return
+            }
+            readingList[index].offlineCopy = copy
+            persist(readingList, key: Keys.readingList)
+        } catch {
+            if readingList.contains(where: { $0.id == page.id }) { failedArticles.insert(page.id) }
+        }
+    }
+
+    func offlineText(_ page: Bookmark) async -> String? {
+        guard let copy = page.offlineCopy else { return nil }
+        if let text = try? await articles.text(copy) { return text }
+        if readingList.contains(where: { $0.id == page.id && $0.offlineCopy == copy }) {
+            removeCopy(page)
+            failedArticles.insert(page.id)
+        }
+        return nil
+    }
+
+    func removeCopy(_ page: Bookmark) {
+        failedArticles.remove(page.id)
+        guard let index = readingList.firstIndex(where: { $0.id == page.id }),
+              let copy = readingList[index].offlineCopy else { return }
+        readingList[index].offlineCopy = nil
+        persist(readingList, key: Keys.readingList)
+        Task { await articles.remove(copy) }
     }
 
     func addShortcut(name: String, address: String) {
@@ -825,15 +889,6 @@ final class BrowserStore: ObservableObject {
         remove(page.id, from: \.bookmarks, key: Keys.bookmarks, message: "Bookmark removed")
     }
 
-    func deleteHistory(at offsets: IndexSet) {
-        let ids = offsets.filter { history.indices.contains($0) }.map { history[$0].id }
-        ids.forEach(removeVisit)
-    }
-
-    func removeVisit(_ id: UUID) {
-        remove(id, from: \.history, key: Keys.history, message: "Visit removed")
-    }
-
     /// Keep, for the next cold start, which tab is in front and a picture of its page to show until that page
     /// has loaded again. A private tab leaves none, and neither does a tab with Tab Previews off.
     func noteLeaving() {
@@ -867,6 +922,30 @@ final class BrowserStore: ObservableObject {
     private struct LaunchPicture: Codable {
         let url: URL
         let top: Double
+    }
+
+    func clearHistory(in range: Range<Date>, only id: UUID? = nil) {
+        let old = history.first { $0.id == id }
+        history = history.compactMap { entry in
+            if let id, entry.id != id { return entry }
+            return entry.excluding(range)
+        }.sorted { $0.lastVisitedAt > $1.lastVisitedAt }
+        notice = nil
+        if let old {
+            let remaining = old.excluding(range)
+            notice = Notice(message: "Visit removed", action: "Undo removal") { store in
+                guard store.history.first(where: { $0.id == old.id }) == remaining,
+                      !store.history.contains(where: { $0.id != old.id && store.historyKey($0.url) == store.historyKey(old.url) })
+                else { return }
+                store.history.removeAll { $0.id == old.id }
+                store.history.append(old)
+                store.history.sort { $0.lastVisitedAt > $1.lastVisitedAt }
+                store.persist(store.history, key: Keys.history)
+            }
+        }
+        forgetLaunchPicture()
+        persist(history, key: Keys.history)
+        snapshots.flush()
     }
 
     func clearHistory() {
@@ -1134,4 +1213,40 @@ struct FavoriteOffers: Identifiable {
 
 extension BrowserTab {
     var set: TabSet { TabSet(isPrivate: isPrivate, group: group) }
+}
+
+/// Downloaded articles are private app data, separate from the Files-visible Downloads directory.
+private actor OfflineArticles {
+    let directory = URL.applicationSupportDirectory.appending(path: "Reading")
+
+    func fetch(_ url: URL) async throws -> String {
+        guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { throw URLError(.unsupportedURL) }
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let (bytes, response) = try await session.bytes(from: url)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              ["text/html", "application/xhtml+xml", "text/plain"].contains(http.mimeType ?? "") else {
+            throw URLError(.badServerResponse)
+        }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < 8 * 1024 * 1024 else { throw URLError(.dataLengthExceedsMaximum) }
+            data.append(byte)
+        }
+        guard let html = String(data: data, encoding: .utf8) else { throw URLError(.cannotDecodeContentData) }
+        return html
+    }
+
+    func write(_ text: String) throws -> UUID {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let id = UUID()
+        try Data(text.utf8).write(to: directory.appending(path: id.uuidString), options: [.atomic, .completeFileProtection])
+        return id
+    }
+
+    func text(_ id: UUID) throws -> String {
+        try String(contentsOf: directory.appending(path: id.uuidString), encoding: .utf8)
+    }
+
+    func remove(_ id: UUID) { try? FileManager.default.removeItem(at: directory.appending(path: id.uuidString)) }
 }

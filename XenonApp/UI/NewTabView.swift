@@ -92,7 +92,16 @@ struct NewTabView: View {
                 }
             }
         case .readingList:
-            cards(section, browser.readingList, all: .reading) { page in card(page.title, page.url) { open(page.url) } }
+            cards(section, browser.readingList, all: .reading) { page in
+                ReadingLink(page: page, tab: tab, open: open) { action in
+                    StartCard(title: page.title, url: page.url, fetches: !tab.isPrivate, open: action)
+                        .overlay(alignment: .topTrailing) {
+                            if page.offlineCopy != nil {
+                                Image(systemName: "arrow.down.circle.fill").accessibilityLabel("Available offline").padding(6)
+                            }
+                        }
+                }
+            }
         case .bookmarks:
             cards(section, browser.bookmarks, all: .bookmarks) { page in card(page.title, page.url, bookmark: page) { open(page.url) } }
         }

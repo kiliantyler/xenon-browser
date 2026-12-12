@@ -3,5 +3,9 @@
   {"category": "Added", "summary": "Search your library by title or address, then open, copy or share a link from its menu."},
   {"category": "Added", "summary": "Undo a save or removal from the confirmation that appears over the page."},
   {"category": "Added", "summary": "Edit bookmark names and addresses and move bookmarks into folders."},
-  {"category": "Changed", "summary": "Bookmarks keep their folders when you import or export an HTML file."}
+  {"category": "Changed", "summary": "Bookmarks keep their folders when you import or export an HTML file."},
+  {"category": "Changed", "summary": "History groups pages by day and shows when you visited each site."},
+  {"category": "Added", "summary": "Choose which dates to clear from your browsing history."},
+  {"category": "Added", "summary": "Mark articles as read or unread and filter your Reading List."},
+  {"category": "Added", "summary": "Save article text to read offline and remove the copy without losing the link."}
 ]}

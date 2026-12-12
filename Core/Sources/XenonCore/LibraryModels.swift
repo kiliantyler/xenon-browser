@@ -5,6 +5,8 @@ public struct Bookmark: Codable, Hashable, Identifiable, Sendable {
     public var title: String
     public var url: URL
     public let createdAt: Date
+    public var readAt: Date?
+    public var offlineCopy: UUID?
 
     /// Sibling folders may have identical names in a Netscape file.
     public struct Folder: Codable, Hashable, Sendable {
@@ -66,6 +68,25 @@ public struct HistoryEntry: Codable, Hashable, Identifiable, Sendable {
     public var url: URL
     public var lastVisitedAt: Date
     public var visitCount: Int
+    // Legacy counts belong to the last known day. Keep one timestamp and count per older day.
+    private var previousDays: [Date: Int]?
+
+    public var days: [Date: Int] {
+        var visits = previousDays ?? [:]
+        visits[lastVisitedAt] = visitCount - visits.values.reduce(0, +)
+        return visits
+    }
+
+    public func excluding(_ range: Range<Date>) -> HistoryEntry? {
+        var remaining = days.filter { !range.contains($0.key) }
+        guard let latest = remaining.keys.max() else { return nil }
+        var entry = self
+        entry.visitCount = remaining.values.reduce(0, +)
+        entry.lastVisitedAt = latest
+        remaining.removeValue(forKey: latest)
+        entry.previousDays = remaining.isEmpty ? nil : remaining
+        return entry
+    }
 
     public init(
         id: UUID = UUID(),
@@ -88,6 +109,9 @@ public struct HistoryEntry: Codable, Hashable, Identifiable, Sendable {
     }
 
     public mutating func recordVisit(at date: Date = Date(), title: String? = nil) {
+        if !Calendar.current.isDate(date, inSameDayAs: lastVisitedAt) {
+            previousDays = days
+        }
         visitCount += 1
         lastVisitedAt = date
         if let title, !title.isEmpty {

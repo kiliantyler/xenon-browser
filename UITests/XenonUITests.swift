@@ -12,7 +12,7 @@ final class XenonUITests: XCTestCase {
         // A previous run may have left a regular tab pointing at its retired loopback server.
         // NSArgumentDomain reads <5b5d> as Data containing the encoded empty array.
         app.launchArguments += ["-browser.session.v1", "<5b5d>", "-browser.history.v1", "<5b5d>",
-                                "-browser.bookmarks.v1", "<5b5d>"]
+                                "-browser.bookmarks.v1", "<5b5d>", "-browser.readingList.v1", "<5b5d>"]
         // The scrolling test reads the default hiding mode, whatever an earlier session chose.
         app.launchArguments += ["-xenon.toolbars.hide", "When scrolling down", "-xenon.toolbars.hide.open", "When scrolling down",
                                 "-xenon.search.suggestions", "NO"]
@@ -441,6 +441,52 @@ final class XenonUITests: XCTestCase {
         undo.tap()
         app.buttons["Xenon menu"].tap()
         XCTAssertTrue(app.buttons["Add Bookmark"].waitForExistence(timeout: 5))
+    }
+
+    func testClearLatestDayKeepsEarlierHistory() throws {
+        app.terminate()
+        let visits = """
+        [{"id":"62E01356-D3F5-4CB1-A59B-639339DA3DE5","title":"Latest","url":"https://a.test","lastVisitedAt":720014400,"visitCount":1},
+         {"id":"F04182DE-E7DA-4EB6-AC79-189FD29C6D90","title":"Earlier","url":"https://b.test","lastVisitedAt":719755200,"visitCount":1}]
+        """
+        let index = try XCTUnwrap(app.launchArguments.firstIndex(of: "-browser.history.v1"))
+        app.launchArguments[index + 1] = "<" + visits.utf8.map { String(format: "%02x", $0) }.joined() + ">"
+        app.launch()
+        app.buttons["Xenon menu"].tap()
+        chooseMenuItem("History")
+        let latest = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Latest,'")).firstMatch
+        XCTAssertTrue(latest.waitForExistence(timeout: 5))
+        app.buttons["Clear history"].tap()
+        let clear = app.buttons["Clear Selected Dates"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 5), "Offer a date range before clearing history")
+        clear.tap()
+        app.buttons["Confirm Clear"].tap()
+        XCTAssertTrue(latest.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Earlier,'")).firstMatch.exists)
+    }
+
+    func testReadingOfflineAfterOriginStops() throws {
+        _ = try openReadingFixture()
+        app.buttons["Xenon menu"].tap()
+        chooseMenuItem("Add to Reading List")
+        app.buttons["Xenon menu"].tap()
+        chooseMenuItem("Reading List")
+        let item = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reading fixture'")).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        item.press(forDuration: 1)
+        let save = app.buttons["Save Offline"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5), "A saved link needs an explicit offline action")
+        save.tap()
+        let saved = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Available offline'")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        origin = nil
+        saved.tap()
+        XCTAssertTrue(app.staticTexts["Long article"].waitForExistence(timeout: 5))
+        app.buttons["Close offline article"].tap()
+        item.press(forDuration: 1)
+        app.buttons["Remove Offline Copy"].tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reading fixture' AND label CONTAINS 'Online only'"))
+            .firstMatch.waitForExistence(timeout: 5))
     }
 
     func testSecondPaneBookmarkKeepsTheFirstFormAndScroll() throws {

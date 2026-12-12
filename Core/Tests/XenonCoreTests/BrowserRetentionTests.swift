@@ -99,7 +99,9 @@ final class BrowserRetentionTests: XCTestCase {
         XCTAssertNotNil(icons.kept(for: "first.test"))
         let pending = Task { await icons.keep(from: second, for: "second.test", since: icons.generation) }
         await fulfillment(of: [started], timeout: 15)
-        browser.deleteHistory(at: IndexSet(integer: 0))
+        let firstVisit = try XCTUnwrap(browser.history.first)
+        let day = try XCTUnwrap(Calendar.current.dateInterval(of: .day, for: firstVisit.lastVisitedAt))
+        browser.clearHistory(in: day.start..<day.end, only: firstVisit.id)
         browser.clearHistory()
         response.continuation.yield(LocalPageFixture.pixel)
         response.continuation.finish()
