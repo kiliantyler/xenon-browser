@@ -390,8 +390,8 @@ private struct TabPreview: View {
     var body: some View {
         if tab.url == nil {
             NewTabView(tab: tab, controlsEdge: shape.addressEdge, controlsHeight: shape.addressRoom)
-                .padding(shape.insets)
-                .background(XenonTheme.window)
+                .safeAreaPadding(shape.insets)
+                .ignoresSafeArea()
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         } else if let image = shot ?? tab.pagePreview {
