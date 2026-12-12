@@ -763,9 +763,11 @@
 		7B65BC7835DEEF5294C2992E /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APP_ENTITLEMENTS_FILE = Config/Xenon.entitlements;
 				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = NebulaIcon;
 				ASSETCATALOG_COMPILER_APPICON_NAME = "$(APP_ICON_NAME)";
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "$(APP_ENTITLEMENTS_FILE)";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				INFOPLIST_FILE = Config/Info.plist;

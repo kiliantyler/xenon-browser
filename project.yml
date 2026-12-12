@@ -71,7 +71,7 @@ targets:
         PRODUCT_NAME: Xenon
         INFOPLIST_FILE: Config/Info.plist
         CODE_SIGN_STYLE: Automatic
-        # release.yml sets APP_PROFILE_SPECIFIER for a manually signed archive; a global
+        # ios-publish.yml sets APP_PROFILE_SPECIFIER for a manually signed archive; a global
         # PROVISIONING_PROFILE_SPECIFIER would also reach XenonCore, which takes no profile.
         PROVISIONING_PROFILE_SPECIFIER: $(APP_PROFILE_SPECIFIER)
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -79,6 +79,10 @@ targets:
         ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: NebulaIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         SUPPORTS_MACCATALYST: NO
+      configs:
+        Release:
+          APP_ENTITLEMENTS_FILE: Config/Xenon.entitlements
+          CODE_SIGN_ENTITLEMENTS: $(APP_ENTITLEMENTS_FILE)
   XenonTests:
     type: bundle.unit-test
     platform: iOS
