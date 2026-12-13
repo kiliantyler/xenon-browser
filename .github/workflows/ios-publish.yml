@@ -122,14 +122,16 @@ jobs:
           app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
       # APP_PROFILE_SPECIFIER reaches only the Xenon target (project.yml); the XenonCore framework takes no profile.
+      # Actions evaluates this env even when an earlier failure skips the step, so default profiles to keep the real
+      # error the only one in the run.
       - name: Archive Xenon
         env:
           TEAM: ${{ steps.signing.outputs.team-id }}
-          APP_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles)[env.BUNDLE_ID] }}
-          OpenLink_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles)[format('{0}.OpenLink', env.BUNDLE_ID)] }}
-          SaveBookmark_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles)[format('{0}.SaveBookmark', env.BUNDLE_ID)] }}
-          SaveReading_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles)[format('{0}.SaveReading', env.BUNDLE_ID)] }}
-          Widgets_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles)[format('{0}.Widgets', env.BUNDLE_ID)] }}
+          APP_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles || '{}')[env.BUNDLE_ID] }}
+          OpenLink_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles || '{}')[format('{0}.OpenLink', env.BUNDLE_ID)] }}
+          SaveBookmark_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles || '{}')[format('{0}.SaveBookmark', env.BUNDLE_ID)] }}
+          SaveReading_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles || '{}')[format('{0}.SaveReading', env.BUNDLE_ID)] }}
+          Widgets_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles || '{}')[format('{0}.Widgets', env.BUNDLE_ID)] }}
           BUILD: ${{ steps.number.outputs.build-number }}
         run: |
           xcodebuild archive -project Xenon.xcodeproj -scheme Xenon -configuration Release \
