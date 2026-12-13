@@ -1,1 +1,1 @@
-{"entries": [{"category": "Fixed", "summary": "Reloading a page with Dark Pages on no longer flashes empty spaces where its pictures go: the page stays as it was until the pictures in view are ready."}]}
+{"entries": [{"category": "Fixed", "summary": "Reloading a page with Dark Pages on no longer flashes blank or white areas while the page rebuilds: it stays as it was until the new page has loaded and its pictures in view are ready."}]}

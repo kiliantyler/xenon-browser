@@ -1423,32 +1423,39 @@ final class BrowserSessionTests: XCTestCase {
         }
         XCTAssertFalse(whileLoading === view, "The dark page being left stays on screen while the new one is themed")
         XCTAssertFalse(tapped?.isDescendant(of: view) ?? true, "A tap on the picture never reaches the page hidden under it")
+        // The loaded page reports itself two frames after load, well inside the 1 s deadline.
+        _ = try await view.callAsyncJavaScript(
+            "await new Promise(drawn => requestAnimationFrame(() => requestAnimationFrame(drawn)))",
+            contentWorld: .defaultClient)
         XCTAssertTrue(view.superview?.subviews.last === view, "The themed page shows once it is ready")
     }
 
-    func testReloadKeepsTheDarkPageOnScreenUntilThePicturesInViewAreDrawn() async throws {
+    func testReloadKeepsTheDarkPageOnScreenUntilThePageHasLoaded() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
         let browser = await fixture.browser()
         await browser.prepareContentRules()
-        let photoRequested = DispatchSemaphore(value: 0)
-        let releasePhoto = DispatchSemaphore(value: 0)
-        defer { releasePhoto.signal() }
+        let scriptRequested = DispatchSemaphore(value: 0)
+        let releaseScript = DispatchSemaphore(value: 0)
+        defer { releaseScript.signal() }
         // A 1×1 PNG.
         let png = try XCTUnwrap(Data(base64Encoded:
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="))
-        // Each load asks for its own photo, so a reload can never draw it from the cache.
+        // Each load asks for its own script, so a reload can never run it from the cache.
         let loads = OSAllocatedUnfairLock(initialState: 0)
         let local = try LocalPageFixture { path in
-            if path.hasPrefix("/photo") {
-                photoRequested.signal()
-                if releasePhoto.wait(timeout: .now() + 15) != .success { XCTFail("Photo was not released") }
-                return ("image/png", png)
+            if path.hasPrefix("/photo") { return ("image/png", png) }
+            if path.hasPrefix("/app") {
+                scriptRequested.signal()
+                if releaseScript.wait(timeout: .now() + 15) != .success { XCTFail("Script was not released") }
+                return ("text/javascript", Data("""
+                    document.body.insertAdjacentHTML('beforeend', '<img src="/photo.png" width="100" height="100">');
+                    """.utf8))
             }
             let load = loads.withLock { $0 += 1; return $0 }
             return ("text/html", Data("""
-                <!doctype html><body style="background:white"><img src="/photo\(load).png" width="100" height="100"></body>
+                <!doctype html><body style="background:white"><script async src="/app\(load).js"></script></body>
                 """.utf8))
         }
         let page = try local.url()
@@ -1456,14 +1463,14 @@ final class BrowserSessionTests: XCTestCase {
         let view = tab.displayWebView()
         let window = try showing(view)
         defer { window.isHidden = true; window.rootViewController = nil }
-        releasePhoto.signal()
+        releaseScript.signal()
         await completedNavigation(of: tab) { tab.load(page) }
         XCTAssertTrue(tab.isDarkPage)
-        var whileDrawing: UIView?
+        var whileBuilding: UIView?
         try await completedNavigation(of: tab, action: { tab.reload() }) {
-            let arrived = await Task.detached { Self.signalled(photoRequested) && Self.signalled(photoRequested) }.value
-            guard arrived else { return XCTFail("The reloaded page never asked for its photo") }
-            // Dark Reader has themed the page: only the photo is still on its way.
+            let arrived = await Task.detached { Self.signalled(scriptRequested) && Self.signalled(scriptRequested) }.value
+            guard arrived else { return XCTFail("The reloaded page never asked for its script") }
+            // Dark Reader has themed the page: the script that adds its picture is still on its way.
             _ = try await view.callAsyncJavaScript("""
                 await new Promise(resolve => {
                   const themed = () => document.readyState !== 'loading'
@@ -1474,10 +1481,10 @@ final class BrowserSessionTests: XCTestCase {
                 });
                 """, contentWorld: .page)
             _ = try await view.evaluateJavaScript("0", in: nil, contentWorld: .defaultClient)
-            whileDrawing = view.superview?.subviews.last
-            releasePhoto.signal()
+            whileBuilding = view.superview?.subviews.last
+            releaseScript.signal()
         }
-        XCTAssertFalse(whileDrawing === view, "A reload keeps the dark page on screen until the photo in view is drawn")
+        XCTAssertFalse(whileBuilding === view, "A reload keeps the dark page on screen until the page a script builds has loaded")
     }
 
     func testDarkPageButtonKeepsItsChoiceForTheSite() async throws {

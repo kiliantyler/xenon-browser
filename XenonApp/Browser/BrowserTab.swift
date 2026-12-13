@@ -346,7 +346,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     /// Native time bounds the hold: a page that never finishes theming shows after 300 ms, and a
-    /// reloaded page whose pictures are still on their way after 1 s.
+    /// reloaded page still loading or drawing its pictures after 1 s.
     private func showHeldPage(over webView: WKWebView) {
         guard let picture = heldPage else { return }
         guard lastDarkPreference, let host = webView.superview else { return releaseHeldPage() }

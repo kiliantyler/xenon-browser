@@ -123,8 +123,9 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
           };
           document.addEventListener('DOMContentLoaded', __xenonReportBackground, {once: true});
           // Dark Reader empties its loading placeholder for good once the parsed page is themed. The tab
-          // keeps the page it left on screen until then, and after a reload until the pictures in view
-          // are drawn too. Watching ends when the document is ready.
+          // keeps the page it left on screen until then, and after a reload until the page has loaded,
+          // with what its scripts add, and the pictures in view are drawn. Watching ends when the
+          // document is ready.
           const reportThemed = () => {
             if (document.readyState === 'loading') return;
             if (globalThis.DarkReader?.isEnabled() && document.querySelector('.darkreader--fallback')?.textContent) return;
@@ -132,8 +133,13 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             document.removeEventListener('readystatechange', reportThemed);
             if (!globalThis.DarkReader?.isEnabled()) return;
             bridge.postMessage('themed');
-            const inView = [...document.images].filter(image => image.getBoundingClientRect().top < innerHeight);
-            Promise.all(inView.map(image => image.decode().catch(() => {}))).then(() => bridge.postMessage('pictured'));
+            (async () => {
+              if (document.readyState !== 'complete') await new Promise(loaded => addEventListener('load', loaded, {once: true}));
+              const inView = [...document.images].filter(image => image.getBoundingClientRect().top < innerHeight);
+              await Promise.all(inView.map(image => image.decode().catch(() => {})));
+              await new Promise(drawn => requestAnimationFrame(() => requestAnimationFrame(drawn)));
+              bridge.postMessage('pictured');
+            })();
           };
           const themed = new MutationObserver(reportThemed);
           themed.observe(document, {childList: true, subtree: true, characterData: true});
@@ -164,7 +170,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     var onBackground: (([Double]?) -> Void)?
-    /// The main document's dark theme is in place; with `true`, the pictures in view are drawn as well.
+    /// The main document's dark theme is in place; with `true`, the page has loaded and the pictures in view are drawn as well.
     var onThemed: ((_ pictured: Bool) -> Void)?
     private let authorize: @MainActor (String, WKFrameInfo?, WKWebView) async throws -> Bool
     private let session: URLSession
