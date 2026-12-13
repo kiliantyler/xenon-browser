@@ -9,14 +9,23 @@ struct XenonApp: App {
 
     @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
 
+    @AppStorage(XenonTheme.Collection.themeKey) private var theme = XenonTheme.Collection.standard
+    @Environment(\.scenePhase) private var phase
+    // Hosted tests own their StoreKit session, including its listener and catalog.
+    private static let testing = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+
     init() {
         FeedbackDiagnosticStore.startCollection()
+        if !Self.testing { SupportStore.shared.start() }
     }
 
     var body: some Scene {
         WindowGroup(id: Self.windowID) {
             BrowserSceneRoot()
-                .tint(XenonTheme.accent)
+                .tint(theme.available.accent)
+                .task(id: phase) {
+                    if phase == .active, !Self.testing { await SupportStore.shared.refresh() }
+                }
                 .preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil)
         }
         .commands { BrowserCommands() }

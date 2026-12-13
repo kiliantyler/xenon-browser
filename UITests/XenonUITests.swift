@@ -882,6 +882,16 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(global.exists, "The protections every site shares say so")
     }
 
+    func testSupportXenonOpensFromSettingsWithoutAnAccount() {
+        openSettings()
+        let support = app.buttons["Support Xenon"]
+        for _ in 0..<4 where !support.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        XCTAssertTrue(support.isHittable, "Settings must offer Support Xenon")
+        support.tap()
+        XCTAssertTrue(app.navigationBars["Support Xenon"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Restore Purchases"].exists)
+    }
+
     func testSettingsAboutOpensGeneralFeedbackSheet() {
         app.buttons["Xenon menu"].tap()
         app.buttons["Settings"].tap()

@@ -22,6 +22,23 @@
           "subtitle": "Deep space starlight"
         }
       ]
+    },
+    {
+      "id": "supporter",
+      "supporterOnly": true,
+      "title": "Xenon Supporter",
+      "icons": [
+        {
+          "id": "AuroraIcon",
+          "title": "Aurora",
+          "subtitle": "Northern lights"
+        },
+        {
+          "id": "EmberIcon",
+          "title": "Ember",
+          "subtitle": "Solar flares"
+        }
+      ]
     }
   ]
 }

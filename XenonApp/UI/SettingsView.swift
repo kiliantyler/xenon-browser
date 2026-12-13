@@ -1,3 +1,4 @@
+import StoreKit
 import SwiftUI
 import Translation
 import UniformTypeIdentifiers
@@ -9,6 +10,7 @@ struct SettingsView: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
+    @AppStorage(XenonTheme.Collection.themeKey) private var theme = XenonTheme.Collection.standard
     @State private var query = ""
     let onShowPage: () -> Void
     let onShowReleaseNotes: () -> Void
@@ -45,9 +47,10 @@ struct SettingsView: View {
                         } label: {
                             Label("Appearance", systemImage: "circle.lefthalf.filled")
                         }
+                        collectionPicker("Browser Theme", symbol: "paintpalette", selection: $theme)
                         pages(.appIcon, .startPage, .toolbars, .websiteSettings, .openLinks, .features)
                     }
-                    Section { pages(.about) }
+                    Section { pages(.support, .about) }
                 } else {
                     results
                 }
@@ -96,6 +99,10 @@ struct SettingsView: View {
                 destination(page).settingsPage(page.title)
             } label: {
                 Label(page.title, systemImage: page.symbol)
+                if page == .support, SupportStore.shared.active {
+                    Spacer()
+                    Text("Supporter").font(.caption.bold()).foregroundStyle(.tint)
+                }
             }
         }
     }
@@ -122,6 +129,7 @@ struct SettingsView: View {
         case .websiteSettings: WebsiteSettings()
         case .openLinks: OpenLinksSettings()
         case .features: FeatureSettings()
+        case .support: SupportSettings()
         case .about:
             AboutSettings(showNotes: onShowReleaseNotes, sendFeedback: onSendFeedback)
         }
@@ -697,9 +705,23 @@ private struct ToolbarButtonSettings: View {
     }
 }
 
+@MainActor @ViewBuilder
+private func collectionPicker(_ title: String, symbol: String, selection: Binding<XenonTheme.Collection>) -> some View {
+    if SupportStore.shared.active {
+        Picker(selection: selection) {
+            ForEach(XenonTheme.Collection.allCases, id: \.self) { style in
+                Text(style.rawValue).tag(style)
+            }
+        } label: {
+            Label(title, systemImage: symbol)
+        }
+    }
+}
+
 /// Which sections the start page shows, in what order, and whether its ground glows. Settings shows it, and so
 /// does the start page's own button.
 struct StartPageSettings: View {
+    @AppStorage(XenonTheme.Collection.groundKey) private var ground = XenonTheme.Collection.standard
     @AppStorage(StartSection.key) private var stored = StartSection.standard
     @AppStorage(StartSection.glowKey) private var glow = true
 
@@ -709,16 +731,20 @@ struct StartPageSettings: View {
             Text("A section with nothing in it yet is left off the start page.")
         } more: {
             Section {
-                Toggle("Glow", isOn: $glow)
+                collectionPicker("Background", symbol: "photo", selection: $ground)
+                if ground.available == .standard { Toggle("Glow", isOn: $glow) }
             } footer: {
-                Text("A soft light in the accent colour behind the start page.")
+                if ground.available == .standard {
+                    Text("A soft light in the accent colour behind the start page.")
+                }
             }
             Section {
                 Button("Reset Start Page") {
                     stored = StartSection.standard
                     glow = true
+                    ground = .standard
                 }
-                .disabled(stored == StartSection.standard && glow)
+                .disabled(stored == StartSection.standard && glow && ground.available == .standard)
             }
         }
     }
@@ -861,7 +887,7 @@ private struct FeatureSettings: View {
     }
 }
 
-private extension AppIconCatalog {
+extension AppIconCatalog {
     /// The app icon catalog bundled from `XenonApp/Resources/AppIcons.json`.
     static let bundled: Self = {
         guard let file = Bundle.main.url(forResource: "AppIcons", withExtension: "json"),
@@ -878,13 +904,13 @@ private extension AppIconCatalog {
 }
 
 private struct AppIconSettings: View {
-    private let catalog = AppIconCatalog.bundled
+    @State private var catalog = AppIconCatalog(categories: [])
     @State private var selectedID: String?
     @State private var errorMessage: String?
 
     var body: some View {
         Form {
-            ForEach(catalog.nonEmptyCategories) { category in
+            ForEach(catalog.available(toSupporter: SupportStore.shared.active).nonEmptyCategories) { category in
                 Section(category.title) {
                     ForEach(category.icons) { icon in
                         let isSelected = selectedID == icon.id
@@ -927,7 +953,11 @@ private struct AppIconSettings: View {
                 }
             }
         }
-        .onAppear { syncSelection() }
+        .task {
+            catalog = await Task.detached { AppIconCatalog.bundled }.value
+            syncSelection()
+        }
+        .onChange(of: SupportStore.shared.iconName) { syncSelection() }
     }
 
     private func syncSelection() {
@@ -939,7 +969,7 @@ private struct AppIconSettings: View {
         errorMessage = nil
         Task {
             do {
-                try await UIApplication.shared.setAlternateIconName(icon.alternateIconName)
+                try await SupportStore.shared.choose(icon, from: catalog)
                 syncSelection()
             } catch {
                 errorMessage = error.localizedDescription
@@ -1044,5 +1074,93 @@ private struct LicenseText: View {
             .padding()
             .task { notices = await Task.detached { Self.licenses() }.value }
         }
+    }
+}
+
+private struct SupportSettings: View {
+    @Environment(\.purchase) private var purchase
+    @State private var managing = false
+    private let store = SupportStore.shared
+
+    var body: some View {
+        Form {
+            if store.active || !store.plans.isEmpty {
+                Section {
+                    if store.active {
+                        Label("You’re a Xenon Supporter", systemImage: "heart.fill")
+                            .foregroundStyle(.tint)
+                    }
+                    Text("Supporters get extra app icons, browser themes and start page backgrounds. Browsing stays free.")
+                    if !store.active {
+                        ForEach(store.plans) { product in
+                            offer(product, title: product.subscription?.subscriptionPeriod.unit == .year ? "Yearly" : "Monthly")
+                        }
+                    }
+                } header: {
+                    Text("Xenon Supporter")
+                } footer: {
+                    if !store.active {
+                        Text("Renews automatically at the displayed price until canceled. Manage or cancel in your Apple Account at least 24 hours before renewal.")
+                    }
+                }
+            }
+            if !store.tips.isEmpty {
+                Section {
+                    ForEach(store.tips) { product in
+                        offer(product, title: "Tip")
+                    }
+                } header: {
+                    Text("One-Time Tip")
+                } footer: {
+                    Text("Tips don’t renew or unlock extras. You can tip again anytime.")
+                }
+            }
+            if store.loading {
+                ProgressView("Checking availability…")
+            } else if store.plans.isEmpty && store.tips.isEmpty {
+                Label("Purchases are unavailable right now.", systemImage: "cart")
+            }
+            Section {
+                Button {
+                    Task {
+                        do { try await store.restore() }
+                        catch { store.message = error.localizedDescription }
+                    }
+                } label: {
+                    Label("Restore Purchases", systemImage: "arrow.clockwise")
+                }
+                .disabled(store.busy)
+                Button { managing = true } label: {
+                    Label("Manage Subscriptions", systemImage: "person.crop.circle")
+                }
+            }
+            Section {
+                Link("Privacy Policy", destination: URL(string: "https://xenonbrowser.com/privacy")!)
+                Link("Terms of Use", destination: URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
+            }
+        }
+        .alert("Support Xenon", isPresented: Binding(
+            get: { store.message != nil },
+            set: { if !$0 { store.message = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(store.message ?? "")
+        }
+        .manageSubscriptionsSheet(isPresented: $managing)
+        .task { await store.load() }
+    }
+
+    private func offer(_ product: Product, title: String) -> some View {
+        Button {
+            Task { await store.purchase(product) { try await purchase($0) } }
+        } label: {
+            HStack {
+                Text(title).foregroundStyle(.primary)
+                Spacer()
+                Text(product.displayPrice).fontWeight(.semibold)
+            }
+        }
+        .disabled(store.busy)
     }
 }

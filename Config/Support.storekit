@@ -1,0 +1,140 @@
+{
+  "identifier": "D3B01A68",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "1.99",
+      "familyShareable": false,
+      "internalID": "100000",
+      "localizations": [
+        {
+          "description": "A one-time tip for Xenon. No benefits or renewal.",
+          "displayName": "Tip Xenon",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "dev.kil.xenon.tip.199",
+      "referenceName": "Xenon Tip 199",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "4.99",
+      "familyShareable": false,
+      "internalID": "100001",
+      "localizations": [
+        {
+          "description": "A one-time tip for Xenon. No benefits or renewal.",
+          "displayName": "Tip Xenon",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "dev.kil.xenon.tip.499",
+      "referenceName": "Xenon Tip 499",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "9.99",
+      "familyShareable": false,
+      "internalID": "100002",
+      "localizations": [
+        {
+          "description": "A one-time tip for Xenon. No benefits or renewal.",
+          "displayName": "Tip Xenon",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "dev.kil.xenon.tip.999",
+      "referenceName": "Xenon Tip 999",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "24.99",
+      "familyShareable": false,
+      "internalID": "100003",
+      "localizations": [
+        {
+          "description": "A one-time tip for Xenon. No benefits or renewal.",
+          "displayName": "Tip Xenon",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "dev.kil.xenon.tip.2499",
+      "referenceName": "Xenon Tip 2499",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "49.99",
+      "familyShareable": false,
+      "internalID": "100004",
+      "localizations": [
+        {
+          "description": "A one-time tip for Xenon. No benefits or renewal.",
+          "displayName": "Tip Xenon",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "dev.kil.xenon.tip.4999",
+      "referenceName": "Xenon Tip 4999",
+      "type": "Consumable"
+    }
+  ],
+  "settings": {
+    "_locale": "en_US",
+    "_storefront": "USA"
+  },
+  "subscriptionGroups": [
+    {
+      "id": "200000",
+      "localizations": [],
+      "name": "Xenon Supporter",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "2.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "200001",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Exclusive icons, browser themes and start page backgrounds.",
+              "displayName": "Xenon Supporter (monthly)",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "dev.kil.xenon.supporter.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Xenon Supporter monthly",
+          "subscriptionGroupID": "200000",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "29.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "200002",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Exclusive icons, browser themes and start page backgrounds.",
+              "displayName": "Xenon Supporter (annual)",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "dev.kil.xenon.supporter.annual",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Xenon Supporter annual",
+          "subscriptionGroupID": "200000",
+          "type": "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

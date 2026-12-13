@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="bloom0" cx="76%" cy="83%" r="62%">
+      <stop stop-color="#ffcf58" stop-opacity="0.88"/>
+      <stop offset="1" stop-color="#ffcf58" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bloom1" cx="28%" cy="57%" r="62%">
+      <stop stop-color="#ff5735" stop-opacity="0.88"/>
+      <stop offset="1" stop-color="#ff5735" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bloom2" cx="10%" cy="0%" r="62%">
+      <stop stop-color="#d43eca" stop-opacity="0.88"/>
+      <stop offset="1" stop-color="#d43eca" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bloom0)"/>
+  <rect width="1024" height="1024" fill="url(#bloom1)"/>
+  <rect width="1024" height="1024" fill="url(#bloom2)"/>
+  <path d="M-100 720 Q550 230 1124 650" transform="translate(0 0)" fill="none" stroke="#ffcf58" stroke-width="2" opacity="0.16"/>
+  <path d="M-100 720 Q550 230 1124 650" transform="translate(0 3)" fill="none" stroke="#ffcf58" stroke-width="3" opacity="0.15"/>
+  <path d="M-100 720 Q550 230 1124 650" transform="translate(0 12)" fill="none" stroke="#ffcf58" stroke-width="4" opacity="0.14"/>
+  <path d="M-100 720 Q550 230 1124 650" transform="translate(0 27)" fill="none" stroke="#ffcf58" stroke-width="5" opacity="0.13"/>
+  <path d="M-100 720 Q550 230 1124 650" transform="translate(0 48)" fill="none" stroke="#ffcf58" stroke-width="6" opacity="0.12"/>
+  <path d="M-100 720 Q550 230 1124 650" transform="translate(0 75)" fill="none" stroke="#ffcf58" stroke-width="7" opacity="0.11"/>
+  <path d="M-100 720 Q550 230 1124 650" transform="translate(0 108)" fill="none" stroke="#ffcf58" stroke-width="8" opacity="0.10"/>
+  <path d="M-100 720 Q550 230 1124 650" transform="translate(0 147)" fill="none" stroke="#ffcf58" stroke-width="9" opacity="0.09"/>
+  <path d="M-100 720 Q550 230 1124 650" transform="translate(0 192)" fill="none" stroke="#ffcf58" stroke-width="10" opacity="0.08"/>
+  <path d="M-100 720 Q550 230 1124 650" transform="translate(0 243)" fill="none" stroke="#ffcf58" stroke-width="11" opacity="0.07"/>
+</svg>

@@ -64,7 +64,7 @@ public enum PageMenuItem: String, CaseIterable, Identifiable, Sendable {
 /// A page of Settings, and the controls on it, as Settings lists them and as its search finds them.
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     case search, privacy, privateBrowsing, bookmarks, readingList, history, downloads, tabGroups, importExport,
-         appIcon, startPage, toolbars, websiteSettings, openLinks, features, about
+         appIcon, startPage, toolbars, websiteSettings, openLinks, features, support, about
 
     public var id: Self { self }
 
@@ -85,6 +85,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .websiteSettings: "Website Settings"
         case .openLinks: "Open Links in Apps"
         case .features: "Features"
+        case .support: "Support Xenon"
         case .about: "About"
         }
     }
@@ -106,6 +107,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .websiteSettings: "globe"
         case .openLinks: "arrow.up.forward.app"
         case .features: "sparkles"
+        case .support: "heart"
         case .about: "info.circle"
         }
     }
@@ -140,6 +142,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .openLinks: [("Open Links in Apps", ["app links"])]
         case .features: [("Link Previews", []), ("Tab Previews", []), ("Open Start Page After", []),
                          ("Translate Pages Into", ["translate", "language"])]
+        case .support: [("Support Xenon", ["supporter", "tip", "subscription", "restore purchases"])]
         case .about: [("What’s New", ["version"]), ("Send Feedback", []), ("License", [])]
         }
     }

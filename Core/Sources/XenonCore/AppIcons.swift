@@ -18,6 +18,10 @@ public struct AppIconCatalog: Codable, Equatable, Sendable {
         categories.filter { !$0.icons.isEmpty }
     }
 
+    public func available(toSupporter active: Bool) -> Self {
+        Self(categories: categories.filter { active || $0.supporterOnly != true })
+    }
+
     /// The primary icon selected when `UIApplication.alternateIconName` is `nil`.
     public var primaryIcon: AppIconEntry? {
         icons.first { $0.primary == true } ?? icons.first
@@ -42,6 +46,7 @@ public struct AppIconCategory: Codable, Equatable, Identifiable, Sendable {
     public var id: String
     public var title: String
     public var icons: [AppIconEntry]
+    public var supporterOnly: Bool?
 
     public init(id: String, title: String, icons: [AppIconEntry]) {
         self.id = id

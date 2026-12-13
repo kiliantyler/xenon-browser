@@ -2,6 +2,38 @@ import SwiftUI
 import XenonCore
 
 enum XenonTheme {
+    // The same collection is selectable independently in Appearance and Start Page.
+    enum Collection: String, CaseIterable {
+        case standard = "Default", aurora = "Aurora", ember = "Ember"
+
+        static let themeKey = "xenon.support.theme"
+        static let groundKey = "xenon.support.background"
+
+        var accent: Color {
+            switch self {
+            case .standard: XenonTheme.accent
+            case .aurora, .ember:
+                Color(uiColor: UIColor { traits in
+                    if traits.userInterfaceStyle == .dark {
+                        return self == .aurora ? .systemMint : .systemPink
+                    }
+                    return self == .aurora ? UIColor(red: 0, green: 0.42, blue: 0.42, alpha: 1)
+                        : UIColor(red: 0.72, green: 0.12, blue: 0.28, alpha: 1)
+                })
+            }
+        }
+
+        var sky: [Color] {
+            switch self {
+            case .standard: []
+            case .aurora: [.mint, .cyan, .indigo, .purple]
+            case .ember: [.orange, .pink, .purple, .indigo]
+            }
+        }
+
+        @MainActor var available: Self { SupportStore.shared.active ? self : .standard }
+    }
+
     static let window = Color(uiColor: .systemGroupedBackground)
     static let selected = Color.accentColor.opacity(0.12)
     static let accent = Color.accentColor

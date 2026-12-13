@@ -234,3 +234,19 @@ This is a useful privacy baseline, not a claim of feature parity with Brave's na
 ## License and upstream
 
 Xenon Browser is a GPL-3.0-only fork of [the unofficial Helium iOS port](https://github.com/exlon360/helium-ios). See [the notices](NOTICE.md) for attribution.
+
+## Support Xenon
+
+Before launch, create these in-app purchases for Xenon Browser in App Store Connect. Both plans belong to the same level in the Xenon Supporter subscription group. Prices are US storefront prices. Settings uses the prices StoreKit returns.
+
+| Product ID | Type | US price |
+| --- | --- | --- |
+| dev.kil.xenon.supporter.monthly | Auto-renewing monthly | $2.99 |
+| dev.kil.xenon.supporter.annual | Auto-renewing yearly | $29.99 |
+| dev.kil.xenon.tip.199 | Consumable | $1.99 |
+| dev.kil.xenon.tip.499 | Consumable | $4.99 |
+| dev.kil.xenon.tip.999 | Consumable | $9.99 |
+| dev.kil.xenon.tip.2499 | Consumable | $24.99 |
+| dev.kil.xenon.tip.4999 | Consumable | $49.99 |
+
+The Xenon scheme uses `Config/Support.storekit` for local runs. The hosted SupportStoreTests suite uses the same catalog. Tips can be repeated and grant no access. Only an active verified plan unlocks the Settings badge and extra cosmetic choices. Browsing, existing customization, accounts and Sync stay free.
