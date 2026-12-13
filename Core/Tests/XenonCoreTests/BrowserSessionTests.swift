@@ -962,6 +962,7 @@ final class BrowserSessionTests: XCTestCase {
     func testSlowPullReturnsThePinnedHeaderWithoutAFullBandJump() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
         let browser = await fixture.browser()
         await browser.prepareContentRules()
         let local = try LocalPageFixture { _ in ("text/html", Data("""
@@ -1296,6 +1297,7 @@ final class BrowserSessionTests: XCTestCase {
     func testToggleReachesAFrameStillLoadingAnImage() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
         let browser = await fixture.browser()
         await browser.prepareContentRules()
         let started = expectation(description: "Frame is waiting for its image")
@@ -1769,6 +1771,7 @@ final class BrowserSessionTests: XCTestCase {
     func testRemovingDarkPageOverrideRestoresTheOpenDocument() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
         let browser = await fixture.browser()
         await browser.prepareContentRules()
         let local = try LocalPageFixture { _ in ("text/html", Data("""
