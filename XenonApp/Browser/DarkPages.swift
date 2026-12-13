@@ -59,11 +59,6 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             return (up ? colors.at(-1) : colors[0])[1];
           };
           globalThis.__xenonReportBackground = () => {
-            if (!globalThis.DarkReader?.isEnabled()) {
-              changes?.disconnect();
-              changes = previous = null;
-              return;
-            }
             if (!changes && document.body) {
               changes = new MutationObserver(__xenonReportBackground);
               for (const element of [document.body, document.documentElement]) {
@@ -74,7 +69,8 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             // During a pull-down WebKit reports a negative scroll position. Follow the
             // document edge instead of sampling the empty space above the page.
             const edgeY = Math.max(0, -scrollY);
-            const edge = document.elementsFromPoint(innerWidth / 2, edgeY + 1).filter(element =>
+            const hits = document.elementsFromPoint(innerWidth / 2, edgeY + 1);
+            const edge = hits.filter(element =>
               element !== document.body && element !== document.documentElement &&
               element.getBoundingClientRect().width >= innerWidth * 0.85);
             // An image can hide both its own backing colour and the paint of its ancestors.
@@ -87,11 +83,15 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
               }
               return null;
             };
-            const color = visibleColor(edge) ?? visibleColor([document.body, document.documentElement]);
+            // A site's visible header takes precedence in both modes. Without
+            // one, leave light pages to WebKit and the site's theme colour.
+            const color = visibleColor(edge) ?? (globalThis.DarkReader?.isEnabled()
+              ? visibleColor([document.body, document.documentElement]) : null);
             if (color !== previous) {
               previous = color;
               bridge.postMessage(color ? color.match(/[0-9.]+/g).slice(0, 3).map(Number) : []);
             }
+            return hits;
           };
           document.addEventListener('DOMContentLoaded', __xenonReportBackground, {once: true});
           addEventListener('pageshow', async event => {
@@ -100,17 +100,18 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
           });
           let scheduled = false;
           const refreshEdge = () => {
-            if (scheduled || !globalThis.DarkReader?.isEnabled()) return;
+            if (scheduled) return;
             scheduled = true;
             requestAnimationFrame(() => {
               scheduled = false;
               __xenonReportBackground();
             });
           };
+          addEventListener('scroll', refreshEdge, {passive: true});
           for (const event of ['resize', 'focusin', 'focusout', 'transitionend']) {
             addEventListener(event, refreshEdge, true);
           }
-          addEventListener('pagehide', () => { previous = null; });
+          addEventListener('pagehide', () => { previous = undefined; });
         }
         """#
     }
@@ -212,7 +213,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping @MainActor (Any?, String?) -> Void) {
         if message.frameInfo.isMainFrame, let rgb = message.body as? [Double], rgb.isEmpty || rgb.count == 3 {
-            if enabled { onBackground?(rgb.isEmpty ? nil : rgb) }
+            onBackground?(rgb.isEmpty ? nil : rgb)
             return replyHandler(nil, nil)
         }
         if !message.frameInfo.isMainFrame, let frame = message.body as? [String: Any],

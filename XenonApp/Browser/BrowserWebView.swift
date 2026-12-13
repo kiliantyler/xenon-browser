@@ -38,6 +38,7 @@ struct BrowserWebView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ host: PageHost, coordinator: Coordinator) {
+        coordinator.stopBandAnimation()
         DiagnosticLog.record("tab[\(coordinator.tab.shortID)] BrowserWebView.dismantleUIView")
         guard let webView = coordinator.tab.loadedWebView else { return }
         coordinator.tab.capturePagePreview()
@@ -71,6 +72,17 @@ struct BrowserWebView: UIViewRepresentable {
         context.coordinator.shownTop = layout.shownTop
         let bandChanged = host.band != layout.band
         let insetChanged = scroll.contentInset.top != layout.inset
+        let animated = host.window != nil && context.environment.browserAnimation != nil
+        // A page is cut off at the band only below a bar of its own, which nothing is to show above. One
+        // with no bar fills the window and scrolls up through its top inset, behind the status icons.
+        if scroll.clipsToBounds != layout.clipsToBounds { scroll.clipsToBounds = layout.clipsToBounds }
+        let backdrop = tab.bandColour
+        if host.backgroundColor != backdrop { host.backgroundColor = backdrop }
+        if animated, layout.clipsToBounds, bandChanged, !insetChanged {
+            context.coordinator.slideBand(in: host, to: layout.band)
+            return
+        }
+        context.coordinator.stopBandAnimation()
         if bandChanged || insetChanged {
             host.band = layout.band
             // That scroll is the web view's, not the finger's, and is not to hide or show the controls.
@@ -83,18 +95,13 @@ struct BrowserWebView: UIViewRepresentable {
                 if bandChanged { host.layoutIfNeeded() }
                 if scroll.contentOffset.y != layout.offset { scroll.contentOffset.y = layout.offset }
             }
-            if host.window != nil, context.environment.browserAnimation != nil {
+            if animated {
                 UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction],
                                animations: settle)
             } else {
                 settle()
             }
         }
-        // A page is cut off at the band only below a bar of its own, which nothing is to show above. One
-        // with no bar fills the window and scrolls up through its top inset, behind the status icons.
-        if scroll.clipsToBounds != layout.clipsToBounds { scroll.clipsToBounds = layout.clipsToBounds }
-        let backdrop = tab.bandColour
-        if host.backgroundColor != backdrop { host.backgroundColor = backdrop }
     }
 
     /// The window a pane's page fills, with the web view held `band` below its top edge.
@@ -141,8 +148,46 @@ struct BrowserWebView: UIViewRepresentable {
         /// Where the scroll that hides and shows the controls is measured from.
         var anchor: CGFloat = 0
         private var pinchedClosed = false
+        private weak var slidingHost: PageHost?
+        private var slide: (link: CADisplayLink, start: CFTimeInterval, from: CGFloat, to: CGFloat)?
 
         init(tab: BrowserTab) { self.tab = tab }
+
+        // WebKit lays out sticky elements at the model offset immediately, even
+        // inside a UIView animation. Move the viewport and offset in lockstep.
+        func slideBand(in host: PageHost, to target: CGFloat) {
+            guard slide?.to != target else { return }
+            stopBandAnimation()
+            let link = CADisplayLink(target: self, selector: #selector(stepBand))
+            slidingHost = host
+            slide = (link, CACurrentMediaTime(), host.band, target)
+            link.add(to: .main, forMode: .common)
+        }
+
+        func stopBandAnimation() {
+            slide?.link.invalidate()
+            slide = nil
+            slidingHost = nil
+        }
+
+        @objc private func stepBand() {
+            guard let slide, let host = slidingHost, let view = tab.loadedWebView,
+                  view.superview === host else { return stopBandAnimation() }
+            let t = min(1, max(0, (slide.link.targetTimestamp - slide.start) / 0.3))
+            // UIScrollView rounds offsets to pixels. Round the absolute position
+            // before taking its delta so rounding errors cannot accumulate.
+            let scale = host.traitCollection.displayScale
+            let position = slide.from + (slide.to - slide.from) * t * t * (3 - 2 * t)
+            let band = t == 1 ? slide.to : (position * scale).rounded() / scale
+            let scroll = view.scrollView
+            let from = scroll.contentOffset.y
+            let offset = from > 0 ? max(0, from + band - host.band) : from
+            anchor += offset - from
+            host.band = band
+            host.layoutIfNeeded()
+            if scroll.contentOffset.y != offset { scroll.contentOffset.y = offset }
+            if t == 1 { stopBandAnimation() }
+        }
 
         func scrollViewWillBeginDragging(_ scroll: UIScrollView) { anchor = scroll.contentOffset.y }
 

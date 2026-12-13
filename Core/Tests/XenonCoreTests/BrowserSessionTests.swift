@@ -1,6 +1,7 @@
 #if !SWIFT_PACKAGE && os(iOS)
 import Combine
 import Foundation
+import SwiftUI
 import UIKit
 import WebKit
 import XCTest
@@ -634,6 +635,106 @@ final class BrowserSessionTests: XCTestCase {
         var red: CGFloat = 0
         tab.bandColour.getRed(&red, green: nil, blue: nil, alpha: nil)
         XCTAssertEqual(red * 255, CGFloat(colours[1][0]), accuracy: 1)
+    }
+
+    func testSlowPullReturnsThePinnedHeaderWithoutAFullBandJump() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("""
+            <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+            <style>body{margin:0;height:300vh}aside{height:25px;background:black}
+            nav{position:sticky;top:0;height:42px;background:navy;color:white}</style>
+            <aside></aside><nav>Shop</nav><main>Cameras</main>
+            """.utf8)) }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView:
+            BrowserWebView(tab: tab, top: 82, atWindowTop: true, keepsBarsBelowTop: true,
+                           defaultZoom: 1, folded: true, onPinchClosed: {})
+                .ignoresSafeArea())
+        window.isHidden = false
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page) }
+        tab.controls = .tucked
+        let pinned = expectation(description: "The blue navigation bar is pinned")
+        let pin = tab.$pinsItsTop.first(where: { $0 }).sink { _ in pinned.fulfill() }
+        defer { pin.cancel() }
+        let scroll = view.scrollView
+        _ = try await view.callAsyncJavaScript("""
+            scrollTo(0, 200);
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            """, contentWorld: .page)
+        tab.notePinnedTop()
+        await fulfillment(of: [pinned], timeout: 15)
+        let y = try await view.evaluateJavaScript("document.querySelector('nav').getBoundingClientRect().top")
+        XCTAssertEqual(y as? Int, 0)
+        for y in stride(from: 200, through: 183, by: -1) { scroll.contentOffset.y = CGFloat(y) }
+        XCTAssertEqual(view.frame.minY, 0, accuracy: 1)
+        let restored = expectation(description: "The header reached the bottom of the status band")
+        var offsets: [CGFloat] = []
+        var reachedBand = false
+        let movement = scroll.publisher(for: \.contentOffset).map(\.y).removeDuplicates().sink { y in
+            offsets.append(y)
+            if y >= 265 && !reachedBand {
+                reachedBand = true
+                restored.fulfill()
+            }
+        }
+        defer { movement.cancel() }
+        tab.controls = try XCTUnwrap(ToolbarHiding.onScroll.dragged(.tucked, from: 200, to: 183, within: 0...1000))
+        await fulfillment(of: [restored], timeout: 5)
+        XCTAssertTrue(offsets.contains { $0 > 183 && $0 < 265 }, "The entire 82-point band moved in one step: \(offsets)")
+        XCTAssertEqual(view.frame.minY, 82, accuracy: 1)
+        XCTAssertEqual(scroll.contentOffset.y - view.frame.minY, 183, accuracy: 1)
+    }
+
+    func testStatusBandTracksTheBannerAndStickyHeaderWithDarkPagesOff() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("""
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <meta name="theme-color" content="white">
+            <style>body{margin:0;background:white;height:250vh}
+            aside{height:25px;background:black}nav{position:sticky;top:0;height:42px;
+            background:linear-gradient(#00478f,#002855);color:white}</style>
+            <aside></aside><nav>Shop</nav><main>Cameras</main>
+            """.utf8)) }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        view.scrollView.contentInsetAdjustmentBehavior = .never
+        let window = try showing(view, style: .light)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page) }
+        func checkBand(at offset: Int, blue: Int) async throws {
+            let position = try await view.callAsyncJavaScript("""
+                scrollTo(0, target);
+                await new Promise(resolve => requestAnimationFrame(() =>
+                  requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                return scrollY;
+                """, arguments: ["target": offset], contentWorld: .page)
+            XCTAssertEqual(position as? Int, offset)
+            var r: CGFloat = 0, b: CGFloat = 0
+            XCTAssertTrue(tab.bandColour.getRed(&r, green: nil, blue: &b, alpha: nil))
+            XCTAssertEqual(r, 0, accuracy: 0.01, "The white body must not replace the top edge at \(offset)")
+            XCTAssertEqual(b * 255, CGFloat(blue), accuracy: 1, "Wrong header colour at \(offset)")
+        }
+        try await checkBand(at: 0, blue: 0)
+        try await checkBand(at: 60, blue: 143)
+        try await checkBand(at: 26, blue: 143)
+        try await checkBand(at: 22, blue: 0)
+        tab.toggleDarkPage()
+        try await checkBand(at: 0, blue: 0)
+        tab.toggleDarkPage()
+        try await checkBand(at: 0, blue: 0)
     }
 
     func testDarkStatusBandMatchesTheStripAboveTheSiteHeader() async throws {

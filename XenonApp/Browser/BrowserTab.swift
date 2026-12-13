@@ -51,6 +51,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var lastDarkPreference = false
     /// Whether the page holds something of its own at the top of the screen, such as a site's bar.
     @Published private(set) var pinsItsTop = false
+    private var edgeColour: UIColor?
     private var pinCheck: Task<Void, Never>?
     private var pinIsStale = false
     /// This tab's own request for the desktop or mobile layout; nil follows the site's stored choice.
@@ -212,10 +213,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func activate(_ configuration: WKWebViewConfiguration) -> WKWebView {
         darkPages = DarkPages(configuration: configuration, network: stylesheetConfiguration, authorize: stylesheetPolicy)
         let webView = WKWebView(frame: .zero, configuration: configuration)
-        darkPages?.onBackground = { [weak webView] rgb in
-            webView?.underPageBackgroundColor = rgb.map {
+        darkPages?.onBackground = { [weak self, weak webView] rgb in
+            guard let self, let webView, webView === loadedWebView else { return }
+            edgeColour = rgb.map {
                 UIColor(red: $0[0] / 255, green: $0[1] / 255, blue: $0[2] / 255, alpha: 1)
             }
+            webView.underPageBackgroundColor = edgeColour
         }
         loadedWebView = webView
         webView.navigationDelegate = self
@@ -535,6 +538,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// The colour of the status band above the page, which the tab's preview shows too.
     var bandColour: UIColor {
         guard let webView = loadedWebView else { return .systemBackground }
+        if let edgeColour { return edgeColour }
         func page(_ colour: UIColor) -> PageColour {
             var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
             colour.resolvedColor(with: webView.traitCollection).getRed(&red, green: &green, blue: &blue, alpha: nil)
@@ -761,7 +765,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         // document-start preference intact until WebKit commits or cancels that load.
         if committed || currentNavigation == nil { stageTheme(enabled, in: view) }
         darkPages?.apply(to: view, enabled: enabled)
-        if !enabled { view.underPageBackgroundColor = nil }
         isDarkPage = enabled
     }
 
@@ -870,7 +873,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         pinIsStale = true
         guard pinCheck == nil else { return }
         pinCheck = Task {
-            while pinIsStale {
+            // The last scroll callback can precede WebKit's sticky layout.
+            // Sample once more after the throttle interval, even if the
+            // finger stopped and there is no further scroll notification.
+            while true {
+                let settling = !pinIsStale
                 pinIsStale = false
                 let document = documents
                 if let pinned = await run(Self.pinnedTopScript) as? Bool,
@@ -884,6 +891,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                         pinsItsTop = pinned
                     }
                 }
+                if settling && !pinIsStale { break }
                 try? await Task.sleep(for: .milliseconds(200))
             }
             pinCheck = nil
@@ -893,8 +901,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Whether a bar is fixed or sticky under the top edge of the page's window. Something pinned that fills
     /// the window, such as a backdrop, is no bar.
     private static let pinnedTopScript = """
-    globalThis.__xenonReportBackground?.();
-    document.elementsFromPoint(innerWidth / 2, 1).some(hit => {
+    (globalThis.__xenonReportBackground?.() ?? document.elementsFromPoint(innerWidth / 2, 1)).some(hit => {
       for (let element = hit; element && element !== document.documentElement; element = element.parentElement) {
         if (['fixed', 'sticky'].includes(getComputedStyle(element).position)) {
           return element.getBoundingClientRect().height < innerHeight / 2;
@@ -1187,6 +1194,7 @@ extension BrowserTab: WKNavigationDelegate {
         stageRules(for: displayedPage, in: webView)
         darkPages?.committed()
         lastDarkPreference = wantsDarkPage(url, in: webView)
+        edgeColour = nil
         webView.underPageBackgroundColor = nil
         if darkPages?.enabled != lastDarkPreference {
             setDarkPage(lastDarkPreference)
