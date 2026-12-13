@@ -1610,6 +1610,53 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertFalse(browser.shieldsAreEnabled(for: second.url))
     }
 
+    func testSystemActionsPreserveThePageAndResolveOnlyCurrentFavorites() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let original = URL(string: "https://original.example/")!
+        browser.open(original)
+        browser.open(URL(string: "xenon://private")!)
+        XCTAssertTrue(browser.selectedTab?.isPrivate == true)
+        let favorite = QuickLink(title: "Saved", address: "https://saved.example/a?b=1#part")
+        browser.keepShortcut(favorite)
+        let request = URL(string: "xenon://favorite/\(favorite.id)")!
+        browser.open(request)
+        XCTAssertEqual(browser.selectedTab?.url?.absoluteString, favorite.address)
+        XCTAssertFalse(try XCTUnwrap(browser.selectedTab).isPrivate)
+        browser.removeShortcut(favorite)
+        browser.open(request)
+        XCTAssertEqual(browser.tabs.map(\.url), [original, nil, URL(string: favorite.address)])
+    }
+
+    func testRejectMalformedIncomingLink() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        browser.open(URL(string: "https:missing-host")!)
+        XCTAssertNil(browser.selectedTab?.url)
+    }
+
+    func testMovingBetweenWindowsTransfersTheLiveTabWithoutClosingIt() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let source = await fixture.browser()
+        let destination = fixture.launch(sceneID: "second", sharing: source)
+        await destination.finishRestoration()
+        let target = try XCTUnwrap(destination.selectedTab)
+        let moving = source.newTab(url: URL(string: "https://moving.example/"))
+        let view = moving.displayWebView()
+        let secret = source.newTab(isPrivate: true, select: false)
+        XCTAssertFalse(destination.reorder(secret.id, onto: target.id))
+        XCTAssertTrue(destination.reorder(moving.id, onto: target.id))
+        XCTAssertTrue(destination.selectedTab === moving)
+        XCTAssertTrue(destination.selectedTab?.loadedWebView === view)
+        XCTAssertFalse(source.tabs.contains { $0 === moving })
+        XCTAssertTrue(source.recentlyClosed.isEmpty)
+        XCTAssertFalse(destination.reorder(moving.id, onto: moving.id))
+        XCTAssertEqual(destination.tabs.count, 2)
+    }
+
     func testIncomingAddressStaysPublicAndPreservesItsScheme() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

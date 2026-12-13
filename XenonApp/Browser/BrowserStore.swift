@@ -37,6 +37,19 @@ final class BrowserStore: ObservableObject {
         let snapshots: BrowserSnapshots
         let defaultBrowser: DefaultBrowser
         let downloads = DownloadStore()
+        let systemLibrary = SystemLibrary()
+        var indexing: Task<Void, Never>?
+        var importing: Task<Void, Never>?
+
+        func refreshSystemLibrary() {
+            guard defaults === UserDefaults.standard, hydrateLibrary == nil else { return }
+            indexing?.cancel()
+            indexing = Task {
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                await systemLibrary.publish(bookmarks: bookmarks, reading: readingList, favorites: shortcuts)
+            }
+        }
         var hydrateLibrary: Task<Void, Never>?
         var loadToken: Task<Void, Never>?
         var pendingLibraryWrites = Set<String>()
@@ -172,6 +185,7 @@ final class BrowserStore: ObservableObject {
         private func retireOwner(of session: Session) {
             for window in windows.allObjects where window.session.tabs == session.tabs {
                 window.retired = true
+                for tab in window.tabs { tab.endPageInteraction() }
                 window.undo = nil
                 window.launchPictureRequest = UUID()
                 windows.remove(window)
@@ -509,6 +523,7 @@ final class BrowserStore: ObservableObject {
             history = Array(previous.prefix(1_000))
         }
         profile.hydrateLibrary = nil
+        profile.refreshSystemLibrary()
         profile.removedDates.removeAll()
         for key in profile.pendingLibraryWrites {
             switch key {
@@ -666,6 +681,19 @@ final class BrowserStore: ObservableObject {
     /// A drop and an accessibility move both target another tab, never a filtered offset.
     @discardableResult
     func reorder(_ id: UUID, onto target: UUID) -> Bool {
+        if !tabs.contains(where: { $0.id == id }) {
+            guard !retired, let anchor = tabs.first(where: { $0.id == target }), !isLocked(anchor),
+                  let source = profile.windows.allObjects.first(where: { $0.tabs.contains { $0.id == id } }),
+                  let tab = source.tabs.first(where: { $0.id == id }), !source.isLocked(tab),
+                  tab.isPrivate == anchor.isPrivate, !source.retired else { return false }
+            source.close([id], includingPinned: true, transferring: true)
+            tab.group = anchor.group
+            bind(tab)
+            tabs = orderedByPin(tabs + [tab])
+            select(tab)
+            persistSession()
+            return true
+        }
         guard id != target, let from = tabs.firstIndex(where: { $0.id == id }),
               let to = tabs.firstIndex(where: { $0.id == target }),
               tabs[from].set == tabs[to].set, tabs[from].isPinned == tabs[to].isPinned,
@@ -744,11 +772,11 @@ final class BrowserStore: ObservableObject {
         close(ids, includingPinned: false)
     }
 
-    private func close(_ requested: Set<UUID>, includingPinned: Bool, scriptOpenerID: UUID? = nil) {
+    private func close(_ requested: Set<UUID>, includingPinned: Bool, scriptOpenerID: UUID? = nil, transferring: Bool = false) {
         let ids = includingPinned ? requested : requested.subtracting(tabs.filter(\.isPinned).map(\.id))
         guard let closing = tabs.first(where: { ids.contains($0.id) }) else { return }
         let remaining = tabs.filter { !ids.contains($0.id) }
-        if scriptOpenerID == nil { rememberClosedTabs(ids) }
+        if !transferring, scriptOpenerID == nil { rememberClosedTabs(ids) }
         let opener = remaining.first { $0.id == scriptOpenerID && $0.set == closing.set }
         let successor = selectedTabID.flatMap { selected in
             ids.contains(selected) ? opener ?? nextTab(closing: selected, excluding: ids) : selectedTab
@@ -760,6 +788,7 @@ final class BrowserStore: ObservableObject {
 
         for tab in tabs where ids.contains(tab.id) {
             pendingSettingsReloads.removeValue(forKey: tab.id)
+            if transferring { tab.cancelPanel() } else { tab.endPageInteraction() }
             tab.clearPagePreview()
         }
         tabs = remaining
@@ -1139,10 +1168,74 @@ final class BrowserStore: ObservableObject {
         target.load(page, prefersBundled: true)
     }
 
+    @Published var pendingEntry: URL?
+    @Published var libraryDestination: BrowserSheet?
+
+    private func openSaved(_ url: URL) {
+        if let hydration = profile.hydrateLibrary {
+            Task { [weak self] in
+                await hydration.value
+                self?.openSaved(url)
+            }
+            return
+        }
+        guard !retired, let id = UUID(uuidString: url.lastPathComponent) else { return }
+        let page: URL?
+        switch url.host {
+        case "favorite": page = shortcuts.first { $0.id == id }.flatMap { AddressResolver.resolve($0.address) }
+        case "bookmark": page = bookmarks.first { $0.id == id }?.url
+        case "reading": page = readingList.first { $0.id == id }?.url
+        default: return
+        }
+        if let page, BrowserEntry.web(page) { open(page) }
+    }
+
+    private func importSharedPages() {
+        guard defaults === UserDefaults.standard, profile.importing == nil else { return }
+        profile.importing = Task {
+            defer { profile.importing = nil }
+            await profile.hydrateLibrary?.value
+            let items = await profile.systemLibrary.savedPages()
+            guard !retired else { return }
+            for (_, item) in items {
+                let url = Kagi.withoutToken(item.page)
+                let title = url.host ?? url.absoluteString
+                switch item.action {
+                case .bookmark where !isBookmarked(url): toggleBookmark(title, url)
+                case .reading where !isInReadingList(url): toggleReadingList(title, url)
+                default: break
+                }
+            }
+            await snapshots.finish()
+            await profile.systemLibrary.remove(items.map(\.0))
+        }
+    }
+
     /// A web link handed to Xenon by the system opens in a regular tab, in place of an empty start page.
     func open(_ url: URL) {
+        guard !retired else { return }
+        if url.scheme == BrowserEntry.scheme, url.user == nil, url.password == nil,
+           url.port == nil, url.query == nil, url.fragment == nil {
+            leftAt = nil
+            switch url.host {
+            case "new", "private", "search":
+                guard url.path.isEmpty else { return }
+                let tab = newTab(isPrivate: url.host == "private")
+                tab.wantsAddressFocus = url.host == "search"
+            case "bookmarks", "favorites":
+                if selectedTab == nil || selectedTab?.isPrivate == true { newTab() }
+                libraryDestination = url.host == "bookmarks" ? .bookmarks : .favorites
+            case "open":
+                guard let id = UUID(uuidString: url.lastPathComponent) else { return }
+                Task {
+                    if let page = await profile.systemLibrary.redeem(id) { open(page) }
+                }
+            default: openSaved(url)
+            }
+            return
+        }
+        guard BrowserEntry.web(url) else { return }
         leftAt = nil
-        guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
         if let tab = selectedTab, tab.url == nil, !tab.isPrivate {
             tab.wantsAddressFocus = false
             tab.load(url)
@@ -1191,6 +1284,7 @@ final class BrowserStore: ObservableObject {
     }
 
     func activate() {
+        importSharedPages()
         findInstalledApps()
         guard activation == nil else { return }
         activation = Task {
@@ -1318,7 +1412,12 @@ final class BrowserStore: ObservableObject {
     private func relockPrivate() {
         privateLockGeneration += 1
         privateUnlocked = false
-        if privateIsLocked { for tab in tabs where tab.isPrivate { tab.clearPagePreview() } }
+        if privateIsLocked {
+            for tab in tabs where tab.isPrivate {
+                tab.endPageInteraction()
+                tab.clearPagePreview()
+            }
+        }
     }
 
     func setPrivateLock(_ enabled: Bool) async {
@@ -1546,6 +1645,18 @@ final class BrowserStore: ObservableObject {
         let tab = BrowserTab(url: url, title: title, isPrivate: isPrivate, group: group,
                              prefersBundled: prefersBundled, restoring: restoring, defaults: defaults, websiteDataStore: websiteDataStore)
         tab.isPinned = pinned && !isPrivate
+        bind(tab)
+        return tab
+    }
+
+    private func bind(_ tab: BrowserTab) {
+        let isPrivate = tab.isPrivate
+        tab.onBackgroundLink = { [weak self, weak tab] url in
+            guard let self, let tab, tabs.contains(where: { $0 === tab }), !isLocked(tab) else { return }
+            let child = makeTab(url: url, isPrivate: tab.isPrivate, group: tab.group)
+            tabs.append(child)
+            persistSession()
+        }
         tab.onNavigation = { [weak self] tab, url, title, countsAsVisit in
             self?.recordNavigation(tab: tab, url: url, title: title, countsAsVisit: countsAsVisit)
         }
@@ -1596,7 +1707,6 @@ final class BrowserStore: ObservableObject {
             return isExcepted(host)
         }
         if rulesReady { configure(tab) }
-        return tab
     }
 
     private func recordNavigation(tab: BrowserTab, url: URL, title: String, countsAsVisit: Bool) {
@@ -1731,6 +1841,7 @@ final class BrowserStore: ObservableObject {
             return
         }
         snapshots.save(value, key: key)
+        if [Keys.bookmarks, Keys.readingList, Keys.shortcuts].contains(key) { profile.refreshSystemLibrary() }
     }
 
     nonisolated private static func read<T: Decodable>(_ defaults: UserDefaults, _ type: T.Type, key: String) -> T? {

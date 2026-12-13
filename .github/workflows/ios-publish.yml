@@ -109,7 +109,12 @@ jobs:
       - id: signing
         uses: MaudeCode/.github/actions/ios-signing@a7e8acfb59c4c4305f9ffaa5eebd8074873031a1
         with:
-          bundle-ids: ${{ env.BUNDLE_ID }}
+          bundle-ids: |
+            ${{ env.BUNDLE_ID }}
+            ${{ env.BUNDLE_ID }}.OpenLink
+            ${{ env.BUNDLE_ID }}.SaveBookmark
+            ${{ env.BUNDLE_ID }}.SaveReading
+            ${{ env.BUNDLE_ID }}.Widgets
           internal-testing-only: ${{ inputs.internal-only }}
           certificate-p12-base64: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
           certificate-password: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
@@ -121,12 +126,20 @@ jobs:
         env:
           TEAM: ${{ steps.signing.outputs.team-id }}
           APP_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles)[env.BUNDLE_ID] }}
+          OpenLink_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles)[format('{0}.OpenLink', env.BUNDLE_ID)] }}
+          SaveBookmark_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles)[format('{0}.SaveBookmark', env.BUNDLE_ID)] }}
+          SaveReading_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles)[format('{0}.SaveReading', env.BUNDLE_ID)] }}
+          Widgets_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles)[format('{0}.Widgets', env.BUNDLE_ID)] }}
           BUILD: ${{ steps.number.outputs.build-number }}
         run: |
           xcodebuild archive -project Xenon.xcodeproj -scheme Xenon -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Xenon.xcarchive" \
             DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" \
             APP_PROFILE_SPECIFIER="$APP_PROFILE" \
+            OpenLink_PROFILE_SPECIFIER="$OpenLink_PROFILE" \
+            SaveBookmark_PROFILE_SPECIFIER="$SaveBookmark_PROFILE" \
+            SaveReading_PROFILE_SPECIFIER="$SaveReading_PROFILE" \
+            Widgets_PROFILE_SPECIFIER="$Widgets_PROFILE" \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD"
       - uses: MaudeCode/.github/actions/ios-publish@a7e8acfb59c4c4305f9ffaa5eebd8074873031a1
         with:

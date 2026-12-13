@@ -54,9 +54,14 @@ public enum PageTools {
     // it, and a picture a page loads late stays empty; move to a separate reader view if that bites.
     /// Shows the page's article alone, or the page again if the article is showing. Answers whether the
     /// article shows.
-    public static let reader = #"""
+    public static let reader = readerScript(speaking: false)
+    public static let articleText = readerScript(speaking: true)
+
+    private static func readerScript(speaking: Bool) -> String { #"""
     (() => {
+      const speaking = \#(speaking);
       const shown = globalThis.__xenonReader;
+      if (speaking && shown) return document.body.innerText;
       if (shown) {
         document.body.replaceWith(shown.body);
         document.adoptedStyleSheets = shown.adopted;
@@ -172,6 +177,7 @@ public enum PageTools {
         }
       }
       body.append(...page.childNodes);
+      if (speaking) return Array.from(body.children, part => text(part)).join('\n');
       const x = scrollX, y = scrollY;
       const disabled = Array.from(document.styleSheets).filter(sheet => !sheet.disabled);
       disabled.forEach(sheet => sheet.disabled = true);
@@ -186,7 +192,7 @@ public enum PageTools {
       scrollTo(0, 0);
       return true;
     })()
-    """#
+    """# }
 
     /// Answers the page's next texts to translate, each as a number to hand its translation back under and the
     /// text. It starts with the page as it is and goes on to whatever the page adds; none left answers empty.

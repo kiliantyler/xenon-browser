@@ -693,6 +693,30 @@ final class XenonUITests: XCTestCase {
             .firstMatch.waitForExistence(timeout: 5))
     }
 
+    func testPromptShowsTheRequestingOriginAndReturnsTheEditedText() throws {
+        let local = try LocalPageFixture { _ in
+            let html = """
+            <meta name="viewport" content="width=device-width">
+            <main style="padding:120px"><button onclick="this.textContent=prompt('Name', 'First') || 'Cancelled'">Ask</button></main>
+            """
+            return ("text/html", Data(html.utf8))
+        }
+        origin = local
+        openPrivateTab()
+        let page = try local.url()
+        openAddress(page.absoluteString)
+        let ask = app.webViews.buttons["Ask"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 5))
+        ask.tap()
+        let panel = app.alerts["http://127.0.0.1:\(try XCTUnwrap(page.port))"]
+        XCTAssertTrue(panel.waitForExistence(timeout: 5), "The prompt must identify the requesting origin")
+        let field = panel.textFields.firstMatch
+        field.tap()
+        field.typeText(" choice")
+        panel.buttons["OK"].tap()
+        XCTAssertTrue(app.webViews.buttons["First choice"].waitForExistence(timeout: 5))
+    }
+
     func testInterruptedDownloadOffersRetryAndReplacesTheFailure() throws {
         let name = "Notes-\(UUID().uuidString).txt"
         let file = "/" + name

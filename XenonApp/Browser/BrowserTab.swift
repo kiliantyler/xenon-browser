@@ -96,7 +96,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private(set) var previewGeneration = 0
     /// How many documents the tab has shown, so that an answer about one that has gone is let go.
     private var documents = 0
+    private weak var panel: UIAlertController?
+    private var answer: ((String?) -> Void)?
 
+    var onBackgroundLink: ((URL) -> Void)?
     var onNavigation: ((BrowserTab, URL, String, Bool) -> Void)?
     /// A link asked for a tab of its own; the question it raised, if any, goes along.
     var onOpenWindow: ((WKWebViewConfiguration, URL, LinkPrompt?) -> WKWebView?)?
@@ -219,6 +222,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         return activate(configuration)
     }
 
+    /// A provisional destination, internal document or authorization reply cannot leave the browser.
+    var continuationURL: URL? {
+        guard !isPrivate, canKeepPage, !isPrivateLocked(), pageError == nil, committed,
+              let url, BrowserEntry.web(url), let actual = loadedWebView?.url,
+              BrowserEntry.web(actual), Self.publicURL(actual) == url,
+              !Self.hasAuthorizationResult(url) else { return nil }
+        return url
+    }
+
     /// Leave authorization results available to the page, but never keep a copy of the callback.
     /// The initial session save precedes WebKit's load, and URL observation can lag a redirect.
     var canKeepPage: Bool {
@@ -296,6 +308,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func retireNavigation() {
+        cancelPanel()
         if let currentNavigation { retired.add(currentNavigation) }
         currentNavigation = nil
         reconstruction = nil
@@ -775,6 +788,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             guard let self, documents == document else { return }
             _ = await run(PageTools.endTranslation)
         }
+    }
+
+    func articleText() async -> String? {
+        let revision = documents
+        let result = await run(PageTools.articleText) as? String
+        guard revision == documents, !isPrivateLocked(), isDisplayedInWindow() else { return nil }
+        return result
     }
 
     func toggleReader() {
@@ -1284,6 +1304,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 extension BrowserTab: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         guard loadedWebView === webView, let navigation, !retired.contains(navigation) else { return }
+        cancelPanel()
         track(navigation)
         DiagnosticLog.record("tab[\(shortID)] didStartProvisional url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate))")
     }
@@ -1411,6 +1432,7 @@ extension BrowserTab: WKNavigationDelegate {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if loadedWebView === webView { cancelPanel() }
         DiagnosticLog.record("tab[\(shortID)] webContentTerminated url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate))")
         guard loadedWebView === webView else { return }
         if failedNavigation != nil { return }
@@ -1592,6 +1614,19 @@ extension BrowserTab: WKNavigationDelegate {
             linkPrompt = await route(url).prompt
             return (.cancel, preferences)
         }
+        if navigationAction.navigationType == .formSubmitted || navigationAction.navigationType == .formResubmitted {
+            loadedFromForm = true
+        }
+        if #available(iOS 18.4, *), navigationAction.navigationType == .linkActivated,
+           !navigationAction.shouldPerformDownload, BrowserEntry.web(url),
+           navigationAction.modifierFlags.contains(.command) || navigationAction.buttonNumber.contains(.init(rawValue: 4)) {
+            onBackgroundLink?(url)
+            return (.cancel, preferences)
+        }
+        if navigationAction.shouldPerformDownload, !isPrivate, !loadedFromForm, canKeepPage,
+           await downloads?.begin(navigationAction.request, in: webView) == true {
+            return (.cancel, preferences)
+        }
         // Decide external handoff while WebKit can still cancel the popup. Its UI delegate
         // must return the new view synchronously and cannot wait for another app.
         if navigationAction.targetFrame == nil, scheme.hasPrefix("http"),
@@ -1691,15 +1726,93 @@ extension BrowserTab {
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
-        downloads?.track(download)
+        downloads?.track(download, fromForm: loadedFromForm)
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-        downloads?.track(download)
+        downloads?.track(download, fromForm: loadedFromForm)
     }
 }
 
 extension BrowserTab: WKUIDelegate {
+    func permission(in view: WKWebView, host: String) -> WKPermissionDecision {
+        guard loadedWebView === view, isDisplayedInWindow(), !isPrivateLocked(), !isSceneBackgrounded(),
+              !host.isEmpty else { return .deny }
+        // Let WebKit own the origin-specific decision and changes to system consent. A private
+        // tab's nonpersistent data store never consults or writes the regular permission store.
+        return .prompt
+    }
+
+    func webView(_ webView: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
+                 initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType) async -> WKPermissionDecision {
+        permission(in: webView, host: origin.host)
+    }
+
+    @available(iOS 27.0, *)
+    func webView(_ webView: WKWebView, requestGeolocationPermissionFor origin: WKSecurityOrigin,
+                 initiatedBy frame: WKFrameInfo) async -> WKPermissionDecision {
+        permission(in: webView, host: origin.host)
+    }
+
+    func endPageInteraction() {
+        if SpokenArticle.shared.tabID == id { SpokenArticle.shared.stop() }
+        cancelPanel()
+        loadedWebView?.setCameraCaptureState(.none, completionHandler: nil)
+        loadedWebView?.setMicrophoneCaptureState(.none, completionHandler: nil)
+    }
+
+    func cancelPanel() {
+        panel?.dismiss(animated: false)
+        finishPanel(nil)
+    }
+
+    private func finishPanel(_ value: String?) {
+        let completion = answer
+        answer = nil
+        panel = nil
+        completion?(value)
+    }
+
+    private func ask(_ view: WKWebView, frame: WKFrameInfo, message: String, cancel: Bool,
+                     input: String? = nil, completion: @escaping (String?) -> Void) {
+        guard loadedWebView === view, isDisplayedInWindow(), !isPrivateLocked(), !isSceneBackgrounded(),
+              answer == nil, let presenter = view.window?.rootViewController, presenter.presentedViewController == nil
+        else { completion(nil); return }
+        let origin = frame.securityOrigin
+        let port = origin.port == 0 ? "" : ":\(origin.port)"
+        let title = origin.host.isEmpty ? "This page" : "\(origin.protocol)://\(origin.host)\(port)"
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        if let input { alert.addTextField { $0.text = input } }
+        if cancel {
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self, weak alert] _ in
+                guard let self, let alert, panel === alert else { return }
+                finishPanel(nil)
+            })
+        }
+        alert.addAction(UIAlertAction(title: "OK", style: .default) { [weak self, weak alert] _ in
+            guard let self, let alert, panel === alert else { return }
+            finishPanel(alert.textFields?.first?.text ?? "")
+        })
+        answer = completion
+        panel = alert
+        presenter.present(alert, animated: true)
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor () -> Void) {
+        ask(webView, frame: frame, message: message, cancel: false) { _ in completionHandler() }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void) {
+        ask(webView, frame: frame, message: message, cancel: true) { completionHandler($0 != nil) }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (String?) -> Void) {
+        ask(webView, frame: frame, message: prompt, cancel: true, input: defaultText ?? "", completion: completionHandler)
+    }
+
     func webViewDidClose(_ webView: WKWebView) {
         guard webView === loadedWebView, let openerID else { return }
         onCloseWindow?(self, openerID)

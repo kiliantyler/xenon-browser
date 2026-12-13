@@ -8,6 +8,27 @@ import XenonCore
 
 @MainActor
 final class BrowserPrivacyTests: XCTestCase {
+    func testPermissionPromptsBelongToTheVisibleUnlockedPage() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let host = "video.example"
+        // Leaving an empty start page discards its view. This request belongs to a live site.
+        let tab = browser.newTab(isPrivate: true, url: URL(string: "https://video.example/call"))
+        let view = tab.displayWebView()
+        XCTAssertEqual(tab.permission(in: view, host: host), .prompt)
+        XCTAssertEqual(tab.permission(in: view, host: ""), .deny)
+        browser.newTab()
+        XCTAssertEqual(tab.permission(in: view, host: host), .deny)
+        browser.openInSplitView(tab)
+        XCTAssertEqual(tab.permission(in: view, host: host), .prompt)
+        fixture.defaults.set(true, forKey: BrowserStore.privateLockKey)
+        XCTAssertEqual(tab.permission(in: view, host: host), .deny)
+        browser.close(tab)
+        fixture.defaults.set(false, forKey: BrowserStore.privateLockKey)
+        XCTAssertEqual(tab.permission(in: view, host: host), .deny)
+    }
+
     func testDarkPageDoesNotBorrowADownloadsShieldsException() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
