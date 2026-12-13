@@ -1,0 +1,1 @@
+{"entries": [{"category": "Fixed", "summary": "The Dark Page button now remembers its choice for the site, so a reload or another tab on the site keeps it. In a private tab the choice lasts until the tab closes."}]}

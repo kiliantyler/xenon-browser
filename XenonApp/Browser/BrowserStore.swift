@@ -1714,6 +1714,7 @@ final class BrowserStore: ObservableObject {
             linkRules.sites[host] = LinkRule(opens: true)
         }
         tab.siteSettings = { [weak self] url in self?.site(for: url) ?? SiteSettings() }
+        tab.rememberDarkPage = { [weak self] url, choice in self?.updateSite(for: url) { $0.darkPage = choice } }
         tab.downloads = downloads
         tab.siteIcons = siteIcons
         tab.waitingForToken = { [weak self] in self?.profile.loadToken != nil }
@@ -1846,7 +1847,10 @@ final class BrowserStore: ObservableObject {
         return components?.string ?? url.absoluteString
     }
 
-    private func normalizedHost(_ host: String?) -> String? {
+    private func normalizedHost(_ host: String?) -> String? { Self.siteHost(host) }
+
+    /// The name a site's settings are kept under.
+    nonisolated static func siteHost(_ host: String?) -> String? {
         guard var host = host?.lowercased(), !host.isEmpty else { return nil }
         if host.hasPrefix("www.") { host.removeFirst(4) }
         return host

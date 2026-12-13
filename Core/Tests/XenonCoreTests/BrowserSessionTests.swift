@@ -1261,12 +1261,12 @@ final class BrowserSessionTests: XCTestCase {
         let tab = try XCTUnwrap(browser.selectedTab)
         let view = tab.displayWebView()
         await completedNavigation(of: tab) { tab.load(page) }
-        let next = try XCTUnwrap(view.loadHTMLString("Next", baseURL: page))
+        let next = try XCTUnwrap(view.loadHTMLString("Next", baseURL: URL(string: "https://next.example/")))
         tab.webView(view, didStartProvisionalNavigation: next)
         tab.toggleDarkPage()
         XCTAssertTrue(tab.isDarkPage)
         tab.webView(view, didCommit: next)
-        XCTAssertFalse(tab.isDarkPage, "A one-off toggle belongs to the outgoing document")
+        XCTAssertFalse(tab.isDarkPage, "The button's choice belongs to the outgoing document's site")
     }
 
     func testPreparingAnotherNavigationKeepsTheCurrentThemeUntilCommit() async {
@@ -1373,12 +1373,58 @@ final class BrowserSessionTests: XCTestCase {
         let dark = try await view.evaluateJavaScript(color)
         XCTAssertEqual(dark as? String, "rgb(24, 26, 27)")
         await completedNavigation(of: tab) { tab.load(second) }
+        tab.toggleDarkPage()
         await completedNavigation(of: tab) { tab.goBack() }
         let restored = try await view.evaluateJavaScript("window.restored")
         XCTAssertEqual(restored as? Bool, true)
         let current = try await view.evaluateJavaScript(color)
         XCTAssertEqual(current as? String, "rgb(255, 255, 255)")
         XCTAssertFalse(tab.isDarkPage)
+    }
+
+    func testDarkPageButtonKeepsItsChoiceForTheSite() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("<body style='background:white'>Article</body>".utf8)) }
+        let page = try local.url()
+        var windows: [UIWindow] = []
+        defer { windows.forEach { $0.isHidden = true; $0.rootViewController = nil } }
+        // Dark Reader themes only a document on screen, as a selected tab is.
+        func open(_ tab: BrowserTab) async throws {
+            await completedNavigation(of: tab) { _ = tab.displayWebView() }
+            windows.append(try showing(tab.displayWebView()))
+        }
+        func reloaded(_ tab: BrowserTab) async throws -> String? {
+            await completedNavigation(of: tab) { tab.reload() }
+            return try await tab.displayWebView().evaluateJavaScript("getComputedStyle(document.body).backgroundColor") as? String
+        }
+        let tab = browser.newTab(url: page)
+        try await open(tab)
+        tab.toggleDarkPage()
+        let kept = try await reloaded(tab)
+        XCTAssertTrue(tab.isDarkPage, "A reload keeps the button's choice")
+        XCTAssertEqual(kept, "rgb(24, 26, 27)")
+        XCTAssertEqual(browser.site(for: page).darkPage, true, "The Shields panel shows the button's choice")
+        let other = browser.newTab(url: page)
+        try await open(other)
+        XCTAssertTrue(other.isDarkPage, "Another tab on the site opens dark")
+
+        browser.select(tab)
+        tab.toggleDarkPage()
+        let light = try await reloaded(tab)
+        XCTAssertFalse(tab.isDarkPage, "Turning it back off also lasts")
+        XCTAssertEqual(light, "rgb(255, 255, 255)")
+        XCTAssertNil(browser.site(for: page).darkPage, "A choice that matches the setting is forgotten")
+
+        let secret = browser.newTab(isPrivate: true, url: page)
+        try await open(secret)
+        secret.toggleDarkPage()
+        _ = try await reloaded(secret)
+        XCTAssertTrue(secret.isDarkPage, "A private tab keeps its choice while it is open")
+        XCTAssertNil(browser.site(for: page).darkPage, "A private choice leaves no site setting behind")
     }
 
     private func privateDarkBrowser(_ fixture: BrowserFixture, blocking: Bool) async -> BrowserStore {

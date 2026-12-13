@@ -122,6 +122,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var ownLoad: URL?
     /// The stored choices for a page's site; the store answers.
     var siteSettings: (URL?) -> SiteSettings = { _ in SiteSettings() }
+    /// Keeps the Dark Page button's choice for a page's site; `nil` follows the Dark Pages setting.
+    var rememberDarkPage: (URL?, Bool?) -> Void = { _, _ in }
+    /// The Dark Page button's choices in a private tab, by site. They end with the tab.
+    private var privateDarkPages: [String: Bool] = [:]
     weak var downloads: DownloadStore?
     var siteIcons = SiteIcons.shared
     /// The saved Kagi login token, if there is one; the store answers.
@@ -883,12 +887,29 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
     """
 
+    /// The Dark Page button and menu item. The choice lasts for the site: as its Website Settings
+    /// override in a regular tab, and for the tab's lifetime in a private one.
     func toggleDarkPage() {
-        setDarkPage(!isDarkPage)
+        guard let view = loadedWebView else { return }
+        let wanted = !isDarkPage
+        if let site = BrowserStore.siteHost(url?.host) {
+            if isPrivate {
+                privateDarkPages[site] = wanted
+            } else {
+                rememberDarkPage(url, wanted == defaultDarkPage(in: view) ? nil : wanted)
+            }
+        }
+        guard isDarkPage != wanted else { return }
+        // A page with no site, such as a local file, keeps a one-off change.
+        if wantsDarkPage(url, in: view) == wanted { applyDarkPagesSetting() } else { setDarkPage(wanted) }
     }
 
     private func wantsDarkPage(_ page: URL?, in view: WKWebView) -> Bool {
-        if let override = siteSettings(page).darkPage { return override }
+        let own = BrowserStore.siteHost(page?.host).flatMap { privateDarkPages[$0] }
+        return own ?? siteSettings(page).darkPage ?? defaultDarkPage(in: view)
+    }
+
+    private func defaultDarkPage(in view: WKWebView) -> Bool {
         let choice = defaults.string(forKey: Self.darkPagesKey) ?? Self.darkPagesDefault
         return isPrivate && defaults.bool(forKey: Self.privateDarkPagesKey)
             || choice == Self.darkPagesChoices[1]
