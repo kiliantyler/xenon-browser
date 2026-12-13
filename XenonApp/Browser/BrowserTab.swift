@@ -126,6 +126,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var rememberDarkPage: (URL?, Bool?) -> Void = { _, _ in }
     /// The Dark Page button's choices in a private tab, by site. They end with the tab.
     private var privateDarkPages: [String: Bool] = [:]
+    /// A picture of the dark page being left. It covers the next dark page until Dark Reader has themed it,
+    /// so the loading placeholder never shows.
+    private var heldPage: UIView?
+    private var heldPageDeadline: Task<Void, Never>?
     weak var downloads: DownloadStore?
     var siteIcons = SiteIcons.shared
     /// The saved Kagi login token, if there is one; the store answers.
@@ -259,6 +263,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func activate(_ configuration: WKWebViewConfiguration) -> WKWebView {
         darkPages = DarkPages(configuration: configuration, network: stylesheetConfiguration, authorize: stylesheetPolicy)
         let webView = TabWebView(frame: .zero, configuration: configuration)
+        darkPages?.onThemed = { [weak self, weak webView] in
+            guard let self, webView === loadedWebView else { return }
+            releaseHeldPage()
+        }
         darkPages?.onBackground = { [weak self, weak webView] rgb in
             guard let self, let webView, webView === loadedWebView else { return }
             edgeColour = rgb.map {
@@ -321,6 +329,37 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         navigationSuspendedInBackground = false
         coverTimeout?.cancel()
         coverTimeout = nil
+        releaseHeldPage()
+    }
+
+    // ponytail: the picture is taken when the next page starts loading, so a scroll during that load is not in it.
+    private func holdPage(of webView: WKWebView) {
+        releaseHeldPage()
+        guard hasRenderedDocument, isDarkPage, failedNavigation == nil, webView.window != nil else { return }
+        heldPage = webView.snapshotView(afterScreenUpdates: false)
+    }
+
+    /// Native time bounds the hold: a page that never finishes theming shows after 300 ms.
+    private func showHeldPage(over webView: WKWebView) {
+        guard let picture = heldPage else { return }
+        guard lastDarkPreference, let host = webView.superview else { return releaseHeldPage() }
+        picture.frame = webView.frame
+        picture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        picture.isUserInteractionEnabled = false
+        picture.accessibilityElementsHidden = true
+        host.insertSubview(picture, aboveSubview: webView)
+        heldPageDeadline = Task { [weak self, clock] in
+            do { try await clock.sleep(for: .milliseconds(300)) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.releaseHeldPage()
+        }
+    }
+
+    private func releaseHeldPage() {
+        heldPageDeadline?.cancel()
+        heldPageDeadline = nil
+        heldPage?.removeFromSuperview()
+        heldPage = nil
     }
 
     private func track(_ navigation: WKNavigation?, restoring: Bool = false) {
@@ -1331,6 +1370,7 @@ extension BrowserTab: WKNavigationDelegate {
         guard loadedWebView === webView, let navigation, !retired.contains(navigation) else { return }
         cancelPanel()
         track(navigation)
+        holdPage(of: webView)
         DiagnosticLog.record("tab[\(shortID)] didStartProvisional url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate))")
     }
 
@@ -1398,6 +1438,7 @@ extension BrowserTab: WKNavigationDelegate {
         } else {
             isDarkPage = lastDarkPreference
         }
+        showHeldPage(over: webView)
         pinsItsTop = false
         uncoverAfterPaint(in: webView)
         applyZoom()
@@ -1568,6 +1609,7 @@ extension BrowserTab: WKNavigationDelegate {
         withError error: any Error
     ) {
         guard accepts(webView, navigation) else { return }
+        releaseHeldPage()
         restoreDisplayedPage(in: webView)
         // A link that became a download interrupts its page load (WebKit error 102); the page stays.
         let restoring = navigation != nil && reconstruction === navigation

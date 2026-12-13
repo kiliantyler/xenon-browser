@@ -53,3 +53,8 @@ check("Browser/BrowserTab", [
 check("Browser/DarkPages", [
   [/\b(?:String|Data)\(contentsOf:/, "Read the theme engine in the detached source task."],
 ], /private let session\b[\s\S]*$/);
+// The dark page being left stays on screen only as the render server's picture, and only until a native deadline.
+check("Browser/BrowserTab", [
+  [/takeSnapshot|UIGraphicsImageRenderer|\.pngData|\.jpegData/,
+    "Hold the page being left with a view snapshot, never an image prepared during navigation."],
+], /^    private func holdPage\b[\s\S]*?\bclock\.sleep\(for: \.milliseconds[\s\S]*?^    \}/m);

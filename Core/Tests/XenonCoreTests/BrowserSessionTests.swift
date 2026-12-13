@@ -1382,6 +1382,46 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertFalse(tab.isDarkPage)
     }
 
+    func testReloadKeepsTheDarkPageOnScreenUntilTheNewOneIsThemed() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let requested = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let local = try LocalPageFixture { path in
+            if path == "/site.css" {
+                requested.signal()
+                if release.wait(timeout: .now() + 15) != .success { XCTFail("Stylesheet was not released") }
+                return ("text/css", Data("header{background:navy;color:white}".utf8))
+            }
+            if path == "/late.js" { return ("text/javascript", Data()) }
+            return ("text/html", Data("""
+                <!doctype html><head><link rel="stylesheet" href="/site.css"></head>
+                <body><header>Cameras</header><script src="/late.js"></script></body>
+                """.utf8))
+        }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let page = try local.url()
+        release.signal()
+        await completedNavigation(of: tab) { tab.load(page) }
+        XCTAssertTrue(tab.isDarkPage)
+        var whileLoading: UIView?
+        try await completedNavigation(of: tab, action: { tab.reload() }) {
+            let arrived = await Task.detached { Self.signalled(requested) && Self.signalled(requested) }.value
+            guard arrived else { return XCTFail("The reloaded page never asked for its stylesheet") }
+            whileLoading = view.superview?.subviews.last
+            release.signal()
+        }
+        XCTAssertFalse(whileLoading === view, "The dark page being left stays on screen while the new one is themed")
+        XCTAssertTrue(view.superview?.subviews.last === view, "The themed page shows once it is ready")
+    }
+
     func testDarkPageButtonKeepsItsChoiceForTheSite() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

@@ -122,6 +122,18 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             await reported;
           };
           document.addEventListener('DOMContentLoaded', __xenonReportBackground, {once: true});
+          // Dark Reader empties its loading placeholder for good once the parsed page is themed. The tab
+          // keeps the page it left on screen until then. Watching ends when the document is ready.
+          const reportThemed = () => {
+            if (document.readyState === 'loading') return;
+            if (globalThis.DarkReader?.isEnabled() && document.querySelector('.darkreader--fallback')?.textContent) return;
+            themed.disconnect();
+            document.removeEventListener('readystatechange', reportThemed);
+            if (globalThis.DarkReader?.isEnabled()) bridge.postMessage('themed');
+          };
+          const themed = new MutationObserver(reportThemed);
+          themed.observe(document, {childList: true, subtree: true, characterData: true});
+          document.addEventListener('readystatechange', reportThemed);
           addEventListener('pageshow', async event => {
             if (event.persisted) __xenonSetDark(await bridge.postMessage('restored'));
             __xenonReportBackground();
@@ -145,6 +157,8 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     var onBackground: (([Double]?) -> Void)?
+    /// The main document's dark theme is in place.
+    var onThemed: (() -> Void)?
     private let authorize: @MainActor (String, WKFrameInfo?, WKWebView) async throws -> Bool
     private let session: URLSession
     private var frames: [String: WKFrameInfo] = [:]
@@ -250,7 +264,15 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             if !active { cancelFetches(for: id) }
             return replyHandler(enabled, nil)
         }
-        if message.body as? String == "restored" { return replyHandler(enabled, nil) }
+        if message.frameInfo.isMainFrame, message.body as? String == "themed" {
+            onThemed?()
+            return replyHandler(nil, nil)
+        }
+        // A page-cache restore comes back themed.
+        if message.body as? String == "restored" {
+            if message.frameInfo.isMainFrame { onThemed?() }
+            return replyHandler(enabled, nil)
+        }
         let child = message.body as? [String: String]
         let owner = child?["id"]
         guard message.frameInfo.isMainFrame || owner.flatMap({ frames[$0] }) != nil,
