@@ -238,6 +238,23 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertFalse(view.isLoading)
     }
 
+    func testIonDriftBestScorePersistsForRegularTabsOnly() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let regular = browser.newTab(isPrivate: false)
+        let privateTab = browser.newTab(isPrivate: true)
+
+        regular.recordIonDriftBestScore(25)
+        XCTAssertEqual(regular.ionDriftBestScore, 25)
+        XCTAssertEqual(privateTab.ionDriftBestScore, 0, "Private tabs must not read regular Ion Drift scores")
+
+        privateTab.recordIonDriftBestScore(99)
+        XCTAssertEqual(privateTab.ionDriftBestScore, 0, "Private tabs must not persist Ion Drift scores")
+        XCTAssertEqual(regular.ionDriftBestScore, 25)
+        XCTAssertEqual(fixture.defaults.integer(forKey: BrowserTab.ionDriftBestScoreKey), 25)
+    }
+
     func testRefreshKeepsTheLastCompleteEditionAndHonorsTheForegroundInterval() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

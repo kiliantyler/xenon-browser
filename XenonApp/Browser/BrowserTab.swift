@@ -27,17 +27,16 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var controlsAside = false
     @Published var isLoading = false
     private struct FailedNavigation {
-        let message: String
-        let destination: URL?
+        let error: PageError
         let previousPage: URL?
-        let allowsRetry: Bool
     }
     @Published private var failedNavigation: FailedNavigation?
-    var lastError: String? { failedNavigation?.message }
+    var pageError: PageError? { failedNavigation?.error }
+    var lastError: String? { failedNavigation?.error.rawMessage }
     private var addressInput: String?
     @Published var faviconURL: URL?
-    /// Set when the user opens a fresh tab, so its address takes the keyboard.
-    var editingAddress = false
+    /// Set while the address field is focused for this tab.
+    @Published var editingAddress = false
     @Published var wantsAddressFocus = false
     @Published private(set) var isReader = false
     @Published var readerUnavailable = false
@@ -428,7 +427,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     var editableAddress: String {
-        (lastError == nil ? nil : addressInput ?? failedNavigation?.destination?.absoluteString)
+        (lastError == nil ? nil : addressInput ?? failedNavigation?.error.destination?.absoluteString)
             ?? url?.absoluteString ?? ""
     }
 
@@ -909,13 +908,25 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         loadedWebView?.go(to: item)
     }
 
-    var canRetryFailedNavigation: Bool { failedNavigation?.allowsRetry == true }
+    static let ionDriftBestScoreKey = "xenon.ionDrift.bestScore"
+
+    /// High score for the offline Ion Drift mini-game. Private tabs stay strictly in memory.
+    var ionDriftBestScore: Int {
+        isPrivate ? 0 : defaults.integer(forKey: Self.ionDriftBestScoreKey)
+    }
+
+    func recordIonDriftBestScore(_ score: Int) {
+        guard !isPrivate, score > defaults.integer(forKey: Self.ionDriftBestScoreKey) else { return }
+        defaults.set(score, forKey: Self.ionDriftBestScoreKey)
+    }
+
+    var canRetryFailedNavigation: Bool { failedNavigation?.error.allowsRetry == true }
     var canGoBackFromFailure: Bool { failedNavigation?.previousPage != nil || canGoBack }
 
     func retryFailedNavigation() { retryFailedNavigation(countsAsVisit: true) }
 
     private func retryFailedNavigation(countsAsVisit: Bool) {
-        guard canRetryFailedNavigation, let destination = failedNavigation?.destination else { return }
+        guard canRetryFailedNavigation, let destination = failedNavigation?.error.destination else { return }
         queueLoad(destination, prefersBundled: true, countsAsVisit: countsAsVisit && !recovering, addressInput: addressInput)
         recovering = false
     }
@@ -932,20 +943,24 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func showNavigationFailure(_ error: NSError, destination: URL?, provisional: Bool) {
-        let destination = destination.map(Self.publicURL)
+        let classified = PageError.classify(
+            domain: error.domain,
+            code: error.code,
+            localizedDescription: error.localizedDescription,
+            destination: destination,
+            addressInput: addressInput,
+            canKeepPage: canKeepPage
+        )
         let previous = provisional ? loadedWebView?.backForwardList.currentItem.map { Self.publicURL($0.url) } : nil
-        let invalidAddress = error.domain == NSURLErrorDomain
-            && [NSURLErrorBadURL, NSURLErrorUnsupportedURL].contains(error.code)
-        // WebKit cannot show this URL (101) or rejects its network port (103).
-        let blockedAddress = error.domain == "WebKitErrorDomain" && [101, 103].contains(error.code)
-        let canRetry = destination != nil && !invalidAddress && !blockedAddress && canKeepPage
         retireNavigation()
-        if let destination {
-            url = destination
-            if title == Self.startTitle, let host = destination.host { title = host }
+        if let sanitizedDestination = classified.destination {
+            url = sanitizedDestination
+            if title == Self.startTitle, let host = sanitizedDestination.host { title = host }
         }
-        failedNavigation = FailedNavigation(message: error.localizedDescription, destination: destination,
-                                            previousPage: previous == destination ? nil : previous, allowsRetry: canRetry)
+        failedNavigation = FailedNavigation(
+            error: classified,
+            previousPage: previous == classified.destination ? nil : previous
+        )
         controls = .shown
         revealPage()
     }

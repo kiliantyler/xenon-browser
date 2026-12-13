@@ -530,23 +530,12 @@ private struct BrowserPage: View {
                     .padding(.top, -bleed.top)
                     .padding(.bottom, -bleed.bottom)
             }
-            if let error = tab.lastError {
-                ContentUnavailableView {
-                    Label("Couldn’t Open Page", systemImage: "wifi.exclamationmark")
-                } description: {
-                    Text(error)
-                } actions: {
-                    HStack {
-                        if tab.canRetryFailedNavigation {
-                            BrowserControl(title: "Retry", symbol: "arrow.clockwise", action: tab.retryFailedNavigation)
-                        }
-                        BrowserControl(title: "Edit Address", symbol: "pencil") { tab.wantsAddressFocus = true }
-                        if tab.canGoBackFromFailure {
-                            BrowserControl(title: "Back", symbol: "chevron.backward", action: tab.backFromFailure)
-                        }
-                    }
-                }
-                .background(.background)
+            if let error = tab.pageError {
+                PageErrorView(tab: tab, error: error, controlsEdge: addressEdge, controlsHeight: addressInset)
+                    .safeAreaPadding(.top, supportsMultipleWindows && atWindowTop && addressEdge == .bottom
+                                     ? max(0, 36 - bleed.top) : 0)
+                    .frame(width: chromeSize.width, height: chromeSize.height)
+                    .simultaneousGesture(MagnifyGesture().onEnded { if $0.magnification < 0.8 { showTabs() } })
             }
         }
         // The question stands at the edge the address pill is not on.
