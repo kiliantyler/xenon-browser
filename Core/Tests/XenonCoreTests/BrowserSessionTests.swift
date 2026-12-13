@@ -1412,13 +1412,16 @@ final class BrowserSessionTests: XCTestCase {
         await completedNavigation(of: tab) { tab.load(page) }
         XCTAssertTrue(tab.isDarkPage)
         var whileLoading: UIView?
+        var tapped: UIView?
         try await completedNavigation(of: tab, action: { tab.reload() }) {
             let arrived = await Task.detached { Self.signalled(requested) && Self.signalled(requested) }.value
             guard arrived else { return XCTFail("The reloaded page never asked for its stylesheet") }
             whileLoading = view.superview?.subviews.last
+            tapped = view.superview?.hitTest(CGPoint(x: view.frame.midX, y: view.frame.midY), with: nil)
             release.signal()
         }
         XCTAssertFalse(whileLoading === view, "The dark page being left stays on screen while the new one is themed")
+        XCTAssertFalse(tapped?.isDescendant(of: view) ?? true, "A tap on the picture never reaches the page hidden under it")
         XCTAssertTrue(view.superview?.subviews.last === view, "The themed page shows once it is ready")
     }
 

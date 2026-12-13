@@ -345,7 +345,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         guard lastDarkPreference, let host = webView.superview else { return releaseHeldPage() }
         picture.frame = webView.frame
         picture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        picture.isUserInteractionEnabled = false
+        // Touches stop at the picture: a tap must never land on a page the person cannot see yet.
+        picture.isUserInteractionEnabled = true
         picture.accessibilityElementsHidden = true
         host.insertSubview(picture, aboveSubview: webView)
         heldPageDeadline = Task { [weak self, clock] in
