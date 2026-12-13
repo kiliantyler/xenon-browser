@@ -1528,9 +1528,14 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertFalse(secret.isDarkPage, "Website Settings overrides a private tab's own choice")
 
         browser.select(tab)
-        let next = try XCTUnwrap(URL(string: "https://next.example/"))
-        tab.load(next)
-        tab.toggleDarkPage()
+        // The same fixture under another name is another site.
+        var elsewhere = try XCTUnwrap(URLComponents(url: page, resolvingAgainstBaseURL: false))
+        elsewhere.host = "localhost"
+        let next = try XCTUnwrap(elsewhere.url)
+        await completedNavigation(of: tab) {
+            tab.load(next)
+            tab.toggleDarkPage()
+        }
         XCTAssertEqual(browser.site(for: page).darkPage, true, "A load on its way leaves the choice with the page on screen")
         XCTAssertNil(browser.site(for: next).darkPage)
     }
