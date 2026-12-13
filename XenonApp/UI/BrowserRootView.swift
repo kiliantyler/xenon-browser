@@ -94,12 +94,20 @@ struct BrowserRootView: View {
         }
     }
 
-    /// Show a link the system sent, in front of whatever Xenon had up.
-    private func open(_ url: URL) {
+    private func openSettings() {
+        showsSettings = true
+    }
+
+    /// Page-opening actions leave the overview. Simply dismissing Settings keeps it in place.
+    private func revealPage() {
         showsTabOverview = false
         overviewCovers = false
         showsSettings = false
         sheet = nil
+    }
+
+    private func open(_ url: URL) {
+        revealPage()
         browser.open(url)
     }
 
@@ -145,7 +153,7 @@ struct BrowserRootView: View {
                     TabOverview(supportsSplit: layout.supportsSplit,
                                 band: addressLane(above: window, in: proxy, headerPadding: overviewPadding),
                                 addressEdge: address.atTop ? .top : .bottom, addressRoom: address.room,
-                                covers: $overviewCovers, close: {
+                                covers: $overviewCovers, openSettings: openSettings, close: {
                                     withAnimation(motion) { showsTabOverview = false }
                                 }, page: tab?.set ?? TabSet(isPrivate: false, group: browser.currentGroup),
                                 flying: flies ? tab : nil)
@@ -281,9 +289,10 @@ struct BrowserRootView: View {
                 }
             }) {
                 SettingsView(
+                    onShowPage: revealPage,
                     onShowReleaseNotes: {
                         opensReleaseNotes = true
-                        showsSettings = false
+                        revealPage()
                     },
                     onSendFeedback: {
                         opensFeedbackAfterSettings = true
@@ -451,7 +460,7 @@ struct BrowserRootView: View {
                               safeBottom: bleed.bottom, supportsSplit: supportsSplit, pinnedRight: pinnedRight,
                               showTabs: showTabs, openPageFeedback: {
                                   presentPageFeedback(for: tab)
-                              }) { showsSettings = true }
+                              }, openSettings: openSettings)
             }
         }
         // While focus is inside a pane, as when its address is being edited, the keyboard's commands act on it.

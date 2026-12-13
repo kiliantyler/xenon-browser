@@ -134,7 +134,7 @@ private struct PageActions: ViewModifier {
                 .sheet(isPresented: $editing) {
                     if let tab { FavoriteEditor(favorite: favorite, tab: tab) }
                 }
-        } else if let bookmark, let tab {
+        } else if let bookmark {
             row.sheet(isPresented: $editing) {
                 FavoriteEditor(favorite: QuickLink(id: bookmark.id, title: bookmark.title,
                                                    address: bookmark.url.absoluteString), bookmark: bookmark, tab: tab)

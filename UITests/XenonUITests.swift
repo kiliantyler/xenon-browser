@@ -247,6 +247,40 @@ final class XenonUITests: XCTestCase {
     }
 
     func testClosingTheLastTabLeavesNoTabsUntilOneIsOpened() {
+        openSettingsFromEmptyOverview()
+        app.buttons["Done"].tap()
+        let empty = app.staticTexts["No Tabs"]
+        XCTAssertTrue(empty.waitForExistence(timeout: 5))
+        app.buttons["New tab"].firstMatch.tap()
+        XCTAssertTrue(empty.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testHistoryFromEmptyOverviewSettingsShowsTheChosenPage() throws {
+        let url = try readingFixture().appendingPathComponent("saved")
+        try launchWithLibrary("-browser.history.v1", """
+        [{"id":"62E01356-D3F5-4CB1-A59B-639339DA3DE5","title":"Saved page","url":"\(url.absoluteString)","lastVisitedAt":720014400,"visitCount":1}]
+        """)
+        openSettingsFromEmptyOverview()
+        app.buttons["History"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Saved page,'")).firstMatch.tap()
+        XCTAssertTrue(app.webViews.staticTexts["Saved destination"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Tab options"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Tabs"].firstMatch.isHittable)
+    }
+
+    func testBookmarkEditorFromSettingsNeedsNoOpenTab() throws {
+        try launchWithLibrary("-browser.bookmarks.v1", """
+        [{"id":"62E01356-D3F5-4CB1-A59B-639339DA3DE5","title":"Saved bookmark","url":"https://a.test","createdAt":720014400}]
+        """)
+        openSettingsFromEmptyOverview()
+        app.buttons["Bookmarks"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Saved bookmark,'")).firstMatch.press(forDuration: 1)
+        app.buttons["Edit Bookmark"].tap()
+        XCTAssertTrue(app.navigationBars["Edit Bookmark"].waitForExistence(timeout: 5))
+    }
+
+    private func openSettingsFromEmptyOverview() {
         app.buttons["Tabs"].firstMatch.tap()
         let done = app.buttons["Close tab overview"]
         XCTAssertTrue(done.waitForExistence(timeout: 5))
@@ -261,9 +295,8 @@ final class XenonUITests: XCTestCase {
         let empty = app.staticTexts["No Tabs"]
         XCTAssertTrue(empty.waitForExistence(timeout: 5))
         XCTAssertTrue(done.waitForNonExistence(timeout: 5))
-        app.buttons["New tab"].firstMatch.tap()
-        XCTAssertTrue(empty.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 5))
+        openSettings(from: "Tab options")
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
     }
 
     func testUndoReopensTheClosedPageAlongsideItsNeighbor() throws {
@@ -564,15 +597,18 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Add Bookmark"].waitForExistence(timeout: 5))
     }
 
-    func testClearLatestDayKeepsEarlierHistory() throws {
+    private func launchWithLibrary(_ key: String, _ json: String) throws {
         app.terminate()
-        let visits = """
+        let index = try XCTUnwrap(app.launchArguments.firstIndex(of: key))
+        app.launchArguments[index + 1] = "<" + json.utf8.map { String(format: "%02x", $0) }.joined() + ">"
+        app.launch()
+    }
+
+    func testClearLatestDayKeepsEarlierHistory() throws {
+        try launchWithLibrary("-browser.history.v1", """
         [{"id":"62E01356-D3F5-4CB1-A59B-639339DA3DE5","title":"Latest","url":"https://a.test","lastVisitedAt":720014400,"visitCount":1},
          {"id":"F04182DE-E7DA-4EB6-AC79-189FD29C6D90","title":"Earlier","url":"https://b.test","lastVisitedAt":719755200,"visitCount":1}]
-        """
-        let index = try XCTUnwrap(app.launchArguments.firstIndex(of: "-browser.history.v1"))
-        app.launchArguments[index + 1] = "<" + visits.utf8.map { String(format: "%02x", $0) }.joined() + ">"
-        app.launch()
+        """)
         app.buttons["Xenon menu"].tap()
         chooseMenuItem("Library", "History")
         let latest = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Latest,'")).firstMatch
@@ -842,13 +878,11 @@ final class XenonUITests: XCTestCase {
         openTab(named: "New Private Tab")
     }
 
-    private func openSettings() {
-        let menu = app.buttons["Xenon menu"]
+    private func openSettings(from menuName: String = "Xenon menu") {
+        let menu = app.buttons[menuName]
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
         menu.tap()
-        let settings = app.buttons["Settings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 3))
-        settings.tap()
+        chooseMenuItem("Settings")
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 3))
     }
 

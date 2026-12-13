@@ -577,12 +577,28 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     nonisolated static let privateDarkPagesKey = "xenon.private.darkPages"
     nonisolated static let cookiePopupsKey = "xenon.privacy.cookiePopups"
 
+    /// Privacy follows the tab. A desktop change belongs only to the page that used the old mode.
+    enum SettingsReload {
+        case privacy
+        case desktop(navigation: WKNavigation, url: URL?)
+    }
+
+    func applySettingsReload(_ request: SettingsReload) {
+        // Changing settings never requests a retry of a failed destination.
+        guard failedNavigation == nil else { return }
+        if case let .desktop(navigation, target) = request {
+            // A provisional navigation keeps its identity when it commits a new document.
+            guard currentNavigation === navigation, url == target else { return }
+        }
+        reload(countsAsVisit: false)
+    }
+
     /// A site's stored choice changed while this tab shows it.
-    func siteSettingsChanged(from old: SiteSettings) {
+    func siteSettingsChanged(from old: SiteSettings, reload: (SettingsReload) -> Void) {
         let new = siteSettings(url)
         if new.desktop != old.desktop {
             desktopRequest = nil
-            reload(countsAsVisit: false)
+            if let currentNavigation { reload(.desktop(navigation: currentNavigation, url: url)) }
         }
         if new.zoom != old.zoom { applyZoom() }
         if new.darkPage != old.darkPage { applyDarkPagesSetting() }

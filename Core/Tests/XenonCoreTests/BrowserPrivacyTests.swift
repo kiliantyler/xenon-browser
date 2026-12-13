@@ -119,6 +119,125 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(local.count("/blocked.png?slot=private"), 1)
     }
 
+    func testSettingsDoNotReloadLockedPrivatePages() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Private</title>".utf8)) }
+        let url = try local.url()
+        var ownerResults = [false, true]
+        let browser = await fixture.browser(authenticateOwner: { _ in ownerResults.removeFirst() })
+        await browser.prepareContentRules()
+        await browser.setPrivateLock(true)
+        browser.updateSite(for: url) { $0.desktop = true }
+        let tab = browser.newTab(isPrivate: true, url: url)
+        await completedNavigation(of: tab) { _ = tab.displayWebView() }
+        let view = try XCTUnwrap(tab.loadedWebView)
+        var loads = 0
+        let observer = view.publisher(for: \.isLoading, options: [.new]).sink { if $0 { loads += 1 } }
+        defer { observer.cancel() }
+
+        fixture.defaults.set(false, forKey: BrowserStore.privateBlockingKey)
+        browser.refreshPrivacy()
+        // Relock before the queued rules update can run on the main actor.
+        browser.noteBackgrounding()
+        XCTAssertTrue(browser.isLocked(tab))
+        await browser.prepareContentRules()
+        XCTAssertEqual(loads, 0, "A queued privacy refresh must respect the current lock")
+        browser.newTab(url: url)
+        browser.forgetSite(try XCTUnwrap(url.host))
+        XCTAssertNil(browser.site(for: url).desktop)
+        XCTAssertEqual(loads, 0, "Forgetting desktop mode must not reload a locked page")
+        await browser.unlockPrivate()
+        XCTAssertEqual(loads, 0, "A failed unlock must leave the reload pending")
+
+        let sent = local.nextResponse(for: "/")
+        await browser.unlockPrivate()
+        XCTAssertFalse(browser.isLocked(tab))
+        guard loads == 1 else { return XCTFail("Expected one reload after unlock, got \(loads)") }
+        await fulfillment(of: [sent], timeout: 15)
+        XCTAssertEqual(local.count("/"), 2)
+    }
+
+    func testDeferredDesktopReloadBelongsToTheOriginalDocument() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Private</title>".utf8)) }
+        let browser = await fixture.browser(authenticateOwner: { _ in true })
+        await browser.prepareContentRules()
+        await browser.setPrivateLock(true)
+        let original = try local.url("/original")
+        let desktopOnly = browser.newTab(isPrivate: true, url: original)
+        let privacy = browser.newTab(isPrivate: true, url: original)
+        for tab in [desktopOnly, privacy] {
+            await completedNavigation(of: tab) { _ = tab.displayWebView() }
+        }
+        browser.noteBackgrounding()
+        browser.refreshPrivacy()
+        await browser.prepareContentRules()
+        browser.updateSite(for: original) { $0.desktop = true }
+
+        // Both pages navigate while hidden. Only the privacy refresh still applies.
+        let replacement = try local.url("/replacement")
+        for tab in [desktopOnly, privacy] {
+            await completedNavigation(of: tab) { tab.load(replacement) }
+        }
+        let desktopView = try XCTUnwrap(desktopOnly.loadedWebView)
+        let privacyView = try XCTUnwrap(privacy.loadedWebView)
+        await browser.unlockPrivate()
+        XCTAssertFalse(desktopView.isLoading, "An old desktop change must not reload the replacement page")
+        XCTAssertTrue(privacyView.isLoading, "The privacy refresh applies across documents")
+    }
+
+    func testUnlockReloadsTheSameNavigationAfterItCommits() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let requested = expectation(description: "The original navigation has requested the page")
+        let release = DispatchGroup()
+        release.enter()
+        let local = try LocalPageFixture { path in
+            if path == "/page", release.wait(timeout: .now()) == .timedOut {
+                requested.fulfill()
+                if release.wait(timeout: .now() + 15) != .success { XCTFail("Page never released") }
+            }
+            return ("text/html", Data("<title>Private</title>".utf8))
+        }
+        let browser = await fixture.browser(authenticateOwner: { _ in true })
+        await browser.prepareContentRules()
+        await browser.setPrivateLock(true)
+        let url = try local.url("/page")
+        let tab = browser.newTab(isPrivate: true, url: url)
+        let view = tab.displayWebView()
+        await fulfillment(of: [requested], timeout: 15)
+        browser.noteBackgrounding()
+        browser.updateSite(for: url) { $0.desktop = true }
+        await completedNavigation(of: tab) { release.leave() }
+        XCTAssertEqual(local.count("/page"), 1)
+        await browser.unlockPrivate()
+        XCTAssertTrue(view.isLoading, "Committing the captured navigation must keep its desktop reload")
+    }
+
+    func testUnlockDoesNotRetryAFailedPageForPrivacySettings() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Private</title>".utf8)) }
+        let browser = await fixture.browser(authenticateOwner: { _ in true })
+        await browser.prepareContentRules()
+        await browser.setPrivateLock(true)
+        let tab = browser.newTab(isPrivate: true, url: try local.url())
+        await completedNavigation(of: tab) { _ = tab.displayWebView() }
+        browser.noteBackgrounding()
+        browser.refreshPrivacy()
+        await browser.prepareContentRules()
+        let next = try local.url("/next")
+        await completedNavigation(of: tab) { tab.load(next) }
+        let view = try XCTUnwrap(tab.loadedWebView)
+        tab.webViewWebContentProcessDidTerminate(view)
+        XCTAssertTrue(tab.canRetryFailedNavigation)
+        await browser.unlockPrivate()
+        XCTAssertTrue(tab.canRetryFailedNavigation, "Only Retry should reopen the failed destination")
+        XCTAssertFalse(view.isLoading)
+    }
+
     func testRefreshKeepsTheLastCompleteEditionAndHonorsTheForegroundInterval() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
