@@ -1425,6 +1425,57 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertTrue(view.superview?.subviews.last === view, "The themed page shows once it is ready")
     }
 
+    func testReloadKeepsTheDarkPageOnScreenUntilThePicturesInViewAreDrawn() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let photoRequested = DispatchSemaphore(value: 0)
+        let releasePhoto = DispatchSemaphore(value: 0)
+        defer { releasePhoto.signal() }
+        // A 1×1 PNG.
+        let png = try XCTUnwrap(Data(base64Encoded:
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="))
+        let local = try LocalPageFixture { path in
+            if path == "/photo.png" {
+                photoRequested.signal()
+                if releasePhoto.wait(timeout: .now() + 15) != .success { XCTFail("Photo was not released") }
+                return ("image/png", png)
+            }
+            return ("text/html", Data("""
+                <!doctype html><body style="background:white"><img src="/photo.png" width="100" height="100"></body>
+                """.utf8))
+        }
+        let page = try local.url()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        releasePhoto.signal()
+        await completedNavigation(of: tab) { tab.load(page) }
+        XCTAssertTrue(tab.isDarkPage)
+        var whileDrawing: UIView?
+        try await completedNavigation(of: tab, action: { tab.reload() }) {
+            let arrived = await Task.detached { Self.signalled(photoRequested) && Self.signalled(photoRequested) }.value
+            guard arrived else { return XCTFail("The reloaded page never asked for its photo") }
+            // Dark Reader has themed the page: only the photo is still on its way.
+            _ = try await view.callAsyncJavaScript("""
+                await new Promise(resolve => {
+                  const themed = () => document.readyState !== 'loading'
+                    && !document.querySelector('.darkreader--fallback')?.textContent;
+                  if (themed()) return resolve();
+                  const watch = new MutationObserver(() => { if (themed()) { watch.disconnect(); resolve(); } });
+                  watch.observe(document, {childList: true, subtree: true, characterData: true});
+                });
+                """, contentWorld: .page)
+            _ = try await view.evaluateJavaScript("0", in: nil, contentWorld: .defaultClient)
+            whileDrawing = view.superview?.subviews.last
+            releasePhoto.signal()
+        }
+        XCTAssertFalse(whileDrawing === view, "A reload keeps the dark page on screen until the photo in view is drawn")
+    }
+
     func testDarkPageButtonKeepsItsChoiceForTheSite() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

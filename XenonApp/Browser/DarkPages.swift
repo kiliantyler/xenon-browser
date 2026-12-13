@@ -123,13 +123,17 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
           };
           document.addEventListener('DOMContentLoaded', __xenonReportBackground, {once: true});
           // Dark Reader empties its loading placeholder for good once the parsed page is themed. The tab
-          // keeps the page it left on screen until then. Watching ends when the document is ready.
+          // keeps the page it left on screen until then, and after a reload until the pictures in view
+          // are drawn too. Watching ends when the document is ready.
           const reportThemed = () => {
             if (document.readyState === 'loading') return;
             if (globalThis.DarkReader?.isEnabled() && document.querySelector('.darkreader--fallback')?.textContent) return;
             themed.disconnect();
             document.removeEventListener('readystatechange', reportThemed);
-            if (globalThis.DarkReader?.isEnabled()) bridge.postMessage('themed');
+            if (!globalThis.DarkReader?.isEnabled()) return;
+            bridge.postMessage('themed');
+            const inView = [...document.images].filter(image => image.getBoundingClientRect().top < innerHeight);
+            Promise.all(inView.map(image => image.decode().catch(() => {}))).then(() => bridge.postMessage('pictured'));
           };
           const themed = new MutationObserver(reportThemed);
           themed.observe(document, {childList: true, subtree: true, characterData: true});
@@ -157,8 +161,8 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     var onBackground: (([Double]?) -> Void)?
-    /// The main document's dark theme is in place.
-    var onThemed: (() -> Void)?
+    /// The main document's dark theme is in place; with `true`, the pictures in view are drawn as well.
+    var onThemed: ((_ pictured: Bool) -> Void)?
     private let authorize: @MainActor (String, WKFrameInfo?, WKWebView) async throws -> Bool
     private let session: URLSession
     private var frames: [String: WKFrameInfo] = [:]
@@ -264,13 +268,13 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             if !active { cancelFetches(for: id) }
             return replyHandler(enabled, nil)
         }
-        if message.frameInfo.isMainFrame, message.body as? String == "themed" {
-            onThemed?()
+        if message.frameInfo.isMainFrame, let stage = message.body as? String, stage == "themed" || stage == "pictured" {
+            onThemed?(stage == "pictured")
             return replyHandler(nil, nil)
         }
-        // A page-cache restore comes back themed.
+        // A page-cache restore comes back themed, with its pictures.
         if message.body as? String == "restored" {
-            if message.frameInfo.isMainFrame { onThemed?() }
+            if message.frameInfo.isMainFrame { onThemed?(true) }
             return replyHandler(enabled, nil)
         }
         let child = message.body as? [String: String]

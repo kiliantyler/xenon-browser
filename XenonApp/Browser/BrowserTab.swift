@@ -129,6 +129,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// A picture of the dark page being left. It covers the next dark page until Dark Reader has themed it,
     /// so the loading placeholder never shows.
     private var heldPage: UIView?
+    private var heldPageAddress: URL?
+    /// A reload shows the same page again, so it is held until the pictures in view are drawn as well.
+    private var heldPageWaitsForPictures = false
     private var heldPageDeadline: Task<Void, Never>?
     weak var downloads: DownloadStore?
     var siteIcons = SiteIcons.shared
@@ -263,8 +266,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func activate(_ configuration: WKWebViewConfiguration) -> WKWebView {
         darkPages = DarkPages(configuration: configuration, network: stylesheetConfiguration, authorize: stylesheetPolicy)
         let webView = TabWebView(frame: .zero, configuration: configuration)
-        darkPages?.onThemed = { [weak self, weak webView] in
-            guard let self, webView === loadedWebView else { return }
+        darkPages?.onThemed = { [weak self, weak webView] pictured in
+            guard let self, webView === loadedWebView, pictured || !heldPageWaitsForPictures else { return }
             releaseHeldPage()
         }
         darkPages?.onBackground = { [weak self, weak webView] rgb in
@@ -337,9 +340,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         releaseHeldPage()
         guard hasRenderedDocument, isDarkPage, failedNavigation == nil, webView.window != nil else { return }
         heldPage = webView.snapshotView(afterScreenUpdates: false)
+        heldPageAddress = displayedPage
     }
 
-    /// Native time bounds the hold: a page that never finishes theming shows after 300 ms.
+    /// Native time bounds the hold: a page that never finishes theming shows after 300 ms, and a
+    /// reloaded page whose pictures are still on their way after 1 s.
     private func showHeldPage(over webView: WKWebView) {
         guard let picture = heldPage else { return }
         guard lastDarkPreference, let host = webView.superview else { return releaseHeldPage() }
@@ -349,8 +354,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         picture.isUserInteractionEnabled = true
         picture.accessibilityElementsHidden = true
         host.insertSubview(picture, aboveSubview: webView)
+        heldPageWaitsForPictures = heldPageAddress == displayedPage
+        let limit = heldPageWaitsForPictures ? 1000 : 300
         heldPageDeadline = Task { [weak self, clock] in
-            do { try await clock.sleep(for: .milliseconds(300)) } catch { return }
+            do { try await clock.sleep(for: .milliseconds(limit)) } catch { return }
             guard !Task.isCancelled else { return }
             self?.releaseHeldPage()
         }
@@ -361,6 +368,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         heldPageDeadline = nil
         heldPage?.removeFromSuperview()
         heldPage = nil
+        heldPageAddress = nil
+        heldPageWaitsForPictures = false
     }
 
     private func track(_ navigation: WKNavigation?, restoring: Bool = false) {
