@@ -169,6 +169,9 @@ importers:
       '@maudecode/ci':
         specifier: github:MaudeCode/.github#1e17ee3001c803227e0a82bd9e9a7ae8d278382f
         version: https://codeload.github.com/MaudeCode/.github/tar.gz/1e17ee3001c803227e0a82bd9e9a7ae8d278382f
+      darkreader:
+        specifier: 4.9.135
+        version: 4.9.135
 
 packages:
 
@@ -178,6 +181,38 @@ packages:
     engines: {node: '>=22.5.0'}
     hasBin: true
 
+  '@rollup/rollup-linux-x64-gnu@4.66.0':
+    resolution: {integrity: sha512-E46rnZgp7J84Qwe8RMlF+rgimnDo/9fuiGbUArGB0ZkMWf97O7yeSCfKls5x/YJOF0RcuSe9RctuKe1hlxICiA==}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@rollup/rollup-win32-x64-msvc@4.66.0':
+    resolution: {integrity: sha512-xA+neBh1bqkqaS3b48T2UHZnDsTIpb9B0h+TdBzynjF/ymCpYndhfY10RqW0qSKB1HqqQA83mINVhAdwA+mETg==}
+    cpu: [x64]
+    os: [win32]
+
+  darkreader@4.9.135:
+    resolution: {integrity: sha512-h/gmS/KzY8HgmsgOSFh7ssJnsC5ymuhIwZqxksPKCS1K400OUJyjDPZN1L2YIrzX+oezhVUNnCDZPfmPUvdJNA==}
+
+  malevic@0.20.3:
+    resolution: {integrity: sha512-DzUDSf5MkW0Bjrk7l5j6hIN4uxMRGLKmblKvZ84Nu3V5bwAu4tzYX7Mds5HM5Vk1oZaTIeEPFbHaUU1YSWwOnw==}
+
 snapshots:
 
   '@maudecode/ci@https://codeload.github.com/MaudeCode/.github/tar.gz/1e17ee3001c803227e0a82bd9e9a7ae8d278382f': {}
+
+  '@rollup/rollup-linux-x64-gnu@4.66.0':
+    optional: true
+
+  '@rollup/rollup-win32-x64-msvc@4.66.0':
+    optional: true
+
+  darkreader@4.9.135:
+    dependencies:
+      malevic: 0.20.3
+    optionalDependencies:
+      '@rollup/rollup-linux-x64-gnu': 4.66.0
+      '@rollup/rollup-win32-x64-msvc': 4.66.0
+
+  malevic@0.20.3: {}

@@ -43,3 +43,13 @@ check("UI/SettingsView", [
 check("Browser/AppLinks", [
   [/catalog\.filter\s*\{/, "Yield between batches of installed-app probes."],
 ]);
+check("Browser/BrowserWebView", [
+  [/addUserScript|evaluateJavaScript|callAsyncJavaScript|URLSession|\.applyDarkPagesSetting\(/,
+    "Prepare page themes in navigation policy and react to changes outside view updates."],
+], /func updateUIView\b[\s\S]*?^    \}/m);
+check("Browser/BrowserTab", [
+  [/\b(?:String|Data)\(contentsOf:|URLSession\.shared/, "Keep script loading and network access off the tab's main actor."],
+]);
+check("Browser/DarkPages", [
+  [/\b(?:String|Data)\(contentsOf:/, "Read the theme engine in the detached source task."],
+], /private let session\b[\s\S]*$/);

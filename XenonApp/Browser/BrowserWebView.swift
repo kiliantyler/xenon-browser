@@ -34,10 +34,12 @@ struct BrowserWebView: UIViewRepresentable {
         host.tabShortID = tab.shortID
         host.clipsToBounds = true
         host.addSubview(webView)
+        if #available(iOS 26, *) { host.addSubview(host.cover) }
         return host
     }
 
     static func dismantleUIView(_ host: PageHost, coordinator: Coordinator) {
+        coordinator.stopBandAnimation()
         DiagnosticLog.record("tab[\(coordinator.tab.shortID)] BrowserWebView.dismantleUIView")
         guard let webView = coordinator.tab.loadedWebView else { return }
         coordinator.tab.capturePagePreview()
@@ -66,11 +68,23 @@ struct BrowserWebView: UIViewRepresentable {
             previousBand: host.band,
             previousInset: scroll.contentInset.top,
             offset: from,
-            mounted: host.window != nil
+            mounted: host.window != nil,
+            usesObscuredInsets: host.usesObscuredInsets
         )
         context.coordinator.shownTop = layout.shownTop
         let bandChanged = host.band != layout.band
         let insetChanged = scroll.contentInset.top != layout.inset
+        let animated = host.window != nil && context.environment.browserAnimation != nil
+        // A page is cut off at the band only below a bar of its own, which nothing is to show above. One
+        // with no bar fills the window and scrolls up through its top inset, behind the status icons.
+        if scroll.clipsToBounds != layout.clipsToBounds { scroll.clipsToBounds = layout.clipsToBounds }
+        if context.coordinator.slidingTo == nil { host.setBackdrop(tab.bandColour) }
+        if animated, layout.clipsToBounds, !insetChanged,
+           bandChanged || context.coordinator.slidingTo == layout.band {
+            context.coordinator.slideBand(in: host, to: layout.band)
+            return
+        }
+        context.coordinator.stopBandAnimation()
         if bandChanged || insetChanged {
             host.band = layout.band
             // That scroll is the web view's, not the finger's, and is not to hide or show the controls.
@@ -83,24 +97,29 @@ struct BrowserWebView: UIViewRepresentable {
                 if bandChanged { host.layoutIfNeeded() }
                 if scroll.contentOffset.y != layout.offset { scroll.contentOffset.y = layout.offset }
             }
-            if host.window != nil, context.environment.browserAnimation != nil {
+            if animated {
                 UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction],
                                animations: settle)
             } else {
                 settle()
             }
         }
-        // A page is cut off at the band only below a bar of its own, which nothing is to show above. One
-        // with no bar fills the window and scrolls up through its top inset, behind the status icons.
-        if scroll.clipsToBounds != layout.clipsToBounds { scroll.clipsToBounds = layout.clipsToBounds }
-        let backdrop = tab.bandColour
-        if host.backgroundColor != backdrop { host.backgroundColor = backdrop }
     }
 
     /// The window a pane's page fills, with the web view held `band` below its top edge.
     final class PageHost: UIView {
         var tabShortID = ""
+        var usesObscuredInsets: Bool {
+            if #available(iOS 26, *) { return true }
+            return false
+        }
+        let cover = UIView()
         var band: CGFloat = 0 { didSet { if band != oldValue { setNeedsLayout() } } }
+
+        func setBackdrop(_ color: UIColor) {
+            if backgroundColor != color { backgroundColor = color }
+            if cover.backgroundColor != color { cover.backgroundColor = color }
+        }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -115,6 +134,14 @@ struct BrowserWebView: UIViewRepresentable {
 
         private func layoutPageIfReady() {
             guard bounds.width > 0, bounds.height > band else { return }
+            if #available(iOS 26, *), let page = subviews.first as? WKWebView {
+                // WebKit keeps sticky elements below the cover without moving
+                // the scroll view or taking over an in-flight gesture.
+                if page.frame != bounds { page.frame = bounds }
+                cover.frame = CGRect(x: 0, y: 0, width: bounds.width, height: band)
+                if page.obscuredContentInsets.top != band { page.obscuredContentInsets.top = band }
+                return
+            }
             let frame = CGRect(x: bounds.minX, y: bounds.minY + band,
                                width: bounds.width, height: bounds.height - band)
             for page in subviews where page.frame != frame {
@@ -141,8 +168,64 @@ struct BrowserWebView: UIViewRepresentable {
         /// Where the scroll that hides and shows the controls is measured from.
         var anchor: CGFloat = 0
         private var pinchedClosed = false
+        private weak var slidingHost: PageHost?
+        private var slide: (link: CADisplayLink, start: CFTimeInterval, from: CGFloat, to: CGFloat)?
+        var slidingTo: CGFloat? { slide?.to }
 
         init(tab: BrowserTab) { self.tab = tab }
+
+        // WebKit lays out sticky elements at the model offset immediately, even
+        // inside a UIView animation. Move the viewport and offset in lockstep.
+        func slideBand(in host: PageHost, to target: CGFloat) {
+            guard slide?.to != target else { return }
+            stopBandAnimation()
+            let link = CADisplayLink(target: self, selector: #selector(stepBand))
+            slidingHost = host
+            slide = (link, CACurrentMediaTime(), host.band, target)
+            link.add(to: .main, forMode: .common)
+        }
+
+        func stopBandAnimation() {
+            guard slide != nil else { return }
+            slide?.link.invalidate()
+            slide = nil
+            slidingHost = nil
+        }
+
+        @objc private func stepBand() {
+            guard let slide, let host = slidingHost, let view = tab.loadedWebView,
+                  view.superview === host else { return stopBandAnimation() }
+            let t = min(1, max(0, (slide.link.targetTimestamp - slide.start) / 0.3))
+            // UIScrollView rounds offsets to pixels. Round the absolute position
+            // before taking its delta so rounding errors cannot accumulate.
+            let scale = host.traitCollection.displayScale
+            let position = slide.from + (slide.to - slide.from) * t * t * (3 - 2 * t)
+            let band = t == 1 ? slide.to : (position * scale).rounded() / scale
+            if host.usesObscuredInsets {
+                host.band = band
+                host.layoutIfNeeded()
+            } else {
+                let scroll = view.scrollView
+                let from = scroll.contentOffset.y
+                let offset = from > 0 ? max(0, from + band - host.band) : from
+                anchor += offset - from
+                host.band = band
+                host.layoutIfNeeded()
+                if scroll.contentOffset.y != offset { scroll.contentOffset.y = offset }
+            }
+            guard t == 1 else { return }
+            slide.link.invalidate()
+            guard band > 0 else { return stopBandAnimation() }
+            // The last sample belongs to the moving viewport. Keep the old
+            // backdrop until WebKit has painted and reported the final edge.
+            Task { [weak self, weak host, weak view, link = slide.link] in
+                _ = try? await view?.callAsyncJavaScript("await globalThis.__xenonSettledBackground?.()",
+                                                        contentWorld: .defaultClient)
+                guard let self, self.slide?.link === link else { return }
+                self.stopBandAnimation()
+                host?.setBackdrop(self.tab.bandColour)
+            }
+        }
 
         func scrollViewWillBeginDragging(_ scroll: UIScrollView) { anchor = scroll.contentOffset.y }
 

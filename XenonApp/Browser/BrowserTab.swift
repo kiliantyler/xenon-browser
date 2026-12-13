@@ -54,10 +54,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var readerUnavailable = false
     private var changingReader = false
     @Published private(set) var isDarkPage = false
-    /// The page's own background before Dark Page overrides `underPageBackgroundColor`.
-    private var naturalUnderPage: UIColor?
+    /// Each displayed tab owns its anonymous stylesheet transport, including private windows.
+    private(set) lazy var stylesheetConfiguration = URLSessionConfiguration.ephemeral
+    var stylesheetPolicy = DarkPages.allowsStylesheet
+    private var darkPages: DarkPages?
+    private var darkDefaults: AnyCancellable?
+    private var lastDarkPreference = false
     /// Whether the page holds something of its own at the top of the screen, such as a site's bar.
     @Published private(set) var pinsItsTop = false
+    private var edgeColour: UIColor?
     private var pinCheck: Task<Void, Never>?
     private var pinIsStale = false
     /// This tab's own request for the desktop or mobile layout; nil follows the site's stored choice.
@@ -129,6 +134,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var ruleList: WKContentRuleList?
     private var filters: [WKContentRuleList] = []
     private var filtersOn = true
+    /// WebKit's URL can already name a provisional destination while the previous document is visible.
+    private var displayedPage: URL?
 
     private var observations: [NSKeyValueObservation] = []
     private var privacySettings: PrivacySettings?
@@ -232,7 +239,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func activate(_ configuration: WKWebViewConfiguration) -> WKWebView {
+        darkPages = DarkPages(configuration: configuration, network: stylesheetConfiguration, authorize: stylesheetPolicy)
         let webView = TabWebView(frame: .zero, configuration: configuration)
+        darkPages?.onBackground = { [weak self, weak webView] rgb in
+            guard let self, let webView, webView === loadedWebView else { return }
+            edgeColour = rgb.map {
+                UIColor(red: $0[0] / 255, green: $0[1] / 255, blue: $0[2] / 255, alpha: 1)
+            }
+            webView.underPageBackgroundColor = edgeColour
+        }
         loadedWebView = webView
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -240,6 +255,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         webView.allowsLinkPreview = true
         webView.isFindInteractionEnabled = true
         observeWebView(webView)
+        darkDefaults = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshDarkPreference() }
+        webView.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (_: WKWebView, _: UITraitCollection) in
+            Task { @MainActor in self?.refreshDarkPreference() }
+        }
         if url != nil { startCoverDeadline() }
         applyPrivacy(to: webView)
         return webView
@@ -250,6 +271,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         guard url == nil, pendingLoad == nil, let webView = loadedWebView,
               webView.url == nil, !webView.isLoading else { return }
         observations.removeAll()
+        darkDefaults = nil
+        darkPages = nil
         loadedWebView = nil
     }
 
@@ -600,7 +623,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         // The picture holds what a scrolled page draws above the web view. Below a bar of the page's own the
         // screen never shows that: the band there is this colour.
         let backdrop = bandColour
-        let covered = pinsItsTop ? band : 0
+        let covered = (webView.superview as? BrowserWebView.PageHost)?.band ?? (pinsItsTop ? band : 0)
         let card = CGSize(width: small, height: small * pane.height / pane.width)
         let fullSize = shown != nil
         webView.takeSnapshot(with: configuration) { [weak self, weak webView] snapshot, _ in
@@ -622,13 +645,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// The colour of the status band above the page, which the tab's preview shows too.
     var bandColour: UIColor {
         guard let webView = loadedWebView else { return .systemBackground }
+        if let edgeColour { return edgeColour }
         func page(_ colour: UIColor) -> PageColour {
             var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
             colour.resolvedColor(with: webView.traitCollection).getRed(&red, green: &green, blue: &blue, alpha: nil)
             return PageColour(red: red, green: green, blue: blue)
         }
         // Left alone, WebKit reports the page's own background here.
-        let own = (isDarkPage ? naturalUnderPage : nil) ?? webView.underPageBackgroundColor ?? .systemBackground
+        let own = webView.underPageBackgroundColor ?? .systemBackground
         let band = PageColour.band(named: webView.themeColor.map(page), own: page(own), dark: isDarkPage)
         return UIColor(red: band.red, green: band.green, blue: band.blue, alpha: 1)
     }
@@ -836,45 +860,62 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     """
 
     func toggleDarkPage() {
-        turnDark(onlyIfBright: false)
+        setDarkPage(!isDarkPage)
     }
 
-    /// Updates `isDarkPage` and `underPageBackgroundColor` as soon as the dark stylesheet applies so the
-    /// status band switches with the page instead of lagging frames behind it.
-    private func turnDark(onlyIfBright: Bool, enabled: Bool? = nil) {
-        let document = documents
-        let script = PageTools.darkPage(onlyIfBright: onlyIfBright, enabled: enabled)
-        loadedWebView?.evaluateJavaScript(script, in: nil, in: .defaultClient) { [weak self] result in
-            guard let self, documents == document, case .success(let value) = result,
-                  let dark = value as? Bool else { return }
-            setDarkPage(dark)
-        }
-    }
-
-    private func setDarkPage(_ dark: Bool) {
-        guard let webView = loadedWebView else { return }
-        if dark {
-            if !isDarkPage { naturalUnderPage = webView.underPageBackgroundColor ?? .systemBackground }
-            isDarkPage = true
-            webView.underPageBackgroundColor = bandColour
-        } else {
-            let wasDark = isDarkPage
-            isDarkPage = false
-            naturalUnderPage = nil
-            if wasDark { webView.underPageBackgroundColor = nil }
-        }
-    }
-
-    /// Bright pages turn dark as they load where the site, private browsing or Website Settings says so.
-    private func applyDarkPagesSetting() {
-        guard let webView = loadedWebView else { return }
+    private func wantsDarkPage(_ page: URL?, in view: WKWebView) -> Bool {
+        if let override = siteSettings(page).darkPage { return override }
         let choice = defaults.string(forKey: Self.darkPagesKey) ?? Self.darkPagesChoices[0]
-        let systemIsDark = webView.traitCollection.userInterfaceStyle == .dark
-        let override = siteSettings(url).darkPage
-        let wanted = override
-            ?? (isPrivate && defaults.bool(forKey: Self.privateDarkPagesKey)
-                || choice == Self.darkPagesChoices[1] || (choice == Self.darkPagesChoices[2] && systemIsDark))
-        turnDark(onlyIfBright: override == nil, enabled: wanted)
+        return isPrivate && defaults.bool(forKey: Self.privateDarkPagesKey)
+            || choice == Self.darkPagesChoices[1]
+            || choice == Self.darkPagesChoices[2] && view.traitCollection.userInterfaceStyle == .dark
+    }
+
+    private func refreshDarkPreference() {
+        guard let view = loadedWebView, wantsDarkPage(url, in: view) != lastDarkPreference else { return }
+        applyDarkPagesSetting()
+    }
+
+    private func applyDarkPagesSetting() {
+        guard let view = loadedWebView else { return }
+        lastDarkPreference = wantsDarkPage(url, in: view)
+        setDarkPage(lastDarkPreference)
+    }
+
+    private func setDarkPage(_ enabled: Bool) {
+        guard let view = loadedWebView else { return }
+        // A one-off change belongs to the displayed document. Keep a provisional load's
+        // document-start preference intact until WebKit commits or cancels that load.
+        if committed || currentNavigation == nil { stageTheme(enabled, in: view) }
+        darkPages?.apply(to: view, enabled: enabled)
+        isDarkPage = enabled
+    }
+
+    private func prepareDarkPages(for page: URL, in view: WKWebView) async {
+        guard let darkPages, view === loadedWebView else { return }
+        await darkPages.prepare()
+        guard view === loadedWebView else { return }
+        let destination = Self.publicURL(page)
+        stageRules(for: destination, in: view)
+        stageTheme(wantsDarkPage(destination, in: view), in: view)
+    }
+
+    private func restoreDisplayedPage(in view: WKWebView) {
+        stageRules(for: displayedPage, in: view)
+        stageTheme(isDarkPage, in: view)
+    }
+
+    private func stageRules(for page: URL?, in view: WKWebView) {
+        if filtersOn != usesFilters(for: page) { attachRuleLists(to: view, for: page) }
+    }
+
+    private func usesFilters(for page: URL?) -> Bool {
+        page.map(isExcepted) != true
+    }
+
+    private func stageTheme(_ wanted: Bool, in view: WKWebView) {
+        guard view === loadedWebView, darkPages?.installed != wanted else { return }
+        installScripts(in: view, dark: wanted)
     }
 
     // ponytail: cookie popups are answered by pressing a button whose words decline, inside something
@@ -955,7 +996,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         pinIsStale = true
         guard pinCheck == nil else { return }
         pinCheck = Task {
-            while pinIsStale {
+            // The last scroll callback can precede WebKit's sticky layout.
+            // Sample once more after the throttle interval, even if the
+            // finger stopped and there is no further scroll notification.
+            while true {
+                let settling = !pinIsStale
                 pinIsStale = false
                 let document = documents
                 if let pinned = await run(Self.pinnedTopScript) as? Bool,
@@ -969,6 +1014,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                         pinsItsTop = pinned
                     }
                 }
+                if settling && !pinIsStale { break }
                 try? await Task.sleep(for: .milliseconds(200))
             }
             pinCheck = nil
@@ -978,7 +1024,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Whether a bar is fixed or sticky under the top edge of the page's window. Something pinned that fills
     /// the window, such as a backdrop, is no bar.
     private static let pinnedTopScript = """
-    document.elementsFromPoint(innerWidth / 2, 1).some(hit => {
+    (globalThis.__xenonReportBackground?.() ?? document.elementsFromPoint(innerWidth / 2, 1)).some(hit => {
       for (let element = hit; element && element !== document.documentElement; element = element.parentElement) {
         if (['fixed', 'sticky'].includes(getComputedStyle(element).position)) {
           return element.getBoundingClientRect().height < innerHeight / 2;
@@ -1088,10 +1134,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// exceptions in itself. A filter list is compiled once for every site, so the lists come off for a site
     /// that is an exception.
     private func attachRuleLists(to webView: WKWebView, for page: URL?) {
+        filtersOn = usesFilters(for: page)
+        let differs = displayedPage != nil && usesFilters(for: displayedPage) != filtersOn
+        darkPages?.setPolicyTransition(differs && !filters.isEmpty, in: webView)
         let controller = webView.configuration.userContentController
         controller.removeAllContentRuleLists()
         if let ruleList { controller.add(ruleList) }
-        filtersOn = page.map(isExcepted) != true
         if filtersOn { filters.forEach(controller.add) }
     }
 
@@ -1104,23 +1152,29 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func applyPrivacy(to webView: WKWebView) {
         if let privacySettings {
-            let controller = webView.configuration.userContentController
             attachRuleLists(to: webView, for: (pendingLoad?.url ?? webView.url ?? url).map(Self.publicURL))
-            controller.removeAllUserScripts()
-            if privacySettings.blockFingerprinting || privacySettings.sendGlobalPrivacyControl || privacySettings.sendDoNotTrack {
-                controller.addUserScript(WKUserScript(
-                    source: Self.privacyScript(
-                        fingerprintProtection: privacySettings.blockFingerprinting,
-                        sendGlobalPrivacyControl: privacySettings.sendGlobalPrivacyControl,
-                        sendDoNotTrack: privacySettings.sendDoNotTrack
-                    ),
-                    injectionTime: .atDocumentStart,
-                    forMainFrameOnly: false
-                ))
-            }
             webView.configuration.defaultWebpagePreferences.allowsContentJavaScript = !privacySettings.blockScripts
         }
+        installScripts(in: webView, dark: darkPages?.installed ?? false)
         startPendingLoad(in: webView)
+    }
+
+    private func installScripts(in webView: WKWebView, dark: Bool) {
+        let controller = webView.configuration.userContentController
+        controller.removeAllUserScripts()
+        if let privacySettings,
+           privacySettings.blockFingerprinting || privacySettings.sendGlobalPrivacyControl || privacySettings.sendDoNotTrack {
+            controller.addUserScript(WKUserScript(
+                source: Self.privacyScript(
+                    fingerprintProtection: privacySettings.blockFingerprinting,
+                    sendGlobalPrivacyControl: privacySettings.sendGlobalPrivacyControl,
+                    sendDoNotTrack: privacySettings.sendDoNotTrack
+                ),
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: false
+            ))
+        }
+        darkPages?.install(on: controller, enabled: dark)
     }
 
     private func observeWebView(_ webView: WKWebView) {
@@ -1149,7 +1203,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 Task { @MainActor in
                     if let self {
                         DiagnosticLog.record("tab[\(self.shortID)] KVO themeColor=\(DiagnosticLog.colorDesc(webView.themeColor))")
-                        if self.isDarkPage { webView.underPageBackgroundColor = self.bandColour }
                         self.objectWillChange.send()
                     }
                 }
@@ -1288,7 +1341,17 @@ extension BrowserTab: WKNavigationDelegate {
         translationCleanup = nil
         documents += 1
         faviconURL = nil
-        setDarkPage(false)
+        displayedPage = url
+        stageRules(for: displayedPage, in: webView)
+        darkPages?.committed()
+        lastDarkPreference = wantsDarkPage(url, in: webView)
+        edgeColour = nil
+        webView.underPageBackgroundColor = nil
+        if darkPages?.enabled != lastDarkPreference {
+            setDarkPage(lastDarkPreference)
+        } else {
+            isDarkPage = lastDarkPreference
+        }
         pinsItsTop = false
         uncoverAfterPaint(in: webView)
         applyZoom()
@@ -1315,7 +1378,6 @@ extension BrowserTab: WKNavigationDelegate {
         if self.url != url { self.url = url }
         if title != resolvedTitle { title = resolvedTitle }
         onNavigation?(self, url, resolvedTitle, countsAsVisit)
-        applyDarkPagesSetting()
         notePinnedTop()
         if UserDefaults.standard.bool(forKey: Self.cookiePopupsKey) { Task { _ = await run(Self.cookiePopupScript) } }
         if hasDrawn, launchScroll > 0, restorePosition() {
@@ -1459,6 +1521,7 @@ extension BrowserTab: WKNavigationDelegate {
         withError error: any Error
     ) {
         guard accepts(webView, navigation) else { return }
+        restoreDisplayedPage(in: webView)
         // A link that became a download interrupts its page load (WebKit error 102); the page stays.
         let restoring = navigation != nil && reconstruction === navigation
         if restoring { recovering = true }
@@ -1547,7 +1610,6 @@ extension BrowserTab: WKNavigationDelegate {
                 track(webView.load(URLRequest(url: bundled)))
                 return (.cancel, preferences)
             }
-            if isExcepted(url) == filtersOn { attachRuleLists(to: webView, for: url) }
             switch navigationAction.navigationType {
             case .linkActivated:
                 followsTap = true
@@ -1576,6 +1638,9 @@ extension BrowserTab: WKNavigationDelegate {
                 }
                 return (.cancel, preferences)
             }
+        }
+        if navigationAction.targetFrame?.isMainFrame == true, !navigationAction.shouldPerformDownload {
+            await prepareDarkPages(for: url, in: webView)
         }
         return (navigationAction.shouldPerformDownload ? .download : .allow, preferences)
     }
@@ -1615,7 +1680,14 @@ extension BrowserTab {
         }
         let disposition = (navigationResponse.response as? HTTPURLResponse)?
             .value(forHTTPHeaderField: "Content-Disposition")?.lowercased() ?? ""
-        return !navigationResponse.canShowMIMEType || disposition.hasPrefix("attachment") ? .download : .allow
+        if !navigationResponse.canShowMIMEType || disposition.hasPrefix("attachment") {
+            if navigationResponse.isForMainFrame { restoreDisplayedPage(in: webView) }
+            return .download
+        }
+        if navigationResponse.isForMainFrame, let final = navigationResponse.response.url {
+            await prepareDarkPages(for: final, in: webView)
+        }
+        return .allow
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {

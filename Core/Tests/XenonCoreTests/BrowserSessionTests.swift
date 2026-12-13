@@ -1,6 +1,7 @@
 #if !SWIFT_PACKAGE && os(iOS)
 import Combine
 import Foundation
+import SwiftUI
 import UIKit
 import WebKit
 import XCTest
@@ -832,12 +833,692 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(pages, [page])
     }
 
+    private func showing(_ view: WKWebView, style: UIUserInterfaceStyle = .unspecified) throws -> UIWindow {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let host = UIViewController()
+        host.view = view
+        window.rootViewController = host
+        window.overrideUserInterfaceStyle = style
+        window.isHidden = false
+        return window
+    }
+
+    func testDarkPagesThemeTheFirstFrameAndKeepTheHeader() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("""
+            <!doctype html><head><script>
+            const rgb = (element, key) => getComputedStyle(element)[key].match(/[0-9]+/g).map(Number);
+            window.start = rgb(document.documentElement, 'backgroundColor');
+            </script><style>body{background:white;color:black}header{background:#002855;color:white}</style>
+            </head><body><header>Shop</header>Product<script>
+            window.frame = new Promise(resolve => requestAnimationFrame(() => {
+              const header = document.querySelector('header');
+              resolve([rgb(document.body,'backgroundColor'), rgb(document.body,'color'),
+                       rgb(header,'backgroundColor'), rgb(header,'color')]);
+            }));
+            </script></body>
+            """.utf8)) }
+        let page = try local.url()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        await completedNavigation(of: tab) { tab.load(page) }
+        let result = try await view.callAsyncJavaScript("return [window.start, ...await window.frame]", contentWorld: .page)
+        let colours = try XCTUnwrap(result as? [[Int]])
+        guard colours.count == 5, colours.allSatisfy({ $0.count >= 3 }) else { return XCTFail("Missing frame colours") }
+        XCTAssertEqual(colours[0].count, 3, "The first page script must already see an opaque background")
+        XCTAssertLessThan(colours[0][0], 100)
+        XCTAssertLessThan(colours[1][0], 100, "First frame must have a dark body")
+        XCTAssertGreaterThan(colours[2][0], 180)
+        XCTAssertLessThan(colours[3][0], 40)
+        XCTAssertLessThan(colours[3][2], 120)
+        XCTAssertGreaterThan(colours[3][2], colours[3][1])
+        XCTAssertGreaterThan(try XCTUnwrap(colours[4].min()), 180)
+        var red: CGFloat = 0
+        tab.bandColour.getRed(&red, green: nil, blue: nil, alpha: nil)
+        XCTAssertEqual(red * 255, CGFloat(colours[1][0]), accuracy: 1)
+    }
+
+    func testSlowPullReturnsThePinnedHeaderWithoutAFullBandJump() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("""
+            <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+            <style>body{margin:0;height:300vh}aside{height:25px;background:black}
+            nav{position:sticky;top:0;height:42px;background:navy;color:white}</style>
+            <aside></aside><nav>Shop</nav><main>Cameras</main>
+            """.utf8)) }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView:
+            BrowserWebView(tab: tab, top: 82, atWindowTop: true, keepsBarsBelowTop: true,
+                           defaultZoom: 1, folded: true, onPinchClosed: {})
+                .ignoresSafeArea())
+        window.isHidden = false
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page) }
+        tab.controls = .tucked
+        let pinned = expectation(description: "The blue navigation bar is pinned")
+        let pin = tab.$pinsItsTop.first(where: { $0 }).sink { _ in pinned.fulfill() }
+        defer { pin.cancel() }
+        let scroll = view.scrollView
+        _ = try await view.callAsyncJavaScript("""
+            scrollTo(0, 200);
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            """, contentWorld: .page)
+        tab.notePinnedTop()
+        await fulfillment(of: [pinned], timeout: 15)
+        let y = try await view.evaluateJavaScript("document.querySelector('nav').getBoundingClientRect().top")
+        XCTAssertEqual(y as? Int, 0)
+        for y in stride(from: 200, through: 183, by: -1) { scroll.contentOffset.y = CGFloat(y) }
+        XCTAssertEqual(view.frame.minY, 0, accuracy: 1)
+        let restored = expectation(description: "The header reached the bottom of the status band")
+        var positions: [CGFloat] = []
+        var offsets = [CGFloat]()
+        let movement = scroll.publisher(for: \.contentOffset).map(\.y).removeDuplicates().sink { offsets.append($0) }
+        let frame = scroll.publisher(for: \.contentOffset).map { _ in view.frame.minY }
+        let position: AnyPublisher<CGFloat, Never>
+        if #available(iOS 26.0, *) {
+            position = frame.combineLatest(view.publisher(for: \.obscuredContentInsets))
+                .map { $0 + $1.top }.eraseToAnyPublisher()
+        } else {
+            position = frame.eraseToAnyPublisher()
+        }
+        let observer = position.removeDuplicates().handleEvents(receiveOutput: { positions.append($0) })
+            .first { $0 >= 82 }.sink { _ in restored.fulfill() }
+        defer { movement.cancel(); observer.cancel() }
+        // The exposed edge can be white at an intermediate viewport height.
+        // It must not replace the blue band when the final height arrives.
+        let host = try XCTUnwrap(view.superview as? BrowserWebView.PageHost)
+        let backdrop = host.backgroundColor
+        var changed = false
+        let paint = host.publisher(for: \.backgroundColor).sink { if $0 != backdrop { changed = true } }
+        defer { paint.cancel() }
+        _ = try await view.evaluateJavaScript("""
+            const heightBefore = visualViewport.height;
+            const nav = document.querySelector('nav');
+            let intermediate = false;
+            visualViewport.addEventListener('resize', () => {
+              const covered = heightBefore - visualViewport.height;
+              const moving = covered > 0 && covered < 82;
+              if (moving) intermediate = true;
+              nav.style.background = moving ? 'white' : '';
+            });
+            """)
+        tab.controls = try XCTUnwrap(ToolbarHiding.onScroll.dragged(.tucked, from: 200, to: 183, within: 0...1000))
+        await fulfillment(of: [restored], timeout: 5)
+        XCTAssertTrue(positions.contains { $0 > 0 && $0 < 82 }, "The entire band moved in one step: \(positions)")
+        if #available(iOS 26.0, *) {
+            XCTAssertEqual(offsets, [183], "Restoring controls must not write over the user's scroll")
+            XCTAssertEqual(view.obscuredContentInsets.top, 82, accuracy: 1)
+            let settled = try await view.callAsyncJavaScript("""
+                await new Promise(resolve => requestAnimationFrame(() =>
+                  requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                return intermediate && getComputedStyle(nav).backgroundColor === 'rgb(0, 0, 128)';
+                """, contentWorld: .page)
+            XCTAssertEqual(settled as? Bool, true)
+            XCTAssertFalse(changed, "The status band flashed an intermediate colour at the end of the slide")
+        } else {
+            XCTAssertEqual(view.frame.minY, 82, accuracy: 1)
+        }
+        XCTAssertEqual(scroll.contentOffset.y - view.frame.minY, 183, accuracy: 1)
+    }
+
+    func testStatusBandTracksTheBannerAndStickyHeaderWithDarkPagesOff() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("""
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <meta name="theme-color" content="white">
+            <style>body{margin:0;background:white;height:250vh}
+            aside{height:25px;background:black}nav{position:sticky;top:0;height:42px;
+            background:linear-gradient(#00478f,#002855);color:white}</style>
+            <aside></aside><nav>Shop</nav><main>Cameras</main>
+            """.utf8)) }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        view.scrollView.contentInsetAdjustmentBehavior = .never
+        let window = try showing(view, style: .light)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page) }
+        func checkBand(at offset: Int, blue: Int) async throws {
+            let position = try await view.callAsyncJavaScript("""
+                scrollTo(0, target);
+                await new Promise(resolve => requestAnimationFrame(() =>
+                  requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                return scrollY;
+                """, arguments: ["target": offset], contentWorld: .page)
+            XCTAssertEqual(position as? Int, offset)
+            var r: CGFloat = 0, b: CGFloat = 0
+            XCTAssertTrue(tab.bandColour.getRed(&r, green: nil, blue: &b, alpha: nil))
+            XCTAssertEqual(r, 0, accuracy: 0.01, "The white body must not replace the top edge at \(offset)")
+            XCTAssertEqual(b * 255, CGFloat(blue), accuracy: 1, "Wrong header colour at \(offset)")
+        }
+        try await checkBand(at: 0, blue: 0)
+        try await checkBand(at: 60, blue: 143)
+        // While the viewport shrinks, the sticky bar can still cover the
+        // edge even though WebKit reports its top several pixels above it.
+        _ = try await view.evaluateJavaScript("document.querySelector('nav').style.transform = 'translateY(-9px)'")
+        try await checkBand(at: 58, blue: 143)
+        _ = try await view.evaluateJavaScript("document.querySelector('nav').style.removeProperty('transform')")
+        // During sticky layout WebKit can expose the white content under the bar for one frame.
+        var flashedWhite = false
+        let paints = view.publisher(for: \.underPageBackgroundColor).sink { color in
+            var red: CGFloat = 0
+            if color?.getRed(&red, green: nil, blue: nil, alpha: nil) == true && red > 0.9 { flashedWhite = true }
+        }
+        defer { paints.cancel() }
+        _ = try await view.callAsyncJavaScript("""
+            const nav = document.querySelector('nav');
+            nav.style.visibility = 'hidden';
+            // A style mutation and a scroll can report the same gap before the next paint.
+            document.body.classList.add('scrolling');
+            scrollTo(0, 59);
+            dispatchEvent(new Event('scroll'));
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            nav.style.removeProperty('visibility');
+            document.body.classList.remove('scrolling');
+            scrollTo(0, 58);
+            """, contentWorld: .page)
+        try await checkBand(at: 26, blue: 143)
+        XCTAssertFalse(flashedWhite, "A transient gap must not flash the page background behind the status icons")
+        try await checkBand(at: 22, blue: 0)
+        tab.toggleDarkPage()
+        try await checkBand(at: 0, blue: 0)
+        tab.toggleDarkPage()
+        try await checkBand(at: 0, blue: 0)
+    }
+
+    func testDarkStatusBandMatchesTheStripAboveTheSiteHeader() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("""
+            <meta name="viewport" content="width=device-width">
+            <style>body{margin:0;background:white} nav{position:sticky;top:0;background:#00478f;color:white}
+            #strip{height:22px;background:black linear-gradient(white,navy) bottom/100% 6px no-repeat}
+            nav:focus-within #strip{visibility:hidden}</style>
+            <nav><div id="strip"></div><input type="button" value="Shop"></nav><main style="height:200vh">Photo</main>
+            """.utf8)) }
+        let page = try local.url()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        view.scrollView.contentInsetAdjustmentBehavior = .never
+        let window = try showing(view)
+        window.makeKeyAndVisible()
+        view.becomeFirstResponder()
+        defer { window.isHidden = true; window.rootViewController = nil }
+        await completedNavigation(of: tab) { tab.load(page) }
+        let result = try await view.callAsyncJavaScript("""
+            await document.fonts.ready;
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            return [document.querySelector('#strip'), document.body].map(e => getComputedStyle(e).backgroundColor)
+            """, contentWorld: .page)
+        let colors = try XCTUnwrap(result as? [String])
+        XCTAssertEqual(colors.first, "rgb(0, 0, 0)")
+        XCTAssertNotEqual(colors.first, colors.last)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+        XCTAssertTrue(tab.bandColour.getRed(&r, green: &g, blue: &b, alpha: nil))
+        XCTAssertEqual([r, g, b], [0, 0, 0], "The band should meet the black strip without a charcoal seam")
+        // Hold the document below the viewport edge while the page reports its colour.
+        view.scrollView.contentOffset.y = -60
+        let pull = try await view.callAsyncJavaScript("""
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            dispatchEvent(new Event('resize'));
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            return [scrollY, document.querySelector('#strip').getBoundingClientRect().top];
+            """, contentWorld: .page)
+        let offsets = try XCTUnwrap(pull as? [Double])
+        XCTAssertLessThan(try XCTUnwrap(offsets.first), -1)
+        XCTAssertGreaterThan(try XCTUnwrap(offsets.last), 1)
+        XCTAssertTrue(tab.bandColour.getRed(&r, green: &g, blue: &b, alpha: nil))
+        XCTAssertEqual([r, g, b], [0, 0, 0], "Pulling down must not replace the black strip with the body colour")
+        view.scrollView.contentOffset.y = 0
+        let focused = try await view.callAsyncJavaScript("""
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            const control = document.querySelector('nav input');
+            control.focus({preventScroll: true});
+            if (document.activeElement !== control) throw new Error('Focus did not move');
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            if (getComputedStyle(document.querySelector('#strip')).visibility !== 'hidden') throw new Error('Strip still present');
+            return getComputedStyle(document.querySelector('nav')).backgroundColor.match(/[0-9]+/g).map(Number);
+            """, contentWorld: .page)
+        let color = try XCTUnwrap(focused as? [Int])
+        XCTAssertGreaterThan(try XCTUnwrap(color.last), 0)
+        XCTAssertTrue(tab.bandColour.getRed(&r, green: &g, blue: &b, alpha: nil))
+        XCTAssertEqual(b * 255, CGFloat(try XCTUnwrap(color.last)), accuracy: 1, "Focus changed the header without scrolling")
+    }
+
+    func testDarkBandUsesAVerticalEndpointOrThePageBehindAnUnsupportedGradient() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { path in
+            let fill = path == "/" ? "linear-gradient(0deg, black, white)" : "linear-gradient(to right, navy, black)"
+            return ("text/html", Data("""
+                <style>body{margin:0;background:white}header{height:60px;background:red \(fill)}</style>
+                <header>Shop</header>
+                """.utf8))
+        }
+        let page = try local.url()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        await completedNavigation(of: tab) { tab.load(page) }
+        let result = try await view.evaluateJavaScript("""
+            const gradient = getComputedStyle(document.querySelector('header')).backgroundImage;
+            Array.from(gradient.matchAll(/rgb[(]([0-9]+),/g), match => Number(match[1]))
+            """)
+        let stops = try XCTUnwrap(result as? [Int])
+        XCTAssertEqual(stops.count, 2)
+        XCTAssertNotEqual(stops.first, stops.last)
+        var red: CGFloat = 0
+        XCTAssertTrue(tab.bandColour.getRed(&red, green: nil, blue: nil, alpha: nil))
+        XCTAssertEqual(red * 255, CGFloat(try XCTUnwrap(stops.last)), accuracy: 1)
+
+        let horizontal = try local.url("/horizontal")
+        await completedNavigation(of: tab) { tab.load(horizontal) }
+        let backgrounds = try await view.evaluateJavaScript("""
+            [document.querySelector('header'), document.body].map(e =>
+              Number(getComputedStyle(e).backgroundColor.match(/[0-9]+/)[0]))
+            """)
+        let channels = try XCTUnwrap(backgrounds as? [Int])
+        XCTAssertNotEqual(channels.first, channels.last)
+        XCTAssertTrue(tab.bandColour.getRed(&red, green: nil, blue: nil, alpha: nil))
+        XCTAssertEqual(red * 255, CGFloat(try XCTUnwrap(channels.last)), accuracy: 1,
+                       "An opaque gradient hides the red backing colour")
+    }
+
+    func testNewFrameKeepsTheDisplayedThemeAfterADownload() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { path in
+            if path == "/file.bin" { return ("application/octet-stream", Data([1, 2, 3])) }
+            return ("text/html", Data("<body style='background:white'>Article</body>".utf8))
+        }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let downloads = DownloadStore(directory: fixture.directory.appending(path: "Downloads"))
+        tab.downloads = downloads
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page) }
+        tab.toggleDarkPage()
+        let finished = expectation(description: "The navigation became a download")
+        let observer = observeDownload(downloads, in: view, returningTo: page, fulfilling: finished)
+        defer { observer.cancel() }
+        _ = try await view.evaluateJavaScript("location.href = '/file.bin'")
+        await fulfillment(of: [finished], timeout: 15)
+        XCTAssertEqual(view.url, page)
+        XCTAssertTrue(tab.isDarkPage)
+        let result = try await view.callAsyncJavaScript("""
+            const frame = document.createElement('iframe');
+            frame.srcdoc = '<body style="background:white">Child</body>';
+            const loaded = new Promise(resolve => frame.onload = resolve);
+            document.body.append(frame);
+            await loaded;
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            return [window, frame.contentWindow].map(w => w.getComputedStyle(w.document.body).backgroundColor);
+            """, contentWorld: .page)
+        XCTAssertEqual(result as? [String], ["rgb(24, 26, 27)", "rgb(24, 26, 27)"])
+    }
+
+    func testLiveDarkPageToggleCannotChangeAnIncomingDocument() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("<body>Article</body>".utf8)) }
+        let page = try local.url()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        await completedNavigation(of: tab) { tab.load(page) }
+        let next = try XCTUnwrap(view.loadHTMLString("Next", baseURL: page))
+        tab.webView(view, didStartProvisionalNavigation: next)
+        tab.toggleDarkPage()
+        XCTAssertTrue(tab.isDarkPage)
+        tab.webView(view, didCommit: next)
+        XCTAssertFalse(tab.isDarkPage, "A one-off toggle belongs to the outgoing document")
+    }
+
+    func testPreparingAnotherNavigationKeepsTheCurrentThemeUntilCommit() async {
+        let configuration = WKWebViewConfiguration()
+        let bridge = DarkPages(configuration: configuration, network: .ephemeral)
+        await bridge.prepare()
+        let controller = configuration.userContentController
+        bridge.install(on: controller, enabled: true)
+        bridge.committed()
+        controller.removeAllUserScripts()
+        bridge.install(on: controller, enabled: false)
+        XCTAssertTrue(bridge.enabled, "A cancelled navigation or download leaves the current document active")
+        bridge.committed()
+        XCTAssertFalse(bridge.enabled)
+    }
+
+    func testToggleReachesAFrameStillLoadingAnImage() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let started = expectation(description: "Frame is waiting for its image")
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let local = try LocalPageFixture { path in
+            if path == "/held.png" {
+                started.fulfill()
+                if release.wait(timeout: .now() + 15) != .success { XCTFail("Frame did not resume") }
+                return ("image/png", LocalPageFixture.pixel)
+            }
+            return ("text/html", Data("<body style='background:white'>Article</body>".utf8))
+        }
+        let page = try local.url()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        await completedNavigation(of: tab) { tab.load(page) }
+        _ = try await view.evaluateJavaScript("""
+            window.frameShown = new Promise(resolve => {
+              const frame = document.createElement('iframe');
+              frame.srcdoc = '<body style="background:white"><img src="/held.png"></body>';
+              frame.onload = () => resolve(true);
+              document.body.append(frame);
+            }); true
+            """)
+        await fulfillment(of: [started], timeout: 15)
+        tab.toggleDarkPage()
+        release.signal()
+        _ = try await view.callAsyncJavaScript("return await window.frameShown", contentWorld: .page)
+        let color = try await view.evaluateJavaScript("frames[0].getComputedStyle(frames[0].document.body).backgroundColor")
+        XCTAssertEqual(color as? String, "rgb(24, 26, 27)")
+    }
+
+    /// Dark Reader allows only public HTTPS names on the default port. Only the native
+    /// session can see this sheet. WebKit itself never needs a live network connection.
+    final class FixtureSheet: URLProtocol, @unchecked Sendable {
+        override class func canInit(with request: URLRequest) -> Bool {
+            request.url?.lastPathComponent == "card.css"
+        }
+
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+        override func startLoading() {
+            if request.url?.host != "assets.example" { XCTFail("Blocked CSS reached the native network") }
+            if let query = request.url?.query, query.hasPrefix("hold-") {
+                NotificationCenter.default.post(name: Notification.Name(String(query.prefix { $0 != "&" })), object: nil)
+                return
+            }
+            let legacy = request.url?.query == "legacy"
+            let type = legacy ? "text/css; charset=windows-1252" : "text/css"
+            guard let url = request.url, let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                  headerFields: ["Content-Type": type]) else { return }
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            if let query = request.url?.query, let count = Int(query) {
+                client?.urlProtocol(self, didLoad: Data(repeating: 32, count: count))
+                if count != 16_385 { client?.urlProtocolDidFinishLoading(self) }
+                return
+            }
+            let css = legacy ? Data([46, 99, 97, 102, 233, 123, 125]) : Data("#card { background-color: white !important; color: black }".utf8)
+            client?.urlProtocol(self, didLoad: css)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+
+        override func stopLoading() {}
+    }
+
+    func testBackRestoresTheCurrentDarkPagePreference() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("""
+            <body style="background:white"><script>
+            addEventListener('pageshow', event => window.restored = event.persisted);
+            </script>Article</body>
+            """.utf8)) }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let first = try local.url("/first"), second = try local.url("/second")
+        await completedNavigation(of: tab) { tab.load(first) }
+        tab.toggleDarkPage()
+        let color = "getComputedStyle(document.body).backgroundColor"
+        let dark = try await view.evaluateJavaScript(color)
+        XCTAssertEqual(dark as? String, "rgb(24, 26, 27)")
+        await completedNavigation(of: tab) { tab.load(second) }
+        await completedNavigation(of: tab) { tab.goBack() }
+        let restored = try await view.evaluateJavaScript("window.restored")
+        XCTAssertEqual(restored as? Bool, true)
+        let current = try await view.evaluateJavaScript(color)
+        XCTAssertEqual(current as? String, "rgb(255, 255, 255)")
+        XCTAssertFalse(tab.isDarkPage)
+    }
+
+    private func privateDarkBrowser(_ fixture: BrowserFixture, blocking: Bool) async -> BrowserStore {
+        fixture.defaults.set(true, forKey: BrowserTab.privateDarkPagesKey)
+        fixture.defaults.set(blocking, forKey: BrowserStore.privateBlockingKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let tab = browser.newTab(isPrivate: true, select: false)
+        tab.stylesheetConfiguration.protocolClasses = [FixtureSheet.self]
+        // Only the synthetic HTTPS origin is supplied by URLProtocol instead of WebKit.
+        // Exercise the real frame policy for every other address, with shields both on and off.
+        tab.stylesheetPolicy = { address, frame, view in
+            if URL(string: address)?.host == "assets.example" { return true }
+            return try await DarkPages.allowsStylesheet(address, in: frame, of: view)
+        }
+        browser.select(tab)
+        return browser
+    }
+
+    func testDisablingShieldsStillRespectsDocumentStylePolicy() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await privateDarkBrowser(fixture, blocking: false)
+        let local = try LocalPageFixture { _ in ("text/html", Data("""
+            <meta http-equiv="Content-Security-Policy" content="style-src 'unsafe-inline'">
+            <style>@import url("https://forbidden.example/card.css");</style>
+            """.utf8)) }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page) }
+        let denied = try await view.callAsyncJavaScript("""
+            try {
+              await webkit.messageHandlers.darkPages.postMessage('https://forbidden.example/card.css');
+              return false;
+            } catch { return true; }
+            """, contentWorld: .defaultClient)
+        XCTAssertEqual(denied as? Bool, true)
+    }
+
+    func testRemovingAFrameReleasesItsStylesheetSlots() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await privateDarkBrowser(fixture, blocking: false)
+        let name = "hold-" + UUID().uuidString
+        let imports = (0..<4).map { "<style>@import url('https://assets.example/card.css?\(name)&slot=\($0)');</style>" }.joined()
+        let local = try LocalPageFixture { path in
+            let html = path == "/frame"
+                ? "<meta http-equiv=\"Content-Security-Policy\" content=\"style-src 'unsafe-inline'\">" + imports
+                : "<iframe src='/frame'></iframe>"
+            return ("text/html", Data(html.utf8))
+        }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let started = expectation(forNotification: Notification.Name(name), object: nil)
+        started.expectedFulfillmentCount = 4
+        let page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page) }
+        await fulfillment(of: [started], timeout: 15)
+        let loaded = try await view.callAsyncJavaScript("""
+            document.querySelector('iframe').remove();
+            try { return !!(await webkit.messageHandlers.darkPages.postMessage('https://assets.example/card.css')); }
+            catch { return false; }
+            """, contentWorld: .defaultClient)
+        XCTAssertEqual(loaded as? Bool, true, "A removed frame must not starve the parent")
+    }
+
+    func testTurningDarkPagesBackOnReleasesOccupiedSlots() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await privateDarkBrowser(fixture, blocking: false)
+        let local = try LocalPageFixture { _ in ("text/html", Data("<body>Article</body>".utf8)) }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page) }
+        let name = "hold-" + UUID().uuidString
+        let started = expectation(forNotification: Notification.Name(name), object: nil)
+        started.expectedFulfillmentCount = 4
+        _ = try await view.callAsyncJavaScript("""
+            const bridge = webkit.messageHandlers.darkPages;
+            window.requests = Promise.allSettled(Array.from({length: 4}, () =>
+              bridge.postMessage('https://assets.example/card.css?' + name)));
+            """, arguments: ["name": name], contentWorld: .defaultClient)
+        await fulfillment(of: [started], timeout: 15)
+        tab.toggleDarkPage()
+        _ = try await view.callAsyncJavaScript("await window.requests", contentWorld: .defaultClient)
+        tab.toggleDarkPage()
+        let loaded = try await view.callAsyncJavaScript("""
+            try { return !!(await webkit.messageHandlers.darkPages.postMessage('https://assets.example/card.css')); }
+            catch { return false; }
+            """, contentWorld: .defaultClient)
+        XCTAssertEqual(loaded as? Bool, true, "Cancelled requests must release the occupied slots")
+    }
+
+    func testStylesheetBudgetChargesOnlyDeliveredBytesAcrossCancellation() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [FixtureSheet.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let capacity = 32_768
+        var remaining = capacity
+        func read(_ count: Int, cancel: Bool = false) async throws -> String {
+            let url = try XCTUnwrap(URL(string: "https://assets.example/card.css?\(count)"))
+            return try await DarkPages.stylesheet(url, session: session, limit: remaining) { charge in
+                guard charge <= remaining else { return false }
+                remaining -= charge
+                if cancel && remaining == 0 { withUnsafeCurrentTask { $0?.cancel() } }
+                return true
+            }
+        }
+        let partial = Task { try await read(16_385, cancel: true) }
+        _ = await partial.result
+        XCTAssertTrue(partial.isCancelled, "The first byte of the second chunk must reach the reader")
+        XCTAssertEqual(remaining, capacity - 16_385)
+        let tiny = try await read(1)
+        XCTAssertEqual(tiny.utf8.count, 1)
+        XCTAssertEqual(remaining, capacity - 16_386)
+        let rest = try await read(capacity - 16_386)
+        XCTAssertEqual(rest.utf8.count, capacity - 16_386)
+        XCTAssertEqual(remaining, 0)
+    }
+
+    func testNativeStylesheetBudgetBelongsToTheDocument() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await privateDarkBrowser(fixture, blocking: false)
+        let local = try LocalPageFixture { _ in ("text/html", Data("<body>Article</body>".utf8)) }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let first = try local.url("/article"), second = try local.url("/next")
+        await completedNavigation(of: tab) { tab.load(first) }
+        let load = """
+            const bridge = webkit.messageHandlers.darkPages;
+            let loaded = 0;
+            for (let i = 0; i < count; ++i) {
+              try {
+                await bridge.postMessage('https://assets.example/card.css?' + i);
+                loaded++;
+              } catch { break; }
+            }
+            return loaded;
+            """
+        let limited = try await view.callAsyncJavaScript(load, arguments: ["count": 33], contentWorld: .defaultClient)
+        XCTAssertEqual(limited as? Int, 32)
+        await completedNavigation(of: tab) { tab.load(second) }
+        let next = try await view.callAsyncJavaScript(load, arguments: ["count": 1], contentWorld: .defaultClient)
+        XCTAssertEqual(next as? Int, 1)
+    }
+
+    func testPrivateDarkPageThemesCrossOriginSheet() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await privateDarkBrowser(fixture, blocking: false)
+        let local = try LocalPageFixture { _ in
+            ("text/html", Data("""
+                <meta http-equiv="Content-Security-Policy" content="style-src 'unsafe-inline'">
+                <style>@import url("https://assets.example/card.css");</style>
+                <div id=card>Card</div>
+                """.utf8))
+        }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page) }
+        XCTAssertFalse(view.configuration.websiteDataStore.isPersistent)
+        XCTAssertNil(tab.stylesheetConfiguration.httpCookieStorage)
+        XCTAssertNil(tab.stylesheetConfiguration.urlCredentialStorage)
+        XCTAssertNil(tab.stylesheetConfiguration.urlCache)
+        let legacy = try await view.callAsyncJavaScript("""
+            return await webkit.messageHandlers.darkPages.postMessage('https://assets.example/card.css?legacy');
+            """, contentWorld: .defaultClient)
+        XCTAssertEqual(legacy as? String, ".café{}")
+        let styled = expectation(description: "The cross-origin background is themed")
+        view.callAsyncJavaScript("""
+            const card = document.querySelector('#card');
+            const color = () => getComputedStyle(card).backgroundColor;
+            if (!globalThis.DarkReader?.isEnabled() || color() !== 'rgba(0, 0, 0, 0)') return color();
+            return new Promise(resolve => {
+              const observer = new MutationObserver(() => {
+                if (color() === 'rgba(0, 0, 0, 0)') return;
+                observer.disconnect();
+                resolve(color());
+              });
+              observer.observe(document.head, {childList: true, subtree: true});
+            });
+            """, arguments: [:], in: nil, in: .defaultClient) { result in
+                XCTAssertEqual(try? result.get() as? String, "rgb(24, 26, 27)")
+                styled.fulfill()
+            }
+        await fulfillment(of: [styled], timeout: 15)
+    }
+
     func testRemovingDarkPageOverrideRestoresTheOpenDocument() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
         await browser.prepareContentRules()
-        let local = try LocalPageFixture { _ in ("text/html", Data("<body style='background:white'>Light</body>".utf8)) }
+        let local = try LocalPageFixture { _ in ("text/html", Data("""
+            <body style="background:white">Light<iframe srcdoc="<body style='background:white'>Light"></iframe></body>
+            """.utf8)) }
         let page = try local.url()
         let tab = try XCTUnwrap(browser.selectedTab)
         await completedNavigation(of: tab) { tab.load(page); _ = tab.displayWebView() }
@@ -847,11 +1528,14 @@ final class BrowserSessionTests: XCTestCase {
         defer { state.cancel() }
         browser.updateSite(for: page) { $0.darkPage = true }
         await fulfillment(of: [dark], timeout: 15)
+        let backgrounds = """
+            [document, frames[0].document].map(doc => doc.defaultView.getComputedStyle(doc.body).backgroundColor)
+            """
+        let themed = try await view.evaluateJavaScript(backgrounds)
+        XCTAssertEqual(themed as? [String], ["rgb(24, 26, 27)", "rgb(24, 26, 27)"])
         browser.updateSite(for: page) { $0.darkPage = nil }
-        let filter = try await view.callAsyncJavaScript("""
-            return getComputedStyle(document.documentElement).filter;
-            """, contentWorld: .defaultClient)
-        XCTAssertEqual(filter as? String, "none")
+        let restored = try await view.evaluateJavaScript(backgrounds)
+        XCTAssertEqual(restored as? [String], ["rgb(255, 255, 255)", "rgb(255, 255, 255)"])
         XCTAssertFalse(tab.isDarkPage)
         XCTAssertEqual(local.count("/"), 1)
     }
@@ -869,13 +1553,7 @@ final class BrowserSessionTests: XCTestCase {
             fixture.defaults.set(privateMode, forKey: BrowserTab.privateDarkPagesKey)
             let tab = browser.newTab(isPrivate: privateMode)
             let view = tab.displayWebView()
-            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-            let window = UIWindow(windowScene: scene)
-            let host = UIViewController()
-            host.view = view
-            window.rootViewController = host
-            window.overrideUserInterfaceStyle = style
-            window.isHidden = false
+            let window = try showing(view, style: style)
             defer { window.isHidden = true; window.rootViewController = nil }
             view.updateTraitsIfNeeded()
             XCTAssertEqual(view.traitCollection.userInterfaceStyle, style)
@@ -888,7 +1566,8 @@ final class BrowserSessionTests: XCTestCase {
             browser.forgetSite("127.0.0.1")
             tab.zoom = nil
             XCTAssertEqual(tab.effectiveZoom, 1)
-            let applied = try await view.evaluateJavaScript("!!globalThis.__xenonDark", contentWorld: .defaultClient)
+            let applied = try await view.evaluateJavaScript(
+                "getComputedStyle(document.body).backgroundColor !== 'rgb(255, 255, 255)'", contentWorld: .defaultClient)
             XCTAssertEqual(applied as? Bool, privateMode || choice == "On" || style == .dark)
             browser.close(tab)
         }
@@ -1677,6 +2356,14 @@ struct BrowserFixture {
 }
 
 extension XCTestCase {
+    /// The file can finish before WebKit restores the address of the document that stayed open.
+    @MainActor func observeDownload(_ downloads: DownloadStore, in view: WKWebView, returningTo page: URL,
+                                    fulfilling expectation: XCTestExpectation) -> AnyCancellable {
+        downloads.$completed.combineLatest(view.publisher(for: \.url))
+            .first { file, address in file != nil && address == page }
+            .sink { _ in expectation.fulfill() }
+    }
+
     @MainActor func completedNavigation(of tab: BrowserTab, action: @escaping @MainActor () -> Void) async {
         let finished = expectation(description: "The browser processed the page's navigation")
         let record = tab.onNavigation

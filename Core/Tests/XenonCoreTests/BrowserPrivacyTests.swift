@@ -8,6 +8,114 @@ import XenonCore
 
 @MainActor
 final class BrowserPrivacyTests: XCTestCase {
+    func testDarkPageDoesNotBorrowADownloadsShieldsException() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let styles = try LocalPageFixture(allowsCrossOrigin: true) { _ in ("text/css", Data("body{color:navy}".utf8)) }
+        let sheet = try styles.url("/parent.css")
+        let page = try LocalPageFixture { _ in ("text/html", Data("<link rel=stylesheet href='\(sheet)'>".utf8)) }
+        let pending = expectation(description: "The exempt destination is awaiting a response")
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let file = try LocalPageFixture { _ in
+            pending.fulfill()
+            if release.wait(timeout: .now() + 15) != .success { XCTFail("Download was not released") }
+            return ("application/octet-stream", Data([1, 2, 3]))
+        }
+        let destination = try file.url("/file.bin")
+        let (_, tab) = try await filteredPage(fixture, styles: styles)
+        tab.isExcepted = { $0.port == destination.port }
+        let downloads = DownloadStore(directory: fixture.directory.appending(path: "Downloads"))
+        tab.downloads = downloads
+        let view = tab.displayWebView()
+        let url = try page.url()
+        await completedNavigation(of: tab) { tab.load(url) }
+        let done = expectation(description: "The download completed and WebKit restored the page")
+        let observer = observeDownload(downloads, in: view, returningTo: url, fulfilling: done)
+        defer { observer.cancel() }
+        _ = try await view.callAsyncJavaScript("location.href = target", arguments: ["target": destination.absoluteString],
+                                               contentWorld: .page)
+        await fulfillment(of: [pending], timeout: 15)
+        let during = try await view.callAsyncJavaScript(readStylesheet, contentWorld: .defaultClient)
+        release.signal()
+        await fulfillment(of: [done], timeout: 15)
+        let after = try await view.callAsyncJavaScript(readStylesheet, contentWorld: .defaultClient)
+        XCTAssertEqual(view.url, url)
+        XCTAssertEqual(during as? Bool, false)
+        XCTAssertEqual(after as? Bool, false)
+        XCTAssertEqual(styles.count("/blocked.css"), 0)
+    }
+
+    func testTurningOffDarkPagesRemovesAnOutstandingPreload() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let started = expectation(description: "Preload reached the server")
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let styles = try LocalPageFixture(allowsCrossOrigin: true) { path in
+            if path == "/pending.css" {
+                started.fulfill()
+                if release.wait(timeout: .now() + 15) != .success { XCTFail("Stylesheet was not released") }
+            }
+            return ("text/css", Data("body{color:navy}".utf8))
+        }
+        let sheet = try styles.url("/parent.css")
+        let local = try LocalPageFixture { _ in ("text/html", Data("<link rel=stylesheet href='\(sheet)'>".utf8)) }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let url = try local.url()
+        await completedNavigation(of: tab) { tab.load(url) }
+        let child = try styles.url("/pending.css").absoluteString
+        let probe = Task { try await DarkPages.allowsStylesheet(child, in: nil, of: view) }
+        await fulfillment(of: [started], timeout: 15)
+        tab.toggleDarkPage()
+        let links = try await view.evaluateJavaScript("document.querySelectorAll('link[rel=preload]').length")
+        release.signal()
+        let authorized = try await probe.value
+        XCTAssertEqual(links as? Int, 0)
+        XCTAssertFalse(authorized)
+    }
+
+    func testDarkPageImportsFromAnOpaqueSheetRespectWebKitRules() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let cdn = try LocalPageFixture(allowsCrossOrigin: true) { path in
+            let css = path == "/parent.css" ? "@import '/allowed.css'; @import '/blocked.css';" : "body { color: navy }"
+            return ("text/css", Data(css.utf8))
+        }
+        let parent = try cdn.url("/parent.css")
+        let local = try LocalPageFixture { _ in
+            ("text/html", Data("<link rel=stylesheet href='\(parent)'><body>Article</body>".utf8))
+        }
+        let (browser, tab) = try await filteredPage(fixture, styles: cdn)
+        let view = tab.displayWebView()
+        let page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page) }
+        XCTAssertGreaterThan(cdn.count("/allowed.css"), 0)
+        let opaque = try await view.callAsyncJavaScript("""
+            try { document.querySelector('link').sheet.cssRules; return false; }
+            catch (error) { return error.name === 'SecurityError'; }
+            """, contentWorld: .defaultClient)
+        XCTAssertEqual(opaque as? Bool, true)
+        _ = try await view.evaluateJavaScript("document.cookie = 'fixture=present; path=/'")
+        let probe = try await DarkPages.allowsStylesheet(cdn.url("/probe.css").absoluteString, in: nil, of: view)
+        XCTAssertTrue(probe)
+        XCTAssertEqual(cdn.count("/probe.css"), 1)
+        XCTAssertFalse(cdn.sentCookieOrReferrer("/probe.css"), "An extra preload must not send cookies or a referrer")
+        let allowed = try await DarkPages.allowsStylesheet(cdn.url("/allowed.css").absoluteString, in: nil, of: view)
+        XCTAssertTrue(allowed, "A loaded import can be themed even though its parent hides its rules")
+        let blocked = try await view.callAsyncJavaScript(readStylesheet, contentWorld: .defaultClient)
+        XCTAssertEqual(blocked as? Bool, false)
+        XCTAssertEqual(cdn.count("/blocked.css"), 0)
+        await completedNavigation(of: tab) { browser.toggleShields(for: tab) }
+        let exempt = try await view.callAsyncJavaScript(readStylesheet, contentWorld: .defaultClient)
+        XCTAssertEqual(exempt as? Bool, true)
+        XCTAssertGreaterThan(cdn.count("/blocked.css"), 0)
+    }
+
     func testRefreshProtectsExistingAndNewTabsInAnotherWindow() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -364,6 +472,31 @@ final class BrowserPrivacyTests: XCTestCase {
         let recovered = await filters.refresh()
         XCTAssertNotNil(recovered[.ads])
         XCTAssertEqual(filters.compiledVersions(), ["easylist": "4"])
+    }
+
+    private func filteredPage(_ fixture: BrowserFixture, styles: LocalPageFixture) async throws -> (BrowserStore, BrowserTab) {
+        let bundled = fixture.directory.appending(path: "bundled.txt")
+        try edition("1", rule: "/blocked.css$stylesheet").write(to: bundled)
+        let filters = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
+                                  bundled: [.ads: bundled], store: fixture.ruleStore)
+        fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser(filterLists: filters)
+        await browser.prepareContentRules()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        // The transport has a synthetic HTTPS endpoint. WebKit checks the real loopback import.
+        let child = try styles.url("/blocked.css").absoluteString
+        tab.stylesheetConfiguration.protocolClasses = [BrowserSessionTests.FixtureSheet.self]
+        tab.stylesheetPolicy = { _, frame, view in
+            try await DarkPages.allowsStylesheet(child, in: frame, of: view)
+        }
+        return (browser, tab)
+    }
+
+    private var readStylesheet: String {
+        """
+        try { return !!(await webkit.messageHandlers.darkPages.postMessage('https://assets.example/card.css')); }
+        catch { return false; }
+        """
     }
 
     private func edition(_ version: String, rule: String) -> Data {
