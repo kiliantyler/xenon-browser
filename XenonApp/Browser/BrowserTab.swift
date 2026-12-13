@@ -133,6 +133,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// A reload shows the same page again, so it is held until the page is rebuilt and its pictures drawn.
     private var heldPageWaitsForPictures = false
     private var heldPageHeight = 0.0
+    /// While the picture covers a committed page, the band keeps the colour and pinned bar of the page in it.
+    private var heldPageKeepsBand = false
+    /// The covered page's last colour report, applied when the picture lifts.
+    private var heldPageColour: UIColor?? = nil
     private var heldPageDeadline: Task<Void, Never>?
     weak var downloads: DownloadStore?
     var siteIcons = SiteIcons.shared
@@ -269,9 +273,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let webView = TabWebView(frame: .zero, configuration: configuration)
         darkPages?.onThemed = { [weak self, weak webView] pictured in
             // Only a picture on screen covers a committed document; an earlier report is the outgoing page's.
-            guard let self, webView === loadedWebView, heldPage?.superview != nil,
+            guard let self, webView === loadedWebView, let held = heldPage, held.superview != nil,
                   pictured || !heldPageWaitsForPictures else { return }
-            releaseHeldPage()
+            guard heldPageKeepsBand else { return releaseHeldPage() }
+            // The rebuilt page decides whether it pins a bar under the band, and reports its colour, before it shows.
+            Task { [weak self] in
+                guard let self else { return }
+                if let pinned = await run(Self.pinnedTopScript) as? Bool, heldPage === held { pinsItsTop = pinned }
+                if heldPage === held { releaseHeldPage() }
+            }
         }
         darkPages?.heldHeight = { [weak self, weak webView] in
             guard let self, webView === loadedWebView, heldPage?.superview != nil, heldPageWaitsForPictures else { return nil }
@@ -279,10 +289,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
         darkPages?.onBackground = { [weak self, weak webView] rgb in
             guard let self, let webView, webView === loadedWebView else { return }
-            edgeColour = rgb.map {
+            let colour = rgb.map {
                 UIColor(red: $0[0] / 255, green: $0[1] / 255, blue: $0[2] / 255, alpha: 1)
             }
-            webView.underPageBackgroundColor = edgeColour
+            // An empty page reports before its scripts fill it in; the band shows what it reports once it shows.
+            guard !heldPageKeepsBand else { return heldPageColour = .some(colour) }
+            edgeColour = colour
+            webView.underPageBackgroundColor = colour
         }
         loadedWebView = webView
         webView.navigationDelegate = self
@@ -373,6 +386,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func releaseHeldPage() {
+        if heldPageKeepsBand {
+            heldPageKeepsBand = false
+            // A page that never reported its colour shows the plain band, as it would without the picture.
+            edgeColour = heldPageColour ?? nil
+            loadedWebView?.underPageBackgroundColor = edgeColour
+            heldPageColour = nil
+            notePinnedTop()
+        }
         heldPageDeadline?.cancel()
         heldPageDeadline = nil
         heldPage?.removeFromSuperview()
@@ -1101,6 +1122,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     // pins without a scroll goes unseen until the next one. A script that reports the change is the upgrade.
     /// Looks again at whether the page holds a bar at its top.
     func notePinnedTop() {
+        // A page still under the picture is checked once it is rebuilt.
+        guard !heldPageKeepsBand else { return }
         pinIsStale = true
         guard pinCheck == nil else { return }
         pinCheck = Task {
@@ -1112,7 +1135,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 pinIsStale = false
                 let document = documents
                 if let pinned = await run(Self.pinnedTopScript) as? Bool,
-                   document == documents, pinsItsTop != pinned {
+                   document == documents, !heldPageKeepsBand, pinsItsTop != pinned {
                     // Rubber-banding can briefly move a fixed header off the hit-test line. Recheck
                     // after the scroll settles before taking its space away.
                     if !pinned, let scroll = loadedWebView?.scrollView,
@@ -1455,15 +1478,19 @@ extension BrowserTab: WKNavigationDelegate {
         stageRules(for: displayedPage, in: webView)
         darkPages?.committed()
         lastDarkPreference = wantsDarkPage(url, in: webView)
-        edgeColour = nil
-        webView.underPageBackgroundColor = nil
         if darkPages?.enabled != lastDarkPreference {
             setDarkPage(lastDarkPreference)
         } else {
             isDarkPage = lastDarkPreference
         }
         showHeldPage(over: webView)
-        pinsItsTop = false
+        if heldPage?.superview != nil {
+            heldPageKeepsBand = true
+        } else {
+            edgeColour = nil
+            webView.underPageBackgroundColor = nil
+            pinsItsTop = false
+        }
         uncoverAfterPaint(in: webView)
         applyZoom()
     }

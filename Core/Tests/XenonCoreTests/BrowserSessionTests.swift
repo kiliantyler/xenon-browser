@@ -1456,7 +1456,8 @@ final class BrowserSessionTests: XCTestCase {
                 contentRequested.signal()
                 if releaseContent.wait(timeout: .now() + 15) != .success { XCTFail("Content was not released") }
                 return ("text/html", Data("""
-                    <div style="height:6000px">Cameras<img src="/photo.png" width="100" height="100"></div>
+                    <header style="position:fixed;top:0;left:0;right:0;height:50px;background:rgb(0,0,128)">Shop</header>
+                    <div style="height:6000px;padding-top:50px">Cameras<img src="/photo.png" width="100" height="100"></div>
                     """.utf8))
             }
             let load = loads.withLock { $0 += 1; return $0 }
@@ -1484,6 +1485,13 @@ final class BrowserSessionTests: XCTestCase {
             MainActor.assumeIsolated { view.scrollView.contentSize.height / view.scrollView.zoomScale >= 5000 }
         }, object: nil)
         await fulfillment(of: [measured], timeout: 5)
+        // The bar arrives after load, so nothing has looked for it yet.
+        tab.notePinnedTop()
+        let pinned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { tab.pinsItsTop }
+        }, object: nil)
+        await fulfillment(of: [pinned], timeout: 5)
+        let band = tab.bandColour
         await completedNavigation(of: tab) { tab.reload() }
         let asked = await Task.detached { Self.signalled(contentRequested) }.value
         XCTAssertTrue(asked, "The reloaded page asked for its content")
@@ -1493,10 +1501,14 @@ final class BrowserSessionTests: XCTestCase {
             """, contentWorld: .defaultClient)
         XCTAssertFalse(view.superview?.subviews.last === view,
                        "A reload keeps the page on screen until its scripts have rebuilt it")
+        XCTAssertTrue(tab.pinsItsTop, "The band keeps the held page's bar while the empty page sits under the picture")
+        XCTAssertEqual(tab.bandColour, band, "The band keeps the held page's colour")
         releaseContent.signal()
         await fulfillment(of: [uncovered(view)], timeout: 5)
         XCTAssertTrue(view.superview?.subviews.last === view,
                       "The rebuilt page shows once its pictures on screen are drawn")
+        XCTAssertTrue(tab.pinsItsTop, "The rebuilt page's bar, added after load, is found before the page shows")
+        XCTAssertEqual(tab.bandColour, band, "The band takes the rebuilt page's colour, not the empty page's")
     }
 
     func testDarkPageButtonKeepsItsChoiceForTheSite() async throws {
