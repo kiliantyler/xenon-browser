@@ -28,10 +28,11 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         } else {
           let previous, changes;
           // Only a vertical gradient with ordinary stops has a single unambiguous top colour.
-          const topColor = (element, style) => {
+          const topColor = (element, style, edgeY) => {
             if (style.backgroundImage === 'none') return style.backgroundColor;
             const bounds = element.getBoundingClientRect();
-            if (bounds.top < -1 || style.backgroundAttachment !== 'scroll') return null;
+            const top = bounds.top - edgeY;
+            if (top < -1 || style.backgroundAttachment !== 'scroll') return null;
             const gradient = /^linear-gradient\((?:(to top|to bottom|0deg|180deg), )?(.+)\)$/.exec(style.backgroundImage);
             if (!gradient) return null;
             const dimension = (value, span) => {
@@ -42,7 +43,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             const size = style.backgroundSize.split(' ');
             if (size[0] === 'cover' || size[0] === 'contain') return null;
             const height = !size[1] || size[1] === 'auto' ? bounds.height : dimension(size[1], bounds.height);
-            const y = bounds.top + dimension(style.backgroundPositionY, bounds.height - height);
+            const y = top + dimension(style.backgroundPositionY, bounds.height - height);
             if (!Number.isFinite(y)) return null;
             if (style.backgroundRepeat === 'no-repeat') {
               const width = size[0] === 'auto' ? bounds.width : dimension(size[0], bounds.width);
@@ -70,8 +71,10 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
               }
               if (document.head) changes.observe(document.head, {childList: true, subtree: true});
             }
-            // Match the strip touching the status icons, skipping narrow foreground controls.
-            const edge = document.elementsFromPoint(innerWidth / 2, 1).filter(element =>
+            // During a pull-down WebKit reports a negative scroll position. Follow the
+            // document edge instead of sampling the empty space above the page.
+            const edgeY = Math.max(0, -scrollY);
+            const edge = document.elementsFromPoint(innerWidth / 2, edgeY + 1).filter(element =>
               element !== document.body && element !== document.documentElement &&
               element.getBoundingClientRect().width >= innerWidth * 0.85);
             // An image can hide both its own backing colour and the paint of its ancestors.
@@ -79,7 +82,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             const visibleColor = elements => {
               for (const element of elements) {
                 if (!element) continue;
-                const color = topColor(element, getComputedStyle(element));
+                const color = topColor(element, getComputedStyle(element), edgeY);
                 if (color === null || color.startsWith('rgb(')) return color;
               }
               return null;

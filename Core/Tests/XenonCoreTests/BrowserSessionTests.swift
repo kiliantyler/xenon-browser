@@ -647,27 +647,43 @@ final class BrowserSessionTests: XCTestCase {
             <style>body{margin:0;background:white} nav{position:sticky;top:0;background:#00478f;color:white}
             #strip{height:22px;background:black linear-gradient(white,navy) bottom/100% 6px no-repeat}
             nav:focus-within #strip{visibility:hidden}</style>
-            <nav><div id="strip"></div><input type="button" value="Shop"></nav><main>Photo</main>
+            <nav><div id="strip"></div><input type="button" value="Shop"></nav><main style="height:200vh">Photo</main>
             """.utf8)) }
         let page = try local.url()
         let tab = try XCTUnwrap(browser.selectedTab)
         let view = tab.displayWebView()
+        view.scrollView.contentInsetAdjustmentBehavior = .never
         let window = try showing(view)
         window.makeKeyAndVisible()
         view.becomeFirstResponder()
         defer { window.isHidden = true; window.rootViewController = nil }
         await completedNavigation(of: tab) { tab.load(page) }
-        let result = try await view.evaluateJavaScript("""
-            [document.querySelector('#strip'), document.body].map(e => getComputedStyle(e).backgroundColor)
-            """)
+        let result = try await view.callAsyncJavaScript("""
+            await document.fonts.ready;
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            return [document.querySelector('#strip'), document.body].map(e => getComputedStyle(e).backgroundColor)
+            """, contentWorld: .page)
         let colors = try XCTUnwrap(result as? [String])
         XCTAssertEqual(colors.first, "rgb(0, 0, 0)")
         XCTAssertNotEqual(colors.first, colors.last)
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
         XCTAssertTrue(tab.bandColour.getRed(&r, green: &g, blue: &b, alpha: nil))
         XCTAssertEqual([r, g, b], [0, 0, 0], "The band should meet the black strip without a charcoal seam")
+        // Hold the document below the viewport edge while the page reports its colour.
+        view.scrollView.contentOffset.y = -60
+        let pull = try await view.callAsyncJavaScript("""
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            dispatchEvent(new Event('resize'));
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            return [scrollY, document.querySelector('#strip').getBoundingClientRect().top];
+            """, contentWorld: .page)
+        let offsets = try XCTUnwrap(pull as? [Double])
+        XCTAssertLessThan(try XCTUnwrap(offsets.first), -1)
+        XCTAssertGreaterThan(try XCTUnwrap(offsets.last), 1)
+        XCTAssertTrue(tab.bandColour.getRed(&r, green: &g, blue: &b, alpha: nil))
+        XCTAssertEqual([r, g, b], [0, 0, 0], "Pulling down must not replace the black strip with the body colour")
+        view.scrollView.contentOffset.y = 0
         let focused = try await view.callAsyncJavaScript("""
-            await document.fonts.ready;
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             const control = document.querySelector('nav input');
             control.focus({preventScroll: true});
