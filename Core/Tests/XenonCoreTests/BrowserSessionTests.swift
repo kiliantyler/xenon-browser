@@ -352,11 +352,13 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertTrue(tab.hasDrawn)
         XCTAssertNil(tab.launchPicture)
         XCTAssertNotNil(tab.lastError)
+        XCTAssertEqual(tab.pageError?.kind, .crashed)
         XCTAssertTrue(tab.canRetryFailedNavigation)
         XCTAssertFalse(view.isLoading)
         XCTAssertTrue(browser.history.isEmpty)
         tab.load(URL(string: "about:blank")!)
         XCTAssertNil(tab.lastError)
+        XCTAssertNil(tab.pageError)
         XCTAssertEqual(tab.url?.absoluteString, "about:blank")
     }
 
@@ -482,6 +484,8 @@ final class BrowserSessionTests: XCTestCase {
         await fulfillment(of: [revealed], timeout: 15)
         XCTAssertNil(tab.launchPicture)
         XCTAssertTrue(tab.canRetryFailedNavigation)
+        XCTAssertEqual(tab.pageError?.kind, .timedOut)
+        XCTAssertEqual(tab.pageError?.allowsMiniGame, true)
         XCTAssertFalse(view.isLoading, "The deadline must not bypass pending privacy rules")
     }
 

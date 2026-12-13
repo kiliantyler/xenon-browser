@@ -359,9 +359,10 @@ extension StartSection {
     }
 }
 
-/// The start page's ground, and that of the address suggestions shown on it: the window's colour under a glow
-/// in the accent colour, unless the glow is turned off.
+/// The start page's ground, and that of the address suggestions and error pages shown on it: the window's colour
+/// under a glow in the given tint (the accent colour by default), unless the glow is turned off.
 struct StartGround: View {
+    var tint: Color = XenonTheme.accent
     @Environment(\.colorScheme) private var scheme
     @AppStorage(StartSection.glowKey) private var glow = true
 
@@ -371,7 +372,7 @@ struct StartGround: View {
                 if glow {
                     // A light ground takes less of the colour than a dark one to carry the same glow.
                     let strength = scheme == .dark ? 0.34 : 0.24
-                    let light = EllipticalGradient(colors: [XenonTheme.accent.opacity(strength), .clear],
+                    let light = EllipticalGradient(colors: [tint.opacity(strength), .clear],
                                                    center: UnitPoint(x: 0.08, y: 0), endRadiusFraction: 0.8)
                     ZStack {
                         light

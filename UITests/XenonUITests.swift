@@ -405,7 +405,18 @@ final class XenonUITests: XCTestCase {
         let url = try readingFixture().appendingPathComponent("unreachable")
         openPrivateTab()
         openAddress(url.absoluteString)
-        XCTAssertTrue(app.staticTexts["Couldn’t Open Page"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["PageErrorTitle"].waitForExistence(timeout: 5))
+
+        let detailsToggle = app.buttons["PageErrorDetailsToggle"]
+        XCTAssertTrue(detailsToggle.exists)
+        detailsToggle.tap()
+        XCTAssertTrue(app.staticTexts[url.host ?? "127.0.0.1"].waitForExistence(timeout: 5))
+
+        let stage = app.buttons["PageErrorStage"]
+        if stage.exists {
+            stage.tap()
+            XCTAssertTrue(app.staticTexts["IonDriftScore"].waitForExistence(timeout: 5))
+        }
 
         let edit = app.buttons["Edit Address"]
         XCTAssertTrue(edit.exists, "A failed navigation offers to edit its address")

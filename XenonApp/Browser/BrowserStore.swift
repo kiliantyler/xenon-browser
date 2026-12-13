@@ -1083,15 +1083,19 @@ final class BrowserStore: ObservableObject {
     func navigate(_ input: String, in tab: BrowserTab) {
         let resolver = BrowserAddressResolver(searchEngine: preferences.searchEngine)
         guard let resolved = resolver.resolveDetailed(input) else { return }
-        if case .search(let query, _) = resolved.kind { rememberSearch(query, in: tab) }
-        tab.load(resolved.url, prefersBundled: true, addressInput: input)
+        var searchQuery: String?
+        if case .search(let query, _) = resolved.kind {
+            searchQuery = query
+            rememberSearch(query, in: tab)
+        }
+        tab.load(resolved.url, prefersBundled: true, addressInput: input, searchQuery: searchQuery)
     }
 
     func search(_ input: String, in tab: BrowserTab) {
         let query = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty, let url = preferences.searchEngine.searchURL(for: query) else { return }
         rememberSearch(query, in: tab)
-        tab.load(url, addressInput: query)
+        tab.load(url, addressInput: query, searchQuery: query)
     }
 
     private func rememberSearch(_ query: String, in tab: BrowserTab) {
