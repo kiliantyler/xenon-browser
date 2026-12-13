@@ -337,8 +337,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         coverTimeout = Task { [weak self, clock] in
             do { try await clock.sleep(for: .seconds(3)) } catch { return }
             guard !Task.isCancelled, let self, !hasDrawn, !isSceneBackgrounded() else { return }
-            if committed || (pendingLoad == nil && currentNavigation != nil && loadedWebView?.isLoading == true) {
+            if committed {
                 revealPage()
+            } else if pendingLoad == nil, currentNavigation != nil, loadedWebView?.isLoading == true {
+                revealPage(preservingLaunchScroll: true)
             } else {
                 interruptFirstLoad("The page took too long to open.")
             }
@@ -354,19 +356,26 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                                       userInfo: [NSLocalizedDescriptionKey: message]), destination: url, provisional: true)
     }
 
-    private func restorePosition() {
-        guard launchScroll > 0, let scroll = loadedWebView?.scrollView else { return }
+    @discardableResult
+    private func restorePosition() -> Bool {
+        guard launchScroll > 0, let scroll = loadedWebView?.scrollView else { return false }
         let most = max(0, scroll.contentSize.height - scroll.bounds.height)
-        if most > 0 { scroll.contentOffset.y = min(launchScroll, most) - scroll.contentInset.top }
+        guard most > 0 else { return false }
+        scroll.contentOffset.y = min(launchScroll, most) - scroll.contentInset.top
+        return true
     }
 
-    private func revealPage() {
+    private func revealPage(preservingLaunchScroll: Bool = false) {
         coverTimeout?.cancel()
         coverTimeout = nil
         guard !hasDrawn else { return }
-        if failedNavigation == nil { restorePosition() }
+        if !preservingLaunchScroll, failedNavigation == nil { restorePosition() }
         hasDrawn = true
-        clearLaunchPicture()
+        if preservingLaunchScroll {
+            if launchPicture != nil { launchPicture = nil }
+        } else {
+            clearLaunchPicture()
+        }
         if failedNavigation == nil, loadedWebView?.isLoading == false { capturePagePreview() }
         #if XENON_DEV
         Task { @MainActor [weak self] in
@@ -377,7 +386,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func uncoverAfterPaint(in webView: WKWebView) {
-        guard !hasDrawn else { return }
+        guard !hasDrawn || launchScroll > 0 else { return }
         let document = documents
         let navigation = currentNavigation
         webView.callAsyncJavaScript("""
@@ -386,9 +395,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
               document.readyState === "loading" ? addEventListener("DOMContentLoaded", drawn, { once: true }) : drawn();
             });
             """, arguments: [:], in: nil, in: .defaultClient) { [weak self, weak webView] _ in
-            guard let self, let webView, !hasDrawn, documents == document,
+            guard let self, let webView, !hasDrawn || launchScroll > 0, documents == document,
                   currentNavigation === navigation, loadedWebView === webView else { return }
-            revealPage()
+            if !hasDrawn {
+                revealPage()
+            } else if failedNavigation == nil {
+                restorePosition()
+                launchScroll = 0
+            }
         }
     }
 
@@ -1024,6 +1038,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         failedNavigation = FailedNavigation(message: error.localizedDescription, destination: destination,
                                             previousPage: previous == destination ? nil : previous, allowsRetry: canRetry)
         controls = .shown
+        clearLaunchPicture()
         revealPage()
     }
 
@@ -1260,6 +1275,9 @@ extension BrowserTab: WKNavigationDelegate {
         applyDarkPagesSetting()
         notePinnedTop()
         if UserDefaults.standard.bool(forKey: Self.cookiePopupsKey) { Task { _ = await run(Self.cookiePopupScript) } }
+        if hasDrawn, launchScroll > 0, restorePosition() {
+            launchScroll = 0
+        }
         if hasDrawn { capturePagePreview() }
         guard rawURL.scheme?.lowercased() != ReleaseNotes.bundledScheme else { return }
         let iconGeneration = siteIcons.generation

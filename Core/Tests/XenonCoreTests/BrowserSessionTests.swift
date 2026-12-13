@@ -541,18 +541,27 @@ final class BrowserSessionTests: XCTestCase {
                 requested.fulfill()
                 if release.wait(timeout: .now() + 15) != .success { XCTFail("Slow page never released") }
             }
-            return ("text/html", Data("<title>Slow Page</title>".utf8))
+            return ("text/html", Data("<title>Slow Page</title><body style='height:2000px'>Slow</body>".utf8))
         }
         let slowURL = try local.url("/slow")
         let clock = CoverClock()
         let tab = BrowserTab(url: slowURL, restoring: true, clock: clock, websiteDataStore: .nonPersistent())
         tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
-        tab.showAtLaunch(UIImage(), scrolledTo: 20)
+        tab.showAtLaunch(UIImage(), scrolledTo: 120)
         let revealed = expectation(description: "The native cover retired while loading continued")
         let observer = tab.$hasDrawn.first(where: { $0 }).sink { _ in revealed.fulfill() }
         defer { observer.cancel() }
 
         let view = tab.displayWebView()
+        let hostWindow = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow)
+        let host = try XCTUnwrap(hostWindow)
+        view.frame = CGRect(x: 0, y: 0, width: 320, height: 480)
+        host.addSubview(view)
+        defer { view.removeFromSuperview() }
+        view.layoutIfNeeded()
         await fulfillment(of: [clock.started, requested], timeout: 15)
         clock.advance()
         await fulfillment(of: [revealed], timeout: 15)
@@ -561,9 +570,17 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertNil(tab.lastError, "The cover deadline must not fail an active network navigation")
         XCTAssertTrue(view.isLoading)
 
+        let scrolled = expectation(description: "Saved scroll position was restored after early cover retirement")
+        let scrollObserver = view.scrollView.publisher(for: \.contentOffset)
+            .first(where: { $0.y > 0 })
+            .sink { _ in scrolled.fulfill() }
+        defer { scrollObserver.cancel() }
         await completedNavigation(of: tab) { releaseOnce() }
+        await fulfillment(of: [scrolled], timeout: 15)
         XCTAssertNil(tab.lastError)
         XCTAssertEqual(tab.url, slowURL)
+        XCTAssertGreaterThan(view.scrollView.contentOffset.y, 0,
+                             "Retiring the cover before commit must still restore the saved scroll position")
     }
 
     func testBackgroundInterruptedNavigationRecoversOnceOnReturnToForeground() async throws {
