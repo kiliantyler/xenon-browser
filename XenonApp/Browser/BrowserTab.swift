@@ -116,6 +116,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var ruleList: WKContentRuleList?
     private var filters: [WKContentRuleList] = []
     private var filtersOn = true
+    /// WebKit's URL can already name a provisional destination while the previous document is visible.
+    private var displayedPage: URL?
 
     private var observations: [NSKeyValueObservation] = []
     private var privacySettings: PrivacySettings?
@@ -767,7 +769,22 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         guard let darkPages, view === loadedWebView else { return }
         await darkPages.prepare()
         guard view === loadedWebView else { return }
-        stageTheme(wantsDarkPage(Self.publicURL(page), in: view), in: view)
+        let destination = Self.publicURL(page)
+        stageRules(for: destination, in: view)
+        stageTheme(wantsDarkPage(destination, in: view), in: view)
+    }
+
+    private func restoreDisplayedPage(in view: WKWebView) {
+        stageRules(for: displayedPage, in: view)
+        stageTheme(isDarkPage, in: view)
+    }
+
+    private func stageRules(for page: URL?, in view: WKWebView) {
+        if filtersOn != usesFilters(for: page) { attachRuleLists(to: view, for: page) }
+    }
+
+    private func usesFilters(for page: URL?) -> Bool {
+        page.map(isExcepted) != true
     }
 
     private func stageTheme(_ wanted: Bool, in view: WKWebView) {
@@ -960,10 +977,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// exceptions in itself. A filter list is compiled once for every site, so the lists come off for a site
     /// that is an exception.
     private func attachRuleLists(to webView: WKWebView, for page: URL?) {
+        filtersOn = usesFilters(for: page)
+        let differs = displayedPage != nil && usesFilters(for: displayedPage) != filtersOn
+        darkPages?.setPolicyTransition(differs && !filters.isEmpty, in: webView)
         let controller = webView.configuration.userContentController
         controller.removeAllContentRuleLists()
         if let ruleList { controller.add(ruleList) }
-        filtersOn = page.map(isExcepted) != true
         if filtersOn { filters.forEach(controller.add) }
     }
 
@@ -1164,6 +1183,8 @@ extension BrowserTab: WKNavigationDelegate {
         translationCleanup = nil
         documents += 1
         faviconURL = nil
+        displayedPage = url
+        stageRules(for: displayedPage, in: webView)
         darkPages?.committed()
         lastDarkPreference = wantsDarkPage(url, in: webView)
         webView.underPageBackgroundColor = nil
@@ -1250,7 +1271,7 @@ extension BrowserTab: WKNavigationDelegate {
         withError error: any Error
     ) {
         guard accepts(webView, navigation) else { return }
-        stageTheme(isDarkPage, in: webView)
+        restoreDisplayedPage(in: webView)
         // A link that became a download interrupts its page load (WebKit error 102); the page stays.
         let restoring = navigation != nil && reconstruction === navigation
         if restoring { recovering = true }
@@ -1325,7 +1346,6 @@ extension BrowserTab: WKNavigationDelegate {
                 track(webView.load(URLRequest(url: bundled)))
                 return (.cancel, preferences)
             }
-            if isExcepted(url) == filtersOn { attachRuleLists(to: webView, for: url) }
             switch navigationAction.navigationType {
             case .linkActivated: followsTap = true
             case .other: break // a redirect of the tap, or a load Xenon started
@@ -1389,7 +1409,7 @@ extension BrowserTab {
         let disposition = (navigationResponse.response as? HTTPURLResponse)?
             .value(forHTTPHeaderField: "Content-Disposition")?.lowercased() ?? ""
         if !navigationResponse.canShowMIMEType || disposition.hasPrefix("attachment") {
-            if navigationResponse.isForMainFrame { stageTheme(isDarkPage, in: webView) }
+            if navigationResponse.isForMainFrame { restoreDisplayedPage(in: webView) }
             return .download
         }
         if navigationResponse.isForMainFrame, let final = navigationResponse.response.url {

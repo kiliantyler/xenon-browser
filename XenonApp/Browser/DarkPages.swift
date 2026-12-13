@@ -123,6 +123,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     private var remainingBytes = DarkPages.documentLimit
     private var document = 0
     private var attempts = 0
+    private var policyTransition = false
     private var fetches: [UUID: (owner: String?, task: Task<Void, Never>)] = [:]
     private var library: WKUserScript?
     private(set) var enabled = false
@@ -163,6 +164,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
 
     func committed() {
         enabled = installed ?? false
+        policyTransition = false
         frames.removeAll()
         document += 1
         cancelFetches()
@@ -178,11 +180,27 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         }
     }
 
+    /// The controller's rule lists are shared by the incoming and outgoing documents.
+    /// Neither document may authorize new reads against the other one's exceptions.
+    func setPolicyTransition(_ pending: Bool, in view: WKWebView) {
+        guard policyTransition != pending else { return }
+        policyTransition = pending
+        if pending { stopStylesheets(in: view) }
+    }
+
+    private func stopStylesheets(in view: WKWebView) {
+        cancelFetches()
+        evaluate("globalThis.__xenonPreloads?.forEach(cancel => cancel())", in: view)
+    }
+
     func apply(to view: WKWebView, enabled: Bool) {
         self.enabled = enabled
-        if !enabled { cancelFetches() }
-        let script = "__xenonSetDark(\(enabled))"
-        view.evaluateJavaScript(script + "; __xenonReportBackground()", in: nil, in: .defaultClient, completionHandler: nil)
+        if !enabled { stopStylesheets(in: view) }
+        evaluate("__xenonSetDark(\(enabled)); globalThis.__xenonReportBackground?.()", in: view)
+    }
+
+    private func evaluate(_ script: String, in view: WKWebView) {
+        view.evaluateJavaScript(script, in: nil, in: .defaultClient, completionHandler: nil)
         for frame in frames.values {
             view.evaluateJavaScript(script, in: frame, in: .defaultClient, completionHandler: nil)
         }
@@ -204,7 +222,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         let child = message.body as? [String: String]
         let owner = child?["id"]
         guard message.frameInfo.isMainFrame || owner.flatMap({ frames[$0] }) != nil,
-              enabled, let address = child?["url"] ?? message.body as? String, let url = URL(string: address),
+              enabled, !policyTransition, let address = child?["url"] ?? message.body as? String, let url = URL(string: address),
               url.user == nil, url.password == nil, url.host != nil, url.scheme == "https", url.port == nil else {
             return replyHandler(nil, "Unsupported stylesheet URL")
         }
@@ -270,14 +288,19 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
               link.crossOrigin = 'anonymous';
               link.referrerPolicy = 'no-referrer';
               link.href = address;
+              const pending = globalThis.__xenonPreloads ??= new Set();
               const changed = new MutationObserver(() => finish(false));
               function finish(allowed) {
+                if (!pending.delete(cancel)) return;
                 changed.disconnect();
                 removeEventListener('pagehide', cancel);
+                link.onload = link.onerror = null;
+                link.removeAttribute('href');
                 link.remove();
                 resolve(allowed);
               }
               const cancel = () => finish(false);
+              pending.add(cancel);
               link.onload = event => finish(event.isTrusted && link.href === address);
               link.onerror = cancel;
               addEventListener('pagehide', cancel, {once: true});
