@@ -51,6 +51,8 @@ targets:
     type: application
     platform: iOS
     sources:
+      - path: Config/Integrations/BrowserEntry.swift
+      - path: Config/Integrations/Controls.swift
       - path: XenonApp
         excludes:
           - Resources/Changelog
@@ -72,6 +74,10 @@ targets:
             destination: resources
             subpath: DarkReader
     dependencies:
+      - target: OpenLink
+      - target: SaveBookmark
+      - target: SaveReading
+      - target: Widgets
       - target: XenonCore
       - package: FeedbackIntakeClient
     settings:
@@ -119,3 +125,95 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.kil.xenon.uitests
         GENERATE_INFOPLIST_FILE: YES
+  OpenLink:
+    templates: [BrowserExtension]
+    sources:
+      - Config/Integrations/ActionController.swift
+      - Config/Integrations/OpenLink.xcassets
+    settings:
+      base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: XenonAction
+    info:
+      path: Config/Integrations/OpenLink.plist
+      properties:
+        CFBundleDisplayName: Open in Xenon
+        XenonAction: open
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.ui-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ActionController
+          NSExtensionAttributes:
+            NSExtensionActionWantsFullScreenPresentation: true
+            NSExtensionIconFile: XenonAction
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+  SaveBookmark:
+    templates: [BrowserExtension]
+    sources:
+      - Config/Integrations/ActionController.swift
+    info:
+      path: Config/Integrations/SaveBookmark.plist
+      properties:
+        CFBundleDisplayName: Add Bookmark in Xenon
+        CFBundleIcons:
+          CFBundlePrimaryIcon:
+            CFBundleSymbolName: bookmark
+        XenonAction: bookmark
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.ui-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ActionController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+  SaveReading:
+    templates: [BrowserExtension]
+    sources:
+      - Config/Integrations/ActionController.swift
+    info:
+      path: Config/Integrations/SaveReading.plist
+      properties:
+        CFBundleDisplayName: Add to Reading List in Xenon
+        CFBundleIcons:
+          CFBundlePrimaryIcon:
+            CFBundleSymbolName: eyeglasses
+        XenonAction: reading
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.ui-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ActionController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+  Widgets:
+    templates: [BrowserExtension]
+    sources:
+      - Config/Integrations/Widgets.swift
+      - path: Config/Integrations/WidgetArt.xcassets
+      - Config/Integrations/Controls.swift
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) XENON_WIDGET
+    info:
+      path: Config/Integrations/Widgets.plist
+      properties:
+        CFBundleDisplayName: Xenon
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+
+targetTemplates:
+  BrowserExtension:
+    type: app-extension
+    platform: iOS
+    info:
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        XenonScheme: xenon$(APP_IDENTIFIER_SUFFIX)
+    sources:
+      - Config/Integrations/BrowserEntry.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.kil.xenon$(APP_IDENTIFIER_SUFFIX).${target_name}
+        CODE_SIGN_ENTITLEMENTS: Config/Extensions.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+        PROVISIONING_PROFILE_SPECIFIER: $(${target_name}_PROFILE_SPECIFIER)

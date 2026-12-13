@@ -437,12 +437,25 @@ final class XenonUITests: XCTestCase {
         XCTAssertEqual(address.label, "Address, Private Browsing")
     }
 
-    func testEditingAFailedDestinationKeepsTheAttemptedAddress() throws {
+    func testShareOffersTheAddressOfAFailedPage() throws {
+        let url = try openFailedPage()
+        app.buttons["Share"].firstMatch.tap()
+        let share = app.otherElements["ActivityListView"].firstMatch
+        XCTAssertTrue(share.waitForExistence(timeout: 5), "A failed page still has a shareable URL")
+        XCTAssertTrue(share.descendants(matching: .any)[try XCTUnwrap(url.host)].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    private func openFailedPage() throws -> URL {
         let url = try readingFixture().appendingPathComponent("unreachable")
         openPrivateTab()
         openAddress(url.absoluteString)
         XCTAssertTrue(app.staticTexts["PageErrorTitle"].waitForExistence(timeout: 5))
 
+        return url
+    }
+
+    func testEditingAFailedDestinationKeepsTheAttemptedAddress() throws {
+        let url = try openFailedPage()
         let detailsToggle = app.buttons["PageErrorDetailsToggle"]
         XCTAssertTrue(detailsToggle.exists)
         detailsToggle.tap()
@@ -691,6 +704,30 @@ final class XenonUITests: XCTestCase {
         app.buttons["Remove Offline Copy"].tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reading fixture' AND label CONTAINS 'Online only'"))
             .firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testPromptShowsTheRequestingOriginAndReturnsTheEditedText() throws {
+        let local = try LocalPageFixture { _ in
+            let html = """
+            <meta name="viewport" content="width=device-width">
+            <main style="padding:120px"><button onclick="this.textContent=prompt('Name', 'First') || 'Cancelled'">Ask</button></main>
+            """
+            return ("text/html", Data(html.utf8))
+        }
+        origin = local
+        openPrivateTab()
+        let page = try local.url()
+        openAddress(page.absoluteString)
+        let ask = app.webViews.buttons["Ask"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 5))
+        ask.tap()
+        let panel = app.alerts["http://127.0.0.1:\(try XCTUnwrap(page.port))"]
+        XCTAssertTrue(panel.waitForExistence(timeout: 5), "The prompt must identify the requesting origin")
+        let field = panel.textFields.firstMatch
+        field.tap()
+        field.typeText(" choice")
+        panel.buttons["OK"].tap()
+        XCTAssertTrue(app.webViews.buttons["First choice"].waitForExistence(timeout: 5))
     }
 
     func testInterruptedDownloadOffersRetryAndReplacesTheFailure() throws {

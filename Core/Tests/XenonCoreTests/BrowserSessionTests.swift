@@ -1675,6 +1675,89 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertFalse(browser.shieldsAreEnabled(for: second.url))
     }
 
+    func testSystemActionsPreserveThePageAndResolveOnlyCurrentFavorites() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let original = URL(string: "https://original.example/")!
+        browser.open(original)
+        browser.open(URL(string: "xenon://private")!)
+        XCTAssertTrue(browser.selectedTab?.isPrivate == true)
+        let favorite = QuickLink(title: "Saved", address: "https://saved.example/a?b=1#part")
+        browser.keepShortcut(favorite)
+        let request = URL(string: "xenon://favorite/\(favorite.id)")!
+        browser.open(request)
+        XCTAssertEqual(browser.selectedTab?.url?.absoluteString, favorite.address)
+        XCTAssertFalse(try XCTUnwrap(browser.selectedTab).isPrivate)
+        browser.removeShortcut(favorite)
+        browser.open(request)
+        XCTAssertEqual(browser.tabs.map(\.url), [original, nil, URL(string: favorite.address)])
+    }
+
+    func testWidgetUsesTheCurrentSearchEngineForSavedQueries() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let saved = QuickLink(title: "Planets", address: "nearby planets")
+        browser.keepShortcut(saved)
+        browser.preferences.searchEngine = .brave
+        browser.open(BrowserEntry.link("favorite/\(saved.id)"))
+        XCTAssertEqual(browser.selectedTab?.url, SearchEngine.brave.searchURL(for: saved.address))
+    }
+
+    func testWidgetReadingStateSurvivesReopeningAndSkipsRemovedPages() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let directory = fixture.directory.appending(path: "Incoming", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        let article = URL(string: "https://reading.example/article?source=test#paragraph")!
+        browser.toggleReadingList("Article", article)
+        let saved = try XCTUnwrap(browser.readingList.first)
+        XCTAssertThrowsError(try BrowserEntry.widgetPages(in: directory))
+        XCTAssertTrue(try SystemLibrary.publishWidget(in: directory, bookmarks: [], reading: [saved], favorites: []))
+        let snapshot = try Data(contentsOf: BrowserEntry.widgetFile(in: directory))
+        XCTAssertFalse(String(decoding: snapshot, as: UTF8.self).contains("reading.example"))
+        try BrowserEntry.ReadingChange(id: saved.id, read: true).save(in: directory)
+        let shown = try BrowserEntry.widgetPages(in: directory)
+        XCTAssertEqual(shown["reading"]?.first?.read, true)
+        let changes = try BrowserEntry.ReadingChange.pending(in: directory).map(\.1)
+        browser.applyReadingChanges(changes)
+        XCTAssertNotNil(browser.readingList.first?.readAt)
+        browser.removeReading(saved)
+        browser.toggleReadingList("Saved again", article)
+        browser.applyReadingChanges(changes)
+        XCTAssertNil(try XCTUnwrap(browser.readingList.first).readAt)
+    }
+
+    func testRejectMalformedIncomingLink() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        browser.open(URL(string: "https:missing-host")!)
+        XCTAssertNil(browser.selectedTab?.url)
+    }
+
+    func testMovingBetweenWindowsTransfersTheLiveTabWithoutClosingIt() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let source = await fixture.browser()
+        let destination = fixture.launch(sceneID: "second", sharing: source)
+        await destination.finishRestoration()
+        let target = try XCTUnwrap(destination.selectedTab)
+        let moving = source.newTab(url: URL(string: "https://moving.example/"))
+        let view = moving.displayWebView()
+        let secret = source.newTab(isPrivate: true, select: false)
+        XCTAssertFalse(destination.reorder(secret.id, onto: target.id))
+        XCTAssertTrue(destination.reorder(moving.id, onto: target.id))
+        XCTAssertTrue(destination.selectedTab === moving)
+        XCTAssertTrue(destination.selectedTab?.loadedWebView === view)
+        XCTAssertFalse(source.tabs.contains { $0 === moving })
+        XCTAssertTrue(source.recentlyClosed.isEmpty)
+        XCTAssertFalse(destination.reorder(moving.id, onto: moving.id))
+        XCTAssertEqual(destination.tabs.count, 2)
+    }
+
     func testIncomingAddressStaysPublicAndPreservesItsScheme() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -1968,6 +2051,58 @@ final class BrowserSessionTests: XCTestCase {
         browser.close([receipt.id, child.id])
         XCTAssertEqual(browser.undoTabs.map(\.url), [page])
         XCTAssertEqual(browser.recentlyClosed.map(\.url), [page])
+    }
+
+    func testPrivateLockDismissesMarkup() async throws {
+        try await checkLockedOutput(markup: true)
+    }
+
+    func testPrivateLockDismissesExport() async throws {
+        try await checkLockedOutput(markup: false)
+    }
+
+    private func checkLockedOutput(markup: Bool) async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.setPrivateLock(true)
+        let tab = browser.newTab(isPrivate: true)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        let root = try XCTUnwrap(window.rootViewController)
+        defer {
+            root.dismiss(animated: false)
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        let data = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 320, height: 480)).pdfData {
+            $0.beginPage()
+            "Private article".draw(at: CGPoint(x: 10, y: 10), withAttributes: nil)
+        }
+        let document = try PageDocument(data: data)
+        XCTAssertTrue(tab.isDisplayedInWindow() && !tab.isPrivateLocked())
+        XCTAssertTrue(tab.loadedWebView?.window === window)
+        XCTAssertNil(tab.pageError)
+        tab.present(document, markup: markup)
+        let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated {
+                guard let output = root.presentedViewController else { return false }
+                return output.viewIfLoaded?.window != nil && !output.isBeingPresented
+            }
+        }, object: nil)
+        await fulfillment(of: [visible], timeout: 15)
+        let output = try XCTUnwrap(root.presentedViewController)
+        // Two in-flight PDF generations can finish after the first viewer is already visible.
+        let second = try PageDocument(data: data)
+        tab.present(second, markup: !markup)
+        XCTAssertTrue(root.presentedViewController === output)
+        browser.noteBackgrounding()
+        XCTAssertTrue(browser.isLocked(tab))
+        XCTAssertTrue(output.view.isHidden, "The private document must be hidden as soon as the tab locks")
+        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { root.presentedViewController == nil }
+        }, object: nil)
+        await fulfillment(of: [dismissed], timeout: 15)
     }
 
     func testPrivateLockNeedsOwnerConfirmationAndRelocksOnBackground() async throws {

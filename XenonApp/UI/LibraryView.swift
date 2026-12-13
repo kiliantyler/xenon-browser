@@ -495,10 +495,14 @@ private struct TransferRow: View {
                 if let error = item.failure {
                     Text(error).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
                 } else {
-                    // WebKit's default label names the temporary file, not the reserved name above.
-                    ProgressView(item.download.progress)
-                        .progressViewStyle(TransferProgress())
-                        .accessibilityLabel(item.name)
+                    if item.download != nil {
+                        Text("Keep Xenon open to finish").font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let progress = item.progress {
+                        ProgressView(progress)
+                            .progressViewStyle(TransferProgress())
+                            .accessibilityLabel(item.name)
+                    }
                 }
             }
             if item.failure != nil, item.retryRequest != nil {
