@@ -307,6 +307,8 @@ final class XenonUITests: XCTestCase {
         app.terminate()
         app.launchArguments[app.launchArguments.count - 1] = "YES"
         app.launch()
+        // A restored window may still be showing an article from its own session.
+        openTab(named: "New Tab")
         let offer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'What’s New in Xenon'")).firstMatch
         XCTAssertTrue(offer.waitForExistence(timeout: 5))
         app.buttons["Close What’s New"].tap()

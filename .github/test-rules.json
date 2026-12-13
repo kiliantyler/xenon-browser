@@ -41,6 +41,12 @@
       "patterns": ["\\b(\\w+)\\.typeText\\([^\\n]*\\)\\s+XCTAssert\\w*\\([^\\n]*\\b\\1\\.value\\b"],
       "message": "test-audit ready: wait for the edited field to publish the typed value before asserting on it"
     },
+    "ready-start-page-offer": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["app\\.launch\\(\\)\\s+(?:let\\s+\\w+\\s*=\\s*)?app\\.buttons[^\\n]*What’s New in Xenon"],
+      "message": "test-audit ready: open a regular start tab before checking the update offer, since a scene may restore an article on launch"
+    },
     "ready-reader-scroll": {
       "paths": ["UITests"],
       "multiline": true,
