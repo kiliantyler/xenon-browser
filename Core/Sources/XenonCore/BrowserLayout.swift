@@ -43,6 +43,28 @@ public struct BrowserLayout {
         accessibilityText ? max(1, columns - 1) : columns
     }
 
+    /// Drag is positive toward earlier tabs. Only the distance actually pulled beyond the first
+    /// preview counts toward Close All. A fast flick can change the destination, never arm a close.
+    public static func tabStack(from index: Int, count: Int, step: CGFloat, drag: CGFloat, velocity: CGFloat = 0)
+        -> (position: CGFloat, target: Int, pull: CGFloat) {
+        guard count > 0, step > 0 else { return (0, 0, 0) }
+        let last = CGFloat(count - 1)
+        let position = CGFloat(index) - drag / step
+        let excess = max(0, -position * step)
+        let threshold = min(220, max(100, step * 0.9))
+        let pull = excess / threshold
+        // Resist the ends, leaving room at the leading edge for the close indicator.
+        let leading = -excess / (1 + 0.45 * pull) / step
+        let trailing = last + min(0.14, max(0, position - last) * 0.2)
+        let projection = drag + min(1.5 * step, max(-1.5 * step, velocity * 0.12))
+        // A deliberate swipe should still turn a wide iPad card without travelling half the display.
+        let minimum = min(96, step * 0.32)
+        let advance = abs(projection) < minimum ? 0 : max(1, (abs(projection) / step).rounded())
+        let projected = CGFloat(index) - (projection < 0 ? -advance : advance)
+        let target = Int(min(last, max(0, projected.rounded())))
+        return (position < 0 ? leading : min(position, trailing), target, pull)
+    }
+
     public static let addressHeight: CGFloat = 46
     /// The button pill holds `buttons` buttons, and a grab handle while it has one, one 44pt slot each.
     public static func pillSize(buttons: Int = 3, handle: Bool = true) -> CGSize {

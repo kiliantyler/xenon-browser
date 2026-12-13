@@ -158,7 +158,10 @@ struct TabOverview: View {
             } else if stacked {
                 VStack(alignment: .leading, spacing: 8) {
                     if band == nil { heading.padding(.horizontal, 34) }
-                    TabStack(tabs: tabs, shape: shape, selected: browser.selectedTabID) { tab, focused in
+                    let canClose = set == page && tools.selection == nil && !tools.sorting
+                        && tools.search == nil && !tools.closable(tabs).isEmpty
+                    TabStack(tabs: tabs, shape: shape, selected: browser.selectedTabID,
+                             closeAll: canClose ? { tools.pulledToClose = true } : nil) { tab, focused in
                         card(tab, shape, focused: focused)
                     }
                 }
@@ -356,52 +359,91 @@ private struct TabStack<Card: View>: View {
     let tabs: [BrowserTab]
     let shape: PageShape
     let selected: UUID?
-    @State private var centered: UUID?
+    let closeAll: (() -> Void)?
     let card: (BrowserTab, Bool) -> Card
+    @State private var centered: UUID?
+    @State private var drag: CGFloat = 0
+
+    private var snap: Animation? { motion == nil ? nil : .snappy(duration: 0.18, extraBounce: 0) }
 
     var body: some View {
+        let ids = tabs.map(\.id)
         GeometryReader { proxy in
-            let ids = tabs.map(\.id)
-            let available = max(80, proxy.size.height - caption)
-            let width = max(1, min(proxy.size.width * 0.70, available * shape.screen.width / shape.screen.height))
-            let margin = (proxy.size.width - width) / 2
-            let sign: CGFloat = direction == .rightToLeft ? -1 : 1
-            ScrollView(.horizontal) {
-                LazyHStack(spacing: -width * 0.22) {
-                    ForEach(tabs) { tab in
-                        card(tab, centered == tab.id)
+            if !ids.isEmpty {
+                let available = max(80, proxy.size.height - caption)
+                let width = max(1, min(proxy.size.width * 0.70, available * shape.screen.width / shape.screen.height))
+                let step = width * 0.78
+                let sign: CGFloat = direction == .rightToLeft ? -1 : 1
+                let index = (centered ?? selected).flatMap { ids.firstIndex(of: $0) } ?? 0
+                let state = BrowserLayout.tabStack(from: index, count: ids.count, step: step, drag: drag)
+                let front = min(ids.count - 1, max(0, Int(state.position.rounded())))
+                // Only materialize the previews near the finger, even in a restored session of hundreds.
+                let range = max(0, front - 2)..<min(ids.count, front + 3)
+                ZStack {
+                    ForEach(Array(zip(range, tabs[range])), id: \.1.id) { slot, tab in
+                        let distance = CGFloat(slot) - state.position
+                        let depth = min(1, max(0, -distance))
+                        card(tab, slot == front)
                             .frame(width: width)
-                            .visualEffect { content, geometry in
-                                // Cards recede behind the current page, leaving the preceding site's icon in view.
-                                let frame = geometry.frame(in: .scrollView(axis: .horizontal))
-                                let past = sign * (width / 2 - frame.midX)
-                                let depth = min(1, max(0, past / width))
-                                return content
-                                    .scaleEffect(1 - depth * 0.04)
-                                    .offset(x: sign * max(0, past - width * 0.23))
-                                    .opacity(min(1, max(0, 3 - 2 * past / width)))
-                            }
+                            .scaleEffect(1 - depth * 0.04)
+                            .offset(x: sign * max(-width * 0.23, distance * step))
+                            .opacity(min(1, max(0, 2 + distance)))
+                            .accessibilityHidden(slot != front)
                             .transition(motion == nil ? .opacity :
-                                .asymmetric(insertion: .opacity, removal: .offset(y: -shape.screen.height)))
+                                .asymmetric(insertion: .identity, removal: .offset(y: -shape.screen.height)))
                     }
                 }
-                .scrollTargetLayout()
-                .animation(motion, value: ids)
-            }
-            .scrollIndicators(.hidden)
-            .scrollClipDisabled()
-            .safeAreaPadding(.horizontal, margin)
-            .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
-            .scrollPosition(id: $centered, anchor: .center)
-            .scrollDisabled(tabs.count < 2)
-            .onAppear { centered = tabs.first(where: { $0.id == selected })?.id ?? tabs.first?.id }
-            .onChange(of: ids) { old, ids in
-                // Deleting a middle card brings the following one forward. At the end, reveal the previous one.
-                if let centered, ids.contains(centered) { return }
-                let index = centered.flatMap { old.firstIndex(of: $0) } ?? 0
-                self.centered = ids.isEmpty ? nil : ids[min(index, ids.count - 1)]
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .overlay(alignment: .leading) {
+                    if closeAll != nil {
+                        closeIndicator(pull: state.pull, sign: sign)
+                    }
+                }
+                .animation(snap, value: ids)
+                .gesture(TabPan(axis: .horizontal, browsing: true) { _, offset, speed, ended in
+                    let travel = sign * offset
+                    guard ended else { return drag = travel }
+                    let release = BrowserLayout.tabStack(from: index, count: ids.count, step: step,
+                                                         drag: travel, velocity: sign * speed)
+                    withAnimation(snap) {
+                        centered = ids[release.target]
+                        drag = 0
+                    }
+                    if release.pull >= 1 { closeAll?() }
+                })
+                .accessibilityScrollAction { edge in
+                    guard edge == .leading || edge == .trailing else { return }
+                    let next = index + (edge == .leading ? -1 : 1)
+                    guard ids.indices.contains(next) else { return }
+                    withAnimation(snap) { centered = ids[next] }
+                }
             }
         }
+        .onAppear { centered = ids.first(where: { $0 == selected }) ?? ids.first }
+        .onChange(of: ids) { old, ids in
+            drag = 0
+            if let centered, ids.contains(centered) { return }
+            let index = centered.flatMap { old.firstIndex(of: $0) } ?? 0
+            centered = ids.isEmpty ? nil : ids[min(index, ids.count - 1)]
+        }
+    }
+
+    private func closeIndicator(pull: CGFloat, sign: CGFloat) -> some View {
+        let progress = min(1, pull)
+        let armed = pull >= 1
+        return Image(systemName: "xmark")
+            .font(.headline.bold())
+            .foregroundStyle(.white)
+            .frame(width: 52, height: 52)
+            .background(armed ? Color.red : Color.black, in: Circle())
+            .shadow(color: .secondary.opacity(0.35), radius: 16)
+            .scaleEffect(armed ? 1 : 0.86)
+            .offset(x: sign * (progress * 94 - 52))
+            .opacity(min(1, progress * 4))
+            .animation(snap, value: armed)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -503,6 +545,7 @@ private struct TabTools {
     var group = GroupEdit()
     var showsClosed = false
     var asksToCloseAll = false
+    var pulledToClose = false
 
     mutating func shouldOpen(_ id: UUID) -> Bool {
         guard !sorting else { return false }
@@ -728,17 +771,29 @@ private struct TabDialogs: ViewModifier {
 
     func body(content: Content) -> some View {
         let title = tools.closeTitle(tabs, page)
+        let confirm = Button(title, role: .destructive) { browser.close(tools.closable(tabs)) }
         content
             .safeAreaInset(edge: .top) { TabSearch(tools: $tools) }
             .onChange(of: page) { tools = TabTools() }
             .onChange(of: browser.privateIsLocked) { if page.isPrivate { tools = TabTools() } }
             .onChange(of: tools.query) { if tools.selection != nil { tools.selection = [] } }
+            .onChange(of: tabs.map(\.id)) { if tools.pulledToClose { tools.pulledToClose = false } }
             .sheet(isPresented: $tools.showsClosed) {
                 LibraryView(selection: .recentlyClosed, didRecover: finish)
             }
             .modifier(GroupDialogs(edit: $tools.group, show: show))
             .confirmationDialog(title + "?", isPresented: $tools.asksToCloseAll, titleVisibility: .visible) {
-                Button(title, role: .destructive) { browser.close(tools.closable(tabs)) }
+                confirm
+            }
+            .alert(title + "?", isPresented: $tools.pulledToClose) {
+                Button("Cancel", role: .cancel) {}
+                confirm
+            } message: {
+                if page.isPrivate {
+                    Text("Closed private tabs can’t be reopened.")
+                } else if tabs.contains(where: \.isPinned) {
+                    Text("Pinned tabs stay open.")
+                }
             }
     }
 }
@@ -989,7 +1044,7 @@ private struct TabCard: View {
         .accessibilityAddTraits(marked ?? (tab.id == browser.selectedTabID) ? .isSelected : [])
         .help(title)
         .onGeometryChange(for: CGSize.self, of: \.size) { size = $0 }
-        .gesture(SwipeAway(upward: stacked, enabled: marked == nil && !sorting, action: swiped))
+        .gesture(TabPan(axis: stacked ? .vertical : .horizontal, enabled: marked == nil && !sorting, action: swiped))
         .overlay(alignment: stacked ? .topLeading : .topTrailing) {
             if let marked {
                 Image(systemName: marked ? "checkmark.circle.fill" : "circle")
@@ -1053,16 +1108,18 @@ private struct TabCard: View {
     }
 }
 
-/// Reserve only the dismissal direction. The other axis belongs to the surrounding scroll view.
-private struct SwipeAway: UIGestureRecognizerRepresentable {
-    let upward: Bool
-    let enabled: Bool
+/// Choose the axis before the outer group pager begins. Only browsing accepts both directions.
+private struct TabPan: UIGestureRecognizerRepresentable {
+    let axis: Axis
+    var browsing = false
+    var enabled = true
     let action: (CGPoint, CGFloat, CGFloat, Bool) -> Void
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
     func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
-        context.coordinator.upward = upward
+        context.coordinator.axis = axis
+        context.coordinator.browsing = browsing
         pan.isEnabled = enabled
     }
 
@@ -1076,12 +1133,12 @@ private struct SwipeAway: UIGestureRecognizerRepresentable {
         let held = context.coordinator
         let delta = pan.translation(in: nil)
         let velocity = pan.velocity(in: nil)
-        let offset = min(0, upward ? delta.y : delta.x)
+        let offset = browsing ? delta.x : min(0, axis == .vertical ? delta.y : delta.x)
         switch pan.state {
         // The view has not moved yet, so this is a point on it.
         case .began: held.start = context.converter.localLocation
         case .changed: action(held.start, offset, 0, false)
-        case .ended: action(held.start, offset, upward ? velocity.y : velocity.x, true)
+        case .ended: action(held.start, offset, axis == .vertical ? velocity.y : velocity.x, true)
         case .cancelled, .failed: action(held.start, 0, 0, true)
         default: break
         }
@@ -1089,13 +1146,14 @@ private struct SwipeAway: UIGestureRecognizerRepresentable {
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var start = CGPoint.zero
-        var upward = false
+        var axis = Axis.horizontal
+        var browsing = false
 
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
             guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
             let velocity = pan.velocity(in: pan.view)
-            if upward { return velocity.y < 0 && abs(velocity.y) > abs(velocity.x) }
-            return velocity.x < 0 && abs(velocity.x) > abs(velocity.y)
+            if axis == .vertical { return velocity.y < 0 && abs(velocity.y) > abs(velocity.x) }
+            return (browsing || velocity.x < 0) && abs(velocity.x) > abs(velocity.y)
         }
 
         func gestureRecognizer(_ recognizer: UIGestureRecognizer,

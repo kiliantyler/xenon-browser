@@ -259,7 +259,8 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(done.waitForExistence(timeout: 5))
     }
 
-    func testStackBrowsesSidewaysAndClosesTheCenteredTabUpward() throws {
+    @MainActor
+    private func openTwoPrivateCards() throws -> (start: XCUIElement, article: XCUIElement) {
         _ = try openReadingFixture()
         openPrivateTab()
         let cancel = app.buttons["Cancel"]
@@ -270,6 +271,12 @@ final class XenonUITests: XCTestCase {
         let start = app.buttons["Private tab, Start Page"].firstMatch
         let article = app.buttons["Private tab, Reading fixture"].firstMatch
         XCTAssertTrue(start.waitForExistence(timeout: 5))
+        return (start, article)
+    }
+
+    @MainActor
+    func testStackBrowsesSidewaysAndClosesTheCenteredTabUpward() throws {
+        let (start, article) = try openTwoPrivateCards()
         XCTAssertEqual(start.frame.midX, app.frame.midX, accuracy: 2)
         start.swipeRight()
         XCTAssertTrue(article.waitForExistence(timeout: 5))
@@ -278,6 +285,42 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(article.waitForNonExistence(timeout: 5))
         XCTAssertTrue(start.isHittable)
         XCTAssertEqual(start.frame.midX, app.frame.midX, accuracy: 2)
+    }
+
+    @MainActor
+    private func pullPastFirstCard(_ card: XCUIElement) {
+        let start = card.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
+        let end = card.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: end)
+    }
+
+    @MainActor
+    func testPullingPastTheFirstCardAsksBeforeClosingAndCanBeCancelled() throws {
+        _ = try openReadingFixture()
+        app.buttons["Tabs"].firstMatch.tap()
+        let card = app.buttons["Private tab, Reading fixture"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        pullPastFirstCard(card)
+        XCTAssertTrue(app.staticTexts["Close Private Tab?"].waitForExistence(timeout: 5))
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(card.isHittable)
+        XCTAssertEqual(card.frame.midX, app.frame.midX, accuracy: 2)
+    }
+
+    @MainActor
+    func testConfirmingAPullInPrivateClosesOnlyThePrivateStack() throws {
+        let (start, article) = try openTwoPrivateCards()
+        let regular = app.segmentedControls.buttons.element(boundBy: 1)
+        let before = regular.label
+        start.swipeRight()
+        XCTAssertTrue(article.waitForExistence(timeout: 5))
+        pullPastFirstCard(article)
+        let confirm = app.alerts.buttons["Close All 2 Private Tabs"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(app.buttons["Close tab overview"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["New private tab"].exists)
+        XCTAssertEqual(regular.label, before)
     }
 
     func testSwipingATileLeftClosesTheTab() throws {
