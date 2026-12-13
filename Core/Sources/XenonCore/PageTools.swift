@@ -3,8 +3,9 @@
 public enum PageTools {
     /// Installed in WebKit's isolated client world. Leave the library dormant until the page needs it.
     public static func darkPage(engine: String) -> String { #"""
-    (globalThis.__xenonSetDark = enabled => {
+    (globalThis.__xenonSetDark = function setDark(enabled) {
       if (!enabled) {
+        setDark.restoreStyles?.();
         if (globalThis.DarkReader?.isEnabled()) DarkReader.disable();
         return false;
       }
@@ -17,7 +18,33 @@ public enum PageTools {
         });
       }
       if (!DarkReader.isEnabled()) {
-        DarkReader.enable({ immediateModify: true }, { ignoreImageAnalysis: ['*'] });
+        // WebKit exposes the box from a background shorthand separately from
+        // -webkit-background-clip: text. Replaying just the box floods the whole
+        // heading. Leave clipping and pictures to the site, but let Dark Reader
+        // theme ordinary gradients, including those on buttons and page backgrounds.
+        // This CSSOM adapter lives only in the isolated client world.
+        const styles = CSSStyleDeclaration.prototype;
+        const read = styles.getPropertyValue;
+        function themeProperty(name) {
+          const value = read.call(this, name);
+          if (!value || !this.parentRule) return value;
+          if (name === 'background-clip') return '';
+          if (name === 'background-image' || name === 'list-style-image') {
+            if (value.includes('url(') || this.webkitBackgroundClip === 'text' || this.backgroundClip === 'text') return '';
+          }
+          return value;
+        }
+        styles.getPropertyValue = themeProperty;
+        setDark.restoreStyles = () => {
+          if (styles.getPropertyValue === themeProperty) styles.getPropertyValue = read;
+          delete setDark.restoreStyles;
+        };
+        try {
+          DarkReader.enable({ immediateModify: true });
+        } catch (error) {
+          setDark.restoreStyles();
+          throw error;
+        }
       }
       return DarkReader.isEnabled();
     })

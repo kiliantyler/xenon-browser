@@ -49,13 +49,7 @@ struct PageToolsTests {
         for gone in ["Share this story", "Another story to read", "Home", "Save"] { #expect(!shown.contains(gone)) }
     }
 
-    @Test func aDarkPageKeepsPicturesAndThePagesOwnFilters() async throws {
-        let red = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='60'%3E"
-            + "%3Crect width='90' height='60' fill='red'/%3E%3C/svg%3E"
-        let view = await page("""
-        <style>body{background:white} #plain{filter:grayscale(1)}</style>
-        <img id="plain" src="\(red)"><picture><img src="\(red)"></picture>
-        """)
+    private func enableDarkPage(in view: WKWebView) async throws {
         #if SWIFT_PACKAGE
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
@@ -65,12 +59,55 @@ struct PageToolsTests {
         #endif
         let engine = try String(contentsOf: file, encoding: .utf8)
         #expect(try await run(PageTools.darkPage(engine: engine) + "(true)", in: view) as? Bool == true)
+    }
+
+    @Test func aDarkPageKeepsPicturesAndThePagesOwnFilters() async throws {
+        let red = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='60'%3E"
+            + "%3Crect width='90' height='60' fill='red'/%3E%3C/svg%3E"
+        let view = await page("""
+        <style>body{background:white} #plain{filter:grayscale(1)}</style>
+        <img id="plain" src="\(red)"><picture><img src="\(red)"></picture>
+        """)
+        try await enableDarkPage(in: view)
         try await run("document.body.appendChild(document.querySelector('picture img').cloneNode()).decode()", in: view)
         let filters = """
         [document.documentElement, document.body, ...document.images].map(e => getComputedStyle(e).filter)
         """
         #expect(try await run(filters, in: view) as? [String] == ["none", "none", "grayscale(1)", "none", "none"])
         #expect(try await run("getComputedStyle(document.body).backgroundColor", in: view) as? String == "rgb(24, 26, 27)")
+    }
+
+    @Test func darkPagesKeepGoldTextClippedAndDarkenShoppingControls() async throws {
+        let view = await page("""
+        <style>
+          html, body, button { color:#222; background:linear-gradient(white,#f2f2f2) no-repeat padding-box }
+          section { background:#012 }
+          h2 { color:transparent; background:linear-gradient(#fffff4,#fdf195 59%,#d6bd5b) no-repeat padding-box;
+               -webkit-background-clip:text; -webkit-text-fill-color:transparent }
+          span { color:white; -webkit-text-fill-color:white }
+          aside { background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E") }
+        </style>
+        <section><h2>Gifts <span>made easy</span></h2></section><button>Relevancy</button><aside></aside>
+        """)
+        let paint = """
+        ['h2', 'aside', 'button', 'body'].map(tag => getComputedStyle(document.querySelector(tag)).backgroundImage)
+        """
+        let original = try #require(try await run(paint, in: view) as? [String])
+        try await enableDarkPage(in: view)
+        let themed = try #require(try await run(paint, in: view) as? [String])
+        #expect(try await run("getComputedStyle(document.querySelector('h2')).backgroundClip", in: view) as? String == "text")
+        #expect(themed.prefix(2) == original.prefix(2), "Keep the gold lettering and the product photo")
+        let contrast = """
+        ['button', 'body'].every(tag => {
+          const style = getComputedStyle(document.querySelector(tag));
+          const stops = [...style.backgroundImage.matchAll(/rgb[(]([0-9]+),/g)];
+          return stops.length === 2 && stops.every(stop => Number(stop[1]) < 100)
+            && Number(style.color.match(/[0-9]+/)[0]) > 180;
+        })
+        """
+        #expect(try await run(contrast, in: view) as? Bool == true, "Light text needs dark control and grid gradients")
+        try await run("__xenonSetDark(false)", in: view)
+        #expect(try await run(paint, in: view) as? [String] == original)
     }
 
     @Test func translationCoversAllOfAPageAndWhatItAddsUntilItEnds() async throws {
