@@ -5,6 +5,7 @@ import SwiftUI
 import UIKit
 import WebKit
 import XCTest
+import os
 @testable import Xenon
 import XenonCore
 
@@ -1437,14 +1438,17 @@ final class BrowserSessionTests: XCTestCase {
         // A 1×1 PNG.
         let png = try XCTUnwrap(Data(base64Encoded:
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="))
+        // Each load asks for its own photo, so a reload can never draw it from the cache.
+        let loads = OSAllocatedUnfairLock(initialState: 0)
         let local = try LocalPageFixture { path in
-            if path == "/photo.png" {
+            if path.hasPrefix("/photo") {
                 photoRequested.signal()
                 if releasePhoto.wait(timeout: .now() + 15) != .success { XCTFail("Photo was not released") }
                 return ("image/png", png)
             }
+            let load = loads.withLock { $0 += 1; return $0 }
             return ("text/html", Data("""
-                <!doctype html><body style="background:white"><img src="/photo.png" width="100" height="100"></body>
+                <!doctype html><body style="background:white"><img src="/photo\(load).png" width="100" height="100"></body>
                 """.utf8))
         }
         let page = try local.url()
@@ -1519,6 +1523,9 @@ final class BrowserSessionTests: XCTestCase {
         _ = try await reloaded(secret)
         XCTAssertTrue(secret.isDarkPage, "A private tab keeps its choice while it is open")
         XCTAssertNil(browser.site(for: page).darkPage, "A private choice leaves no site setting behind")
+        browser.updateSite(for: page) { $0.darkPage = false }
+        _ = try await reloaded(secret)
+        XCTAssertFalse(secret.isDarkPage, "Website Settings overrides a private tab's own choice")
 
         browser.select(tab)
         let next = try XCTUnwrap(URL(string: "https://next.example/"))

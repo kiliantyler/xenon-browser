@@ -139,7 +139,10 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
           themed.observe(document, {childList: true, subtree: true, characterData: true});
           document.addEventListener('readystatechange', reportThemed);
           addEventListener('pageshow', async event => {
-            if (event.persisted) __xenonSetDark(await bridge.postMessage('restored'));
+            if (event.persisted) {
+              __xenonSetDark(await bridge.postMessage('restored'));
+              bridge.postMessage('pictured');
+            }
             __xenonReportBackground();
           });
           let scheduled = false;
@@ -272,11 +275,8 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             onThemed?(stage == "pictured")
             return replyHandler(nil, nil)
         }
-        // A page-cache restore comes back themed, with its pictures.
-        if message.body as? String == "restored" {
-            if message.frameInfo.isMainFrame { onThemed?(true) }
-            return replyHandler(enabled, nil)
-        }
+        // A page-cache restore reports its pictures once it has the current theme again.
+        if message.body as? String == "restored" { return replyHandler(enabled, nil) }
         let child = message.body as? [String: String]
         let owner = child?["id"]
         guard message.frameInfo.isMainFrame || owner.flatMap({ frames[$0] }) != nil,

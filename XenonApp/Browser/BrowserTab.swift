@@ -267,7 +267,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         darkPages = DarkPages(configuration: configuration, network: stylesheetConfiguration, authorize: stylesheetPolicy)
         let webView = TabWebView(frame: .zero, configuration: configuration)
         darkPages?.onThemed = { [weak self, weak webView] pictured in
-            guard let self, webView === loadedWebView, pictured || !heldPageWaitsForPictures else { return }
+            // Only a picture on screen covers a committed document; an earlier report is the outgoing page's.
+            guard let self, webView === loadedWebView, heldPage?.superview != nil,
+                  pictured || !heldPageWaitsForPictures else { return }
             releaseHeldPage()
         }
         darkPages?.onBackground = { [weak self, weak webView] rgb in
@@ -802,7 +804,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             if let currentNavigation { reload(.desktop(navigation: currentNavigation, url: url)) }
         }
         if new.zoom != old.zoom { applyZoom() }
-        if new.darkPage != old.darkPage { applyDarkPagesSetting() }
+        if new.darkPage != old.darkPage {
+            // Website Settings speaks for the site last, over a private tab's own choice.
+            if let site = BrowserStore.siteHost(url?.host) { privateDarkPages[site] = nil }
+            applyDarkPagesSetting()
+        }
     }
 
     /// The language pages are translated into: the stored choice, or the device's own.
