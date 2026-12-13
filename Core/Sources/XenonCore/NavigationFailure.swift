@@ -257,24 +257,27 @@ public struct PageError: Sendable, Equatable {
     }
 
     private static func deriveSearchQuery(addressInput: String?, host: String?) -> String? {
-        if let rawInput = addressInput?.trimmingCharacters(in: .whitespacesAndNewlines), !rawInput.isEmpty {
-            if let url = URL(string: rawInput), url.scheme != nil {
-                let clean = sanitizeURL(url)
-                if let cleanHost = clean.host(percentEncoded: false), !cleanHost.isEmpty {
-                    return cleanHost
-                }
-                return nil
-            }
-            // Strip any embedded credentials if the raw input looks like user:pass@host.
-            if let atIndex = rawInput.firstIndex(of: "@") {
-                let afterAt = String(rawInput[rawInput.index(after: atIndex)...])
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                return afterAt.isEmpty ? nil : afterAt
-            }
-            return rawInput
+        // Prefer the sanitized destination host so host:port inputs stay searchable without sending
+        // URL paths, query parameters, or credentials to the search provider.
+        if let host, !host.isEmpty {
+            return host
         }
-        if let host, !host.isEmpty { return host }
-        return nil
+        guard let rawInput = addressInput?.trimmingCharacters(in: .whitespacesAndNewlines), !rawInput.isEmpty else {
+            return nil
+        }
+        if let url = URL(string: rawInput), url.scheme != nil {
+            let clean = sanitizeURL(url)
+            if let cleanHost = clean.host(percentEncoded: false), !cleanHost.isEmpty {
+                return cleanHost
+            }
+            return nil
+        }
+        if let atIndex = rawInput.firstIndex(of: "@") {
+            let afterAt = String(rawInput[rawInput.index(after: atIndex)...])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return afterAt.isEmpty ? nil : afterAt
+        }
+        return rawInput
     }
 }
 

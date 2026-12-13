@@ -244,13 +244,15 @@ final class BrowserPrivacyTests: XCTestCase {
         let browser = await fixture.browser()
         let regular = browser.newTab(isPrivate: false)
         let privateTab = browser.newTab(isPrivate: true)
+        let otherPrivateTab = browser.newTab(isPrivate: true)
 
         regular.recordIonDriftBestScore(25)
         XCTAssertEqual(regular.ionDriftBestScore, 25)
         XCTAssertEqual(privateTab.ionDriftBestScore, 0, "Private tabs must not read regular Ion Drift scores")
 
         privateTab.recordIonDriftBestScore(99)
-        XCTAssertEqual(privateTab.ionDriftBestScore, 0, "Private tabs must not persist Ion Drift scores")
+        XCTAssertEqual(privateTab.ionDriftBestScore, 99, "A private tab keeps its own score in memory")
+        XCTAssertEqual(otherPrivateTab.ionDriftBestScore, 0, "Private scores stay scoped to their own tab")
         XCTAssertEqual(regular.ionDriftBestScore, 25)
         XCTAssertEqual(fixture.defaults.integer(forKey: BrowserTab.ionDriftBestScoreKey), 25)
     }

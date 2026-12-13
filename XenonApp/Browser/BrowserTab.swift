@@ -31,6 +31,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         let previousPage: URL?
     }
     @Published private var failedNavigation: FailedNavigation?
+    private var privateIonDriftBestScore = 0
     var pageError: PageError? { failedNavigation?.error }
     var lastError: String? { failedNavigation?.error.rawMessage }
     private var addressInput: String?
@@ -910,13 +911,17 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     static let ionDriftBestScoreKey = "xenon.ionDrift.bestScore"
 
-    /// High score for the offline Ion Drift mini-game. Private tabs stay strictly in memory.
+    /// High score for the offline Ion Drift mini-game. Private tabs stay strictly in tab-owned memory.
     var ionDriftBestScore: Int {
-        isPrivate ? 0 : defaults.integer(forKey: Self.ionDriftBestScoreKey)
+        isPrivate ? privateIonDriftBestScore : defaults.integer(forKey: Self.ionDriftBestScoreKey)
     }
 
     func recordIonDriftBestScore(_ score: Int) {
-        guard !isPrivate, score > defaults.integer(forKey: Self.ionDriftBestScoreKey) else { return }
+        if isPrivate {
+            if score > privateIonDriftBestScore { privateIonDriftBestScore = score }
+            return
+        }
+        guard score > defaults.integer(forKey: Self.ionDriftBestScoreKey) else { return }
         defaults.set(score, forKey: Self.ionDriftBestScoreKey)
     }
 

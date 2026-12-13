@@ -532,6 +532,7 @@ private struct BrowserPage: View {
             }
             if let error = tab.pageError {
                 PageErrorView(tab: tab, error: error, controlsEdge: addressEdge, controlsHeight: addressInset)
+                    .id(tab.id)
                     .safeAreaPadding(.top, supportsMultipleWindows && atWindowTop && addressEdge == .bottom
                                      ? max(0, 36 - bleed.top) : 0)
                     .frame(width: chromeSize.width, height: chromeSize.height)

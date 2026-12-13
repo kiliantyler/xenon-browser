@@ -105,6 +105,16 @@ final class NavigationFailureTests: XCTestCase {
         XCTAssertFalse(error.rawMessage.contains("hunter2"))
         XCTAssertEqual(error.searchQuery, "kagi.com")
         XCTAssertFalse(error.details.contains { $0.value.contains(secret) || $0.value.contains("hunter2") })
+
+        // Host:port and schemeless path/query inputs stay searchable via the sanitized host without leaking paths.
+        let hostPort = PageError.classify(
+            domain: NSURLErrorDomain,
+            code: NSURLErrorCannotFindHost,
+            localizedDescription: "Host not found",
+            destination: URL(string: "https://example.test:8080/private?secret=1"),
+            addressInput: "example.test:8080/private?secret=1"
+        )
+        XCTAssertEqual(hostPort.searchQuery, "example.test")
     }
 
     func testIonDriftGameStartsScoresCollidesAndResetsDeterministically() {

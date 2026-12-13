@@ -29,8 +29,14 @@ struct PageErrorView: View {
         }
     }
 
+    /// `BrowserRootView` supplies `nil` while Tab Overview covers live panes, and `$showsTabOverview` (`false`)
+    /// when uncovered.
+    private var isCoveredByOverview: Bool {
+        overview?.wrappedValue != false
+    }
+
     private var isTimelinePaused: Bool {
-        if scenePhase != .active || overview?.wrappedValue == true {
+        if scenePhase != .active || isCoveredByOverview {
             return true
         }
         if drift.game.phase == .playing {
@@ -40,7 +46,7 @@ struct PageErrorView: View {
     }
 
     private var spaceShortcutEnabled: Bool {
-        error.allowsMiniGame && !tab.editingAddress && overview?.wrappedValue != true
+        error.allowsMiniGame && !tab.editingAddress && !isCoveredByOverview
     }
 
     var body: some View {
@@ -97,6 +103,10 @@ struct PageErrorView: View {
         .onAppear {
             drift.syncBestScore(tab.ionDriftBestScore)
         }
+        .onChange(of: tab.id) { _, _ in
+            showDetails = false
+            drift.reset(bestScore: tab.ionDriftBestScore)
+        }
         .onChange(of: error) { _, _ in
             showDetails = false
             drift.reset(bestScore: tab.ionDriftBestScore)
@@ -106,8 +116,8 @@ struct PageErrorView: View {
                 drift.reset(bestScore: tab.ionDriftBestScore)
             }
         }
-        .onChange(of: overview?.wrappedValue) { _, isPresented in
-            if isPresented == true, drift.game.phase == .playing {
+        .onChange(of: isCoveredByOverview) { _, covered in
+            if covered, drift.game.phase == .playing {
                 drift.reset(bestScore: tab.ionDriftBestScore)
             }
         }
