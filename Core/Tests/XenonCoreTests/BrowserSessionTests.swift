@@ -5,6 +5,7 @@ import SwiftUI
 import UIKit
 import WebKit
 import XCTest
+import os
 @testable import Xenon
 import XenonCore
 
@@ -833,7 +834,15 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(pages, [page])
     }
 
-    private func showing(_ view: WKWebView, style: UIUserInterfaceStyle = .unspecified) throws -> UIWindow {
+    /// Light unless a test asks otherwise: Dark Pages follows the window, so the host's own appearance never decides a result.
+    /// Met once nothing covers the web view in its host any more.
+    private func uncovered(_ view: WKWebView) -> XCTestExpectation {
+        XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { view.superview?.subviews.last === view }
+        }, object: nil)
+    }
+
+    private func showing(_ view: WKWebView, style: UIUserInterfaceStyle = .light) throws -> UIWindow {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         let host = UIViewController()
@@ -1254,6 +1263,7 @@ final class BrowserSessionTests: XCTestCase {
     func testLiveDarkPageToggleCannotChangeAnIncomingDocument() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
         let browser = await fixture.browser()
         await browser.prepareContentRules()
         let local = try LocalPageFixture { _ in ("text/html", Data("<body>Article</body>".utf8)) }
@@ -1261,12 +1271,12 @@ final class BrowserSessionTests: XCTestCase {
         let tab = try XCTUnwrap(browser.selectedTab)
         let view = tab.displayWebView()
         await completedNavigation(of: tab) { tab.load(page) }
-        let next = try XCTUnwrap(view.loadHTMLString("Next", baseURL: page))
+        let next = try XCTUnwrap(view.loadHTMLString("Next", baseURL: URL(string: "https://next.example/")))
         tab.webView(view, didStartProvisionalNavigation: next)
         tab.toggleDarkPage()
         XCTAssertTrue(tab.isDarkPage)
         tab.webView(view, didCommit: next)
-        XCTAssertFalse(tab.isDarkPage, "A one-off toggle belongs to the outgoing document")
+        XCTAssertFalse(tab.isDarkPage, "The button's choice belongs to the outgoing document's site")
     }
 
     func testPreparingAnotherNavigationKeepsTheCurrentThemeUntilCommit() async {
@@ -1373,12 +1383,192 @@ final class BrowserSessionTests: XCTestCase {
         let dark = try await view.evaluateJavaScript(color)
         XCTAssertEqual(dark as? String, "rgb(24, 26, 27)")
         await completedNavigation(of: tab) { tab.load(second) }
+        tab.toggleDarkPage()
         await completedNavigation(of: tab) { tab.goBack() }
         let restored = try await view.evaluateJavaScript("window.restored")
         XCTAssertEqual(restored as? Bool, true)
         let current = try await view.evaluateJavaScript(color)
         XCTAssertEqual(current as? String, "rgb(255, 255, 255)")
         XCTAssertFalse(tab.isDarkPage)
+    }
+
+    func testReloadKeepsTheDarkPageOnScreenUntilTheNewOneIsThemed() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let requested = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let local = try LocalPageFixture { path in
+            if path == "/site.css" {
+                requested.signal()
+                if release.wait(timeout: .now() + 15) != .success { XCTFail("Stylesheet was not released") }
+                return ("text/css", Data("header{background:navy;color:white}".utf8))
+            }
+            if path == "/late.js" { return ("text/javascript", Data()) }
+            return ("text/html", Data("""
+                <!doctype html><head><link rel="stylesheet" href="/site.css"></head>
+                <body><header>Cameras</header><script src="/late.js"></script></body>
+                """.utf8))
+        }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let page = try local.url()
+        release.signal()
+        await completedNavigation(of: tab) { tab.load(page) }
+        XCTAssertTrue(tab.isDarkPage)
+        var whileLoading: UIView?
+        var tapped: UIView?
+        try await completedNavigation(of: tab, action: { tab.reload() }) {
+            let arrived = await Task.detached { Self.signalled(requested) && Self.signalled(requested) }.value
+            guard arrived else { return XCTFail("The reloaded page never asked for its stylesheet") }
+            whileLoading = view.superview?.subviews.last
+            tapped = view.superview?.hitTest(CGPoint(x: view.frame.midX, y: view.frame.midY), with: nil)
+            release.signal()
+        }
+        XCTAssertFalse(whileLoading === view, "The dark page being left stays on screen while the new one is themed")
+        XCTAssertFalse(tapped?.isDescendant(of: view) ?? true, "A tap on the picture never reaches the page hidden under it")
+        // A reload also waits for the page to be rebuilt; testReloadKeepsThePageOnScreenUntilItsScriptsHaveRebuiltIt
+        // proves that report lifts the picture without the deadline.
+        await fulfillment(of: [uncovered(view)], timeout: 5)
+        XCTAssertTrue(view.superview?.subviews.last === view, "The themed page shows once it is ready")
+    }
+
+    func testReloadKeepsThePageOnScreenUntilItsScriptsHaveRebuiltIt() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
+        let contentRequested = DispatchSemaphore(value: 0)
+        let releaseContent = DispatchSemaphore(value: 0)
+        defer { releaseContent.signal() }
+        // A 1×1 PNG.
+        let png = try XCTUnwrap(Data(base64Encoded:
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="))
+        // Each load asks for its own content, so a reload can never take it from the cache.
+        let loads = OSAllocatedUnfairLock(initialState: 0)
+        let local = try LocalPageFixture { path in
+            if path.hasPrefix("/photo") { return ("image/png", png) }
+            if path.hasPrefix("/content") {
+                contentRequested.signal()
+                if releaseContent.wait(timeout: .now() + 15) != .success { XCTFail("Content was not released") }
+                return ("text/html", Data("""
+                    <header style="position:fixed;top:0;left:0;right:0;height:50px;background:rgb(0,0,128)">Shop</header>
+                    <div style="height:6000px;padding-top:50px">Cameras<img src="/photo.png" width="100" height="100"></div>
+                    """.utf8))
+            }
+            let load = loads.withLock { $0 += 1; return $0 }
+            // Like many shops, the page builds its content with a script after load.
+            return ("text/html", Data("""
+                <!doctype html><meta name="viewport" content="width=device-width"><body style="margin:0"><main></main>
+                <script>addEventListener('load', async () => {
+                  document.querySelector('main').innerHTML = await (await fetch('/content\(load)')).text();
+                });</script></body>
+                """.utf8))
+        }
+        let page = try local.url()
+        // Only the page's own report can lift the picture: the native deadline never fires.
+        let tab = BrowserTab(defaults: fixture.defaults, clock: StoppedClock(), websiteDataStore: .nonPersistent())
+        tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        releaseContent.signal()
+        await completedNavigation(of: tab) { tab.load(page) }
+        let built = await Task.detached { Self.signalled(contentRequested) }.value
+        XCTAssertTrue(built, "The first load fetched its content")
+        // The picture records the height the web view reports, which follows the page a frame later.
+        let measured = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { view.scrollView.contentSize.height / view.scrollView.zoomScale >= 5000 }
+        }, object: nil)
+        await fulfillment(of: [measured], timeout: 5)
+        // The bar arrives after load, so nothing has looked for it yet.
+        tab.notePinnedTop()
+        let pinned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { tab.pinsItsTop }
+        }, object: nil)
+        await fulfillment(of: [pinned], timeout: 5)
+        let band = tab.bandColour
+        await completedNavigation(of: tab) { tab.reload() }
+        let asked = await Task.detached { Self.signalled(contentRequested) }.value
+        XCTAssertTrue(asked, "The reloaded page asked for its content")
+        // The empty page has loaded and had time to report itself; its content is still on its way.
+        _ = try await view.callAsyncJavaScript("""
+            for (let frame = 0; frame < 12; frame++) await new Promise(next => requestAnimationFrame(next));
+            """, contentWorld: .defaultClient)
+        XCTAssertFalse(view.superview?.subviews.last === view,
+                       "A reload keeps the page on screen until its scripts have rebuilt it")
+        XCTAssertTrue(tab.pinsItsTop, "The band keeps the held page's bar while the empty page sits under the picture")
+        XCTAssertEqual(tab.bandColour, band, "The band keeps the held page's colour")
+        releaseContent.signal()
+        await fulfillment(of: [uncovered(view)], timeout: 5)
+        XCTAssertTrue(view.superview?.subviews.last === view,
+                      "The rebuilt page shows once its pictures on screen are drawn")
+        XCTAssertTrue(tab.pinsItsTop, "The rebuilt page's bar, added after load, is found before the page shows")
+        XCTAssertEqual(tab.bandColour, band, "The band takes the rebuilt page's colour, not the empty page's")
+    }
+
+    func testDarkPageButtonKeepsItsChoiceForTheSite() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("<body style='background:white'>Article</body>".utf8)) }
+        let page = try local.url()
+        var windows: [UIWindow] = []
+        defer { windows.forEach { $0.isHidden = true; $0.rootViewController = nil } }
+        // Dark Reader themes only a document on screen, as a selected tab is.
+        func open(_ tab: BrowserTab) async throws {
+            await completedNavigation(of: tab) { _ = tab.displayWebView() }
+            windows.append(try showing(tab.displayWebView()))
+        }
+        func reloaded(_ tab: BrowserTab) async throws -> String? {
+            await completedNavigation(of: tab) { tab.reload() }
+            return try await tab.displayWebView().evaluateJavaScript("getComputedStyle(document.body).backgroundColor") as? String
+        }
+        let tab = browser.newTab(url: page)
+        try await open(tab)
+        tab.toggleDarkPage()
+        let kept = try await reloaded(tab)
+        XCTAssertTrue(tab.isDarkPage, "A reload keeps the button's choice")
+        XCTAssertEqual(kept, "rgb(24, 26, 27)")
+        XCTAssertEqual(browser.site(for: page).darkPage, true, "The Shields panel shows the button's choice")
+        let other = browser.newTab(url: page)
+        try await open(other)
+        XCTAssertTrue(other.isDarkPage, "Another tab on the site opens dark")
+
+        browser.select(tab)
+        tab.toggleDarkPage()
+        let light = try await reloaded(tab)
+        XCTAssertFalse(tab.isDarkPage, "Turning it back off also lasts")
+        XCTAssertEqual(light, "rgb(255, 255, 255)")
+        XCTAssertNil(browser.site(for: page).darkPage, "A choice that matches the setting is forgotten")
+
+        let secret = browser.newTab(isPrivate: true, url: page)
+        try await open(secret)
+        secret.toggleDarkPage()
+        _ = try await reloaded(secret)
+        XCTAssertTrue(secret.isDarkPage, "A private tab keeps its choice while it is open")
+        XCTAssertNil(browser.site(for: page).darkPage, "A private choice leaves no site setting behind")
+        browser.updateSite(for: page) { $0.darkPage = false }
+        _ = try await reloaded(secret)
+        XCTAssertFalse(secret.isDarkPage, "Website Settings overrides a private tab's own choice")
+
+        browser.select(tab)
+        // The same fixture under another name is another site.
+        var elsewhere = try XCTUnwrap(URLComponents(url: page, resolvingAgainstBaseURL: false))
+        elsewhere.host = "localhost"
+        let next = try XCTUnwrap(elsewhere.url)
+        await completedNavigation(of: tab) {
+            tab.load(next)
+            tab.toggleDarkPage()
+        }
+        XCTAssertEqual(browser.site(for: page).darkPage, true, "A load on its way leaves the choice with the page on screen")
+        XCTAssertNil(browser.site(for: next).darkPage)
     }
 
     private func privateDarkBrowser(_ fixture: BrowserFixture, blocking: Bool) async -> BrowserStore {
@@ -2586,6 +2776,20 @@ extension XCTestCase {
         action()
         try await during()
         await fulfillment(of: [finished], timeout: 15)
+    }
+}
+
+/// A clock whose deadlines never arrive, so only the page's own reports move the tab on.
+/// (`CoverClock` asserts the 3 s cover deadline, so it cannot stand in for other deadlines.)
+private struct StoppedClock: Clock {
+    var now: ContinuousClock.Instant { .now }
+    var minimumResolution: Duration { .nanoseconds(1) }
+    func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
+        // The stream never yields; cancelling the waiting task ends it.
+        let (never, source) = AsyncStream<Void>.makeStream()
+        for await _ in never { break }
+        withExtendedLifetime(source) {}
+        try Task.checkCancellation()
     }
 }
 

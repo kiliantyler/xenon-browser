@@ -122,6 +122,22 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var ownLoad: URL?
     /// The stored choices for a page's site; the store answers.
     var siteSettings: (URL?) -> SiteSettings = { _ in SiteSettings() }
+    /// Keeps the Dark Page button's choice for a page's site; `nil` follows the Dark Pages setting.
+    var rememberDarkPage: (URL?, Bool?) -> Void = { _, _ in }
+    /// The Dark Page button's choices in a private tab, by site. They end with the tab.
+    private var privateDarkPages: [String: Bool] = [:]
+    /// A picture of the page being left. It covers the next dark page until Dark Reader has themed it,
+    /// so the loading placeholder never shows, and a reload, dark or not, until the page is rebuilt.
+    private var heldPage: UIView?
+    private var heldPageAddress: URL?
+    /// A reload shows the same page again, so it is held until the page is rebuilt and its pictures drawn.
+    private var heldPageWaitsForPictures = false
+    private var heldPageHeight = 0.0
+    /// While the picture covers a committed page, the band keeps the colour and pinned bar of the page in it.
+    private var heldPageKeepsBand = false
+    /// The covered page's last colour report, applied when the picture lifts.
+    private var heldPageColour: UIColor?? = nil
+    private var heldPageDeadline: Task<Void, Never>?
     weak var downloads: DownloadStore?
     var siteIcons = SiteIcons.shared
     /// The saved Kagi login token, if there is one; the store answers.
@@ -255,12 +271,31 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func activate(_ configuration: WKWebViewConfiguration) -> WKWebView {
         darkPages = DarkPages(configuration: configuration, network: stylesheetConfiguration, authorize: stylesheetPolicy)
         let webView = TabWebView(frame: .zero, configuration: configuration)
+        darkPages?.onThemed = { [weak self, weak webView] pictured in
+            // Only a picture on screen covers a committed document; an earlier report is the outgoing page's.
+            guard let self, webView === loadedWebView, let held = heldPage, held.superview != nil,
+                  pictured || !heldPageWaitsForPictures else { return }
+            guard heldPageKeepsBand else { return releaseHeldPage() }
+            // The rebuilt page decides whether it pins a bar under the band, and reports its colour, before it shows.
+            Task { [weak self] in
+                guard let self else { return }
+                if let pinned = await run(Self.pinnedTopScript) as? Bool, heldPage === held { pinsItsTop = pinned }
+                if heldPage === held { releaseHeldPage() }
+            }
+        }
+        darkPages?.heldHeight = { [weak self, weak webView] in
+            guard let self, webView === loadedWebView, heldPage?.superview != nil, heldPageWaitsForPictures else { return nil }
+            return heldPageHeight
+        }
         darkPages?.onBackground = { [weak self, weak webView] rgb in
             guard let self, let webView, webView === loadedWebView else { return }
-            edgeColour = rgb.map {
+            let colour = rgb.map {
                 UIColor(red: $0[0] / 255, green: $0[1] / 255, blue: $0[2] / 255, alpha: 1)
             }
-            webView.underPageBackgroundColor = edgeColour
+            // An empty page reports before its scripts fill it in; the band shows what it reports once it shows.
+            guard !heldPageKeepsBand else { return heldPageColour = .some(colour) }
+            edgeColour = colour
+            webView.underPageBackgroundColor = colour
         }
         loadedWebView = webView
         webView.navigationDelegate = self
@@ -317,6 +352,54 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         navigationSuspendedInBackground = false
         coverTimeout?.cancel()
         coverTimeout = nil
+        releaseHeldPage()
+    }
+
+    // ponytail: the picture is taken when the next page starts loading, so a scroll during that load is not in it.
+    private func holdPage(of webView: WKWebView) {
+        releaseHeldPage()
+        guard hasRenderedDocument, failedNavigation == nil, webView.window != nil else { return }
+        heldPage = webView.snapshotView(afterScreenUpdates: false)
+        heldPageHeight = webView.scrollView.contentSize.height / max(webView.scrollView.zoomScale, 0.01)
+        heldPageAddress = displayedPage
+    }
+
+    /// The picture covers a dark page until it is themed, and a reload of any page until it is rebuilt.
+    /// Native time bounds the hold: a page that never finishes theming shows after 300 ms, and a
+    /// reloaded page still building or drawing its pictures after 1 s.
+    private func showHeldPage(over webView: WKWebView) {
+        guard let picture = heldPage else { return }
+        heldPageWaitsForPictures = heldPageAddress == displayedPage
+        guard lastDarkPreference || heldPageWaitsForPictures, let host = webView.superview else { return releaseHeldPage() }
+        picture.frame = webView.frame
+        picture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        // Touches stop at the picture: a tap must never land on a page the person cannot see yet.
+        picture.isUserInteractionEnabled = true
+        picture.accessibilityElementsHidden = true
+        host.insertSubview(picture, aboveSubview: webView)
+        let limit = heldPageWaitsForPictures ? 1000 : 300
+        heldPageDeadline = Task { [weak self, clock] in
+            do { try await clock.sleep(for: .milliseconds(limit)) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.releaseHeldPage()
+        }
+    }
+
+    private func releaseHeldPage() {
+        if heldPageKeepsBand {
+            heldPageKeepsBand = false
+            // A page that never reported its colour shows the plain band, as it would without the picture.
+            edgeColour = heldPageColour ?? nil
+            loadedWebView?.underPageBackgroundColor = edgeColour
+            heldPageColour = nil
+            notePinnedTop()
+        }
+        heldPageDeadline?.cancel()
+        heldPageDeadline = nil
+        heldPage?.removeFromSuperview()
+        heldPage = nil
+        heldPageAddress = nil
+        heldPageWaitsForPictures = false
     }
 
     private func track(_ navigation: WKNavigation?, restoring: Bool = false) {
@@ -749,7 +832,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             if let currentNavigation { reload(.desktop(navigation: currentNavigation, url: url)) }
         }
         if new.zoom != old.zoom { applyZoom() }
-        if new.darkPage != old.darkPage { applyDarkPagesSetting() }
+        if new.darkPage != old.darkPage {
+            // Website Settings speaks for the site last, over a private tab's own choice.
+            if let site = BrowserStore.siteHost(url?.host) { privateDarkPages[site] = nil }
+            applyDarkPagesSetting()
+        }
     }
 
     /// The language pages are translated into: the stored choice, or the device's own.
@@ -883,12 +970,30 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
     """
 
+    /// The Dark Page button and menu item. The choice lasts for the site: as its Website Settings
+    /// override in a regular tab, and for the tab's lifetime in a private one.
     func toggleDarkPage() {
-        setDarkPage(!isDarkPage)
+        guard let view = loadedWebView else { return }
+        let wanted = !isDarkPage
+        // The choice belongs to the page on screen, even while another one is on its way.
+        if let site = BrowserStore.siteHost(displayedPage?.host) {
+            if isPrivate {
+                privateDarkPages[site] = wanted
+            } else {
+                rememberDarkPage(displayedPage, wanted == defaultDarkPage(in: view) ? nil : wanted)
+            }
+        }
+        guard isDarkPage != wanted else { return }
+        // A page with no site, such as a local file, keeps a one-off change.
+        setDarkPage(wanted)
     }
 
     private func wantsDarkPage(_ page: URL?, in view: WKWebView) -> Bool {
-        if let override = siteSettings(page).darkPage { return override }
+        let own = BrowserStore.siteHost(page?.host).flatMap { privateDarkPages[$0] }
+        return own ?? siteSettings(page).darkPage ?? defaultDarkPage(in: view)
+    }
+
+    private func defaultDarkPage(in view: WKWebView) -> Bool {
         let choice = defaults.string(forKey: Self.darkPagesKey) ?? Self.darkPagesDefault
         return isPrivate && defaults.bool(forKey: Self.privateDarkPagesKey)
             || choice == Self.darkPagesChoices[1]
@@ -1017,6 +1122,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     // pins without a scroll goes unseen until the next one. A script that reports the change is the upgrade.
     /// Looks again at whether the page holds a bar at its top.
     func notePinnedTop() {
+        // A page still under the picture is checked once it is rebuilt.
+        guard !heldPageKeepsBand else { return }
         pinIsStale = true
         guard pinCheck == nil else { return }
         pinCheck = Task {
@@ -1028,7 +1135,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 pinIsStale = false
                 let document = documents
                 if let pinned = await run(Self.pinnedTopScript) as? Bool,
-                   document == documents, pinsItsTop != pinned {
+                   document == documents, !heldPageKeepsBand, pinsItsTop != pinned {
                     // Rubber-banding can briefly move a fixed header off the hit-test line. Recheck
                     // after the scroll settles before taking its space away.
                     if !pinned, let scroll = loadedWebView?.scrollView,
@@ -1310,6 +1417,7 @@ extension BrowserTab: WKNavigationDelegate {
         guard loadedWebView === webView, let navigation, !retired.contains(navigation) else { return }
         cancelPanel()
         track(navigation)
+        holdPage(of: webView)
         DiagnosticLog.record("tab[\(shortID)] didStartProvisional url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate))")
     }
 
@@ -1370,14 +1478,19 @@ extension BrowserTab: WKNavigationDelegate {
         stageRules(for: displayedPage, in: webView)
         darkPages?.committed()
         lastDarkPreference = wantsDarkPage(url, in: webView)
-        edgeColour = nil
-        webView.underPageBackgroundColor = nil
         if darkPages?.enabled != lastDarkPreference {
             setDarkPage(lastDarkPreference)
         } else {
             isDarkPage = lastDarkPreference
         }
-        pinsItsTop = false
+        showHeldPage(over: webView)
+        if heldPage?.superview != nil {
+            heldPageKeepsBand = true
+        } else {
+            edgeColour = nil
+            webView.underPageBackgroundColor = nil
+            pinsItsTop = false
+        }
         uncoverAfterPaint(in: webView)
         applyZoom()
     }
@@ -1547,6 +1660,7 @@ extension BrowserTab: WKNavigationDelegate {
         withError error: any Error
     ) {
         guard accepts(webView, navigation) else { return }
+        releaseHeldPage()
         restoreDisplayedPage(in: webView)
         // A link that became a download interrupts its page load (WebKit error 102); the page stays.
         let restoring = navigation != nil && reconstruction === navigation
