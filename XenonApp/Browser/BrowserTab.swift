@@ -96,6 +96,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private(set) var previewGeneration = 0
     /// How many documents the tab has shown, so that an answer about one that has gone is let go.
     private var documents = 0
+    weak var presentedDocument: PageDocument?
+    weak var activePrintFormatter: UIPrintFormatter?
     private weak var panel: UIAlertController?
     private var answer: ((String?) -> Void)?
 
@@ -1755,6 +1757,7 @@ extension BrowserTab: WKUIDelegate {
     }
 
     func endPageInteraction() {
+        dismissPageOutput()
         if SpokenArticle.shared.tabID == id { SpokenArticle.shared.stop() }
         cancelPanel()
         loadedWebView?.setCameraCaptureState(.none, completionHandler: nil)

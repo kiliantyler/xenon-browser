@@ -20,12 +20,37 @@ extension BrowserTab {
     func printPage() {
         guard let view = outputView, UIPrintInteractionController.isPrintingAvailable else { return }
         let printer = UIPrintInteractionController.shared
-        printer.printFormatter = view.viewPrintFormatter()
+        let formatter = view.viewPrintFormatter()
+        activePrintFormatter = formatter
+        printer.printFormatter = formatter
         let info = UIPrintInfo(dictionary: nil)
         info.jobName = isPrivate ? "Page" : title
         printer.printInfo = info
         printer.present(from: view.bounds, in: view, animated: true) { controller, _, _ in
-            controller.printFormatter = nil
+            if controller.printFormatter === formatter { controller.printFormatter = nil }
+        }
+    }
+
+    func dismissPageOutput() {
+        presentedDocument?.cancel()
+        presentedDocument = nil
+        if let formatter = activePrintFormatter, UIPrintInteractionController.shared.printFormatter === formatter {
+            UIPrintInteractionController.shared.dismiss(animated: false)
+            UIPrintInteractionController.shared.printFormatter = nil
+        }
+        activePrintFormatter = nil
+    }
+
+    func present(_ document: PageDocument, markup: Bool) {
+        guard let root = outputView?.window?.rootViewController else { return }
+        presentedDocument = document
+        if markup {
+            let preview = QLPreviewController()
+            preview.dataSource = document
+            preview.delegate = document
+            document.show(preview, from: root)
+        } else {
+            document.export(from: root)
         }
     }
 
@@ -39,14 +64,7 @@ extension BrowserTab {
             guard outputView === view, url == page else { return }
             let document = try await Task.detached { try PageDocument(data: data) }.value
             guard outputView === view, url == page else { return }
-            if markup {
-                let preview = QLPreviewController()
-                preview.dataSource = document
-                preview.delegate = document
-                document.show(preview, from: root)
-            } else {
-                document.export(from: root)
-            }
+            present(document, markup: markup)
         } catch {
             guard outputView === view else { return }
             let alert = UIAlertController(title: "Couldn’t create PDF", message: error.localizedDescription, preferredStyle: .alert)
@@ -57,12 +75,13 @@ extension BrowserTab {
 }
 
 /// Quick Look needs an editable file URL. Only an explicit Files export survives dismissal.
-private final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QLPreviewControllerDelegate,
+final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QLPreviewControllerDelegate,
                                   UIDocumentPickerDelegate, @unchecked Sendable {
     let file: URL
     @MainActor private var retained: PageDocument?
     @MainActor private weak var presenter: UIViewController?
     @MainActor private var edited = false
+    @MainActor private weak var controller: UIViewController?
 
     nonisolated init(data: Data) throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -78,8 +97,18 @@ private final class PageDocument: NSObject, QLPreviewControllerDataSource, @Main
     @MainActor func show(_ controller: UIViewController, from root: UIViewController) {
         guard root.presentedViewController == nil else { return }
         retained = self
+        self.controller = controller
         presenter = root
         root.present(controller, animated: true)
+    }
+
+    @MainActor func cancel() {
+        // A dismissal callback must never present a second controller over the private lock.
+        presenter = nil
+        edited = false
+        controller?.viewIfLoaded?.isHidden = true
+        controller?.presentingViewController?.dismiss(animated: false)
+        retained = nil
     }
 
     @MainActor func export(from root: UIViewController) {

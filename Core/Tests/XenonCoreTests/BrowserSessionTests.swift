@@ -1952,6 +1952,54 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(browser.recentlyClosed.map(\.url), [page])
     }
 
+    func testPrivateLockDismissesMarkup() async throws {
+        try await checkLockedOutput(markup: true)
+    }
+
+    func testPrivateLockDismissesExport() async throws {
+        try await checkLockedOutput(markup: false)
+    }
+
+    private func checkLockedOutput(markup: Bool) async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.setPrivateLock(true)
+        let tab = browser.newTab(isPrivate: true)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        let root = try XCTUnwrap(window.rootViewController)
+        defer {
+            root.dismiss(animated: false)
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        let data = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 320, height: 480)).pdfData {
+            $0.beginPage()
+            "Private article".draw(at: CGPoint(x: 10, y: 10), withAttributes: nil)
+        }
+        let document = try PageDocument(data: data)
+        XCTAssertTrue(tab.isDisplayedInWindow() && !tab.isPrivateLocked())
+        XCTAssertTrue(tab.loadedWebView?.window === window)
+        XCTAssertNil(tab.pageError)
+        tab.present(document, markup: markup)
+        let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated {
+                guard let output = root.presentedViewController else { return false }
+                return output.viewIfLoaded?.window != nil && !output.isBeingPresented
+            }
+        }, object: nil)
+        await fulfillment(of: [visible], timeout: 15)
+        let output = try XCTUnwrap(root.presentedViewController)
+        browser.noteBackgrounding()
+        XCTAssertTrue(browser.isLocked(tab))
+        XCTAssertTrue(output.view.isHidden, "The private document must be hidden as soon as the tab locks")
+        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { root.presentedViewController == nil }
+        }, object: nil)
+        await fulfillment(of: [dismissed], timeout: 15)
+    }
+
     func testPrivateLockNeedsOwnerConfirmationAndRelocksOnBackground() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
