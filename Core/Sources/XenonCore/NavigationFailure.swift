@@ -257,6 +257,13 @@ public struct PageError: Sendable, Equatable {
     }
 
     private static func deriveSearchQuery(addressInput: String?, host: String?) -> String? {
+        if let rawInput = addressInput?.trimmingCharacters(in: .whitespacesAndNewlines), !rawInput.isEmpty {
+            let isPlainSearch = rawInput.contains(where: \.isWhitespace)
+                || (!rawInput.contains(".") && !rawInput.contains(":") && !rawInput.contains("/") && !rawInput.contains("@"))
+            if isPlainSearch {
+                return rawInput
+            }
+        }
         // Prefer the sanitized destination host so host:port inputs stay searchable without sending
         // URL paths, query parameters, or credentials to the search provider.
         if let host, !host.isEmpty {
