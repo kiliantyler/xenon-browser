@@ -1158,7 +1158,7 @@ final class BrowserStore: ObservableObject {
             source = "newTab"
         }
         let privacy = preferences.privacy
-        let darkChoice = defaults.string(forKey: BrowserTab.darkPagesKey) ?? "Off"
+        let darkChoice = defaults.string(forKey: BrowserTab.darkPagesKey) ?? BrowserTab.darkPagesDefault
         let clearCameraFolded = defaults.object(forKey: ToolbarOptions.clearCameraKey) as? Bool
             ?? ToolbarOptions.clearCameraFoldedDefault
         let clearCameraOpen = defaults.object(forKey: ToolbarOptions.clearCameraOpenKey) as? Bool

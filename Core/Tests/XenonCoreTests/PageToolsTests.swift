@@ -62,6 +62,9 @@ struct PageToolsTests {
         let file = try #require(Bundle.main.url(forResource: "darkreader", withExtension: "js"))
         #endif
         let engine = try String(contentsOf: file, encoding: .utf8)
+        // Dark Reader themes a page's own styles only while it is visible, as a tab on screen is.
+        // This view has no window, so tell the script's isolated world that it is shown.
+        try await run("void Object.defineProperty(document, 'hidden', {get: () => false})", in: view)
         #expect(try await run(PageTools.darkPage(engine: engine) + "(true)", in: view) as? Bool == true)
     }
 
