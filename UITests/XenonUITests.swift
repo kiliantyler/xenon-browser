@@ -13,9 +13,9 @@ final class XenonUITests: XCTestCase {
         // NSArgumentDomain reads <5b5d> as Data containing the encoded empty array.
         app.launchArguments += ["-browser.session.v1", "<5b5d>", "-browser.history.v1", "<5b5d>",
                                 "-browser.bookmarks.v1", "<5b5d>", "-browser.readingList.v1", "<5b5d>"]
-        // The scrolling test reads the default hiding mode, whatever an earlier session chose.
+        // Gestures depend on the layout and hiding mode, whatever an earlier session chose.
         app.launchArguments += ["-xenon.toolbars.hide", "When scrolling down", "-xenon.toolbars.hide.open", "When scrolling down",
-                                "-xenon.search.suggestions", "NO"]
+                                "-xenon.tabs.layout", "Stack", "-xenon.search.suggestions", "NO"]
         // The UI suite uses only bundled rules and its loopback fixtures.
         app.launchArguments += ["-xenon.filters.checked", String(Date.distantFuture.timeIntervalSince1970)]
         // No test meets an offer of what changed that an earlier build left owed. This pair stays last.
@@ -281,8 +281,7 @@ final class XenonUITests: XCTestCase {
     }
 
     func testSwipingATileLeftClosesTheTab() throws {
-        app.launchArguments += ["-xenon.tabs.layout", "Tiles"]
-        app.launch()
+        try relaunch(overriding: "-xenon.tabs.layout", with: "Tiles")
         _ = try openReadingFixture()
         app.buttons["Tabs"].firstMatch.tap()
         let card = app.buttons["Private tab, Reading fixture"].firstMatch
@@ -687,9 +686,13 @@ final class XenonUITests: XCTestCase {
     }
 
     private func launchWithLibrary(_ key: String, _ json: String) throws {
+        try relaunch(overriding: key, with: "<" + json.utf8.map { String(format: "%02x", $0) }.joined() + ">")
+    }
+
+    private func relaunch(overriding key: String, with value: String) throws {
         app.terminate()
         let index = try XCTUnwrap(app.launchArguments.firstIndex(of: key))
-        app.launchArguments[index + 1] = "<" + json.utf8.map { String(format: "%02x", $0) }.joined() + ">"
+        app.launchArguments[index + 1] = value
         app.launch()
     }
 

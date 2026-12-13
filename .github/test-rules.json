@@ -10,6 +10,12 @@
   "filePattern": "(Tests[.]swift|[.]test[.][cm]js)$",
   "baseline": ".github/test-rules-baseline.json",
   "rules": {
+    "leak-tab-layout": {
+      "paths": ["UITests/XenonUITests.swift"],
+      "multiline": true,
+      "patterns": ["func setUpWithError\\(\\)[^{}]*\\{(?:(?!\"-xenon\\.tabs\\.layout\"\\s*,\\s*\"Stack\"|app\\.launch\\(\\))[^}])*app\\.launch\\(\\)"],
+      "message": "test-audit leak: launch gesture tests in Stack regardless of the saved layout. Override it for Tiles."
+    },
     "host-empty-tap": {
       "paths": [
         "UITests"
