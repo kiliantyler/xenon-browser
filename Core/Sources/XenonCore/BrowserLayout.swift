@@ -229,7 +229,8 @@ public struct BrowserLayout {
         previousBand: CGFloat,
         previousInset: CGFloat,
         offset: CGFloat,
-        mounted: Bool
+        mounted: Bool,
+        usesObscuredInsets: Bool = false
     ) -> PageTop {
         let controlsShown = controls == .shown
         // When the controls return after hiding the status bar, UIKit can report `top == 0` for a frame
@@ -240,10 +241,10 @@ public struct BrowserLayout {
         let band = clearsTop && controlsShown ? shownTop : 0
         // Hiding the controls explicitly (`.away`, when not mid-drag) drops the top inset so the page
         // glides up to fill the freed status band, and restores it smoothly when controls return.
-        let inset = clearsTop ? 0 : (controls == .away && !dragging ? 0 : shownTop)
+        let inset = clearsTop && !usesObscuredInsets ? 0 : (controls == .away && !dragging ? 0 : shownTop)
         let atTop = offset <= -previousInset
         let nextOffset: CGFloat
-        if !mounted {
+        if !mounted || usesObscuredInsets {
             // A tab joining a fresh host keeps its scroll; a brand-new tab at its top seats at `-inset`.
             nextOffset = previousInset != inset && atTop ? -inset : offset
         } else if atTop {

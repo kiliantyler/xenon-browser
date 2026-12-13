@@ -105,13 +105,22 @@ final class XenonUITests: XCTestCase {
         app.launch()
         let page = try openReadingFixture(path: "pinned")
         let tabs = app.buttons["Tabs"].firstMatch
-        // A page with a bar of its own starts below the status band, takes it while the toolbars are away,
-        // and gives it back.
-        let band = page.frame.minY
+        // WebKit can keep the web view full-height while moving its fixed
+        // header below the status area. Measure the site bar itself.
+        let header = page.staticTexts["Site bar"]
+        XCTAssertTrue(header.waitForExistence(timeout: 5))
+        let band = header.frame.minY
         XCTAssertGreaterThan(band, app.frame.minY)
-        XCTAssertTrue(page.staticTexts["Screen 0 at 100%"].waitForExistence(timeout: 5))
+        if #available(iOS 26, *) {
+            // 100vh stays at the window height. The visible viewport excludes only the band.
+            assertVHMatchesWindow(in: page, zoom: 100)
+            let covered = Int((band - app.frame.minY).rounded())
+            XCTAssertTrue(page.staticTexts["Screen \(covered) at 100%"].waitForExistence(timeout: 5))
+        } else {
+            XCTAssertTrue(page.staticTexts["Screen 0 at 100%"].waitForExistence(timeout: 5))
+        }
         func pageSettles(at top: CGFloat) -> Bool {
-            let there = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in abs(page.frame.minY - top) < 1 },
+            let there = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in abs(header.frame.minY - top) < 1 },
                                                   object: nil)
             return XCTWaiter.wait(for: [there], timeout: 5) == .completed
         }
@@ -120,6 +129,7 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(tabs.waitForNonExistence(timeout: 5))
         XCTAssertFalse(app.textFields.firstMatch.exists)
         XCTAssertTrue(pageSettles(at: app.frame.minY))
+        XCTAssertTrue(page.staticTexts["Screen 0 at 100%"].waitForExistence(timeout: 5))
         page.swipeDown()
         XCTAssertTrue(tabs.waitForExistence(timeout: 5))
         XCTAssertTrue(app.textFields.firstMatch.isHittable)

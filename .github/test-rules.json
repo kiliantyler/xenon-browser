@@ -41,6 +41,11 @@
       "patterns": ["\\b(\\w+)\\.typeText\\([^\\n]*\\)\\s+XCTAssert\\w*\\([^\\n]*\\b\\1\\.value\\b"],
       "message": "test-audit ready: wait for the edited field to publish the typed value before asserting on it"
     },
+    "snapshot-download-return": {
+      "paths": ["Core/Tests"],
+      "patterns": ["downloads\\.\\$completed\\.compactMap\\s*\\{\\s*\\$0\\s*\\}\\.first\\(\\)\\.sink\\s*\\{[^\\n]*\\.fulfill\\("],
+      "message": "test-audit snapshot: use observeDownload to wait for both the file and the restored page address before checking a tab after a download"
+    },
     "ready-start-page-offer": {
       "paths": ["UITests"],
       "multiline": true,

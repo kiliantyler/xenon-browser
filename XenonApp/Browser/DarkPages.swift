@@ -26,7 +26,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
           addEventListener('pageshow', event => { if (event.persisted) register(); });
           addEventListener('pagehide', () => bridge.postMessage({id, active: false}));
         } else {
-          let previous, changes;
+          let previous, candidate, changes;
           // Only a vertical gradient with ordinary stops has a single unambiguous top colour.
           const topColor = (element, style, edgeY) => {
             if (style.backgroundImage === 'none') return style.backgroundColor;
@@ -58,7 +58,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             const up = gradient[1] === '0deg' || gradient[1] === 'to top';
             return (up ? colors.at(-1) : colors[0])[1];
           };
-          globalThis.__xenonReportBackground = () => {
+          globalThis.__xenonReportBackground = (frame = false) => {
             if (!changes && document.body) {
               changes = new MutationObserver(__xenonReportBackground);
               for (const element of [document.body, document.documentElement]) {
@@ -87,6 +87,15 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             // one, leave light pages to WebKit and the site's theme colour.
             const color = visibleColor(edge) ?? (globalThis.DarkReader?.isEnabled()
               ? visibleColor([document.body, document.documentElement]) : null);
+            // Sticky layout can briefly expose the body underneath the header.
+            // Confirm a new colour on the next paint before changing the band.
+            if (previous !== undefined && color !== previous && scrollY > 0 &&
+                (frame !== true || candidate !== color)) {
+              candidate = color;
+              refreshEdge();
+              return hits;
+            }
+            candidate = undefined;
             if (color !== previous) {
               previous = color;
               bridge.postMessage(color ? color.match(/[0-9.]+/g).slice(0, 3).map(Number) : []);
@@ -104,14 +113,14 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             scheduled = true;
             requestAnimationFrame(() => {
               scheduled = false;
-              __xenonReportBackground();
+              __xenonReportBackground(true);
             });
           };
           addEventListener('scroll', refreshEdge, {passive: true});
           for (const event of ['resize', 'focusin', 'focusout', 'transitionend']) {
             addEventListener(event, refreshEdge, true);
           }
-          addEventListener('pagehide', () => { previous = undefined; });
+          addEventListener('pagehide', () => { candidate = previous = undefined; });
         }
         """#
     }

@@ -516,7 +516,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         // The picture holds what a scrolled page draws above the web view. Below a bar of the page's own the
         // screen never shows that: the band there is this colour.
         let backdrop = bandColour
-        let covered = pinsItsTop ? band : 0
+        let covered = (webView.superview as? BrowserWebView.PageHost)?.band ?? (pinsItsTop ? band : 0)
         let card = CGSize(width: small, height: small * pane.height / pane.width)
         let fullSize = shown != nil
         webView.takeSnapshot(with: configuration) { [weak self, weak webView] snapshot, _ in

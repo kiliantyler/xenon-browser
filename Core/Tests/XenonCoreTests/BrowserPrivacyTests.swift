@@ -27,12 +27,12 @@ final class BrowserPrivacyTests: XCTestCase {
         tab.isExcepted = { $0.port == destination.port }
         let downloads = DownloadStore(directory: fixture.directory.appending(path: "Downloads"))
         tab.downloads = downloads
-        let done = expectation(description: "The download completed")
-        let observer = downloads.$completed.compactMap { $0 }.first().sink { _ in done.fulfill() }
-        defer { observer.cancel() }
         let view = tab.displayWebView()
         let url = try page.url()
         await completedNavigation(of: tab) { tab.load(url) }
+        let done = expectation(description: "The download completed and WebKit restored the page")
+        let observer = observeDownload(downloads, in: view, returningTo: url, fulfilling: done)
+        defer { observer.cancel() }
         _ = try await view.callAsyncJavaScript("location.href = target", arguments: ["target": destination.absoluteString],
                                                contentWorld: .page)
         await fulfillment(of: [pending], timeout: 15)

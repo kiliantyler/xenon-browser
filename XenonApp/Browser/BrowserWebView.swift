@@ -34,6 +34,7 @@ struct BrowserWebView: UIViewRepresentable {
         host.tabShortID = tab.shortID
         host.clipsToBounds = true
         host.addSubview(webView)
+        if #available(iOS 26, *) { host.addSubview(host.cover) }
         return host
     }
 
@@ -67,7 +68,8 @@ struct BrowserWebView: UIViewRepresentable {
             previousBand: host.band,
             previousInset: scroll.contentInset.top,
             offset: from,
-            mounted: host.window != nil
+            mounted: host.window != nil,
+            usesObscuredInsets: host.usesObscuredInsets
         )
         context.coordinator.shownTop = layout.shownTop
         let bandChanged = host.band != layout.band
@@ -76,8 +78,7 @@ struct BrowserWebView: UIViewRepresentable {
         // A page is cut off at the band only below a bar of its own, which nothing is to show above. One
         // with no bar fills the window and scrolls up through its top inset, behind the status icons.
         if scroll.clipsToBounds != layout.clipsToBounds { scroll.clipsToBounds = layout.clipsToBounds }
-        let backdrop = tab.bandColour
-        if host.backgroundColor != backdrop { host.backgroundColor = backdrop }
+        if !context.coordinator.isSliding { host.setBackdrop(tab.bandColour) }
         if animated, layout.clipsToBounds, bandChanged, !insetChanged {
             context.coordinator.slideBand(in: host, to: layout.band)
             return
@@ -107,7 +108,17 @@ struct BrowserWebView: UIViewRepresentable {
     /// The window a pane's page fills, with the web view held `band` below its top edge.
     final class PageHost: UIView {
         var tabShortID = ""
+        var usesObscuredInsets: Bool {
+            if #available(iOS 26, *) { return true }
+            return false
+        }
+        let cover = UIView()
         var band: CGFloat = 0 { didSet { if band != oldValue { setNeedsLayout() } } }
+
+        func setBackdrop(_ color: UIColor) {
+            if backgroundColor != color { backgroundColor = color }
+            if cover.backgroundColor != color { cover.backgroundColor = color }
+        }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -122,6 +133,14 @@ struct BrowserWebView: UIViewRepresentable {
 
         private func layoutPageIfReady() {
             guard bounds.width > 0, bounds.height > band else { return }
+            if #available(iOS 26, *), let page = subviews.first as? WKWebView {
+                // WebKit keeps sticky elements below the cover without moving
+                // the scroll view or taking over an in-flight gesture.
+                if page.frame != bounds { page.frame = bounds }
+                cover.frame = CGRect(x: 0, y: 0, width: bounds.width, height: band)
+                if page.obscuredContentInsets.top != band { page.obscuredContentInsets.top = band }
+                return
+            }
             let frame = CGRect(x: bounds.minX, y: bounds.minY + band,
                                width: bounds.width, height: bounds.height - band)
             for page in subviews where page.frame != frame {
@@ -150,6 +169,7 @@ struct BrowserWebView: UIViewRepresentable {
         private var pinchedClosed = false
         private weak var slidingHost: PageHost?
         private var slide: (link: CADisplayLink, start: CFTimeInterval, from: CGFloat, to: CGFloat)?
+        var isSliding: Bool { slide != nil }
 
         init(tab: BrowserTab) { self.tab = tab }
 
@@ -165,8 +185,10 @@ struct BrowserWebView: UIViewRepresentable {
         }
 
         func stopBandAnimation() {
+            guard slide != nil else { return }
             slide?.link.invalidate()
             slide = nil
+            slidingHost?.setBackdrop(tab.bandColour)
             slidingHost = nil
         }
 
@@ -179,13 +201,18 @@ struct BrowserWebView: UIViewRepresentable {
             let scale = host.traitCollection.displayScale
             let position = slide.from + (slide.to - slide.from) * t * t * (3 - 2 * t)
             let band = t == 1 ? slide.to : (position * scale).rounded() / scale
-            let scroll = view.scrollView
-            let from = scroll.contentOffset.y
-            let offset = from > 0 ? max(0, from + band - host.band) : from
-            anchor += offset - from
-            host.band = band
-            host.layoutIfNeeded()
-            if scroll.contentOffset.y != offset { scroll.contentOffset.y = offset }
+            if host.usesObscuredInsets {
+                host.band = band
+                host.layoutIfNeeded()
+            } else {
+                let scroll = view.scrollView
+                let from = scroll.contentOffset.y
+                let offset = from > 0 ? max(0, from + band - host.band) : from
+                anchor += offset - from
+                host.band = band
+                host.layoutIfNeeded()
+                if scroll.contentOffset.y != offset { scroll.contentOffset.y = offset }
+            }
             if t == 1 { stopBandAnimation() }
         }
 

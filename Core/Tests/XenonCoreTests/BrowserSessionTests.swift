@@ -676,20 +676,29 @@ final class BrowserSessionTests: XCTestCase {
         for y in stride(from: 200, through: 183, by: -1) { scroll.contentOffset.y = CGFloat(y) }
         XCTAssertEqual(view.frame.minY, 0, accuracy: 1)
         let restored = expectation(description: "The header reached the bottom of the status band")
-        var offsets: [CGFloat] = []
-        var reachedBand = false
-        let movement = scroll.publisher(for: \.contentOffset).map(\.y).removeDuplicates().sink { y in
-            offsets.append(y)
-            if y >= 265 && !reachedBand {
-                reachedBand = true
-                restored.fulfill()
-            }
+        var positions: [CGFloat] = []
+        var offsets = [CGFloat]()
+        let movement = scroll.publisher(for: \.contentOffset).map(\.y).removeDuplicates().sink { offsets.append($0) }
+        let frame = scroll.publisher(for: \.contentOffset).map { _ in view.frame.minY }
+        let position: AnyPublisher<CGFloat, Never>
+        if #available(iOS 26.0, *) {
+            position = frame.combineLatest(view.publisher(for: \.obscuredContentInsets))
+                .map { $0 + $1.top }.eraseToAnyPublisher()
+        } else {
+            position = frame.eraseToAnyPublisher()
         }
-        defer { movement.cancel() }
+        let observer = position.removeDuplicates().handleEvents(receiveOutput: { positions.append($0) })
+            .first { $0 >= 82 }.sink { _ in restored.fulfill() }
+        defer { movement.cancel(); observer.cancel() }
         tab.controls = try XCTUnwrap(ToolbarHiding.onScroll.dragged(.tucked, from: 200, to: 183, within: 0...1000))
         await fulfillment(of: [restored], timeout: 5)
-        XCTAssertTrue(offsets.contains { $0 > 183 && $0 < 265 }, "The entire 82-point band moved in one step: \(offsets)")
-        XCTAssertEqual(view.frame.minY, 82, accuracy: 1)
+        XCTAssertTrue(positions.contains { $0 > 0 && $0 < 82 }, "The entire band moved in one step: \(positions)")
+        if #available(iOS 26.0, *) {
+            XCTAssertEqual(offsets, [183], "Restoring controls must not write over the user's scroll")
+            XCTAssertEqual(view.obscuredContentInsets.top, 82, accuracy: 1)
+        } else {
+            XCTAssertEqual(view.frame.minY, 82, accuracy: 1)
+        }
         XCTAssertEqual(scroll.contentOffset.y - view.frame.minY, 183, accuracy: 1)
     }
 
@@ -729,7 +738,24 @@ final class BrowserSessionTests: XCTestCase {
         }
         try await checkBand(at: 0, blue: 0)
         try await checkBand(at: 60, blue: 143)
+        // During sticky layout WebKit can expose the white content under the bar for one frame.
+        var flashedWhite = false
+        let paints = view.publisher(for: \.underPageBackgroundColor).sink { color in
+            var red: CGFloat = 0
+            if color?.getRed(&red, green: nil, blue: nil, alpha: nil) == true && red > 0.9 { flashedWhite = true }
+        }
+        defer { paints.cancel() }
+        _ = try await view.callAsyncJavaScript("""
+            const nav = document.querySelector('nav');
+            nav.style.visibility = 'hidden';
+            scrollTo(0, 59);
+            dispatchEvent(new Event('scroll'));
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            nav.style.removeProperty('visibility');
+            scrollTo(0, 58);
+            """, contentWorld: .page)
         try await checkBand(at: 26, blue: 143)
+        XCTAssertFalse(flashedWhite, "A transient gap must not flash the page background behind the status icons")
         try await checkBand(at: 22, blue: 0)
         tab.toggleDarkPage()
         try await checkBand(at: 0, blue: 0)
@@ -861,7 +887,7 @@ final class BrowserSessionTests: XCTestCase {
         await completedNavigation(of: tab) { tab.load(page) }
         tab.toggleDarkPage()
         let finished = expectation(description: "The navigation became a download")
-        let observer = downloads.$completed.compactMap { $0 }.first().sink { _ in finished.fulfill() }
+        let observer = observeDownload(downloads, in: view, returningTo: page, fulfilling: finished)
         defer { observer.cancel() }
         _ = try await view.evaluateJavaScript("location.href = '/file.bin'")
         await fulfillment(of: [finished], timeout: 15)
@@ -2049,6 +2075,14 @@ struct BrowserFixture {
 }
 
 extension XCTestCase {
+    /// The file can finish before WebKit restores the address of the document that stayed open.
+    @MainActor func observeDownload(_ downloads: DownloadStore, in view: WKWebView, returningTo page: URL,
+                                    fulfilling expectation: XCTestExpectation) -> AnyCancellable {
+        downloads.$completed.combineLatest(view.publisher(for: \.url))
+            .first { file, address in file != nil && address == page }
+            .sink { _ in expectation.fulfill() }
+    }
+
     @MainActor func completedNavigation(of tab: BrowserTab, action: @escaping @MainActor () -> Void) async {
         let finished = expectation(description: "The browser processed the page's navigation")
         let record = tab.onNavigation
