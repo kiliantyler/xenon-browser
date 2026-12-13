@@ -938,12 +938,37 @@ final class BrowserSessionTests: XCTestCase {
         let observer = position.removeDuplicates().handleEvents(receiveOutput: { positions.append($0) })
             .first { $0 >= 82 }.sink { _ in restored.fulfill() }
         defer { movement.cancel(); observer.cancel() }
+        // The exposed edge can be white at an intermediate viewport height.
+        // It must not replace the blue band when the final height arrives.
+        let host = try XCTUnwrap(view.superview as? BrowserWebView.PageHost)
+        let backdrop = host.backgroundColor
+        var changed = false
+        let paint = host.publisher(for: \.backgroundColor).sink { if $0 != backdrop { changed = true } }
+        defer { paint.cancel() }
+        _ = try await view.evaluateJavaScript("""
+            const heightBefore = visualViewport.height;
+            const nav = document.querySelector('nav');
+            let intermediate = false;
+            visualViewport.addEventListener('resize', () => {
+              const covered = heightBefore - visualViewport.height;
+              const moving = covered > 0 && covered < 82;
+              if (moving) intermediate = true;
+              nav.style.background = moving ? 'white' : '';
+            });
+            """)
         tab.controls = try XCTUnwrap(ToolbarHiding.onScroll.dragged(.tucked, from: 200, to: 183, within: 0...1000))
         await fulfillment(of: [restored], timeout: 5)
         XCTAssertTrue(positions.contains { $0 > 0 && $0 < 82 }, "The entire band moved in one step: \(positions)")
         if #available(iOS 26.0, *) {
             XCTAssertEqual(offsets, [183], "Restoring controls must not write over the user's scroll")
             XCTAssertEqual(view.obscuredContentInsets.top, 82, accuracy: 1)
+            let settled = try await view.callAsyncJavaScript("""
+                await new Promise(resolve => requestAnimationFrame(() =>
+                  requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                return intermediate && getComputedStyle(nav).backgroundColor === 'rgb(0, 0, 128)';
+                """, contentWorld: .page)
+            XCTAssertEqual(settled as? Bool, true)
+            XCTAssertFalse(changed, "The status band flashed an intermediate colour at the end of the slide")
         } else {
             XCTAssertEqual(view.frame.minY, 82, accuracy: 1)
         }
@@ -986,6 +1011,11 @@ final class BrowserSessionTests: XCTestCase {
         }
         try await checkBand(at: 0, blue: 0)
         try await checkBand(at: 60, blue: 143)
+        // While the viewport shrinks, the sticky bar can still cover the
+        // edge even though WebKit reports its top several pixels above it.
+        _ = try await view.evaluateJavaScript("document.querySelector('nav').style.transform = 'translateY(-9px)'")
+        try await checkBand(at: 58, blue: 143)
+        _ = try await view.evaluateJavaScript("document.querySelector('nav').style.removeProperty('transform')")
         // During sticky layout WebKit can expose the white content under the bar for one frame.
         var flashedWhite = false
         let paints = view.publisher(for: \.underPageBackgroundColor).sink { color in

@@ -78,8 +78,9 @@ struct BrowserWebView: UIViewRepresentable {
         // A page is cut off at the band only below a bar of its own, which nothing is to show above. One
         // with no bar fills the window and scrolls up through its top inset, behind the status icons.
         if scroll.clipsToBounds != layout.clipsToBounds { scroll.clipsToBounds = layout.clipsToBounds }
-        if !context.coordinator.isSliding { host.setBackdrop(tab.bandColour) }
-        if animated, layout.clipsToBounds, bandChanged, !insetChanged {
+        if context.coordinator.slidingTo == nil { host.setBackdrop(tab.bandColour) }
+        if animated, layout.clipsToBounds, !insetChanged,
+           bandChanged || context.coordinator.slidingTo == layout.band {
             context.coordinator.slideBand(in: host, to: layout.band)
             return
         }
@@ -169,7 +170,7 @@ struct BrowserWebView: UIViewRepresentable {
         private var pinchedClosed = false
         private weak var slidingHost: PageHost?
         private var slide: (link: CADisplayLink, start: CFTimeInterval, from: CGFloat, to: CGFloat)?
-        var isSliding: Bool { slide != nil }
+        var slidingTo: CGFloat? { slide?.to }
 
         init(tab: BrowserTab) { self.tab = tab }
 
@@ -188,7 +189,6 @@ struct BrowserWebView: UIViewRepresentable {
             guard slide != nil else { return }
             slide?.link.invalidate()
             slide = nil
-            slidingHost?.setBackdrop(tab.bandColour)
             slidingHost = nil
         }
 
@@ -213,7 +213,18 @@ struct BrowserWebView: UIViewRepresentable {
                 host.layoutIfNeeded()
                 if scroll.contentOffset.y != offset { scroll.contentOffset.y = offset }
             }
-            if t == 1 { stopBandAnimation() }
+            guard t == 1 else { return }
+            slide.link.invalidate()
+            guard band > 0 else { return stopBandAnimation() }
+            // The last sample belongs to the moving viewport. Keep the old
+            // backdrop until WebKit has painted and reported the final edge.
+            Task { [weak self, weak host, weak view, link = slide.link] in
+                _ = try? await view?.callAsyncJavaScript("await globalThis.__xenonSettledBackground?.()",
+                                                        contentWorld: .defaultClient)
+                guard let self, self.slide?.link === link else { return }
+                self.stopBandAnimation()
+                host?.setBackdrop(self.tab.bandColour)
+            }
         }
 
         func scrollViewWillBeginDragging(_ scroll: UIScrollView) { anchor = scroll.contentOffset.y }

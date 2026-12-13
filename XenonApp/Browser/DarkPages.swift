@@ -26,12 +26,23 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
           addEventListener('pageshow', event => { if (event.persisted) register(); });
           addEventListener('pagehide', () => bridge.postMessage({id, active: false}));
         } else {
-          let previous, candidate, changes;
+          let previous, candidate, changes, reported;
           // Only a vertical gradient with ordinary stops has a single unambiguous top colour.
           const topColor = (element, style, edgeY) => {
             if (style.backgroundImage === 'none') return style.backgroundColor;
             const bounds = element.getBoundingClientRect();
-            const top = bounds.top - edgeY;
+            let top = bounds.top - edgeY;
+            // WebKit can move a pinned header past the hit-test line during
+            // a viewport change. Its gradient is anchored to the header.
+            if (top < -1) {
+              for (let node = element; node && node !== document.body; node = node.parentElement) {
+                const box = getComputedStyle(node);
+                if (box.top === '0px' && (box.position === 'sticky' || box.position === 'fixed')) {
+                  top = bounds.top - node.getBoundingClientRect().top;
+                  break;
+                }
+              }
+            }
             if (top < -1 || style.backgroundAttachment !== 'scroll') return null;
             const gradient = /^linear-gradient\((?:(to top|to bottom|0deg|180deg), )?(.+)\)$/.exec(style.backgroundImage);
             if (!gradient) return null;
@@ -100,9 +111,15 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             candidate = undefined;
             if (color !== previous) {
               previous = color;
-              bridge.postMessage(color ? color.match(/[0-9.]+/g).slice(0, 3).map(Number) : []);
+              reported = bridge.postMessage(color ? color.match(/[0-9.]+/g).slice(0, 3).map(Number) : []);
             }
             return hits;
+          };
+          globalThis.__xenonSettledBackground = async () => {
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            previous = candidate = undefined;
+            __xenonReportBackground();
+            await reported;
           };
           document.addEventListener('DOMContentLoaded', __xenonReportBackground, {once: true});
           addEventListener('pageshow', async event => {
