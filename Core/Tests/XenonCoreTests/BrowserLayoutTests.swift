@@ -4,6 +4,23 @@ import XenonCore
 
 @Suite("Browser window layout")
 struct BrowserLayoutTests {
+    @Test func tabPullBuildsFeedbackBeforeTheSnapWithoutBuzzingOnReversal() {
+        var peak = 0.0
+        func move(_ pull: CGFloat) -> Double {
+            peak = BrowserLayout.tabPullImpact(pull, after: peak)
+            return peak
+        }
+        #expect(move(0.05) == 0)
+        let first = move(0.2)
+        let middle = move(0.5)
+        let last = move(0.85)
+        #expect(first > 0 && first < middle && middle < last && last < 1)
+        #expect(move(0.85) == last)
+        #expect(move(0.25) == last)
+        #expect(move(1) == 1)
+        #expect(move(0.96) == 1)
+    }
+
     @Test func flicksCarryAcrossTabsButOnlyADeliberatePullCanArmCloseAll() {
         let wide = BrowserLayout.tabStack(from: 1, count: 2, step: 620, drag: 130)
         #expect(wide.target == 0)

@@ -65,6 +65,20 @@ public struct BrowserLayout {
         return (position < 0 ? leading : min(position, trailing), target, pull)
     }
 
+    /// The furthest tension felt in one pull. Crossing several steps in a single frame
+    /// produces just the strongest impact. Holding or backing up cannot repeat it.
+    public static func tabPullImpact(_ pull: CGFloat, after previous: Double) -> Double {
+        let intensity: Double
+        switch pull {
+        case 1...: intensity = 1
+        case 0.72...: intensity = 0.76
+        case 0.42...: intensity = 0.57
+        case 0.12...: intensity = 0.4
+        default: intensity = 0
+        }
+        return max(previous, intensity)
+    }
+
     public static let addressHeight: CGFloat = 46
     /// The button pill holds `buttons` buttons, and a grab handle while it has one, one 44pt slot each.
     public static func pillSize(buttons: Int = 3, handle: Bool = true) -> CGSize {

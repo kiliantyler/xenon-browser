@@ -377,6 +377,7 @@ private struct TabStack<Card: View>: View {
     let card: (BrowserTab, Bool) -> Card
     @State private var centered: (id: UUID, index: Int)?
     @State private var drag: CGFloat = 0
+    @State private var stretchImpact = 0.0
 
     private var snap: Animation? { motion == nil ? nil : .snappy(duration: 0.18, extraBounce: 0) }
 
@@ -426,17 +427,29 @@ private struct TabStack<Card: View>: View {
             }
             .animation(motion?.speed(1.2), value: ids)
             .allowsHitTesting(!ids.isEmpty)
+            .sensoryFeedback(trigger: stretchImpact) { old, new in
+                guard new > old else { return nil }
+                return new == 1 ? .impact(flexibility: .rigid, intensity: 0.9)
+                                : .impact(weight: .light, intensity: new)
+            }
             .gesture(TabPan(axis: .horizontal, browsing: true, enabled: !ids.isEmpty) { _, offset, speed, ended in
                 guard !ids.isEmpty else { return }
                 let travel = sign * offset
-                guard ended else { return drag = travel }
-                let release = BrowserLayout.tabStack(from: index, count: ids.count, step: step,
+                let movement = BrowserLayout.tabStack(from: index, count: ids.count, step: step,
                                                      drag: travel, velocity: sign * speed)
+                guard ended else {
+                    drag = travel
+                    if closeAll != nil && movement.pull > 0 {
+                        stretchImpact = BrowserLayout.tabPullImpact(movement.pull, after: stretchImpact)
+                    }
+                    return
+                }
+                stretchImpact = 0
                 withAnimation(snap) {
-                    centered = (ids[release.target], release.target)
+                    centered = (ids[movement.target], movement.target)
                     drag = 0
                 }
-                if release.pull >= 1 { closeAll?() }
+                if movement.pull >= 1 { closeAll?() }
             })
             .accessibilityScrollAction { edge in
                 guard edge == .leading || edge == .trailing else { return }
@@ -447,6 +460,7 @@ private struct TabStack<Card: View>: View {
         }
         .onChange(of: ids, initial: true) {
             drag = 0
+            stretchImpact = 0
             centered = focus(in: ids)
         }
     }
@@ -481,7 +495,6 @@ private struct TabStack<Card: View>: View {
         .shadow(color: .secondary.opacity(0.5), radius: 23)
         .scaleEffect(x: sign)
         .opacity(min(1, progress * 5))
-        .sensoryFeedback(.alignment, trigger: armed) { _, armed in armed }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
