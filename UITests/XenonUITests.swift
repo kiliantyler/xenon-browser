@@ -1,7 +1,7 @@
 import XCTest
 
 final class XenonUITests: XCTestCase {
-    private static let readerFixtureScroll = 320
+    private static let fixtureScroll = 320
     private var app: XCUIApplication!
     private var origin: LocalPageFixture?
 
@@ -96,6 +96,30 @@ final class XenonUITests: XCTestCase {
         XCTAssertEqual(page.frame.minY, app.frame.minY, accuracy: 1)
         XCTAssertEqual(page.frame.height, app.frame.height, accuracy: 1)
         assertVHMatchesWindow(in: page, zoom: 100)
+    }
+
+    func testSafeAreaPaddingDoesNotMoveTheArticleWhenToolbarsHideAndReturn() throws {
+        let page = try openReadingFixture(path: "safe-area")
+        let article = page.staticTexts["Long article"]
+        let scroll = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Scroll position '")).firstMatch
+        // Remove the actual scroll distance from the on-screen movement, including any deceleration.
+        func articleTop() throws -> CGFloat {
+            let offset = try XCTUnwrap(Double(scroll.label.dropFirst("Scroll position ".count)))
+            return article.frame.minY + offset
+        }
+        // At the very top JS reports zero even while the native scroll view is inset.
+        XCTAssertTrue(page.staticTexts["Scroll position \(Self.fixtureScroll)"].waitForExistence(timeout: 5))
+        let shown = try articleTop()
+        let start = page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        let end = start.withOffset(CGVector(dx: 0, dy: -120))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        XCTAssertTrue(app.buttons["Show toolbars"].waitForExistence(timeout: 5))
+        let tucked = try articleTop()
+        end.press(forDuration: 0.05, thenDragTo: start, withVelocity: .slow, thenHoldForDuration: 0.2)
+        XCTAssertTrue(app.buttons["Tabs"].firstMatch.waitForExistence(timeout: 5))
+        let returned = try articleTop()
+        XCTAssertEqual(tucked, shown, accuracy: 2)
+        XCTAssertEqual(returned, tucked, accuracy: 2)
     }
 
     func testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem() throws {
@@ -529,7 +553,7 @@ final class XenonUITests: XCTestCase {
         let page = try openReadingFixture(path: "reader-scroll")
         let prefix = "Scroll position "
         let position = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
-        let savedPosition = page.staticTexts[prefix + String(Self.readerFixtureScroll)]
+        let savedPosition = page.staticTexts[prefix + String(Self.fixtureScroll)]
         XCTAssertTrue(savedPosition.waitForExistence(timeout: 5), "The live fixture must reach its starting scroll position")
 
         app.buttons["Xenon menu"].tap()
@@ -979,13 +1003,20 @@ final class XenonUITests: XCTestCase {
         if(location.pathname=='/reader-scroll'){
           const main=document.querySelector('main');
           main.insertAdjacentHTML('afterbegin','<article><p>A long paragraph that gives Reader the prose it needs to identify and display the article.</p></article>');
+        }
+        if(location.pathname=='/safe-area'){
+          document.querySelector('meta[name=viewport]').content+=',viewport-fit=cover';
+          document.body.style.paddingTop='env(safe-area-inset-top)';
+          document.querySelector('main').style.paddingTop='calc(\(Self.fixtureScroll)px + 200px)';
+        }
+        if(location.pathname=='/reader-scroll'||location.pathname=='/safe-area'){
           const position=document.createElement('p');
           position.style='position:fixed;top:70px;right:16px';
           document.body.append(position);
           const markPosition=()=>position.textContent='Scroll position '+Math.round(scrollY);
           addEventListener('scroll',markPosition);
           addEventListener('load',()=>requestAnimationFrame(()=>{
-            scrollTo({top:\(Self.readerFixtureScroll),behavior:'instant'});
+            scrollTo({top:\(Self.fixtureScroll),behavior:'instant'});
             markPosition();
           }),{once:true});
         }

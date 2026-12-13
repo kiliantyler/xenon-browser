@@ -5,6 +5,16 @@ import UIKit
 import WebKit
 import XenonCore
 
+/// PageHost and the scroll inset already reserve the status band. Exposing it again through
+/// CSS env(safe-area-inset-top) makes edge-to-edge pages reflow whenever the status bar hides.
+private final class TabWebView: WKWebView {
+    override var safeAreaInsets: UIEdgeInsets {
+        var insets = super.safeAreaInsets
+        insets.top = 0
+        return insets
+    }
+}
+
 @MainActor
 final class BrowserTab: NSObject, ObservableObject, Identifiable {
     let id: UUID
@@ -222,7 +232,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func activate(_ configuration: WKWebViewConfiguration) -> WKWebView {
-        let webView = WKWebView(frame: .zero, configuration: configuration)
+        let webView = TabWebView(frame: .zero, configuration: configuration)
         loadedWebView = webView
         webView.navigationDelegate = self
         webView.uiDelegate = self
