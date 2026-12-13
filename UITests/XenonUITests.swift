@@ -262,7 +262,9 @@ final class XenonUITests: XCTestCase {
     @MainActor
     private func openTwoPrivateCards() throws -> (start: XCUIElement, article: XCUIElement) {
         _ = try openReadingFixture()
-        openPrivateTab()
+        app.buttons["Tabs"].firstMatch.tap()
+        app.buttons["New private tab"].firstMatch.tap()
+        waitForAddressKeyboard()
         let cancel = app.buttons["Cancel"]
         cancel.tap()
         XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))

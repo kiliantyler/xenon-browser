@@ -27,6 +27,7 @@ final class BrowserSessionTests: XCTestCase {
         returned.open(link)
         returned.returnToForeground(at: .distantFuture)
         XCTAssertEqual(returned.selectedTab?.url, link)
+        XCTAssertEqual(returned.tabOpenEvents, 0)
         await returned.noteLeaving().value
     }
 
@@ -2343,8 +2344,10 @@ final class BrowserSessionTests: XCTestCase {
         let background = browser.newTab(select: false)
         XCTAssertNil(start.loadedWebView)
         XCTAssertNil(background.loadedWebView)
+        XCTAssertEqual(browser.tabOpenEvents, 0)
 
-        let blank = browser.newTab(isPrivate: true)
+        let blank = browser.newTab(in: TabSet(isPrivate: true, group: nil))
+        XCTAssertEqual(browser.tabOpenEvents, 1)
         let prepared = try XCTUnwrap(blank.loadedWebView)
         XCTAssertFalse(prepared.configuration.websiteDataStore.isPersistent)
         XCTAssertNil(prepared.url)
@@ -2353,6 +2356,7 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertNil(blank.loadedWebView)
         fixture.defaults.set(true, forKey: BrowserStore.privateLockKey)
         XCTAssertNil(browser.newTab(isPrivate: true).loadedWebView)
+        XCTAssertEqual(browser.tabOpenEvents, 1)
         XCTAssertTrue(browser.recentlyClosed.isEmpty)
     }
 

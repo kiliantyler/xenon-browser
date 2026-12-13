@@ -527,9 +527,16 @@ private struct TransferProgress: ProgressViewStyle {
 
 struct DownloadNotice: View {
     @ObservedObject var downloads: DownloadStore
+    @Environment(\.browserAnimation) private var motion
     let show: () -> Void
 
     var body: some View {
+        ZStack { notice }
+            .animation(motion, value: downloads.completed)
+            .animation(motion, value: downloads.transfers.last?.id)
+    }
+
+    @ViewBuilder private var notice: some View {
         if let completed = downloads.completed {
             toolNotice {
                 Text(completed.lastPathComponent).lineLimit(1).truncationMode(.middle)

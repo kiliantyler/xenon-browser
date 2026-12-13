@@ -8,6 +8,8 @@ import WebKit
 @MainActor
 final class BrowserStore: ObservableObject {
     @Published private(set) var tabs: [BrowserTab] = [] { didSet { invalidateSuggestions() } }
+    /// Only foreground tabs opened by a user action trigger motion and feedback in this window.
+    @Published private(set) var tabOpenEvents = 0
     /// One event per manual close, even when a single action closes a whole group.
     @Published private(set) var tabCloseEvents = 0
     /// The tab in front. None when the last tab of the page that was up has been closed: the overview is up then.
@@ -592,6 +594,14 @@ final class BrowserStore: ObservableObject {
 
     @discardableResult
     func newTab(isPrivate: Bool = false, select: Bool = true, url: URL? = nil) -> BrowserTab {
+        let tab = insertTab(isPrivate: isPrivate, select: select, url: url)
+        if select && !isLocked(tab) { tabOpenEvents += 1 }
+        return tab
+    }
+
+    /// Automatic pages, once selected, behave like any other tab but do not announce a user action.
+    @discardableResult
+    private func insertTab(isPrivate: Bool = false, select: Bool = true, url: URL? = nil) -> BrowserTab {
         if select, !undoTabs.isEmpty { dismissUndo() }
         let tab = makeTab(url: url, isPrivate: isPrivate, group: currentGroup)
         tabs.append(tab)
@@ -607,9 +617,10 @@ final class BrowserStore: ObservableObject {
     }
 
     /// A new tab on `set`'s page of the tab overview, whichever page the selected tab is on.
-    func newTab(in set: TabSet) {
+    @discardableResult
+    func newTab(in set: TabSet) -> BrowserTab {
         if !set.isPrivate { currentGroup = set.group }
-        newTab(isPrivate: set.isPrivate)
+        return newTab(isPrivate: set.isPrivate)
     }
 
     func select(_ tab: BrowserTab) {
@@ -714,7 +725,7 @@ final class BrowserStore: ObservableObject {
         persist(groups, key: session.groups)
         // A new group starts with a start page.
         currentGroup = group.id
-        newTab().wantsAddressFocus = false
+        insertTab().wantsAddressFocus = false
     }
 
     /// Switch the overview to a group. One with no tabs has none in front.
@@ -1167,7 +1178,7 @@ final class BrowserStore: ObservableObject {
             target = selected
             source = "reusedStartTab"
         } else {
-            target = newTab()
+            target = insertTab()
             source = "newTab"
         }
         let privacy = preferences.privacy
@@ -1185,7 +1196,7 @@ final class BrowserStore: ObservableObject {
     @Published var libraryDestination: BrowserSheet?
 
     private func showLibrary(_ destination: BrowserSheet) {
-        if selectedTab == nil || selectedTab?.isPrivate == true { newTab() }
+        if selectedTab == nil || selectedTab?.isPrivate == true { insertTab() }
         libraryDestination = destination
     }
 
@@ -1242,7 +1253,7 @@ final class BrowserStore: ObservableObject {
             switch url.host {
             case "new", "private", "search":
                 guard url.path.isEmpty else { return }
-                let tab = newTab(isPrivate: url.host == "private")
+                let tab = insertTab(isPrivate: url.host == "private")
                 tab.wantsAddressFocus = url.host == "search"
             case "bookmarks", "favorites", "reading-list":
                 let destination: BrowserSheet = url.host == "reading-list" ? .reading : url.host == "bookmarks" ? .bookmarks : .favorites
@@ -1270,7 +1281,7 @@ final class BrowserStore: ObservableObject {
             tab.wantsAddressFocus = false
             tab.load(url)
         } else {
-            newTab(url: url)
+            insertTab(url: url)
         }
     }
 
@@ -1421,7 +1432,7 @@ final class BrowserStore: ObservableObject {
             self.leftAt = nil
             let minutes = defaults.integer(forKey: BrowserRootView.startPageAfterKey)
             if minutes > 0, now.timeIntervalSince(leftAt) >= Double(minutes) * 60, selectedTab?.url != nil {
-                newTab()
+                insertTab()
             }
         }
         if wasBackgrounded {

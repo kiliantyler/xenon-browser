@@ -5,6 +5,9 @@ enum XenonTheme {
     static let window = Color(uiColor: .systemGroupedBackground)
     static let selected = Color.accentColor.opacity(0.12)
     static let accent = Color.accentColor
+    /// Controls and notices rise from their resting edge and settle as one piece.
+    @MainActor static let rise = AnyTransition.scale(scale: 0.9, anchor: .bottom)
+        .combined(with: .offset(y: 16)).combined(with: .opacity)
 }
 
 extension EnvironmentValues {
@@ -219,6 +222,7 @@ struct BrowserIconButtonStyle: ButtonStyle {
 
     private struct Icon: View {
         @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.browserAnimation) private var motion
         let configuration: Configuration
         let symbolSize: CGFloat
         let size: CGSize
@@ -228,7 +232,9 @@ struct BrowserIconButtonStyle: ButtonStyle {
                 .font(.system(size: symbolSize, weight: .medium))
                 .frame(width: size.width, height: size.height)
                 .contentShape(Rectangle())
+                .scaleEffect(motion != nil && configuration.isPressed ? 0.9 : 1)
                 .opacity(!isEnabled ? 0.35 : configuration.isPressed ? 0.65 : 1)
+                .animation(configuration.isPressed ? motion?.speed(3) : motion, value: configuration.isPressed)
         }
     }
 }

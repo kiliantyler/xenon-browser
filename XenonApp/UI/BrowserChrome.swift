@@ -339,7 +339,7 @@ struct BrowserChrome: View {
         .animation(motion, value: hidden)
         .animation(motion, value: isEditing)
         // What is typed takes the start page's place, and gives it back, without a jump.
-        .animation(.easeOut(duration: 0.15), value: typed.isEmpty)
+        .animation(motion?.speed(2), value: typed.isEmpty)
         // The keyboard moves the address after the typing ends, and the icons in it are to go along.
         .animation(motion, value: address)
         .animation(motion, value: buttonSlots)
@@ -737,6 +737,7 @@ private struct SharePageButton: View {
 }
 
 struct AddressField<Leading: View>: View {
+    @Environment(\.tabOverviewPresented) private var overview
     @Environment(\.layoutDirection) private var direction
     @Environment(\.browserAnimation) private var motion
     @EnvironmentObject private var browser: BrowserStore
@@ -826,8 +827,8 @@ struct AddressField<Leading: View>: View {
             completionURL = nil
             text = wanted
         }
-        // A tab the user just opened starts with the keyboard up.
-        .onChange(of: tab.wantsAddressFocus, initial: true) { _, wanted in
+        // Let the expanding page reach the window before the keyboard changes its geometry.
+        .onChange(of: tab.wantsAddressFocus && overview != nil, initial: true) { _, wanted in
             guard wanted else { return }
             tab.wantsAddressFocus = false
             Task { @MainActor in isFocused = true }

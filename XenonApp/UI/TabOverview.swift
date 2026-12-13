@@ -45,7 +45,9 @@ struct TabOverview: View {
     /// The tabs on a page, and none of the private page while it is locked.
     private func tabs(on set: TabSet?) -> [BrowserTab] {
         guard let set else { return [] }
-        return browser.listedTabs(in: set, matching: set == page ? tools.query : "")
+        let listed = browser.listedTabs(in: set, matching: set == page ? tools.query : "")
+        guard let openingFrom = cards.openingFrom else { return listed }
+        return listed.filter { openingFrom.contains($0.id) }
     }
 
     var body: some View {
@@ -73,6 +75,7 @@ struct TabOverview: View {
                 .onChange(of: proxy.size) { settle(pager) }
             }
             .overlay(alignment: .bottom) { bar(shape) }
+            .allowsHitTesting(cards.openingFrom == nil)
             .opacity(1 - zoom)
             .blur(radius: 12 * zoom)
             .overlay(alignment: .topLeading) {
@@ -130,17 +133,25 @@ struct TabOverview: View {
 
     /// Leave for `tab`: its card grows into the page where that card is on screen, and the overview fades
     /// where it is not.
-    private func leave(for tab: BrowserTab?, _ shape: PageShape) {
+    private func leave(for tab: BrowserTab?, _ shape: PageShape, from source: CGRect? = nil) {
         arriving = false
         guard motion != nil, browser.splitTab == nil, let tab, !browser.isLocked(tab), tab.lastError == nil,
               tab.url == nil || tab.cachedPreview != nil,
-              let frame = cards.frames[tab.id], frame.intersects(shape.screen) else { return close() }
+              let frame = source ?? cards.frames[tab.id], frame.intersects(shape.screen) else { return close() }
         flying = tab
         card = frame
         withAnimation(motion) {
             zoom = 1
             covers = false
         } completion: { close() }
+    }
+
+    private func openTab(in set: TabSet, _ shape: PageShape) {
+        guard cards.openingFrom == nil else { return }
+        // WebKit preparation can run a layout pass inside newTab. Freeze membership before insertion.
+        cards.openingFrom = Set(browser.tabs.map(\.id))
+        let tab = browser.newTab(in: set)
+        leave(for: tab, shape, from: cards.newButton)
     }
 
     private func panel(_ set: TabSet, _ shape: PageShape) -> some View {
@@ -172,6 +183,7 @@ struct TabOverview: View {
                 tiles(tabs, shape, heading: heading)
             }
         }
+        .animation(motion, value: stacked)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay {
             ZStack {
@@ -279,7 +291,8 @@ struct TabOverview: View {
     private func bar(_ shape: PageShape) -> some View {
         // Beside Private stands the group that is up, or the one to go back to.
         let regular = page.flatMap { $0.isPrivate ? nil : $0 } ?? TabSet(isPrivate: false, group: browser.currentGroup)
-        let count = browser.tabs(inGroup: regular.group).count
+        let members = browser.tabs(inGroup: regular.group)
+        let count = cards.openingFrom.map { ids in members.count { ids.contains($0.id) } } ?? members.count
         let group = browser.groups.first { $0.id == regular.group }?.name
         let empty = tabs(on: page).isEmpty
         return ZStack(alignment: .bottom) {
@@ -304,16 +317,14 @@ struct TabOverview: View {
             .padding(.bottom, 6)
             VStack(spacing: 12) {
                 BrowserControl(title: showsPrivate ? "New private tab" : "New tab", symbol: "plus") {
-                    browser.newTab(in: page ?? regular)
-                    leave(for: nil, shape)
+                    openTab(in: page ?? regular, shape)
                 }
                 // With no tab in front there is no page menu to carry the keyboard's New Tab and New Private Tab.
                 .keyboardShortcut(browser.selectedTab == nil ? KeyboardShortcut("t") : nil)
                 .background {
                     if browser.selectedTab == nil {
                         Button("New Private Tab") {
-                            browser.newTab(in: pages[0])
-                            leave(for: nil, shape)
+                            openTab(in: pages[0], shape)
                         }
                         .keyboardShortcut("n", modifiers: [.command, .shift])
                         .opacity(0)
@@ -322,6 +333,9 @@ struct TabOverview: View {
                 }
                 .frame(width: 52, height: 52)
                 .floatingBrowserControl()
+                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(Self.space)) }) {
+                    cards.newButton = $0
+                }
                 // A page with no tabs has nothing to go back to.
                 if !empty {
                     let closeAll = tools.closeTitle(tabs(on: page), current)
@@ -361,89 +375,156 @@ private struct TabStack<Card: View>: View {
     let selected: UUID?
     let closeAll: (() -> Void)?
     let card: (BrowserTab, Bool) -> Card
-    @State private var centered: UUID?
+    @State private var centered: (id: UUID, index: Int)?
     @State private var drag: CGFloat = 0
 
     private var snap: Animation? { motion == nil ? nil : .snappy(duration: 0.18, extraBounce: 0) }
 
+    /// Resolve the neighbour in the first layout after removal. Waiting for onChange would
+    /// animate from the first tab and then jump back to the slot that was just vacated.
+    private func focus(in ids: [UUID]) -> (id: UUID, index: Int)? {
+        guard !ids.isEmpty else { return nil }
+        let target = centered?.id ?? selected
+        let index = ids.firstIndex { $0 == target } ?? min(centered?.index ?? 0, ids.count - 1)
+        return (ids[index], index)
+    }
+
     var body: some View {
         let ids = tabs.map(\.id)
         GeometryReader { proxy in
-            if !ids.isEmpty {
-                let available = max(80, proxy.size.height - caption)
-                let width = max(1, min(proxy.size.width * 0.70, available * shape.screen.width / shape.screen.height))
-                let step = width * 0.78
-                let sign: CGFloat = direction == .rightToLeft ? -1 : 1
-                let index = (centered ?? selected).flatMap { ids.firstIndex(of: $0) } ?? 0
-                let state = BrowserLayout.tabStack(from: index, count: ids.count, step: step, drag: drag)
-                let front = min(ids.count - 1, max(0, Int(state.position.rounded())))
-                // Only materialize the previews near the finger, even in a restored session of hundreds.
-                let range = max(0, front - 2)..<min(ids.count, front + 3)
-                ZStack {
-                    ForEach(Array(zip(range, tabs[range])), id: \.1.id) { slot, tab in
-                        let distance = CGFloat(slot) - state.position
-                        let depth = min(1, max(0, -distance))
-                        card(tab, slot == front)
-                            .frame(width: width)
-                            .scaleEffect(1 - depth * 0.04)
-                            .offset(x: sign * max(-width * 0.23, distance * step))
-                            .opacity(min(1, max(0, 2 + distance)))
-                            .accessibilityHidden(slot != front)
-                            .transition(motion == nil ? .opacity :
-                                .asymmetric(insertion: .identity, removal: .offset(y: -shape.screen.height)))
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .overlay(alignment: .leading) {
-                    if closeAll != nil {
-                        closeIndicator(pull: state.pull, sign: sign)
-                    }
-                }
-                .animation(snap, value: ids)
-                .gesture(TabPan(axis: .horizontal, browsing: true) { _, offset, speed, ended in
-                    let travel = sign * offset
-                    guard ended else { return drag = travel }
-                    let release = BrowserLayout.tabStack(from: index, count: ids.count, step: step,
-                                                         drag: travel, velocity: sign * speed)
-                    withAnimation(snap) {
-                        centered = ids[release.target]
-                        drag = 0
-                    }
-                    if release.pull >= 1 { closeAll?() }
-                })
-                .accessibilityScrollAction { edge in
-                    guard edge == .leading || edge == .trailing else { return }
-                    let next = index + (edge == .leading ? -1 : 1)
-                    guard ids.indices.contains(next) else { return }
-                    withAnimation(snap) { centered = ids[next] }
+            let available = max(80, proxy.size.height - caption)
+            let width = max(1, min(proxy.size.width * 0.70, available * shape.screen.width / shape.screen.height))
+            let step = width * 0.78
+            let sign: CGFloat = direction == .rightToLeft ? -1 : 1
+            let index = focus(in: ids)?.index ?? 0
+            let state = BrowserLayout.tabStack(from: index, count: ids.count, step: step, drag: drag)
+            let front = max(0, min(ids.count - 1, Int(state.position.rounded())))
+            // Only materialize the previews near the finger, even in a restored session of hundreds.
+            let range = max(0, front - 2)..<min(ids.count, front + 3)
+            ZStack {
+                ForEach(Array(zip(range, tabs[range])), id: \.1.id) { slot, tab in
+                    let distance = CGFloat(slot) - state.position
+                    let depth = min(1, max(0, -distance))
+                    card(tab, slot == front)
+                        .frame(width: width)
+                        .scaleEffect(1 - depth * 0.04)
+                        .offset(x: sign * max(-width * 0.23, distance * step))
+                        .opacity(min(1, max(0, 2 + distance)))
+                        // Keep a departing card in front of the one it uncovers until it exits.
+                        .zIndex(Double(slot + 1))
+                        .accessibilityHidden(slot != front)
+                        .transition(motion == nil ? .opacity :
+                            .asymmetric(insertion: .identity, removal: .offset(y: -shape.screen.height)))
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .overlay(alignment: .leading) {
+                if closeAll != nil {
+                    closeIndicator(pull: state.pull, sign: sign)
+                }
+            }
+            .animation(motion?.speed(1.2), value: ids)
+            .allowsHitTesting(!ids.isEmpty)
+            .gesture(TabPan(axis: .horizontal, browsing: true, enabled: !ids.isEmpty) { _, offset, speed, ended in
+                guard !ids.isEmpty else { return }
+                let travel = sign * offset
+                guard ended else { return drag = travel }
+                let release = BrowserLayout.tabStack(from: index, count: ids.count, step: step,
+                                                     drag: travel, velocity: sign * speed)
+                withAnimation(snap) {
+                    centered = (ids[release.target], release.target)
+                    drag = 0
+                }
+                if release.pull >= 1 { closeAll?() }
+            })
+            .accessibilityScrollAction { edge in
+                guard edge == .leading || edge == .trailing else { return }
+                let next = index + (edge == .leading ? -1 : 1)
+                guard ids.indices.contains(next) else { return }
+                withAnimation(snap) { centered = (ids[next], next) }
+            }
         }
-        .onAppear { centered = ids.first(where: { $0 == selected }) ?? ids.first }
-        .onChange(of: ids) { old, ids in
+        .onChange(of: ids, initial: true) {
             drag = 0
-            if let centered, ids.contains(centered) { return }
-            let index = centered.flatMap { old.firstIndex(of: $0) } ?? 0
-            centered = ids.isEmpty ? nil : ids[min(index, ids.count - 1)]
+            centered = focus(in: ids)
         }
     }
 
     private func closeIndicator(pull: CGFloat, sign: CGFloat) -> some View {
         let progress = min(1, pull)
         let armed = pull >= 1
-        return Image(systemName: "xmark")
-            .font(.headline.bold())
-            .foregroundStyle(.white)
-            .frame(width: 52, height: 52)
-            .background(armed ? Color.red : Color.black, in: Circle())
-            .shadow(color: .secondary.opacity(0.35), radius: 16)
-            .scaleEffect(armed ? 1 : 0.86)
-            .offset(x: sign * (progress * 94 - 52))
-            .opacity(min(1, progress * 4))
-            .animation(snap, value: armed)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        let radius: CGFloat = 27
+        let center = motion == nil ? 56 : progress * 80 - 18
+        return ZStack(alignment: .leading) {
+            if motion != nil {
+                PullEdge(reach: center, radius: radius)
+                    .fill(.black)
+                    .scaleEffect(x: armed ? 0.01 : 1, anchor: .leading)
+                    .opacity(armed ? 0 : 1)
+                    .animation(.snappy(duration: 0.15), value: armed)
+            }
+            Image(systemName: "xmark")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 2 * radius, height: 2 * radius)
+                .background(armed ? Color.red : Color.black, in: Circle())
+                .scaleEffect(armed ? 1.06 : 1)
+                .offset(x: armed && motion != nil ? 10 : 0)
+                .animation(motion == nil ? nil : .spring(duration: 0.24, bounce: 0.28), value: armed)
+                .offset(x: center - radius)
+        }
+        .frame(width: 110, height: 260, alignment: .leading)
+        // Draw from x = 0, then mirror the disc and its connection together on a right-to-left display.
+        .environment(\.layoutDirection, .leftToRight)
+        .compositingGroup()
+        .shadow(color: .secondary.opacity(0.5), radius: 23)
+        .scaleEffect(x: sign)
+        .opacity(min(1, progress * 5))
+        .sensoryFeedback(.alignment, trigger: armed) { _, armed in armed }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The sides of the pull narrow as the disc moves away. A circle alone cannot show the
+/// connection to the edge or the neck recoiling when the disc breaks free.
+private struct PullEdge: Shape {
+    var reach: CGFloat
+    let radius: CGFloat
+
+    var animatableData: CGFloat {
+        get { reach }
+        set { reach = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let y = rect.midY
+        let x = max(0, reach)
+        let stretch = min(1, x / (radius * 2.3))
+        let neck = radius * (1 - 0.85 * stretch)
+        let waist = x * 0.36
+        let join = max(waist, x - radius * 0.6)
+        let handle = min(8, (join - waist) / 2)
+        let tangent = radius * 0.8
+        var path = Path()
+        path.move(to: CGPoint(x: 0, y: rect.minY))
+        path.addCurve(to: CGPoint(x: waist, y: y - neck),
+                      control1: CGPoint(x: 0, y: y - neck * 1.5),
+                      control2: CGPoint(x: waist * 0.15, y: y - neck))
+        path.addCurve(to: CGPoint(x: join, y: y - tangent),
+                      control1: CGPoint(x: waist + (join - waist) * 0.5, y: y - neck),
+                      control2: CGPoint(x: join - handle, y: y - tangent + handle * 0.75))
+        path.addLine(to: CGPoint(x: x, y: y))
+        path.addLine(to: CGPoint(x: join, y: y + tangent))
+        path.addCurve(to: CGPoint(x: waist, y: y + neck),
+                      control1: CGPoint(x: join - handle, y: y + tangent - handle * 0.75),
+                      control2: CGPoint(x: waist + (join - waist) * 0.5, y: y + neck))
+        path.addCurve(to: CGPoint(x: 0, y: rect.maxY),
+                      control1: CGPoint(x: waist * 0.15, y: y + neck),
+                      control2: CGPoint(x: 0, y: y + neck * 1.5))
+        path.closeSubpath()
+        return path
     }
 }
 
@@ -459,6 +540,10 @@ private struct PageShape {
 /// Where each card's page is, kept out of view state so that a scrolling grid redraws nothing.
 private final class CardFrames {
     var frames: [UUID: CGRect] = [:]
+    var newButton: CGRect?
+    /// The outgoing frame must be frozen synchronously. A SwiftUI state write can land after
+    /// the layout pass triggered by WebKit while the new tab is being prepared.
+    var openingFrom: Set<UUID>?
 }
 
 /// Moves a view the size of `screen` onto `card`, or anywhere on its way to filling the screen.
@@ -478,8 +563,8 @@ private struct Flight: GeometryEffect {
 
     func effectValue(size: CGSize) -> ProjectionTransform {
         let scale = card.width / screen.width * (1 - zoom) + zoom
-        let move = CGAffineTransform(translationX: card.minX + (screen.minX - card.minX) * zoom,
-                                     y: card.minY + (screen.minY - card.minY) * zoom)
+        let move = CGAffineTransform(translationX: card.midX + (screen.midX - card.midX) * zoom - screen.width * scale / 2,
+                                     y: card.midY + (screen.midY - card.midY) * zoom - screen.height * scale / 2)
         return ProjectionTransform(move.scaledBy(x: scale, y: scale))
     }
 }
@@ -488,7 +573,7 @@ private extension View {
     /// Draws a view the size of `screen` on `card`, with the card's corners, or on its way to filling the screen.
     func flown(to card: CGRect, from screen: CGRect, zoom: CGFloat = 0) -> some View {
         frame(width: screen.width, height: screen.height)
-            .clipShape(RoundedRectangle(cornerRadius: card.width > 0 ? 12 * screen.width / card.width : 0))
+            .clipShape(RoundedRectangle(cornerRadius: card.width > 0 ? 12 * screen.width / card.width * (1 - zoom) : 0))
             .modifier(Flight(card: card, screen: screen, zoom: zoom))
     }
 }
@@ -870,18 +955,23 @@ private struct TabActions: ViewModifier {
 
 struct UndoCloseButton: View {
     @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.browserAnimation) private var motion
     var finish: () -> Void = {}
 
     var body: some View {
         let count = browser.undoTabs.count
-        if count > 0 {
-            BrowserControl(title: count == 1 ? "Undo close tab" : "Undo close \(count) tabs",
-                           symbol: "arrow.uturn.backward") {
-                browser.undoClose()
-                finish()
+        ZStack {
+            if count > 0 {
+                BrowserControl(title: count == 1 ? "Undo close tab" : "Undo close \(count) tabs",
+                               symbol: "arrow.uturn.backward") {
+                    browser.undoClose()
+                    finish()
+                }
+                .floatingBrowserControl()
+                .transition(XenonTheme.rise)
             }
-            .floatingBrowserControl()
         }
+        .animation(motion, value: count)
     }
 }
 
