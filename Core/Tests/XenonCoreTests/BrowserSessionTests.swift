@@ -665,6 +665,34 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual([r, g, b], [0, 0, 0], "The band should meet the black strip without a charcoal seam")
     }
 
+    func testDarkBandTakesTheTopOfAnUpwardGradient() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("""
+            <style>body{margin:0}header{height:60px;background:linear-gradient(0deg, black, white)}</style>
+            <header>Shop</header>
+            """.utf8)) }
+        let page = try local.url()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        await completedNavigation(of: tab) { tab.load(page) }
+        let result = try await view.evaluateJavaScript("""
+            const gradient = getComputedStyle(document.querySelector('header')).backgroundImage;
+            Array.from(gradient.matchAll(/rgb[(]([0-9]+),/g), match => Number(match[1]))
+            """)
+        let stops = try XCTUnwrap(result as? [Int])
+        XCTAssertEqual(stops.count, 2)
+        XCTAssertNotEqual(stops.first, stops.last)
+        var red: CGFloat = 0
+        XCTAssertTrue(tab.bandColour.getRed(&red, green: nil, blue: nil, alpha: nil))
+        XCTAssertEqual(red * 255, CGFloat(try XCTUnwrap(stops.last)), accuracy: 1)
+    }
+
     func testPreparingAnotherNavigationKeepsTheCurrentThemeUntilCommit() async {
         let configuration = WKWebViewConfiguration()
         let bridge = DarkPages(configuration: configuration, network: .ephemeral)
@@ -727,7 +755,7 @@ final class BrowserSessionTests: XCTestCase {
         override func startLoading() {
             if request.url?.host != "assets.example" { XCTFail("Blocked CSS reached the native network") }
             if let query = request.url?.query, query.hasPrefix("hold-") {
-                NotificationCenter.default.post(name: Notification.Name(query), object: nil)
+                NotificationCenter.default.post(name: Notification.Name(String(query.prefix { $0 != "&" })), object: nil)
                 return
             }
             let legacy = request.url?.query == "legacy"
@@ -779,6 +807,12 @@ final class BrowserSessionTests: XCTestCase {
         await browser.prepareContentRules()
         let tab = browser.newTab(isPrivate: true, select: false)
         tab.stylesheetConfiguration.protocolClasses = [FixtureSheet.self]
+        // Only the synthetic HTTPS origin is supplied by URLProtocol instead of WebKit.
+        // Exercise the real frame policy for every other address, with shields both on and off.
+        tab.stylesheetPolicy = { address, frame, view in
+            if URL(string: address)?.host == "assets.example" { return true }
+            return try await DarkPages.allowsStylesheet(address, in: frame, of: view)
+        }
         browser.select(tab)
         return browser
     }
@@ -804,6 +838,56 @@ final class BrowserSessionTests: XCTestCase {
             } catch { return true; }
             """, contentWorld: .defaultClient)
         XCTAssertEqual(blocked as? Bool, true)
+    }
+
+    func testDisablingShieldsStillRespectsDocumentStylePolicy() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await privateDarkBrowser(fixture, blocking: false)
+        let local = try LocalPageFixture { _ in ("text/html", Data("""
+            <meta http-equiv="Content-Security-Policy" content="style-src 'unsafe-inline'">
+            <style>@import url("https://forbidden.example/card.css");</style>
+            """.utf8)) }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page) }
+        let denied = try await view.callAsyncJavaScript("""
+            try {
+              await webkit.messageHandlers.darkPages.postMessage('https://forbidden.example/card.css');
+              return false;
+            } catch { return true; }
+            """, contentWorld: .defaultClient)
+        XCTAssertEqual(denied as? Bool, true)
+    }
+
+    func testRemovingAFrameReleasesItsStylesheetSlots() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await privateDarkBrowser(fixture, blocking: false)
+        let name = "hold-" + UUID().uuidString
+        let imports = (0..<4).map { "<style>@import url('https://assets.example/card.css?\(name)&slot=\($0)');</style>" }.joined()
+        let local = try LocalPageFixture { path in
+            let html = path == "/frame"
+                ? "<meta http-equiv=\"Content-Security-Policy\" content=\"style-src 'unsafe-inline'\">" + imports
+                : "<iframe src='/frame'></iframe>"
+            return ("text/html", Data(html.utf8))
+        }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let started = expectation(forNotification: Notification.Name(name), object: nil)
+        started.expectedFulfillmentCount = 4
+        let page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page) }
+        await fulfillment(of: [started], timeout: 15)
+        let loaded = try await view.callAsyncJavaScript("""
+            document.querySelector('iframe').remove();
+            try { return !!(await webkit.messageHandlers.darkPages.postMessage('https://assets.example/card.css')); }
+            catch { return false; }
+            """, contentWorld: .defaultClient)
+        XCTAssertEqual(loaded as? Bool, true, "A removed frame must not starve the parent")
     }
 
     func testTurningDarkPagesBackOnCanStillLoadStylesheets() async throws {

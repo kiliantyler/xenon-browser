@@ -11,7 +11,8 @@ public enum PageTools {
       if (!globalThis.DarkReader) {
         \#(engine)
         DarkReader.setFetchMethod(async url => {
-          const css = await webkit.messageHandlers.darkPages.postMessage(url);
+          const request = window === top ? url : {url, id: globalThis.__xenonDarkFrame};
+          const css = await webkit.messageHandlers.darkPages.postMessage(request);
           return new Response(css, { headers: { 'Content-Type': 'text/css' } });
         });
       }

@@ -45,6 +45,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published private(set) var isDarkPage = false
     /// Each displayed tab owns its anonymous stylesheet transport, including private windows.
     private(set) lazy var stylesheetConfiguration = URLSessionConfiguration.ephemeral
+    var stylesheetPolicy = DarkPages.allowsStylesheet
     private var darkPages: DarkPages?
     private var darkDefaults: AnyCancellable?
     private var lastDarkPreference = false
@@ -207,7 +208,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func activate(_ configuration: WKWebViewConfiguration) -> WKWebView {
-        darkPages = DarkPages(configuration: configuration, network: stylesheetConfiguration)
+        darkPages = DarkPages(configuration: configuration, network: stylesheetConfiguration, authorize: stylesheetPolicy)
         let webView = WKWebView(frame: .zero, configuration: configuration)
         darkPages?.onBackground = { [weak webView] rgb in
             webView?.underPageBackgroundColor = UIColor(red: rgb[0] / 255, green: rgb[1] / 255, blue: rgb[2] / 255, alpha: 1)
@@ -958,7 +959,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if let ruleList { controller.add(ruleList) }
         filtersOn = page.map(isExcepted) != true
         if filtersOn { filters.forEach(controller.add) }
-        darkPages?.requiresLoadedSheet = ruleList != nil || (filtersOn && !filters.isEmpty)
     }
 
     func configurePrivacy(ruleList: WKContentRuleList?, filters: [WKContentRuleList], settings: PrivacySettings) {

@@ -10,12 +10,13 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     private static let source = Task.detached {
         guard let file = Bundle.main.url(forResource: "darkreader", withExtension: "js"),
               let engine = try? String(contentsOf: file, encoding: .utf8) else { return "" }
-        return PageTools.darkPage(engine: engine) + """
+        return PageTools.darkPage(engine: engine) + #"""
         ;
         const bridge = webkit.messageHandlers.darkPages;
         // A page-cache restore reuses the original script and its theme, including one-off toggles.
         if (window !== top) {
           const id = crypto.getRandomValues(new Uint32Array(4)).join('-');
+          globalThis.__xenonDarkFrame = id;
           // Register before loading subresources so a toggle during load reaches this frame.
           const register = () => bridge.postMessage({id, active: true});
           register();
@@ -25,6 +26,18 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
           addEventListener('pagehide', () => bridge.postMessage({id, active: false}));
         } else {
           let previous, changes;
+          // Only a vertical gradient with ordinary stops has a single unambiguous top colour.
+          const topColor = (element, style) => {
+            const fallback = style.backgroundColor;
+            if (style.backgroundImage === 'none' || element.getBoundingClientRect().top < -1) return fallback;
+            const gradient = /^linear-gradient\((?:(to top|to bottom|0deg|180deg), )?(.+)\)$/.exec(style.backgroundImage);
+            if (!gradient) return fallback;
+            const stops = gradient[2].split(/, (?=rgb\()/);
+            const colors = stops.map(stop => /^(rgb\([^)]+\))(?: ([0-9.]+)%)?$/.exec(stop));
+            if (colors.length < 2 || colors.some(stop => !stop || Number(stop[2]) > 100)) return fallback;
+            const up = gradient[1] === '0deg' || gradient[1] === 'to top';
+            return (up ? colors.at(-1) : colors[0])[1];
+          };
           globalThis.__xenonReportBackground = () => {
             if (!globalThis.DarkReader?.isEnabled()) {
               changes?.disconnect();
@@ -45,8 +58,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             for (const element of [...edge, document.body, document.documentElement]) {
               if (!element) continue;
               const style = getComputedStyle(element);
-              const color = style.backgroundImage.match(/^linear-gradient[(].*?(rgb[(][^)]+[)])/i)?.[1]
-                ?? style.backgroundColor;
+              const color = topColor(element, style);
               if (!color.startsWith('rgb(')) continue;
               if (color !== previous) {
                 previous = color;
@@ -63,25 +75,27 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
           addEventListener('resize', __xenonReportBackground);
           addEventListener('pagehide', () => { previous = null; });
         }
-        """
+        """#
     }
 
     var onBackground: (([Double]) -> Void)?
-    var requiresLoadedSheet = true
+    private let authorize: @MainActor (String, WKFrameInfo?, WKWebView) async throws -> Bool
     private let session: URLSession
     private var frames: [String: WKFrameInfo] = [:]
-    // All frames share one document budget. Reserve before starting work so simultaneous
-    // responses cannot each consume the remaining allowance. Never queue excess requests.
+    // All frames share one document budget. Never queue excess work. Reserve bytes in
+    // bounded chunks as they arrive so pending requests don't starve another frame.
     private static let sheetLimit = 4 * 1024 * 1024
     private static let documentLimit = 4 * sheetLimit
     private var remainingBytes = DarkPages.documentLimit
     private var attempts = 0
-    private var fetches: [UUID: Task<Void, Never>] = [:]
+    private var fetches: [UUID: (owner: String?, task: Task<Void, Never>)] = [:]
     private var library: WKUserScript?
     private(set) var enabled = false
     private(set) var installed: Bool?
 
-    init(configuration: WKWebViewConfiguration, network settings: URLSessionConfiguration) {
+    init(configuration: WKWebViewConfiguration, network settings: URLSessionConfiguration,
+         authorize: @escaping @MainActor (String, WKFrameInfo?, WKWebView) async throws -> Bool = DarkPages.allowsStylesheet) {
+        self.authorize = authorize
         settings.proxyConfigurations = configuration.websiteDataStore.proxyConfigurations
         settings.httpCookieStorage = nil
         settings.urlCredentialStorage = nil
@@ -116,14 +130,16 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         enabled = installed ?? false
         frames.removeAll()
         cancelFetches()
-        fetches.removeAll()
         attempts = 0
         remainingBytes = Self.documentLimit
     }
 
-    private func cancelFetches() {
-        // Keep same-document entries until cleanup refunds their unconsumed reservations.
-        for task in fetches.values { task.cancel() }
+    private func cancelFetches(for owner: String? = nil) {
+        // Release the slots synchronously. An old task cannot debit a subsequent document.
+        for (id, entry) in fetches where owner == nil || entry.owner == owner {
+            fetches.removeValue(forKey: id)
+            entry.task.cancel()
+        }
     }
 
     func apply(to view: WKWebView, enabled: Bool) {
@@ -145,10 +161,14 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         if !message.frameInfo.isMainFrame, let frame = message.body as? [String: Any],
            let id = frame["id"] as? String, let active = frame["active"] as? Bool {
             frames[id] = active ? message.frameInfo : nil
+            if !active { cancelFetches(for: id) }
             return replyHandler(enabled, nil)
         }
         if message.body as? String == "restored" { return replyHandler(enabled, nil) }
-        guard enabled, let address = message.body as? String, let url = URL(string: address),
+        let child = message.body as? [String: String]
+        let owner = child?["id"]
+        guard message.frameInfo.isMainFrame || owner.flatMap({ frames[$0] }) != nil,
+              enabled, let address = child?["url"] ?? message.body as? String, let url = URL(string: address),
               url.user == nil, url.password == nil, url.host != nil, url.scheme == "https", url.port == nil else {
             return replyHandler(nil, "Unsupported stylesheet URL")
         }
@@ -157,30 +177,29 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         }
         let id = UUID()
         let limit = min(remainingBytes, Self.sheetLimit)
-        remainingBytes -= limit
         attempts += 1
-        fetches[id] = Task { [weak self, session] in
-            var unused = limit
-            defer {
-                if self?.fetches.removeValue(forKey: id) != nil { self?.remainingBytes += unused }
-            }
+        let task = Task { [weak self, session, authorize] in
+            defer { self?.fetches.removeValue(forKey: id) }
             do {
                 try Task.checkCancellation()
-                if self?.requiresLoadedSheet != false {
-                    guard let view = message.webView,
-                          try await Self.allowsStylesheet(address, in: message.frameInfo, of: view) else {
-                        return replyHandler(nil, "Stylesheet not loaded by WebKit")
-                    }
+                // A document's own stylesheet policy still applies with Xenon's shields off.
+                guard let view = message.webView, try await authorize(address, message.frameInfo, view) else {
+                    return replyHandler(nil, "Stylesheet not loaded by WebKit")
                 }
                 guard self?.enabled == true else { return replyHandler(nil, "Dark Pages is off") }
                 try Task.checkCancellation()
-                let text = try await Self.stylesheet(url, session: session, remaining: &unused)
+                let text = try await Self.stylesheet(url, session: session, limit: limit) { [weak self] amount in
+                    guard let self, fetches[id] != nil, amount <= remainingBytes else { return false }
+                    remainingBytes -= amount
+                    return true
+                }
                 try Task.checkCancellation()
                 replyHandler(text, nil)
             } catch {
                 replyHandler(nil, "Could not read stylesheet")
             }
         }
+        fetches[id] = (owner, task)
     }
 
     /// WebKit exposes no standalone rule matcher. A parent sheet on another origin hides
@@ -234,16 +253,22 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
                         newRequest request: URLRequest) async -> URLRequest? { nil }
     }
 
-    nonisolated private static func stylesheet(_ url: URL, session: URLSession, remaining: inout Int) async throws -> String {
+    nonisolated private static func stylesheet(
+        _ url: URL, session: URLSession, limit: Int, reserve: @MainActor @Sendable (Int) -> Bool
+    ) async throws -> String {
         let (bytes, response) = try await session.bytes(from: url, delegate: StylesheetRedirect())
         defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              http.mimeType == "text/css", http.expectedContentLength <= remaining else { throw URLError(.badServerResponse) }
+              http.mimeType == "text/css", http.expectedContentLength <= limit else { throw URLError(.badServerResponse) }
         var data = Data()
+        var reserved = 0
         for try await byte in bytes {
-            try Task.checkCancellation()
-            guard remaining > 0 else { throw URLError(.dataLengthExceedsMaximum) }
-            remaining -= 1
+            if data.count == reserved {
+                try Task.checkCancellation()
+                let amount = min(16 * 1024, limit - reserved)
+                guard amount > 0, await reserve(amount) else { throw URLError(.dataLengthExceedsMaximum) }
+                reserved += amount
+            }
             data.append(byte)
         }
         // A byte-order mark wins over the HTTP charset, then CSS's leading @charset.
