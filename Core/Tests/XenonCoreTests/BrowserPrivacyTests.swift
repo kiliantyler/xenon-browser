@@ -238,6 +238,44 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertFalse(view.isLoading)
     }
 
+    func testDeferredPrivateRecoveryWaitsForUnlockEvenAfterFilterRefresh() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Secret</title>".utf8)) }
+        let secretURL = try local.url("/secret")
+        let browser = await fixture.browser(authenticateOwner: { _ in true })
+        await browser.prepareContentRules()
+        await browser.setPrivateLock(true)
+        let regular = try XCTUnwrap(browser.selectedTab)
+        let secret = browser.newTab(isPrivate: true, url: secretURL)
+        await completedNavigation(of: secret) { _ = secret.displayWebView() }
+        let secretView = try XCTUnwrap(secret.loadedWebView)
+
+        // Hide the unlocked private tab, lose its WebContent process to queue deferred recovery,
+        // then background to relock private browsing and select it before a filter refresh runs.
+        browser.select(regular)
+        secret.webViewWebContentProcessDidTerminate(secretView)
+        XCTAssertNil(secret.lastError)
+        XCTAssertEqual(local.count("/secret"), 1)
+
+        browser.noteBackgrounding()
+        browser.returnToForeground()
+        browser.select(secret)
+        XCTAssertTrue(browser.isLocked(secret))
+
+        fixture.defaults.set(false, forKey: BrowserStore.privateBlockingKey)
+        browser.refreshPrivacy()
+        await browser.prepareContentRules()
+        XCTAssertEqual(local.count("/secret"), 1, "A locked private tab must not load during a filter refresh")
+        XCTAssertFalse(secretView.isLoading)
+
+        await completedNavigation(of: secret) { Task { await browser.unlockPrivate() } }
+        XCTAssertFalse(browser.isLocked(secret))
+        XCTAssertNil(secret.lastError)
+        XCTAssertEqual(local.count("/secret"), 2)
+        await browser.noteLeaving().value
+    }
+
     func testRefreshKeepsTheLastCompleteEditionAndHonorsTheForegroundInterval() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

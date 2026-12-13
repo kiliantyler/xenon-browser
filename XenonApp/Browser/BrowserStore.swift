@@ -1297,6 +1297,9 @@ final class BrowserStore: ObservableObject {
             }
         }
         if wasBackgrounded {
+            for tab in tabs where tab !== selectedTab && tab !== splitTab {
+                tab.clearBackgroundSuspension()
+            }
             resumeDisplayedTabs()
         }
     }

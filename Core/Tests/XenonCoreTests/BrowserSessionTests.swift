@@ -696,6 +696,38 @@ final class BrowserSessionTests: XCTestCase {
         await browser.noteLeaving().value
     }
 
+    func testBackgroundSuspensionGraceExpiresSoLaterForegroundCrashShowsRecovery() async throws {
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Idle</title>".utf8)) }
+        let pageURL = try local.url("/idle")
+        let clock = CoverClock()
+        let tab = BrowserTab(clock: clock, websiteDataStore: .nonPersistent())
+        tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
+        await completedNavigation(of: tab) {
+            tab.load(pageURL)
+            _ = tab.displayWebView()
+        }
+        let view = try XCTUnwrap(tab.loadedWebView)
+        XCTAssertEqual(local.count("/idle"), 1)
+
+        var backgrounded = true
+        tab.isSceneBackgrounded = { backgrounded }
+        tab.noteBackgrounding()
+
+        let graceArmed = clock.expectSleep("Foreground return grace window armed")
+        let graceEnded = clock.expectFinish("Foreground return grace window elapsed")
+        backgrounded = false
+        tab.resumeAfterForeground()
+        await fulfillment(of: [graceArmed], timeout: 15)
+        clock.advance()
+        await fulfillment(of: [graceEnded], timeout: 15)
+        await Task.yield()
+
+        tab.webViewWebContentProcessDidTerminate(view)
+        XCTAssertNotNil(tab.lastError, "A crash after the return grace window must present recovery instead of reloading")
+        XCTAssertTrue(tab.canRetryFailedNavigation)
+        XCTAssertEqual(local.count("/idle"), 1)
+    }
+
     func testCancelledImportLeavesFoldersAndBookmarksUntouched() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -1637,17 +1669,39 @@ extension XCTestCase {
     }
 }
 
-private struct CoverClock: Clock {
+private final class CoverClock: Clock, @unchecked Sendable {
     let now = ContinuousClock.now
     let minimumResolution = Duration.nanoseconds(1)
     let started = XCTestExpectation(description: "Native deadline is armed")
+    private let lock = NSLock()
+    private var nextSleep: XCTestExpectation?
+    private var nextFinish: XCTestExpectation?
     private let ticks = AsyncStream<Void>.makeStream()
+
+    func expectSleep(_ description: String) -> XCTestExpectation {
+        let expectation = XCTestExpectation(description: description)
+        lock.withLock { nextSleep = expectation }
+        return expectation
+    }
+
+    func expectFinish(_ description: String) -> XCTestExpectation {
+        let expectation = XCTestExpectation(description: description)
+        lock.withLock { nextFinish = expectation }
+        return expectation
+    }
 
     func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
         XCTAssertEqual(now.duration(to: deadline), .seconds(3))
-        started.fulfill()
+        let (sleepExpectation, finishExpectation) = lock.withLock {
+            let pair = (nextSleep, nextFinish)
+            nextSleep = nil
+            nextFinish = nil
+            return pair
+        }
+        (sleepExpectation ?? started).fulfill()
         for await _ in ticks.stream { break }
         try Task.checkCancellation()
+        finishExpectation?.fulfill()
     }
 
     func advance() { ticks.continuation.yield(()) }

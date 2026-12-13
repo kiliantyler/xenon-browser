@@ -126,6 +126,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var currentNavigation: WKNavigation?
     private let retired = NSHashTable<WKNavigation>.weakObjects()
     private var coverTimeout: Task<Void, Never>?
+    private var backgroundSuspensionGrace: Task<Void, Never>?
     private var attemptedBundledRecovery = false
     private var attemptedProcessRecovery = false
     private var attemptedBackgroundRecovery = false
@@ -243,6 +244,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     deinit {
         coverTimeout?.cancel()
+        backgroundSuspensionGrace?.cancel()
         observations.forEach { $0.invalidate() }
     }
 
@@ -289,6 +291,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func noteBackgrounding() {
         coverTimeout?.cancel()
         coverTimeout = nil
+        backgroundSuspensionGrace?.cancel()
+        backgroundSuspensionGrace = nil
         attemptedBackgroundRecovery = false
         if currentNavigation != nil, !finished {
             navigationSuspendedInBackground = true
@@ -298,12 +302,31 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
     }
 
+    func clearBackgroundSuspension() {
+        suspendedInBackground = false
+        backgroundSuspensionGrace?.cancel()
+        backgroundSuspensionGrace = nil
+    }
+
     func resumeAfterForeground() {
         guard !isSceneBackgrounded() else { return }
+        if suspendedInBackground {
+            startBackgroundSuspensionGrace()
+        }
         if pendingLoad != nil {
             resumePendingLoad()
         } else if !hasDrawn, url != nil, loadedWebView != nil, failedNavigation == nil {
             startCoverDeadline()
+        }
+    }
+
+    private func startBackgroundSuspensionGrace() {
+        guard suspendedInBackground, backgroundSuspensionGrace == nil, !isSceneBackgrounded() else { return }
+        backgroundSuspensionGrace = Task { [weak self, clock] in
+            do { try await clock.sleep(for: .seconds(3)) } catch { return }
+            guard !Task.isCancelled, let self, !isSceneBackgrounded() else { return }
+            suspendedInBackground = false
+            backgroundSuspensionGrace = nil
         }
     }
 
@@ -411,7 +434,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func load(_ url: URL, prefersBundled: Bool = false, addressInput: String? = nil) {
         attemptedProcessRecovery = false
         attemptedBackgroundRecovery = false
-        suspendedInBackground = false
+        clearBackgroundSuspension()
         queueLoad(url, prefersBundled: prefersBundled, countsAsVisit: true, addressInput: addressInput)
     }
 
@@ -443,7 +466,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func shouldDeferPendingLoad(_ load: PendingLoad) -> Bool {
         if load.deferredUntilForeground {
-            return isSceneBackgrounded() || !isDisplayedInWindow()
+            return isSceneBackgrounded() || !isDisplayedInWindow() || isPrivateLocked()
         }
         return isSceneBackgrounded() && !load.countsAsVisit
     }
@@ -969,7 +992,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         guard canRetryFailedNavigation, let destination = failedNavigation?.destination else { return }
         attemptedProcessRecovery = false
         attemptedBackgroundRecovery = false
-        suspendedInBackground = false
+        clearBackgroundSuspension()
         queueLoad(destination, prefersBundled: true, countsAsVisit: countsAsVisit && !recovering, addressInput: addressInput)
         recovering = false
     }
@@ -1221,7 +1244,7 @@ extension BrowserTab: WKNavigationDelegate {
         attemptedProcessRecovery = false
         attemptedBackgroundRecovery = false
         navigationSuspendedInBackground = false
-        suspendedInBackground = false
+        clearBackgroundSuspension()
         DiagnosticLog.record("tab[\(shortID)] didFinish url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) theme=\(DiagnosticLog.colorDesc(webView.themeColor)) under=\(DiagnosticLog.colorDesc(webView.underPageBackgroundColor))")
         failedNavigation = nil
         addressInput = nil
@@ -1299,7 +1322,7 @@ extension BrowserTab: WKNavigationDelegate {
            !attemptedProcessRecovery,
            ["http", "https", ReleaseNotes.bundledScheme].contains(scheme) {
             attemptedProcessRecovery = true
-            suspendedInBackground = false
+            clearBackgroundSuspension()
             if isSceneBackgrounded() || !isDisplayedInWindow() {
                 pendingLoad = PendingLoad(url: destination, prefersBundled: true, countsAsVisit: false,
                                           deferredUntilForeground: true)
