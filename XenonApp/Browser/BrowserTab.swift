@@ -106,6 +106,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// The saved Kagi login token, if there is one; the store answers.
     var waitingForToken: () -> Bool = { false }
     var kagiToken: () -> String? = { nil }
+    /// Whether this tab's window scene is currently in the background.
+    var isSceneBackgrounded: () -> Bool = { false }
+    /// Whether this tab is currently shown in a pane of its window.
+    var isDisplayedInWindow: () -> Bool = { true }
+    /// Whether this tab is hidden behind the private-browsing lock.
+    var isPrivateLocked: () -> Bool = { false }
     /// Whether the reader has turned blocking off for the site at an address; the store answers.
     var isExcepted: (URL) -> Bool = { _ in false }
     /// The built-in rule list, and the maintained filter lists that block beside it.
@@ -121,15 +127,22 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private let retired = NSHashTable<WKNavigation>.weakObjects()
     private var coverTimeout: Task<Void, Never>?
     private var attemptedBundledRecovery = false
+    private var attemptedProcessRecovery = false
+    private var attemptedBackgroundRecovery = false
     private var recovering = false
     private var committed = false
     private var finished = false
+    private var hasRenderedDocument = false
+    private var loadedFromForm = false
+    private var navigationSuspendedInBackground = false
+    private var suspendedInBackground = false
     private let clock: any Clock<Duration>
 
     private struct PendingLoad {
         let url: URL
         let prefersBundled: Bool
         let countsAsVisit: Bool
+        var deferredUntilForeground = false
     }
 
     init(
@@ -158,7 +171,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// Each displayed pane acquires its view once. Unopened tabs keep only their saved metadata.
     func displayWebView() -> WKWebView {
-        if let loadedWebView { return loadedWebView }
+        if let loadedWebView {
+            resumeAfterForeground()
+            return loadedWebView
+        }
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = isPrivate ? .nonPersistent() : regularWebsiteDataStore
         configuration.preferences.isElementFullscreenEnabled = true
@@ -247,6 +263,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if let currentNavigation { retired.add(currentNavigation) }
         currentNavigation = nil
         reconstruction = nil
+        navigationSuspendedInBackground = false
         coverTimeout?.cancel()
         coverTimeout = nil
     }
@@ -259,6 +276,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
         currentNavigation = navigation
         finished = false
+        navigationSuspendedInBackground = false
         if restoring { reconstruction = navigation }
         committed = false
         startCoverDeadline()
@@ -268,14 +286,35 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         loadedWebView === webView && !finished && navigation === currentNavigation
     }
 
+    func noteBackgrounding() {
+        coverTimeout?.cancel()
+        coverTimeout = nil
+        attemptedBackgroundRecovery = false
+        if currentNavigation != nil, !finished {
+            navigationSuspendedInBackground = true
+        }
+        if hasRenderedDocument || currentNavigation != nil {
+            suspendedInBackground = true
+        }
+    }
+
+    func resumeAfterForeground() {
+        guard !isSceneBackgrounded() else { return }
+        if pendingLoad != nil {
+            resumePendingLoad()
+        } else if !hasDrawn, url != nil, loadedWebView != nil, failedNavigation == nil {
+            startCoverDeadline()
+        }
+    }
+
     /// Native time advances even when the page's event loop never replies. Do not join the
     /// WebKit operation on cancellation. Both the deadline and the reply belong to one load.
     private func startCoverDeadline() {
-        guard !hasDrawn, coverTimeout == nil else { return }
+        guard !hasDrawn, coverTimeout == nil, !isSceneBackgrounded() else { return }
         coverTimeout = Task { [weak self, clock] in
             do { try await clock.sleep(for: .seconds(3)) } catch { return }
-            guard !Task.isCancelled, let self, !hasDrawn else { return }
-            if committed {
+            guard !Task.isCancelled, let self, !hasDrawn, !isSceneBackgrounded() else { return }
+            if committed || (pendingLoad == nil && currentNavigation != nil && loadedWebView?.isLoading == true) {
                 revealPage()
             } else {
                 interruptFirstLoad("The page took too long to open.")
@@ -284,7 +323,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func interruptFirstLoad(_ message: String) {
-        guard !hasDrawn else { return }
+        guard !hasDrawn || !hasRenderedDocument else { return }
         recovering = reconstruction != nil || pendingLoad?.countsAsVisit == false
         pendingLoad = nil
         retireNavigation()
@@ -370,6 +409,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var shortID: String { String(id.uuidString.prefix(6)) }
 
     func load(_ url: URL, prefersBundled: Bool = false, addressInput: String? = nil) {
+        attemptedProcessRecovery = false
+        attemptedBackgroundRecovery = false
+        suspendedInBackground = false
         queueLoad(url, prefersBundled: prefersBundled, countsAsVisit: true, addressInput: addressInput)
     }
 
@@ -378,6 +420,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         committed = false
         attemptedBundledRecovery = false
         recovering = false
+        loadedFromForm = false
         clearLaunchPicture()
         followsTap = false
         clearPagePreview()
@@ -392,13 +435,21 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func resumePendingLoad() {
-        guard let webView = loadedWebView, pendingLoad != nil else { return }
+        guard let webView = loadedWebView, let pendingLoad else { return }
+        guard !shouldDeferPendingLoad(pendingLoad) else { return }
         startCoverDeadline()
         startPendingLoad(in: webView)
     }
 
+    private func shouldDeferPendingLoad(_ load: PendingLoad) -> Bool {
+        if load.deferredUntilForeground {
+            return isSceneBackgrounded() || !isDisplayedInWindow()
+        }
+        return isSceneBackgrounded() && !load.countsAsVisit
+    }
+
     private func startPendingLoad(in webView: WKWebView) {
-        guard let pendingLoad else { return }
+        guard let pendingLoad, !shouldDeferPendingLoad(pendingLoad) else { return }
         let url: URL
         if pendingLoad.prefersBundled, let bundled = Self.bundledChangelogURL(for: Self.publicURL(pendingLoad.url)) {
             url = bundled
@@ -916,6 +967,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func retryFailedNavigation(countsAsVisit: Bool) {
         guard canRetryFailedNavigation, let destination = failedNavigation?.destination else { return }
+        attemptedProcessRecovery = false
+        attemptedBackgroundRecovery = false
+        suspendedInBackground = false
         queueLoad(destination, prefersBundled: true, countsAsVisit: countsAsVisit && !recovering, addressInput: addressInput)
         recovering = false
     }
@@ -1132,6 +1186,7 @@ extension BrowserTab: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         guard !committed, accepts(webView, navigation) else { return }
         committed = true
+        hasRenderedDocument = true
         DiagnosticLog.record("tab[\(shortID)] didCommit url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) hasDrawn=\(hasDrawn)")
         clearPagePreview()
         failedNavigation = nil
@@ -1163,6 +1218,10 @@ extension BrowserTab: WKNavigationDelegate {
         guard accepts(webView, navigation) else { return }
         finished = true
         recovering = false
+        attemptedProcessRecovery = false
+        attemptedBackgroundRecovery = false
+        navigationSuspendedInBackground = false
+        suspendedInBackground = false
         DiagnosticLog.record("tab[\(shortID)] didFinish url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) theme=\(DiagnosticLog.colorDesc(webView.themeColor)) under=\(DiagnosticLog.colorDesc(webView.underPageBackgroundColor))")
         failedNavigation = nil
         addressInput = nil
@@ -1208,23 +1267,105 @@ extension BrowserTab: WKNavigationDelegate {
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         DiagnosticLog.record("tab[\(shortID)] webContentTerminated url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate))")
         guard loadedWebView === webView else { return }
+        if failedNavigation != nil { return }
         let destination = url ?? webView.url.map(Self.publicURL)
-        guard destination != nil else { return }
+        guard let destination else { return }
+        let wasRendered = hasRenderedDocument
+        let wasForm = loadedFromForm
+        let wasBackgrounded = isSceneBackgrounded() || !isDisplayedInWindow() || suspendedInBackground
+        hasRenderedDocument = false
         retireNavigation()
         pendingLoad = nil
         documents += 1
         clearPagePreview()
         if webView.url?.scheme?.lowercased() == ReleaseNotes.bundledScheme, !attemptedBundledRecovery {
             attemptedBundledRecovery = true
+            if isSceneBackgrounded() || !isDisplayedInWindow() {
+                pendingLoad = PendingLoad(url: destination, prefersBundled: true, countsAsVisit: false,
+                                          deferredUntilForeground: true)
+                return
+            }
             if let navigation = webView.reload() {
                 track(navigation, restoring: true)
                 return
             }
         }
+        let scheme = destination.scheme?.lowercased() ?? ""
+        if wasRendered,
+           wasBackgrounded,
+           !wasForm,
+           !isPrivateLocked(),
+           canKeepPage,
+           !attemptedProcessRecovery,
+           ["http", "https", ReleaseNotes.bundledScheme].contains(scheme) {
+            attemptedProcessRecovery = true
+            suspendedInBackground = false
+            if isSceneBackgrounded() || !isDisplayedInWindow() {
+                pendingLoad = PendingLoad(url: destination, prefersBundled: true, countsAsVisit: false,
+                                          deferredUntilForeground: true)
+            } else {
+                queueLoad(destination, prefersBundled: true, countsAsVisit: false)
+            }
+            return
+        }
         recovering = true
         let error = NSError(domain: WKError.errorDomain, code: WKError.webContentProcessTerminated.rawValue,
                             userInfo: [NSLocalizedDescriptionKey: "The page stopped responding."])
         showNavigationFailure(error, destination: destination, provisional: false)
+    }
+
+    private static func isBackgroundTransientError(_ error: NSError) -> Bool {
+        if error.domain == NSURLErrorDomain {
+            return [
+                NSURLErrorTimedOut,
+                NSURLErrorCannotFindHost,
+                NSURLErrorCannotConnectToHost,
+                NSURLErrorNetworkConnectionLost,
+                NSURLErrorDNSLookupFailed,
+                NSURLErrorNotConnectedToInternet,
+                NSURLErrorCancelled,
+            ].contains(error.code)
+        }
+        if error.domain == NSPOSIXErrorDomain {
+            // ECONNABORTED, ECONNRESET, ENOTCONN occur when iOS tears down suspended sockets.
+            return [Int(ECONNABORTED), Int(ECONNRESET), Int(ENOTCONN)].contains(error.code)
+        }
+        return false
+    }
+
+    private func deferOrRecoverBackgroundFailure(_ error: NSError, destination: URL?, restoring: Bool) -> Bool {
+        guard isSceneBackgrounded() || navigationSuspendedInBackground else { return false }
+        guard Self.isBackgroundTransientError(error),
+              !loadedFromForm,
+              !isPrivateLocked(),
+              canKeepPage,
+              let destination,
+              let scheme = destination.scheme?.lowercased(),
+              ["http", "https", ReleaseNotes.bundledScheme].contains(scheme)
+        else { return false }
+        let countsAsVisit = !restoring && !recovering
+        if isSceneBackgrounded() {
+            retireNavigation()
+            pendingLoad = PendingLoad(url: destination, prefersBundled: true, countsAsVisit: countsAsVisit,
+                                      deferredUntilForeground: true)
+            return true
+        }
+        guard !attemptedBackgroundRecovery else { return false }
+        attemptedBackgroundRecovery = true
+        if isDisplayedInWindow() {
+            queueLoad(destination, prefersBundled: true, countsAsVisit: countsAsVisit, addressInput: addressInput)
+        } else {
+            retireNavigation()
+            pendingLoad = PendingLoad(url: destination, prefersBundled: true, countsAsVisit: countsAsVisit,
+                                      deferredUntilForeground: true)
+        }
+        return true
+    }
+
+    private func failingURL(from error: NSError) -> URL? {
+        (error.userInfo[NSURLErrorFailingURLErrorKey] as? URL)
+            ?? (error.userInfo[NSURLErrorFailingURLStringErrorKey] as? String).flatMap(URL.init(string:))
+            ?? url
     }
 
     func webView(
@@ -1238,12 +1379,18 @@ extension BrowserTab: WKNavigationDelegate {
         if restoring { recovering = true }
         let error = error as NSError
         DiagnosticLog.record("tab[\(shortID)] didFailProvisional domain=\(error.domain) code=\(error.code) msg=\(error.localizedDescription)")
-        guard error.code != NSURLErrorCancelled, !(error.domain == "WebKitErrorDomain" && error.code == 102)
-        else {
+        let failedURL = failingURL(from: error)
+        if error.code == NSURLErrorCancelled || (error.domain == "WebKitErrorDomain" && error.code == 102) {
+            if error.code == NSURLErrorCancelled, !hasRenderedDocument,
+               deferOrRecoverBackgroundFailure(error, destination: failedURL, restoring: restoring) {
+                return
+            }
             interruptFirstLoad("Loading stopped.")
             return
         }
-        let failedURL = (error.userInfo[NSURLErrorFailingURLStringErrorKey] as? String).flatMap(URL.init(string:)) ?? url
+        if deferOrRecoverBackgroundFailure(error, destination: failedURL, restoring: restoring) {
+            return
+        }
         if let failedURL,
            failedURL.scheme?.lowercased() != ReleaseNotes.bundledScheme,
            let bundled = Self.bundledChangelogURL(for: failedURL) {
@@ -1261,14 +1408,22 @@ extension BrowserTab: WKNavigationDelegate {
         withError error: any Error
     ) {
         guard accepts(webView, navigation) else { return }
-        if navigation != nil, reconstruction === navigation { recovering = true }
+        let restoring = navigation != nil && reconstruction === navigation
+        if restoring { recovering = true }
         let nsErr = error as NSError
         DiagnosticLog.record("tab[\(shortID)] didFail domain=\(nsErr.domain) code=\(nsErr.code) msg=\(nsErr.localizedDescription)")
-        guard nsErr.code != NSURLErrorCancelled else {
+        let failedURL = failingURL(from: nsErr)
+        if nsErr.code == NSURLErrorCancelled {
+            if !hasRenderedDocument,
+               deferOrRecoverBackgroundFailure(nsErr, destination: failedURL, restoring: restoring) {
+                return
+            }
             interruptFirstLoad("Loading stopped.")
             return
         }
-        let failedURL = nsErr.userInfo[NSURLErrorFailingURLErrorKey] as? URL ?? url
+        if deferOrRecoverBackgroundFailure(nsErr, destination: failedURL, restoring: restoring) {
+            return
+        }
         showNavigationFailure(nsErr, destination: failedURL, provisional: false)
     }
 
@@ -1309,7 +1464,15 @@ extension BrowserTab: WKNavigationDelegate {
             }
             if isExcepted(url) == filtersOn { attachRuleLists(to: webView, for: url) }
             switch navigationAction.navigationType {
-            case .linkActivated: followsTap = true
+            case .linkActivated:
+                followsTap = true
+                loadedFromForm = false
+            case .backForward:
+                followsTap = false
+                loadedFromForm = false
+            case .formSubmitted, .formResubmitted:
+                followsTap = false
+                loadedFromForm = true
             case .other: break // a redirect of the tap, or a load Xenon started
             default: followsTap = false
             }

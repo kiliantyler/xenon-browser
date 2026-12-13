@@ -64,8 +64,8 @@ struct BrowserRootView: View {
             try? await Task.sleep(for: .seconds(1))
             hasOpened = true
         }
-        .onChange(of: scenePhase) { was, phase in
-            if was == .active { browser.noteLeaving() }
+        .onChange(of: scenePhase, initial: true) { was, phase in
+            if was == .active, phase != .active { browser.noteLeaving() }
             if phase == .background {
                 browser.noteBackgrounding()
                 if let tab = pageFeedbackTab, browser.isLocked(tab) {
@@ -74,16 +74,15 @@ struct BrowserRootView: View {
                     pageFeedbackTab = nil
                 }
             } else if phase == .active {
+                browser.returnToForeground()
                 browser.activate()
             }
         }
         .task(id: scenePhase) {
             if scenePhase == .active {
-                browser.returnToForeground()
                 await browser.defaultBrowser.returnedToApp()
             }
         }
-        .task { browser.activate() }
         .background {
             Color.clear
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
