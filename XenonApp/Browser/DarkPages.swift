@@ -28,13 +28,13 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
           let previous, changes;
           // Only a vertical gradient with ordinary stops has a single unambiguous top colour.
           const topColor = (element, style) => {
-            const fallback = style.backgroundColor;
-            if (style.backgroundImage === 'none' || element.getBoundingClientRect().top < -1) return fallback;
+            if (style.backgroundImage === 'none') return style.backgroundColor;
+            if (element.getBoundingClientRect().top < -1) return null;
             const gradient = /^linear-gradient\((?:(to top|to bottom|0deg|180deg), )?(.+)\)$/.exec(style.backgroundImage);
-            if (!gradient) return fallback;
+            if (!gradient) return null;
             const stops = gradient[2].split(/, (?=rgb\()/);
             const colors = stops.map(stop => /^(rgb\([^)]+\))(?: ([0-9.]+)%)?$/.exec(stop));
-            if (colors.length < 2 || colors.some(stop => !stop || Number(stop[2]) > 100)) return fallback;
+            if (colors.length < 2 || colors.some(stop => !stop || Number(stop[2]) > 100)) return null;
             const up = gradient[1] === '0deg' || gradient[1] === 'to top';
             return (up ? colors.at(-1) : colors[0])[1];
           };
@@ -55,16 +55,20 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             const edge = document.elementsFromPoint(innerWidth / 2, 1).filter(element =>
               element !== document.body && element !== document.documentElement &&
               element.getBoundingClientRect().width >= innerWidth * 0.85);
-            for (const element of [...edge, document.body, document.documentElement]) {
-              if (!element) continue;
-              const style = getComputedStyle(element);
-              const color = topColor(element, style);
-              if (!color.startsWith('rgb(')) continue;
-              if (color !== previous) {
-                previous = color;
-                bridge.postMessage(color.match(/[0-9.]+/g).slice(0, 3).map(Number));
+            // An image can hide both its own backing colour and the paint of its ancestors.
+            // If the edge is ambiguous, use the page, then release the override to WebKit.
+            const visibleColor = elements => {
+              for (const element of elements) {
+                if (!element) continue;
+                const color = topColor(element, getComputedStyle(element));
+                if (color === null || color.startsWith('rgb(')) return color;
               }
-              break;
+              return null;
+            };
+            const color = visibleColor(edge) ?? visibleColor([document.body, document.documentElement]);
+            if (color !== previous) {
+              previous = color;
+              bridge.postMessage(color ? color.match(/[0-9.]+/g).slice(0, 3).map(Number) : []);
             }
           };
           document.addEventListener('DOMContentLoaded', __xenonReportBackground, {once: true});
@@ -78,7 +82,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         """#
     }
 
-    var onBackground: (([Double]) -> Void)?
+    var onBackground: (([Double]?) -> Void)?
     private let authorize: @MainActor (String, WKFrameInfo?, WKWebView) async throws -> Bool
     private let session: URLSession
     private var frames: [String: WKFrameInfo] = [:]
@@ -154,8 +158,8 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping @MainActor (Any?, String?) -> Void) {
-        if message.frameInfo.isMainFrame, let rgb = message.body as? [Double], rgb.count == 3 {
-            if enabled { onBackground?(rgb) }
+        if message.frameInfo.isMainFrame, let rgb = message.body as? [Double], rgb.isEmpty || rgb.count == 3 {
+            if enabled { onBackground?(rgb.isEmpty ? nil : rgb) }
             return replyHandler(nil, nil)
         }
         if !message.frameInfo.isMainFrame, let frame = message.body as? [String: Any],

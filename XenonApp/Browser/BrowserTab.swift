@@ -211,7 +211,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         darkPages = DarkPages(configuration: configuration, network: stylesheetConfiguration, authorize: stylesheetPolicy)
         let webView = WKWebView(frame: .zero, configuration: configuration)
         darkPages?.onBackground = { [weak webView] rgb in
-            webView?.underPageBackgroundColor = UIColor(red: rgb[0] / 255, green: rgb[1] / 255, blue: rgb[2] / 255, alpha: 1)
+            webView?.underPageBackgroundColor = rgb.map {
+                UIColor(red: $0[0] / 255, green: $0[1] / 255, blue: $0[2] / 255, alpha: 1)
+            }
         }
         loadedWebView = webView
         webView.navigationDelegate = self

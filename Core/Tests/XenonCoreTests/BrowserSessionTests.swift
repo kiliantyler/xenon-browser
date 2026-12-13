@@ -665,16 +665,19 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual([r, g, b], [0, 0, 0], "The band should meet the black strip without a charcoal seam")
     }
 
-    func testDarkBandTakesTheTopOfAnUpwardGradient() async throws {
+    func testDarkBandUsesAVerticalEndpointOrThePageBehindAnUnsupportedGradient() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
         let browser = await fixture.browser()
         await browser.prepareContentRules()
-        let local = try LocalPageFixture { _ in ("text/html", Data("""
-            <style>body{margin:0}header{height:60px;background:linear-gradient(0deg, black, white)}</style>
-            <header>Shop</header>
-            """.utf8)) }
+        let local = try LocalPageFixture { path in
+            let fill = path == "/" ? "linear-gradient(0deg, black, white)" : "linear-gradient(to right, navy, black)"
+            return ("text/html", Data("""
+                <style>body{margin:0;background:white}header{height:60px;background:red \(fill)}</style>
+                <header>Shop</header>
+                """.utf8))
+        }
         let page = try local.url()
         let tab = try XCTUnwrap(browser.selectedTab)
         let view = tab.displayWebView()
@@ -691,6 +694,18 @@ final class BrowserSessionTests: XCTestCase {
         var red: CGFloat = 0
         XCTAssertTrue(tab.bandColour.getRed(&red, green: nil, blue: nil, alpha: nil))
         XCTAssertEqual(red * 255, CGFloat(try XCTUnwrap(stops.last)), accuracy: 1)
+
+        let horizontal = try local.url("/horizontal")
+        await completedNavigation(of: tab) { tab.load(horizontal) }
+        let backgrounds = try await view.evaluateJavaScript("""
+            [document.querySelector('header'), document.body].map(e =>
+              Number(getComputedStyle(e).backgroundColor.match(/[0-9]+/)[0]))
+            """)
+        let channels = try XCTUnwrap(backgrounds as? [Int])
+        XCTAssertNotEqual(channels.first, channels.last)
+        XCTAssertTrue(tab.bandColour.getRed(&red, green: nil, blue: nil, alpha: nil))
+        XCTAssertEqual(red * 255, CGFloat(try XCTUnwrap(channels.last)), accuracy: 1,
+                       "An opaque gradient hides the red backing colour")
     }
 
     func testPreparingAnotherNavigationKeepsTheCurrentThemeUntilCommit() async {
