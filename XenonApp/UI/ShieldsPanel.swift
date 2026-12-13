@@ -9,7 +9,7 @@ struct SiteSettingsPanel: View {
     @ObservedObject var tab: BrowserTab
     var onReportProblem: (() -> Void)?
     @State private var showsDetails = false
-    @AppStorage(BrowserTab.darkPagesKey) private var darkPages = BrowserTab.darkPagesChoices[0]
+    @AppStorage(BrowserTab.darkPagesKey) private var darkPages = BrowserTab.darkPagesDefault
     @AppStorage(BrowserTab.privateDarkPagesKey) private var privateDarkPages = false
     @AppStorage(BrowserTab.zoomFoldedKey) private var foldedZoom = 1.0
     @AppStorage(BrowserTab.zoomOpenKey) private var openZoom = 1.0
