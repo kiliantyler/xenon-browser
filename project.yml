@@ -62,6 +62,15 @@ targets:
       # Settings > About shows the repository's own licence file.
       - path: LICENSE
         buildPhase: resources
+      # Bundle only the installed runtime and license. Keep the two LICENSE files distinct.
+      - path: node_modules/darkreader/darkreader.js
+        buildPhase: resources
+      - path: node_modules/darkreader/LICENSE
+        name: DarkReader-LICENSE
+        buildPhase:
+          copyFiles:
+            destination: resources
+            subpath: DarkReader
     dependencies:
       - target: XenonCore
       - package: FeedbackIntakeClient

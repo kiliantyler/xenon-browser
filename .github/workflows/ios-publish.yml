@@ -68,18 +68,13 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
-      - if: inputs.verify-project
-        uses: ./.github/actions/setup-ci
+      - uses: ./.github/actions/setup-ci
       - if: inputs.verify-project
         uses: ./.github/actions/setup-ios
       - if: ${{ !inputs.verify-project }}
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90
         with:
           xcode-version: '27.2'
-      - if: ${{ !inputs.verify-project }}
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
       - name: Select the Apple marketing version
         # App Store Connect takes only numeric versions, so v1.2.0-rc.1 ships as 1.2.0.
         env:

@@ -1007,17 +1007,18 @@ private struct AboutSettings: View {
 /// be passed on), then the repository's own `LICENSE`, bundled as it is and shown a paragraph at a time.
 private struct LicenseText: View {
     /// The file wraps its lines for a terminal; each paragraph is joined so it wraps to the screen instead.
-    @State private var paragraphs: [String] = []
+    @State private var notices: [(heading: Bool, text: String)] = []
 
-    nonisolated private static func licenses() -> [String] {
-        let files = [("DarkReader-LICENSE", "txt"), ("LICENSE", nil)]
-        return files.compactMap { name, ext in
-            Bundle.main.url(forResource: name, withExtension: ext)
-                .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+    nonisolated private static func licenses() -> [(heading: Bool, text: String)] {
+        let files = [("Dark Reader", "DarkReader"), ("Xenon Browser", nil)]
+        return files.flatMap { name, folder -> [(Bool, String)] in
+            guard let url = Bundle.main.url(forResource: "LICENSE", withExtension: nil, subdirectory: folder),
+                  let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+            let paragraphs = text.components(separatedBy: "\n\n")
+                .map { $0.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ") }
+                .filter { !$0.isEmpty }
+            return paragraphs.isEmpty ? [] : [(true, name)] + paragraphs.map { (false, $0) }
         }
-        .flatMap { $0.components(separatedBy: "\n\n") }
-        .map { $0.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ") }
-        .filter { !$0.isEmpty }
     }
 
     var body: some View {
@@ -1028,16 +1029,20 @@ private struct LicenseText: View {
                     .foregroundStyle(.primary)
                 Text("Ad and tracker blocking uses EasyList and EasyPrivacy by The EasyList authors (easylist.to), under the GNU General Public License v3 or later, or Creative Commons Attribution-ShareAlike 3.0 or later.")
                     .padding(.bottom, 8)
-                Text("Dark Reader").font(.headline).foregroundStyle(.primary)
-                ForEach(paragraphs.indices, id: \.self) { index in
-                    Text(paragraphs[index])
+                ForEach(notices.indices, id: \.self) { index in
+                    let notice = notices[index]
+                    if notice.heading {
+                        Text(notice.text).font(.headline).foregroundStyle(.primary)
+                    } else {
+                        Text(notice.text)
+                    }
                 }
             }
             .font(.footnote)
             .foregroundStyle(.secondary)
             .textSelection(.enabled)
             .padding()
-            .task { paragraphs = await Task.detached { Self.licenses() }.value }
+            .task { notices = await Task.detached { Self.licenses() }.value }
         }
     }
 }

@@ -763,7 +763,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         await darkPages.prepare()
         guard view === loadedWebView else { return }
         let wanted = wantsDarkPage(Self.publicURL(page), in: view)
-        if darkPages.enabled != wanted || !darkPages.installed {
+        if darkPages.installed != wanted {
             installScripts(in: view, dark: wanted)
         }
     }
@@ -869,6 +869,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Whether a bar is fixed or sticky under the top edge of the page's window. Something pinned that fills
     /// the window, such as a backdrop, is no bar.
     private static let pinnedTopScript = """
+    globalThis.__xenonReportBackground?.();
     document.elementsFromPoint(innerWidth / 2, 1).some(hit => {
       for (let element = hit; element && element !== document.documentElement; element = element.parentElement) {
         if (['fixed', 'sticky'].includes(getComputedStyle(element).position)) {
@@ -972,7 +973,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             attachRuleLists(to: webView, for: (pendingLoad?.url ?? webView.url ?? url).map(Self.publicURL))
             webView.configuration.defaultWebpagePreferences.allowsContentJavaScript = !privacySettings.blockScripts
         }
-        installScripts(in: webView, dark: darkPages?.enabled ?? false)
+        installScripts(in: webView, dark: darkPages?.installed ?? false)
         startPendingLoad(in: webView)
     }
 

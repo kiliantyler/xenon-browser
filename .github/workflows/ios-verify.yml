@@ -24,8 +24,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-ci
       - uses: ./.github/actions/setup-ios
-      - name: Verify the bundled Dark Reader engine and license
-        run: node scripts/darkreader.mjs --check
       - name: Enforce browser responsiveness
         run: node scripts/check-responsiveness.mjs
       - name: Run the Swift package tests on macOS
@@ -38,3 +36,6 @@ jobs:
         run: >-
           xcodebuild build-for-testing -project Xenon.xcodeproj -scheme Xenon
           -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+          -derivedDataPath "$RUNNER_TEMP/XenonDerivedData"
+      - name: Verify the built Dark Reader runtime and license
+        run: scripts/darkreader.sh --check "$RUNNER_TEMP/XenonDerivedData/Build/Products/Debug-iphonesimulator/Xenon.app"

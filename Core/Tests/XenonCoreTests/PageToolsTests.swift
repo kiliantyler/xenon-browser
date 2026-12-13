@@ -59,7 +59,7 @@ struct PageToolsTests {
         #if SWIFT_PACKAGE
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-        let file = root.appending(path: "XenonApp/Resources/darkreader.js")
+        let file = root.appending(path: "node_modules/darkreader/darkreader.js")
         #else
         let file = try #require(Bundle.main.url(forResource: "darkreader", withExtension: "js"))
         #endif

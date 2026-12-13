@@ -14,15 +14,14 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         ;
         const bridge = webkit.messageHandlers.darkPages;
         // A page-cache restore reuses the original script and its theme, including one-off toggles.
-        addEventListener('pageshow', async event => {
-          if (!event.persisted) return;
-          const wanted = await bridge.postMessage('restored');
-          __xenonSetDark(wanted);
-          globalThis.__xenonReportBackground?.();
-        });
         if (window !== top) {
           const id = crypto.getRandomValues(new Uint32Array(4)).join('-');
-          addEventListener('pageshow', () => bridge.postMessage({id, active: true}));
+          // Register before loading subresources so a toggle during load reaches this frame.
+          const register = () => bridge.postMessage({id, active: true});
+          register();
+          addEventListener('pageshow', async event => {
+            if (event.persisted) __xenonSetDark(await register());
+          });
           addEventListener('pagehide', () => bridge.postMessage({id, active: false}));
         } else {
           let previous, changes;
@@ -39,10 +38,16 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
               }
               if (document.head) changes.observe(document.head, {childList: true, subtree: true});
             }
-            for (const element of [document.body, document.documentElement]) {
+            // Match the strip touching the status icons, skipping narrow foreground controls.
+            const edge = document.elementsFromPoint(innerWidth / 2, 1).filter(element =>
+              element !== document.body && element !== document.documentElement &&
+              element.getBoundingClientRect().width >= innerWidth * 0.85);
+            for (const element of [...edge, document.body, document.documentElement]) {
               if (!element) continue;
-              const color = getComputedStyle(element).backgroundColor;
-              if (color === 'rgba(0, 0, 0, 0)') continue;
+              const style = getComputedStyle(element);
+              const color = style.backgroundImage.match(/^linear-gradient[(].*?(rgb[(][^)]+[)])/i)?.[1]
+                ?? style.backgroundColor;
+              if (!color.startsWith('rgb(')) continue;
               if (color !== previous) {
                 previous = color;
                 bridge.postMessage(color.match(/[0-9.]+/g).slice(0, 3).map(Number));
@@ -51,7 +56,11 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             }
           };
           document.addEventListener('DOMContentLoaded', __xenonReportBackground, {once: true});
-          addEventListener('pageshow', event => { if (!event.persisted) __xenonReportBackground(); });
+          addEventListener('pageshow', async event => {
+            if (event.persisted) __xenonSetDark(await bridge.postMessage('restored'));
+            __xenonReportBackground();
+          });
+          addEventListener('resize', __xenonReportBackground);
           addEventListener('pagehide', () => { previous = null; });
         }
         """
@@ -70,7 +79,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     private var fetches: [UUID: Task<Void, Never>] = [:]
     private var library: WKUserScript?
     private(set) var enabled = false
-    private(set) var installed = false
+    private(set) var installed: Bool?
 
     init(configuration: WKWebViewConfiguration, network settings: URLSessionConfiguration) {
         settings.proxyConfigurations = configuration.websiteDataStore.proxyConfigurations
@@ -94,9 +103,8 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
 
     func install(on controller: WKUserContentController, enabled: Bool) {
         guard let library else { return }
-        installed = true
-        self.enabled = enabled
-        if !enabled { cancelFetches() }
+        // Navigation policy can still become a download or fail. Only commit changes the active bridge.
+        installed = enabled
         controller.addUserScript(library)
         if enabled {
             controller.addUserScript(WKUserScript(source: "__xenonSetDark(true)", injectionTime: .atDocumentStart,
@@ -105,18 +113,22 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     func committed() {
+        enabled = installed ?? false
         frames.removeAll()
         cancelFetches()
+        fetches.removeAll()
         attempts = 0
         remainingBytes = Self.documentLimit
     }
 
     private func cancelFetches() {
+        // Keep same-document entries until cleanup refunds their unconsumed reservations.
         for task in fetches.values { task.cancel() }
-        fetches.removeAll()
     }
 
     func apply(to view: WKWebView, enabled: Bool) {
+        self.enabled = enabled
+        if !enabled { cancelFetches() }
         let script = "__xenonSetDark(\(enabled))"
         view.evaluateJavaScript(script + "; __xenonReportBackground()", in: nil, in: .defaultClient, completionHandler: nil)
         for frame in frames.values {
@@ -133,7 +145,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         if !message.frameInfo.isMainFrame, let frame = message.body as? [String: Any],
            let id = frame["id"] as? String, let active = frame["active"] as? Bool {
             frames[id] = active ? message.frameInfo : nil
-            return replyHandler(nil, nil)
+            return replyHandler(enabled, nil)
         }
         if message.body as? String == "restored" { return replyHandler(enabled, nil) }
         guard enabled, let address = message.body as? String, let url = URL(string: address),
@@ -162,11 +174,8 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
                 }
                 guard self?.enabled == true else { return replyHandler(nil, "Dark Pages is off") }
                 try Task.checkCancellation()
-                // Charge the reservation on transport failure, including oversized responses.
-                unused = 0
-                let (text, count) = try await Self.stylesheet(url, session: session, limit: limit)
+                let text = try await Self.stylesheet(url, session: session, remaining: &unused)
                 try Task.checkCancellation()
-                unused = limit - count
                 replyHandler(text, nil)
             } catch {
                 replyHandler(nil, "Could not read stylesheet")
@@ -225,17 +234,31 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
                         newRequest request: URLRequest) async -> URLRequest? { nil }
     }
 
-    nonisolated private static func stylesheet(_ url: URL, session: URLSession, limit: Int) async throws -> (String, Int) {
+    nonisolated private static func stylesheet(_ url: URL, session: URLSession, remaining: inout Int) async throws -> String {
         let (bytes, response) = try await session.bytes(from: url, delegate: StylesheetRedirect())
         defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              http.mimeType == "text/css", http.expectedContentLength <= limit else { throw URLError(.badServerResponse) }
+              http.mimeType == "text/css", http.expectedContentLength <= remaining else { throw URLError(.badServerResponse) }
         var data = Data()
         for try await byte in bytes {
             try Task.checkCancellation()
-            guard data.count < limit else { throw URLError(.dataLengthExceedsMaximum) }
+            guard remaining > 0 else { throw URLError(.dataLengthExceedsMaximum) }
+            remaining -= 1
             data.append(byte)
         }
-        return (String(decoding: data, as: UTF8.self), data.count)
+        // A byte-order mark wins over the HTTP charset, then CSS's leading @charset.
+        if data.starts(with: [0xEF, 0xBB, 0xBF]) { return String(decoding: data.dropFirst(3), as: UTF8.self) }
+        if data.starts(with: [0xFE, 0xFF]) || data.starts(with: [0xFF, 0xFE]),
+           let text = String(data: data, encoding: .utf16) { return text }
+        let prefix = String(decoding: data.prefix(1024), as: UTF8.self)
+        let declaration = prefix.hasPrefix("@charset \"") ? prefix.dropFirst(10).components(separatedBy: "\";").first : nil
+        if let charset = http.textEncodingName ?? declaration {
+            let encoding = CFStringConvertIANACharSetNameToEncoding(charset as CFString)
+            if encoding != kCFStringEncodingInvalidId,
+               let text = String(data: data, encoding: .init(rawValue: CFStringConvertEncodingToNSStringEncoding(encoding))) {
+                return text
+            }
+        }
+        return String(decoding: data, as: UTF8.self)
     }
 }
