@@ -15,9 +15,10 @@ final class BrowserPrivacyTests: XCTestCase {
         try edition("1", rule: "/blocked.css$stylesheet").write(to: bundled)
         let filters = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
                                   bundled: [.ads: bundled], store: fixture.ruleStore)
+        fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
         let browser = await fixture.browser(filterLists: filters)
         await browser.prepareContentRules()
-        let cdn = try LocalPageFixture { path in
+        let cdn = try LocalPageFixture(allowsCrossOrigin: true) { path in
             let css = path == "/parent.css" ? "@import '/allowed.css'; @import '/blocked.css';" : "body { color: navy }"
             return ("text/css", Data(css.utf8))
         }
@@ -26,6 +27,12 @@ final class BrowserPrivacyTests: XCTestCase {
             ("text/html", Data("<link rel=stylesheet href='\(parent)'><body>Article</body>".utf8))
         }
         let tab = try XCTUnwrap(browser.selectedTab)
+        let child = try cdn.url("/blocked.css").absoluteString
+        tab.stylesheetConfiguration.protocolClasses = [BrowserSessionTests.FixtureSheet.self]
+        // The transport has a synthetic HTTPS endpoint. WebKit checks the real loopback import.
+        tab.stylesheetPolicy = { _, frame, view in
+            try await DarkPages.allowsStylesheet(child, in: frame, of: view)
+        }
         let view = tab.displayWebView()
         let page = try local.url()
         await completedNavigation(of: tab) { tab.load(page) }
@@ -35,11 +42,24 @@ final class BrowserPrivacyTests: XCTestCase {
             catch (error) { return error.name === 'SecurityError'; }
             """, contentWorld: .defaultClient)
         XCTAssertEqual(opaque as? Bool, true)
+        _ = try await view.evaluateJavaScript("document.cookie = 'fixture=present; path=/'")
+        let probe = try await DarkPages.allowsStylesheet(cdn.url("/probe.css").absoluteString, in: nil, of: view)
+        XCTAssertTrue(probe)
+        XCTAssertEqual(cdn.count("/probe.css"), 1)
+        XCTAssertFalse(cdn.sentCookieOrReferrer("/probe.css"), "An extra preload must not send cookies or a referrer")
         let allowed = try await DarkPages.allowsStylesheet(cdn.url("/allowed.css").absoluteString, in: nil, of: view)
-        let blocked = try await DarkPages.allowsStylesheet(cdn.url("/blocked.css").absoluteString, in: nil, of: view)
         XCTAssertTrue(allowed, "A loaded import can be themed even though its parent hides its rules")
-        XCTAssertFalse(blocked)
+        let read = """
+            try { return !!(await webkit.messageHandlers.darkPages.postMessage('https://assets.example/card.css')); }
+            catch { return false; }
+            """
+        let blocked = try await view.callAsyncJavaScript(read, contentWorld: .defaultClient)
+        XCTAssertEqual(blocked as? Bool, false)
         XCTAssertEqual(cdn.count("/blocked.css"), 0)
+        await completedNavigation(of: tab) { browser.toggleShields(for: tab) }
+        let exempt = try await view.callAsyncJavaScript(read, contentWorld: .defaultClient)
+        XCTAssertEqual(exempt as? Bool, true)
+        XCTAssertGreaterThan(cdn.count("/blocked.css"), 0)
     }
 
     func testRefreshProtectsExistingAndNewTabsInAnotherWindow() async throws {

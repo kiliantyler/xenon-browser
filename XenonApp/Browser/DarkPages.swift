@@ -29,9 +29,27 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
           // Only a vertical gradient with ordinary stops has a single unambiguous top colour.
           const topColor = (element, style) => {
             if (style.backgroundImage === 'none') return style.backgroundColor;
-            if (element.getBoundingClientRect().top < -1) return null;
+            const bounds = element.getBoundingClientRect();
+            if (bounds.top < -1 || style.backgroundAttachment !== 'scroll') return null;
             const gradient = /^linear-gradient\((?:(to top|to bottom|0deg|180deg), )?(.+)\)$/.exec(style.backgroundImage);
             if (!gradient) return null;
+            const dimension = (value, span) => {
+              if (value.endsWith('px')) return parseFloat(value);
+              if (value.endsWith('%')) return parseFloat(value) * span / 100;
+              return NaN;
+            };
+            const size = style.backgroundSize.split(' ');
+            if (size[0] === 'cover' || size[0] === 'contain') return null;
+            const height = !size[1] || size[1] === 'auto' ? bounds.height : dimension(size[1], bounds.height);
+            const y = bounds.top + dimension(style.backgroundPositionY, bounds.height - height);
+            if (!Number.isFinite(y)) return null;
+            if (style.backgroundRepeat === 'no-repeat') {
+              const width = size[0] === 'auto' ? bounds.width : dimension(size[0], bounds.width);
+              const x = bounds.left + dimension(style.backgroundPositionX, bounds.width - width);
+              if (!Number.isFinite(x)) return null;
+              if (y > 1 || y + height <= 1 || x > innerWidth / 2 || x + width <= innerWidth / 2) return style.backgroundColor;
+            }
+            if (Math.abs(y) > 1 || height <= 1) return null;
             const stops = gradient[2].split(/, (?=rgb\()/);
             const colors = stops.map(stop => /^(rgb\([^)]+\))(?: ([0-9.]+)%)?$/.exec(stop));
             if (colors.length < 2 || colors.some(stop => !stop || Number(stop[2]) > 100)) return null;
@@ -76,7 +94,18 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             if (event.persisted) __xenonSetDark(await bridge.postMessage('restored'));
             __xenonReportBackground();
           });
-          addEventListener('resize', __xenonReportBackground);
+          let scheduled = false;
+          const refreshEdge = () => {
+            if (scheduled || !globalThis.DarkReader?.isEnabled()) return;
+            scheduled = true;
+            requestAnimationFrame(() => {
+              scheduled = false;
+              __xenonReportBackground();
+            });
+          };
+          for (const event of ['resize', 'focusin', 'focusout', 'transitionend']) {
+            addEventListener(event, refreshEdge, true);
+          }
           addEventListener('pagehide', () => { previous = null; });
         }
         """#
@@ -91,6 +120,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     private static let sheetLimit = 4 * 1024 * 1024
     private static let documentLimit = 4 * sheetLimit
     private var remainingBytes = DarkPages.documentLimit
+    private var document = 0
     private var attempts = 0
     private var fetches: [UUID: (owner: String?, task: Task<Void, Never>)] = [:]
     private var library: WKUserScript?
@@ -133,6 +163,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     func committed() {
         enabled = installed ?? false
         frames.removeAll()
+        document += 1
         cancelFetches()
         attempts = 0
         remainingBytes = Self.documentLimit
@@ -182,7 +213,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         let id = UUID()
         let limit = min(remainingBytes, Self.sheetLimit)
         attempts += 1
-        let task = Task { [weak self, session, authorize] in
+        let task = Task { [weak self, session, authorize, document] in
             defer { self?.fetches.removeValue(forKey: id) }
             do {
                 try Task.checkCancellation()
@@ -193,7 +224,9 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
                 guard self?.enabled == true else { return replyHandler(nil, "Dark Pages is off") }
                 try Task.checkCancellation()
                 let text = try await Self.stylesheet(url, session: session, limit: limit) { [weak self] amount in
-                    guard let self, fetches[id] != nil, amount <= remainingBytes else { return false }
+                    // A cancelled task can refund only its own document. It cannot reserve more.
+                    guard let self, self.document == document, amount <= remainingBytes,
+                          amount < 0 || fetches[id] != nil else { return false }
                     remainingBytes -= amount
                     return true
                 }
@@ -228,11 +261,13 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
               return false;
             }
             if ([...document.styleSheets].some(loaded)) return true;
-            if (!opaque || !document.head) return false;
+            if (!opaque || !document.head || new URL(address).origin === location.origin) return false;
             return new Promise(resolve => {
               const link = document.createElement('link');
               link.rel = 'preload';
               link.as = 'style';
+              link.crossOrigin = 'anonymous';
+              link.referrerPolicy = 'no-referrer';
               link.href = address;
               const changed = new MutationObserver(() => finish(false));
               function finish(allowed) {
@@ -257,7 +292,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
                         newRequest request: URLRequest) async -> URLRequest? { nil }
     }
 
-    nonisolated private static func stylesheet(
+    nonisolated static func stylesheet(
         _ url: URL, session: URLSession, limit: Int, reserve: @MainActor @Sendable (Int) -> Bool
     ) async throws -> String {
         let (bytes, response) = try await session.bytes(from: url, delegate: StylesheetRedirect())
@@ -266,15 +301,23 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
               http.mimeType == "text/css", http.expectedContentLength <= limit else { throw URLError(.badServerResponse) }
         var data = Data()
         var reserved = 0
-        for try await byte in bytes {
-            if data.count == reserved {
-                try Task.checkCancellation()
-                let amount = min(16 * 1024, limit - reserved)
-                guard amount > 0, await reserve(amount) else { throw URLError(.dataLengthExceedsMaximum) }
-                reserved += amount
+        // Settle the last partial chunk even if the stream fails or its frame goes away.
+        var failure: Error?
+        do {
+            for try await byte in bytes {
+                if data.count == reserved {
+                    try Task.checkCancellation()
+                    let amount = min(16 * 1024, limit - reserved)
+                    guard amount > 0, await reserve(amount) else { throw URLError(.dataLengthExceedsMaximum) }
+                    reserved += amount
+                }
+                data.append(byte)
             }
-            data.append(byte)
+        } catch {
+            failure = error
         }
+        if reserved > data.count { _ = await reserve(data.count - reserved) }
+        if let failure { throw failure }
         // A byte-order mark wins over the HTTP charset, then CSS's leading @charset.
         if data.starts(with: [0xEF, 0xBB, 0xBF]) { return String(decoding: data.dropFirst(3), as: UTF8.self) }
         if data.starts(with: [0xFE, 0xFF]) || data.starts(with: [0xFF, 0xFE]),

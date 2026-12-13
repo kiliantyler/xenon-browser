@@ -9,14 +9,18 @@ final class LocalPageFixture: @unchecked Sendable {
     static let pixel = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aG1sAAAAASUVORK5CYII=")!
 
     private let truncateFirst: String?
+    private let allowsCrossOrigin: Bool
+    private var identifyingRequests = Set<String>()
     private let listener: NWListener
     private let queue = DispatchQueue(label: "XenonTests.LocalPage")
     private let lock = NSLock()
     private var requests: [String: [String]] = [:]
     private var awaitingResponse: [String: XCTestExpectation] = [:]
 
-    init(timeout: TimeInterval = 15, truncateFirst: String? = nil, respond: @escaping @Sendable (String) -> Response?) throws {
+    init(timeout: TimeInterval = 15, truncateFirst: String? = nil, allowsCrossOrigin: Bool = false,
+         respond: @escaping @Sendable (String) -> Response?) throws {
         self.truncateFirst = truncateFirst
+        self.allowsCrossOrigin = allowsCrossOrigin
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         listener = try NWListener(using: parameters)
@@ -40,6 +44,8 @@ final class LocalPageFixture: @unchecked Sendable {
         let port = try XCTUnwrap(listener.port)
         return try XCTUnwrap(URL(string: "http://127.0.0.1:\(port.rawValue)\(path)"))
     }
+
+    func sentCookieOrReferrer(_ path: String) -> Bool { lock.withLock { identifyingRequests.contains(path) } }
 
     func count(_ path: String) -> Int { submissions(path).count }
 
@@ -69,6 +75,9 @@ final class LocalPageFixture: @unchecked Sendable {
             guard fields.count == 3 else { return connection.cancel() }
             let path = String(fields[1])
             let sent = lock.withLock {
+                if parts[0].lowercased().components(separatedBy: "\r\n").contains(where: {
+                    $0.hasPrefix("cookie:") || $0.hasPrefix("referer:")
+                }) { identifyingRequests.insert(path) }
                 requests[path, default: []].append("\(fields[0]) \(parts[1])")
                 return awaitingResponse.removeValue(forKey: path)
             }
@@ -77,7 +86,8 @@ final class LocalPageFixture: @unchecked Sendable {
                 sent?.fulfill()
                 return
             }
-            let head = "HTTP/1.1 200 OK\r\nContent-Type: \(reply.mime)\r\nContent-Length: \(reply.body.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+            let cors = allowsCrossOrigin ? "Access-Control-Allow-Origin: *\r\n" : ""
+            let head = "HTTP/1.1 200 OK\r\n\(cors)Content-Type: \(reply.mime)\r\nContent-Length: \(reply.body.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
             let truncated = path == truncateFirst && count(path) == 1
             let body = truncated ? reply.body.prefix(reply.body.count / 2) : reply.body
             connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { error in

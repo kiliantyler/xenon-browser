@@ -755,7 +755,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func setDarkPage(_ enabled: Bool) {
         guard let view = loadedWebView else { return }
-        installScripts(in: view, dark: enabled)
+        // A one-off change belongs to the displayed document. Keep a provisional load's
+        // document-start preference intact until WebKit commits or cancels that load.
+        if committed || currentNavigation == nil { installScripts(in: view, dark: enabled) }
         darkPages?.apply(to: view, enabled: enabled)
         if !enabled { view.underPageBackgroundColor = nil }
         isDarkPage = enabled
@@ -1163,7 +1165,11 @@ extension BrowserTab: WKNavigationDelegate {
         darkPages?.committed()
         lastDarkPreference = wantsDarkPage(url, in: webView)
         webView.underPageBackgroundColor = nil
-        isDarkPage = darkPages?.enabled ?? false
+        if darkPages?.enabled != lastDarkPreference {
+            setDarkPage(lastDarkPreference)
+        } else {
+            isDarkPage = lastDarkPreference
+        }
         pinsItsTop = false
         uncoverAfterPaint(in: webView)
         applyZoom()

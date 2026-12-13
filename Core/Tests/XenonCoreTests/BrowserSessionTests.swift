@@ -645,13 +645,16 @@ final class BrowserSessionTests: XCTestCase {
         let local = try LocalPageFixture { _ in ("text/html", Data("""
             <meta name="viewport" content="width=device-width">
             <style>body{margin:0;background:white} nav{position:sticky;top:0;background:#00478f;color:white}
-            #strip{height:22px;background:black}</style>
-            <nav><div id="strip"></div>Shop</nav><main>Photo</main>
+            #strip{height:22px;background:black linear-gradient(white,navy) bottom/100% 6px no-repeat}
+            nav:focus-within #strip{visibility:hidden}</style>
+            <nav><div id="strip"></div><input type="button" value="Shop"></nav><main>Photo</main>
             """.utf8)) }
         let page = try local.url()
         let tab = try XCTUnwrap(browser.selectedTab)
         let view = tab.displayWebView()
         let window = try showing(view)
+        window.makeKeyAndVisible()
+        view.becomeFirstResponder()
         defer { window.isHidden = true; window.rootViewController = nil }
         await completedNavigation(of: tab) { tab.load(page) }
         let result = try await view.evaluateJavaScript("""
@@ -663,6 +666,20 @@ final class BrowserSessionTests: XCTestCase {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
         XCTAssertTrue(tab.bandColour.getRed(&r, green: &g, blue: &b, alpha: nil))
         XCTAssertEqual([r, g, b], [0, 0, 0], "The band should meet the black strip without a charcoal seam")
+        let focused = try await view.callAsyncJavaScript("""
+            await document.fonts.ready;
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            const control = document.querySelector('nav input');
+            control.focus({preventScroll: true});
+            if (document.activeElement !== control) throw new Error('Focus did not move');
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            if (getComputedStyle(document.querySelector('#strip')).visibility !== 'hidden') throw new Error('Strip still present');
+            return getComputedStyle(document.querySelector('nav')).backgroundColor.match(/[0-9]+/g).map(Number);
+            """, contentWorld: .page)
+        let color = try XCTUnwrap(focused as? [Int])
+        XCTAssertGreaterThan(try XCTUnwrap(color.last), 0)
+        XCTAssertTrue(tab.bandColour.getRed(&r, green: &g, blue: &b, alpha: nil))
+        XCTAssertEqual(b * 255, CGFloat(try XCTUnwrap(color.last)), accuracy: 1, "Focus changed the header without scrolling")
     }
 
     func testDarkBandUsesAVerticalEndpointOrThePageBehindAnUnsupportedGradient() async throws {
@@ -706,6 +723,24 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertTrue(tab.bandColour.getRed(&red, green: nil, blue: nil, alpha: nil))
         XCTAssertEqual(red * 255, CGFloat(try XCTUnwrap(channels.last)), accuracy: 1,
                        "An opaque gradient hides the red backing colour")
+    }
+
+    func testLiveDarkPageToggleCannotChangeAnIncomingDocument() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("<body>Article</body>".utf8)) }
+        let page = try local.url()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        await completedNavigation(of: tab) { tab.load(page) }
+        let next = try XCTUnwrap(view.loadHTMLString("Next", baseURL: page))
+        tab.webView(view, didStartProvisionalNavigation: next)
+        tab.toggleDarkPage()
+        XCTAssertTrue(tab.isDarkPage)
+        tab.webView(view, didCommit: next)
+        XCTAssertFalse(tab.isDarkPage, "A one-off toggle belongs to the outgoing document")
     }
 
     func testPreparingAnotherNavigationKeepsTheCurrentThemeUntilCommit() async {
@@ -760,7 +795,7 @@ final class BrowserSessionTests: XCTestCase {
 
     /// Dark Reader allows only public HTTPS names on the default port. Only the native
     /// session can see this sheet. WebKit itself never needs a live network connection.
-    private final class FixtureSheet: URLProtocol, @unchecked Sendable {
+    final class FixtureSheet: URLProtocol, @unchecked Sendable {
         override class func canInit(with request: URLRequest) -> Bool {
             request.url?.lastPathComponent == "card.css"
         }
@@ -778,6 +813,11 @@ final class BrowserSessionTests: XCTestCase {
             guard let url = request.url, let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
                   headerFields: ["Content-Type": type]) else { return }
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            if let query = request.url?.query, let count = Int(query) {
+                client?.urlProtocol(self, didLoad: Data(repeating: 32, count: count))
+                if count != 16_385 { client?.urlProtocolDidFinishLoading(self) }
+                return
+            }
             let css = legacy ? Data([46, 99, 97, 102, 233, 123, 125]) : Data("#card { background-color: white !important; color: black }".utf8)
             client?.urlProtocol(self, didLoad: css)
             client?.urlProtocolDidFinishLoading(self)
@@ -832,29 +872,6 @@ final class BrowserSessionTests: XCTestCase {
         return browser
     }
 
-    func testDarkPageCannotFetchABlockedSheet() async throws {
-        let fixture = try BrowserFixture()
-        defer { fixture.remove() }
-        let browser = await privateDarkBrowser(fixture, blocking: true)
-        let local = try LocalPageFixture { _ in ("text/html", Data("""
-            <meta http-equiv="Content-Security-Policy" content="style-src 'unsafe-inline'">
-            <style>@import url("https://ads.doubleclick.net/card.css");</style>
-            <body>Article</body>
-            """.utf8)) }
-        let tab = try XCTUnwrap(browser.selectedTab)
-        let view = tab.displayWebView()
-        let url = try local.url()
-        await completedNavigation(of: tab) { tab.load(url) }
-        let blocked = try await view.callAsyncJavaScript("""
-            const bridge = webkit.messageHandlers.darkPages;
-            try {
-              await bridge.postMessage('https://ads.doubleclick.net/card.css');
-              return false;
-            } catch { return true; }
-            """, contentWorld: .defaultClient)
-        XCTAssertEqual(blocked as? Bool, true)
-    }
-
     func testDisablingShieldsStillRespectsDocumentStylePolicy() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -905,7 +922,7 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(loaded as? Bool, true, "A removed frame must not starve the parent")
     }
 
-    func testTurningDarkPagesBackOnCanStillLoadStylesheets() async throws {
+    func testTurningDarkPagesBackOnReleasesOccupiedSlots() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await privateDarkBrowser(fixture, blocking: false)
@@ -930,7 +947,35 @@ final class BrowserSessionTests: XCTestCase {
             try { return !!(await webkit.messageHandlers.darkPages.postMessage('https://assets.example/card.css')); }
             catch { return false; }
             """, contentWorld: .defaultClient)
-        XCTAssertEqual(loaded as? Bool, true, "Cancelled requests must return their unused byte reservations")
+        XCTAssertEqual(loaded as? Bool, true, "Cancelled requests must release the occupied slots")
+    }
+
+    func testStylesheetBudgetChargesOnlyDeliveredBytesAcrossCancellation() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [FixtureSheet.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let capacity = 32_768
+        var remaining = capacity
+        func read(_ count: Int, cancel: Bool = false) async throws -> String {
+            let url = try XCTUnwrap(URL(string: "https://assets.example/card.css?\(count)"))
+            return try await DarkPages.stylesheet(url, session: session, limit: remaining) { charge in
+                guard charge <= remaining else { return false }
+                remaining -= charge
+                if cancel && remaining == 0 { withUnsafeCurrentTask { $0?.cancel() } }
+                return true
+            }
+        }
+        let partial = Task { try await read(16_385, cancel: true) }
+        _ = await partial.result
+        XCTAssertTrue(partial.isCancelled, "The first byte of the second chunk must reach the reader")
+        XCTAssertEqual(remaining, capacity - 16_385)
+        let tiny = try await read(1)
+        XCTAssertEqual(tiny.utf8.count, 1)
+        XCTAssertEqual(remaining, capacity - 16_386)
+        let rest = try await read(capacity - 16_386)
+        XCTAssertEqual(rest.utf8.count, capacity - 16_386)
+        XCTAssertEqual(remaining, 0)
     }
 
     func testNativeStylesheetBudgetBelongsToTheDocument() async throws {
