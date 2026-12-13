@@ -17,6 +17,7 @@
 		0F755B0CD5A8708C34D76F9B /* DarkPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1163F92B47320B957A5AD24F /* DarkPages.swift */; };
 		11745F43EACC0BA85781751C /* OpenLink.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5D00118FF7CB0ECACB5BD52A /* OpenLink.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		120AA9F3AFE53E5DFAF0EB0B /* DefaultBrowserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E609CE533210797FF5BF9C1 /* DefaultBrowserTests.swift */; };
+		13AC240E6D5D6E10B1CD8A85 /* OpenLink.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F7F381BC7751320342EE2F70 /* OpenLink.xcassets */; };
 		180BA733875C53A216C14A81 /* FilterLists.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AB86CE5732F5B25E24E009F /* FilterLists.swift */; };
 		1978FB998D12FAC9BB2C0F1F /* easylist.txt in Resources */ = {isa = PBXBuildFile; fileRef = D1BAFB0AEC950F1F6AB5B63C /* easylist.txt */; };
 		1E3A2C9BE628FE2ED96E5B13 /* BrowserEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A5C48CE280130C73C116F8D /* BrowserEntry.swift */; };
@@ -304,6 +305,7 @@
 		F163D68972F3A29FA3502265 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		F2ECEF0FF4193429D92E418D /* AppIconDev.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIconDev.icon; sourceTree = "<group>"; };
 		F4EBE621C99D4B752F635E5F /* Changelog */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Changelog; path = XenonApp/Resources/Changelog; sourceTree = SOURCE_ROOT; };
+		F7F381BC7751320342EE2F70 /* OpenLink.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = OpenLink.xcassets; sourceTree = "<group>"; };
 		FA6408C0564F12A5DC9283F1 /* AppLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLinks.swift; sourceTree = "<group>"; };
 		FC0B44CC2A2D5D88C2D13C5A /* BrowserMenus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserMenus.swift; sourceTree = "<group>"; };
 		FD7EB7AF903AC1DE056E3818 /* NebulaIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = NebulaIcon.icon; sourceTree = "<group>"; };
@@ -466,6 +468,7 @@
 				479C1EC457628614B2A7D825 /* ActionController.swift */,
 				1A5C48CE280130C73C116F8D /* BrowserEntry.swift */,
 				72B553E5B22589264865A2E4 /* Controls.swift */,
+				F7F381BC7751320342EE2F70 /* OpenLink.xcassets */,
 				7888A08140BDAE60C8D26E89 /* Widgets.swift */,
 			);
 			name = Integrations;
@@ -636,6 +639,7 @@
 			buildConfigurationList = ABF535352FDA87F6EA2C4460 /* Build configuration list for PBXNativeTarget "OpenLink" */;
 			buildPhases = (
 				7B4517A12894C6250AF7FFBF /* Sources */,
+				AF76F981C28CD6C89099DFE3 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -747,6 +751,14 @@
 				3ADD776CD78AE22861499C5B /* darkreader.js in Resources */,
 				1978FB998D12FAC9BB2C0F1F /* easylist.txt in Resources */,
 				CCA71AD70C6E044DAFA81BAA /* easyprivacy.txt in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AF76F981C28CD6C89099DFE3 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				13AC240E6D5D6E10B1CD8A85 /* OpenLink.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1057,6 +1069,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = XenonAction;
 				CODE_SIGN_ENTITLEMENTS = Config/Extensions.entitlements;
 				INFOPLIST_FILE = Config/Integrations/OpenLink.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1076,6 +1089,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = XenonAction;
 				CODE_SIGN_ENTITLEMENTS = Config/Extensions.entitlements;
 				INFOPLIST_FILE = Config/Integrations/OpenLink.plist;
 				LD_RUNPATH_SEARCH_PATHS = (

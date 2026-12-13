@@ -129,18 +129,21 @@ targets:
     templates: [BrowserExtension]
     sources:
       - Config/Integrations/ActionController.swift
+      - Config/Integrations/OpenLink.xcassets
+    settings:
+      base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: XenonAction
     info:
       path: Config/Integrations/OpenLink.plist
       properties:
         CFBundleDisplayName: Open in Xenon
-        CFBundleIcons:
-          CFBundlePrimaryIcon:
-            CFBundleSymbolName: globe
         XenonAction: open
         NSExtension:
           NSExtensionPointIdentifier: com.apple.ui-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ActionController
           NSExtensionAttributes:
+            NSExtensionActionWantsFullScreenPresentation: true
+            NSExtensionIconFile: XenonAction
             NSExtensionActivationRule:
               NSExtensionActivationSupportsWebURLWithMaxCount: 1
   SaveBookmark:
