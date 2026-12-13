@@ -152,7 +152,7 @@ extension View {
 }
 
 /// A row of fixed choices, shared by the settings pages.
-private func choice(_ title: String, _ selection: Binding<String>, _ options: [String]) -> some View {
+func choice(_ title: String, _ selection: Binding<String>, _ options: [String]) -> some View {
     Picker(title, selection: selection) {
         ForEach(options, id: \.self) { Text($0).tag($0) }
     }
@@ -462,6 +462,7 @@ private struct ToolbarSettings: View {
     @AppStorage(ToolbarOptions.besideKey) private var beside = true
     @AppStorage(ToolbarOptions.clearCameraKey) private var clearsCameraFolded = ToolbarOptions.clearCameraFoldedDefault
     @AppStorage(ToolbarOptions.clearCameraOpenKey) private var clearsCameraOpen = ToolbarOptions.clearCameraOpenDefault
+    @AppStorage(ToolbarOptions.tabLayoutKey) private var tabLayout = ToolbarOptions.tabLayouts[0]
     @AppStorage(ToolbarOptions.tabsOpenKey) private var tabsOpen = ToolbarOptions.tabsOpen[0]
     @AppStorage(AddressPosition.foldedKey) private var foldedAddress = AddressPosition.foldedDefault
     @AppStorage(AddressPosition.openKey) private var openAddress = AddressPosition.openDefault
@@ -516,6 +517,7 @@ private struct ToolbarSettings: View {
             }
             Section {
                 choice("Show Tabs Opens", $tabsOpen, ToolbarOptions.tabsOpen)
+                choice("Tab Layout", $tabLayout, ToolbarOptions.tabLayouts)
             }
         }
     }

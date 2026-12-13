@@ -28,6 +28,7 @@ final class BrowserSessionTests: XCTestCase {
         returned.open(link)
         returned.returnToForeground(at: .distantFuture)
         XCTAssertEqual(returned.selectedTab?.url, link)
+        XCTAssertEqual(returned.tabOpenEvents, 0)
         await returned.noteLeaving().value
     }
 
@@ -1947,6 +1948,7 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertTrue(destination.selectedTab?.loadedWebView === view)
         XCTAssertFalse(source.tabs.contains { $0 === moving })
         XCTAssertTrue(source.recentlyClosed.isEmpty)
+        XCTAssertEqual(source.tabCloseEvents, 0)
         XCTAssertFalse(destination.reorder(moving.id, onto: moving.id))
         XCTAssertEqual(destination.tabs.count, 2)
     }
@@ -2158,6 +2160,7 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertTrue(browser.selectedTab === window)
         let front = browser.newTab()
         child.uiDelegate?.webViewDidClose?(child)
+        XCTAssertEqual(browser.tabCloseEvents, 0)
         XCTAssertEqual(browser.tabs.map(\.id), [source.id, front.id])
         XCTAssertTrue(browser.selectedTab === front)
 
@@ -2534,8 +2537,10 @@ final class BrowserSessionTests: XCTestCase {
         let background = browser.newTab(select: false)
         XCTAssertNil(start.loadedWebView)
         XCTAssertNil(background.loadedWebView)
+        XCTAssertEqual(browser.tabOpenEvents, 0)
 
-        let blank = browser.newTab(isPrivate: true)
+        let blank = browser.newTab(in: TabSet(isPrivate: true, group: nil))
+        XCTAssertEqual(browser.tabOpenEvents, 1)
         let prepared = try XCTUnwrap(blank.loadedWebView)
         XCTAssertFalse(prepared.configuration.websiteDataStore.isPersistent)
         XCTAssertNil(prepared.url)
@@ -2544,6 +2549,7 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertNil(blank.loadedWebView)
         fixture.defaults.set(true, forKey: BrowserStore.privateLockKey)
         XCTAssertNil(browser.newTab(isPrivate: true).loadedWebView)
+        XCTAssertEqual(browser.tabOpenEvents, 1)
         XCTAssertTrue(browser.recentlyClosed.isEmpty)
     }
 
@@ -2563,7 +2569,11 @@ final class BrowserSessionTests: XCTestCase {
         let sessionWrites = fixture.defaults.writeCount("browser.session.v1")
         let recentWrites = fixture.defaults.writeCount("browser.recentlyClosed.v1")
 
-        browser.close(Set(browser.tabs[1...20].map(\.id)))
+        let batch = Set(browser.tabs[1...20].map(\.id))
+        browser.close(batch)
+        XCTAssertEqual(browser.tabCloseEvents, 1)
+        browser.close(batch)
+        XCTAssertEqual(browser.tabCloseEvents, 1)
         await browser.noteLeaving().value
 
         XCTAssertEqual(browser.tabs.map(\.url), [pages[0].url, pages[21].url])

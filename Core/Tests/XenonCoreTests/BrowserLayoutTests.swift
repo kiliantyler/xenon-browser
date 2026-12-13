@@ -4,6 +4,41 @@ import XenonCore
 
 @Suite("Browser window layout")
 struct BrowserLayoutTests {
+    @Test func tabPullBuildsFeedbackBeforeTheSnapWithoutBuzzingOnReversal() {
+        var peak = 0.0
+        func move(_ pull: CGFloat) -> Double {
+            peak = BrowserLayout.tabPullImpact(pull, after: peak)
+            return peak
+        }
+        #expect(move(0.05) == 0)
+        let first = move(0.2)
+        let middle = move(0.5)
+        let last = move(0.85)
+        #expect(first > 0 && first < middle && middle < last && last < 1)
+        #expect(move(0.85) == last)
+        #expect(move(0.25) == last)
+        #expect(move(1) == 1)
+        #expect(move(0.96) == 1)
+    }
+
+    @Test func flicksCarryAcrossTabsButOnlyADeliberatePullCanArmCloseAll() {
+        let wide = BrowserLayout.tabStack(from: 1, count: 2, step: 620, drag: 130)
+        #expect(wide.target == 0)
+        let short = BrowserLayout.tabStack(from: 1, count: 2, step: 620, drag: 35)
+        #expect(short.target == 1)
+        let flick = BrowserLayout.tabStack(from: 3, count: 5, step: 200, drag: 160, velocity: 2_200)
+        #expect(flick.target == 1)
+        let first = BrowserLayout.tabStack(from: 1, count: 5, step: 200, drag: 240, velocity: 3_000)
+        #expect(first.target == 0)
+        #expect(first.pull < 1)
+        let pull = BrowserLayout.tabStack(from: 1, count: 5, step: 200, drag: 400)
+        #expect(pull.pull >= 1)
+        #expect(pull.position > -1 && pull.position < 0)
+        let last = BrowserLayout.tabStack(from: 4, count: 5, step: 200, drag: -500)
+        #expect(last.target == 4 && last.pull == 0)
+        #expect(last.position < 4.5)
+    }
+
     @Test func sideBySideTabGridsClearTheSameStatusBand() {
         let screen = CGSize(width: 951, height: 669)
         let half = CGSize(width: 469, height: 669)

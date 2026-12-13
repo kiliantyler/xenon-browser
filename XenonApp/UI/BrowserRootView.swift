@@ -52,6 +52,8 @@ struct BrowserRootView: View {
 
     var body: some View {
         NavigationStack { workspace.statusClusterInCorner() }
+        .sensoryFeedback(.impact(weight: .light, intensity: 0.55), trigger: browser.tabOpenEvents)
+        .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.5), trigger: browser.tabCloseEvents)
         // A hardware keyboard's commands act on the tab in front, while no sheet or overview covers it.
         .focusedSceneValue(\.browserTab, showsTabOverview || showsSettings || sheet != nil ? nil : browser.selectedTab)
         // The system hands a default browser its links here, and a page handed over from another device.
@@ -205,6 +207,8 @@ struct BrowserRootView: View {
                     VStack {
                         if browser.notice != nil {
                             LibraryNotice()
+                                .id(browser.notice?.id)
+                                .transition(XenonTheme.rise)
                         } else {
                             DownloadNotice(downloads: browser.downloads) {
                                 sheet = .init(destination: .downloads, tab: current)
@@ -213,6 +217,7 @@ struct BrowserRootView: View {
                         }
                     }
                     .padding(.bottom, 90)
+                    .animation(motion, value: browser.notice?.id)
                     .task(id: browser.undoTabs.first?.id) {
                         guard !browser.undoTabs.isEmpty else { return }
                         do { try await Task.sleep(for: .seconds(8)) } catch { return }
@@ -522,8 +527,13 @@ private struct BrowserPage: View {
                 PrivateLock(showTabs: showTabs).frame(width: chromeSize.width, height: chromeSize.height)
             } else {
                 pageContent
+                    .id(tab.id)
+                    // The incoming page moves. Never hold the previous web view open for a transition.
+                    .transition(.asymmetric(insertion: XenonTheme.rise, removal: .identity))
             }
         }
+        .animation(motion, value: browser.tabOpenEvents)
+        .animation(motion, value: browser.tabCloseEvents)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
@@ -542,7 +552,6 @@ private struct BrowserPage: View {
                                keepsBarsBelowTop: browser.site(for: tab.url).clearCamera
                                    ?? (folded ? clearsCameraFolded : clearsCameraOpen),
                                defaultZoom: defaultZoom, folded: folded, onPinchClosed: showTabs)
-                    .id(tab.id)
                     .overlay {
                         if !tab.hasDrawn {
                             ZStack {
@@ -575,7 +584,9 @@ private struct BrowserPage: View {
                     .id(prompt.id)
                     .transition(.move(edge: addressEdge == .top ? .bottom : .top).combined(with: .opacity))
             } else {
-                pageToolNotice
+                ZStack { pageToolNotice }
+                    .animation(motion, value: tab.readerUnavailable)
+                    .animation(motion, value: tab.translation)
             }
         }
         .animation(motion, value: tab.linkPrompt)
@@ -629,6 +640,7 @@ private struct BrowserPage: View {
         .padding(.trailing, 4)
         .floatingBrowserControl()
         .padding(12)
+        .transition(XenonTheme.rise)
 }
 
 struct LibraryNotice: View {
