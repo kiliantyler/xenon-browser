@@ -42,7 +42,9 @@ extension BrowserTab {
     }
 
     func present(_ document: PageDocument, markup: Bool) {
-        guard let root = outputView?.window?.rootViewController else { return }
+        // Reserve the tab before presenting. UIKit may attach its controller on a later turn.
+        guard presentedDocument == nil, let root = outputView?.window?.rootViewController,
+              root.presentedViewController == nil else { return }
         presentedDocument = document
         if markup {
             let preview = QLPreviewController()

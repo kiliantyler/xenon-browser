@@ -1991,6 +1991,10 @@ final class BrowserSessionTests: XCTestCase {
         }, object: nil)
         await fulfillment(of: [visible], timeout: 15)
         let output = try XCTUnwrap(root.presentedViewController)
+        // Two in-flight PDF generations can finish after the first viewer is already visible.
+        let second = try PageDocument(data: data)
+        tab.present(second, markup: !markup)
+        XCTAssertTrue(root.presentedViewController === output)
         browser.noteBackgrounding()
         XCTAssertTrue(browser.isLocked(tab))
         XCTAssertTrue(output.view.isHidden, "The private document must be hidden as soon as the tab locks")
