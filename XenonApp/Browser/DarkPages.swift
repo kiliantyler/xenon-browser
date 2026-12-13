@@ -18,11 +18,12 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
           const id = crypto.getRandomValues(new Uint32Array(4)).join('-');
           globalThis.__xenonDarkFrame = id;
           // Register before loading subresources so a toggle during load reaches this frame.
-          const register = () => bridge.postMessage({id, active: true});
+          const register = async () => {
+            const active = await bridge.postMessage({id, active: true});
+            if (active !== Boolean(globalThis.DarkReader?.isEnabled())) __xenonSetDark(active);
+          };
           register();
-          addEventListener('pageshow', async event => {
-            if (event.persisted) __xenonSetDark(await register());
-          });
+          addEventListener('pageshow', event => { if (event.persisted) register(); });
           addEventListener('pagehide', () => bridge.postMessage({id, active: false}));
         } else {
           let previous, changes;

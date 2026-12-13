@@ -44,7 +44,7 @@
     "ready-start-page-offer": {
       "paths": ["UITests"],
       "multiline": true,
-      "patterns": ["app\\.launch\\(\\)(?:\\s|//[^\\n]*\\n|/\\*[\\s\\S]*?\\*/)+(?:let\\s+\\w+\\s*=\\s*)?app\\.buttons[^\\n]*What’s New in Xenon"],
+      "patterns": ["app\\.launch\\(\\)(?:\\s|//[^\\n]*\\n|/\\*(?:[^*]|\\*(?!/))*\\*/)+(?:let\\s+\\w+\\s*=\\s*)?app\\.buttons[^\\n]*What’s New in Xenon"],
       "message": "test-audit ready: open a regular start tab before checking the update offer, since a scene may restore an article on launch"
     },
     "ready-reader-scroll": {

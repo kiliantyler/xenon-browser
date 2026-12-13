@@ -757,7 +757,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         guard let view = loadedWebView else { return }
         // A one-off change belongs to the displayed document. Keep a provisional load's
         // document-start preference intact until WebKit commits or cancels that load.
-        if committed || currentNavigation == nil { installScripts(in: view, dark: enabled) }
+        if committed || currentNavigation == nil { stageTheme(enabled, in: view) }
         darkPages?.apply(to: view, enabled: enabled)
         if !enabled { view.underPageBackgroundColor = nil }
         isDarkPage = enabled
@@ -767,10 +767,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         guard let darkPages, view === loadedWebView else { return }
         await darkPages.prepare()
         guard view === loadedWebView else { return }
-        let wanted = wantsDarkPage(Self.publicURL(page), in: view)
-        if darkPages.installed != wanted {
-            installScripts(in: view, dark: wanted)
-        }
+        stageTheme(wantsDarkPage(Self.publicURL(page), in: view), in: view)
+    }
+
+    private func stageTheme(_ wanted: Bool, in view: WKWebView) {
+        guard view === loadedWebView, darkPages?.installed != wanted else { return }
+        installScripts(in: view, dark: wanted)
     }
 
     // ponytail: cookie popups are answered by pressing a button whose words decline, inside something
@@ -1248,6 +1250,7 @@ extension BrowserTab: WKNavigationDelegate {
         withError error: any Error
     ) {
         guard accepts(webView, navigation) else { return }
+        stageTheme(isDarkPage, in: webView)
         // A link that became a download interrupts its page load (WebKit error 102); the page stays.
         let restoring = navigation != nil && reconstruction === navigation
         if restoring { recovering = true }
@@ -1383,12 +1386,16 @@ extension BrowserTab {
             track(fallback, restoring: reconstruction != nil)
             return .cancel
         }
+        let disposition = (navigationResponse.response as? HTTPURLResponse)?
+            .value(forHTTPHeaderField: "Content-Disposition")?.lowercased() ?? ""
+        if !navigationResponse.canShowMIMEType || disposition.hasPrefix("attachment") {
+            if navigationResponse.isForMainFrame { stageTheme(isDarkPage, in: webView) }
+            return .download
+        }
         if navigationResponse.isForMainFrame, let final = navigationResponse.response.url {
             await prepareDarkPages(for: final, in: webView)
         }
-        let disposition = (navigationResponse.response as? HTTPURLResponse)?
-            .value(forHTTPHeaderField: "Content-Disposition")?.lowercased() ?? ""
-        return !navigationResponse.canShowMIMEType || disposition.hasPrefix("attachment") ? .download : .allow
+        return .allow
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {

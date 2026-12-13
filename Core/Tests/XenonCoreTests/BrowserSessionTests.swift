@@ -725,6 +725,43 @@ final class BrowserSessionTests: XCTestCase {
                        "An opaque gradient hides the red backing colour")
     }
 
+    func testNewFrameKeepsTheDisplayedThemeAfterADownload() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { path in
+            if path == "/file.bin" { return ("application/octet-stream", Data([1, 2, 3])) }
+            return ("text/html", Data("<body style='background:white'>Article</body>".utf8))
+        }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let downloads = DownloadStore(directory: fixture.directory.appending(path: "Downloads"))
+        tab.downloads = downloads
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page) }
+        tab.toggleDarkPage()
+        let finished = expectation(description: "The navigation became a download")
+        let observer = downloads.$completed.compactMap { $0 }.first().sink { _ in finished.fulfill() }
+        defer { observer.cancel() }
+        _ = try await view.evaluateJavaScript("location.href = '/file.bin'")
+        await fulfillment(of: [finished], timeout: 15)
+        XCTAssertEqual(view.url, page)
+        XCTAssertTrue(tab.isDarkPage)
+        let result = try await view.callAsyncJavaScript("""
+            const frame = document.createElement('iframe');
+            frame.srcdoc = '<body style="background:white">Child</body>';
+            const loaded = new Promise(resolve => frame.onload = resolve);
+            document.body.append(frame);
+            await loaded;
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            return [window, frame.contentWindow].map(w => w.getComputedStyle(w.document.body).backgroundColor);
+            """, contentWorld: .page)
+        XCTAssertEqual(result as? [String], ["rgb(24, 26, 27)", "rgb(24, 26, 27)"])
+    }
+
     func testLiveDarkPageToggleCannotChangeAnIncomingDocument() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
