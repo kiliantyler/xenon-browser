@@ -9,11 +9,9 @@ extension BrowserTab {
         return view
     }
 
-    func sharePage(homeScreen: Bool) {
-        guard let view = outputView, let url, let root = view.window?.rootViewController else { return }
-        var items: [Any] = [url]
-        if homeScreen, continuationURL == url { items.append(view) }
-        let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
+    func shareWebPage() {
+        guard let view = outputView, let url = continuationURL, let root = view.window?.rootViewController else { return }
+        let sheet = UIActivityViewController(activityItems: [url, view], applicationActivities: nil)
         sheet.popoverPresentationController?.sourceView = view
         sheet.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
         root.present(sheet, animated: true)

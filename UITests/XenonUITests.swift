@@ -437,12 +437,25 @@ final class XenonUITests: XCTestCase {
         XCTAssertEqual(address.label, "Address, Private Browsing")
     }
 
-    func testEditingAFailedDestinationKeepsTheAttemptedAddress() throws {
+    func testShareOffersTheAddressOfAFailedPage() throws {
+        let url = try openFailedPage()
+        app.buttons["Share"].firstMatch.tap()
+        let share = app.otherElements["ActivityListView"].firstMatch
+        XCTAssertTrue(share.waitForExistence(timeout: 5), "A failed page still has a shareable URL")
+        XCTAssertTrue(share.descendants(matching: .any)[try XCTUnwrap(url.host)].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    private func openFailedPage() throws -> URL {
         let url = try readingFixture().appendingPathComponent("unreachable")
         openPrivateTab()
         openAddress(url.absoluteString)
         XCTAssertTrue(app.staticTexts["PageErrorTitle"].waitForExistence(timeout: 5))
 
+        return url
+    }
+
+    func testEditingAFailedDestinationKeepsTheAttemptedAddress() throws {
+        let url = try openFailedPage()
         let detailsToggle = app.buttons["PageErrorDetailsToggle"]
         XCTAssertTrue(detailsToggle.exists)
         detailsToggle.tap()

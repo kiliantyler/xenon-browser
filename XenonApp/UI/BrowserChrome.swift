@@ -457,7 +457,7 @@ struct BrowserChrome: View {
                 historyButton(backwards: false)
             }
         case .share:
-            SharePageButton(tab: tab).disabled(tab.url == nil).help(button.title)
+            SharePageButton(tab: tab).help(button.title)
         case .tabs:
             let count = String(browser.siblings(of: tab).count)
             Button(action: showTabs) {
@@ -719,10 +719,17 @@ struct BrowserChrome: View {
 
 private struct SharePageButton: View {
     @EnvironmentObject private var browser: BrowserStore
-    let tab: BrowserTab
+    @ObservedObject var tab: BrowserTab
+
     var body: some View {
-        Button("Share", systemImage: "square.and.arrow.up") {
-            tab.sharePage(homeScreen: browser.defaultBrowser.eligible)
+        if browser.defaultBrowser.eligible, tab.continuationURL != nil {
+            Button("Share", systemImage: "square.and.arrow.up", action: tab.shareWebPage)
+        } else {
+            // A failed or still loading page can share its address without a rendered document.
+            ShareLink(item: tab.url ?? URL(filePath: "/")) {
+                Label("Share", systemImage: "square.and.arrow.up")
+            }
+            .disabled(tab.url == nil)
         }
     }
 }
