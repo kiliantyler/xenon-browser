@@ -1694,6 +1694,42 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(browser.tabs.map(\.url), [original, nil, URL(string: favorite.address)])
     }
 
+    func testWidgetUsesTheCurrentSearchEngineForSavedQueries() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let saved = QuickLink(title: "Planets", address: "nearby planets")
+        browser.keepShortcut(saved)
+        browser.preferences.searchEngine = .brave
+        browser.open(BrowserEntry.link("favorite/\(saved.id)"))
+        XCTAssertEqual(browser.selectedTab?.url, SearchEngine.brave.searchURL(for: saved.address))
+    }
+
+    func testWidgetReadingStateSurvivesReopeningAndSkipsRemovedPages() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let directory = fixture.directory.appending(path: "Incoming", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        let article = URL(string: "https://reading.example/article?source=test#paragraph")!
+        browser.toggleReadingList("Article", article)
+        let saved = try XCTUnwrap(browser.readingList.first)
+        XCTAssertThrowsError(try BrowserEntry.widgetPages(in: directory))
+        XCTAssertTrue(try SystemLibrary.publishWidget(in: directory, bookmarks: [], reading: [saved], favorites: []))
+        let snapshot = try Data(contentsOf: BrowserEntry.widgetFile(in: directory))
+        XCTAssertFalse(String(decoding: snapshot, as: UTF8.self).contains("reading.example"))
+        try BrowserEntry.ReadingChange(id: saved.id, read: true).save(in: directory)
+        let shown = try BrowserEntry.widgetPages(in: directory)
+        XCTAssertEqual(shown["reading"]?.first?.read, true)
+        let changes = try BrowserEntry.ReadingChange.pending(in: directory).map(\.1)
+        browser.applyReadingChanges(changes)
+        XCTAssertNotNil(browser.readingList.first?.readAt)
+        browser.removeReading(saved)
+        browser.toggleReadingList("Saved again", article)
+        browser.applyReadingChanges(changes)
+        XCTAssertNil(try XCTUnwrap(browser.readingList.first).readAt)
+    }
+
     func testRejectMalformedIncomingLink() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

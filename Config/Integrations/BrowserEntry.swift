@@ -11,9 +11,62 @@ enum BrowserEntry {
             url.host?.isEmpty == false && url.user == nil && url.password == nil
     }
 
-    struct Favorite: Codable, Identifiable, Sendable {
+    enum Collection: String, CaseIterable, Sendable {
+        case favorite, bookmark, reading
+
+        var library: String {
+            switch self {
+            case .favorite: "favorites"
+            case .bookmark: "bookmarks"
+            case .reading: "reading-list"
+            }
+        }
+    }
+
+    /// The widget can display deliberately saved titles and reopen their IDs. It never needs
+    /// raw addresses, a copy of history, or access to the browser's profile.
+    struct Page: Codable, Identifiable, Sendable {
         let id: UUID
         let title: String
+        var read: Bool?
+    }
+
+    struct ReadingChange: Codable, Sendable {
+        let id: UUID
+        let read: Bool
+        var date = Date.now
+
+        func save(in directory: URL) throws {
+            let file = directory.appending(path: UUID().uuidString + ".reading-state")
+            try JSONEncoder().encode(self).write(to: file, options: [.atomic, .completeFileProtection])
+        }
+
+        static func pending(in directory: URL) throws -> [(URL, Self)] {
+            let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [])
+            return files.filter { $0.pathExtension == "reading-state" }.compactMap { file -> (URL, Self)? in
+                guard let data = try? Data(contentsOf: file),
+                      let change = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
+                return (file, change)
+            }.sorted { $0.1.date < $1.1.date }
+        }
+    }
+
+    static func widgetFile(in directory: URL) -> URL {
+        directory.deletingLastPathComponent().appending(path: "WidgetPages.json")
+    }
+
+    static func widgetPages(in directory: URL) throws -> [String: [Page]] {
+        let data = try Data(contentsOf: widgetFile(in: directory))
+        var library = try JSONDecoder().decode([String: [Page]].self, from: data)
+        guard let pages = library["reading"] else { return library }
+        let changes = Dictionary(try ReadingChange.pending(in: directory).map { ($0.1.id, $0.1.read) },
+                                 uniquingKeysWith: { _, latest in latest })
+        library["reading"] = pages.map { page in
+            var result = page
+            result.read = changes[page.id] ?? page.read
+            return result
+        }
+        return library
     }
 
     enum Action: String, Codable, Sendable { case open, bookmark, reading }

@@ -80,7 +80,7 @@ struct BrowserRootView: View {
             browser.pendingEntry = nil
             open(url)
         }
-        .onChange(of: browser.libraryDestination) { _, destination in
+        .onChange(of: browser.libraryDestination, initial: true) { _, destination in
             guard let destination, let tab = browser.selectedTab else { return }
             browser.libraryDestination = nil
             sheet = .init(destination: destination, tab: tab)
@@ -245,6 +245,7 @@ struct BrowserRootView: View {
                     }
                 case .bookmarks, .history, .reading, .recentlyClosed, .favorites:
                     LibraryView(selection: presentation.destination, tab: tab)
+                        .id(presentation.id)
                 case .downloads:
                     NavigationStack {
                         DownloadsList()

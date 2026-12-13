@@ -1016,6 +1016,14 @@ final class BrowserStore: ObservableObject {
         remove(page.id, from: \.readingList, key: Keys.readingList, message: "Removed from Reading List")
     }
 
+    func applyReadingChanges(_ changes: [BrowserEntry.ReadingChange]) {
+        for change in changes {
+            guard let page = readingList.first(where: { $0.id == change.id }),
+                  (page.readAt != nil) != change.read else { continue }
+            markRead(page, read: change.read)
+        }
+    }
+
     func markRead(_ page: Bookmark, read: Bool) {
         guard let index = readingList.firstIndex(where: { $0.id == page.id }) else { return }
         readingList[index].readAt = read ? Date() : nil
@@ -1171,6 +1179,11 @@ final class BrowserStore: ObservableObject {
     @Published var pendingEntry: URL?
     @Published var libraryDestination: BrowserSheet?
 
+    private func showLibrary(_ destination: BrowserSheet) {
+        if selectedTab == nil || selectedTab?.isPrivate == true { newTab() }
+        libraryDestination = destination
+    }
+
     private func openSaved(_ url: URL) {
         if let hydration = profile.hydrateLibrary {
             Task { [weak self] in
@@ -1182,7 +1195,8 @@ final class BrowserStore: ObservableObject {
         guard !retired, let id = UUID(uuidString: url.lastPathComponent) else { return }
         let page: URL?
         switch url.host {
-        case "favorite": page = shortcuts.first { $0.id == id }.flatMap { AddressResolver.resolve($0.address) }
+        case "favorite":
+            page = shortcuts.first { $0.id == id }.flatMap { AddressResolver.resolve($0.address, preferences: preferences) }
         case "bookmark": page = bookmarks.first { $0.id == id }?.url
         case "reading": page = readingList.first { $0.id == id }?.url
         default: return
@@ -1196,6 +1210,7 @@ final class BrowserStore: ObservableObject {
             defer { profile.importing = nil }
             await profile.hydrateLibrary?.value
             let items = await profile.systemLibrary.savedPages()
+            let changes = await profile.systemLibrary.readingChanges()
             guard !retired else { return }
             for (_, item) in items {
                 let url = Kagi.withoutToken(item.page)
@@ -1206,8 +1221,10 @@ final class BrowserStore: ObservableObject {
                 default: break
                 }
             }
+            applyReadingChanges(changes.map(\.1))
             await snapshots.finish()
-            await profile.systemLibrary.remove(items.map(\.0))
+            await profile.indexing?.value
+            await profile.systemLibrary.remove(items.map(\.0) + changes.map(\.0))
         }
     }
 
@@ -1222,9 +1239,17 @@ final class BrowserStore: ObservableObject {
                 guard url.path.isEmpty else { return }
                 let tab = newTab(isPrivate: url.host == "private")
                 tab.wantsAddressFocus = url.host == "search"
-            case "bookmarks", "favorites":
-                if selectedTab == nil || selectedTab?.isPrivate == true { newTab() }
-                libraryDestination = url.host == "bookmarks" ? .bookmarks : .favorites
+            case "bookmarks", "favorites", "reading-list":
+                let destination: BrowserSheet = url.host == "reading-list" ? .reading : url.host == "bookmarks" ? .bookmarks : .favorites
+                if let restoreSession {
+                    // The launch placeholder retires as the restored tabs arrive. Present against the surviving tab.
+                    Task {
+                        await restoreSession.value
+                        if !retired { showLibrary(destination) }
+                    }
+                } else {
+                    showLibrary(destination)
+                }
             case "open":
                 guard let id = UUID(uuidString: url.lastPathComponent) else { return }
                 Task {

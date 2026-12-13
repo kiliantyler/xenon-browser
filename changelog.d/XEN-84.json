@@ -1,6 +1,7 @@
 {"entries":[
   {"category":"Added","summary":"Choose Open in Xenon, Add Bookmark in Xenon or Add to Reading List in Xenon when sharing a link from another app."},
   {"category":"Added","summary":"Open tabs, search and reach your favorites from the Home Screen or Control Center, and find saved pages in Spotlight."},
+  {"category":"Added","summary":"Use the small Xenon widget for shortcuts, or browse saved pages and mark articles read on larger Home Screen widgets."},
   {"category":"Added","summary":"Continue a page with Handoff, drag links between apps and move tabs between Xenon windows."},
   {"category":"Added","summary":"Command-click or middle-click a link to open it in a background tab."},
   {"category":"Added","summary":"Listen to an article, print a page, save a PDF or mark it up from More Page Tools."},

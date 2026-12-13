@@ -186,6 +186,7 @@ targets:
     templates: [BrowserExtension]
     sources:
       - Config/Integrations/Widgets.swift
+      - path: Config/Integrations/WidgetArt.xcassets
       - Config/Integrations/Controls.swift
     settings:
       base:
