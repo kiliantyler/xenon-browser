@@ -1,3 +1,4 @@
+import CoreSpotlight
 import Darwin
 import FeedbackIntakeClient
 import SwiftUI
@@ -7,6 +8,7 @@ struct BrowserRootView: View {
     weak var windowScene: UIWindowScene?
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserAnimation) private var motion
+    @State private var activePane: UUID?
     @State private var showsTabOverview = false
     /// Whether the tab overview has taken the screen from the page it opened over, whose controls are then gone.
     @State private var overviewCovers = false
@@ -50,12 +52,40 @@ struct BrowserRootView: View {
 
     var body: some View {
         NavigationStack { workspace.statusClusterInCorner() }
+        .sensoryFeedback(.impact(weight: .light, intensity: 0.55), trigger: browser.tabOpenEvents)
+        .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.5), trigger: browser.tabCloseEvents)
         // A hardware keyboard's commands act on the tab in front, while no sheet or overview covers it.
         .focusedSceneValue(\.browserTab, showsTabOverview || showsSettings || sheet != nil ? nil : browser.selectedTab)
         // The system hands a default browser its links here, and a page handed over from another device.
+        .onChange(of: browser.selectedTabID) { _, _ in activePane = nil }
+        .background {
+            if scenePhase == .active, !showsTabOverview, !showsSettings, sheet == nil,
+               let tab = browser.splitTab?.id == activePane ? (browser.splitTab ?? browser.selectedTab) : browser.selectedTab {
+                PageActivity(tab: tab)
+            }
+        }
         .onOpenURL(perform: open)
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
-            if let url = activity.webpageURL { open(url) }
+            guard let url = activity.webpageURL, BrowserEntry.web(url) else { return }
+            if let existing = browser.tabs.first(where: { !$0.isPrivate && $0.url == url }) {
+                revealPage()
+                browser.select(existing)
+            } else { open(url) }
+        }
+        .onContinueUserActivity(CSSearchableItemActionType) { activity in
+            if let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+               id.hasPrefix("bookmark/") || id.hasPrefix("reading/"),
+               let url = URL(string: BrowserEntry.scheme + "://" + id) { open(url) }
+        }
+        .onChange(of: browser.pendingEntry, initial: true) { _, url in
+            guard let url else { return }
+            browser.pendingEntry = nil
+            open(url)
+        }
+        .onChange(of: browser.libraryDestination, initial: true) { _, destination in
+            guard let destination, let tab = browser.selectedTab else { return }
+            browser.libraryDestination = nil
+            sheet = .init(destination: destination, tab: tab)
         }
         .transaction { if !hasOpened { $0.disablesAnimations = true } }
         .task {
@@ -177,6 +207,8 @@ struct BrowserRootView: View {
                     VStack {
                         if browser.notice != nil {
                             LibraryNotice()
+                                .id(browser.notice?.id)
+                                .transition(XenonTheme.rise)
                         } else {
                             DownloadNotice(downloads: browser.downloads) {
                                 sheet = .init(destination: .downloads, tab: current)
@@ -185,6 +217,7 @@ struct BrowserRootView: View {
                         }
                     }
                     .padding(.bottom, 90)
+                    .animation(motion, value: browser.notice?.id)
                     .task(id: browser.undoTabs.first?.id) {
                         guard !browser.undoTabs.isEmpty else { return }
                         do { try await Task.sleep(for: .seconds(8)) } catch { return }
@@ -217,6 +250,7 @@ struct BrowserRootView: View {
                     }
                 case .bookmarks, .history, .reading, .recentlyClosed, .favorites:
                     LibraryView(selection: presentation.destination, tab: tab)
+                        .id(presentation.id)
                 case .downloads:
                     NavigationStack {
                         DownloadsList()
@@ -464,6 +498,7 @@ struct BrowserRootView: View {
         }
         // While focus is inside a pane, as when its address is being edited, the keyboard's commands act on it.
         .focusedValue(\.browserTab, tab)
+        .simultaneousGesture(TapGesture().onEnded { activePane = tab.id })
         .frame(width: page.width, height: page.height, alignment: .topLeading)
         .position(x: page.midX, y: page.midY)
     }
@@ -492,8 +527,13 @@ private struct BrowserPage: View {
                 PrivateLock(showTabs: showTabs).frame(width: chromeSize.width, height: chromeSize.height)
             } else {
                 pageContent
+                    .id(tab.id)
+                    // The incoming page moves. Never hold the previous web view open for a transition.
+                    .transition(.asymmetric(insertion: XenonTheme.rise, removal: .identity))
             }
         }
+        .animation(motion, value: browser.tabOpenEvents)
+        .animation(motion, value: browser.tabCloseEvents)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
@@ -512,7 +552,6 @@ private struct BrowserPage: View {
                                keepsBarsBelowTop: browser.site(for: tab.url).clearCamera
                                    ?? (folded ? clearsCameraFolded : clearsCameraOpen),
                                defaultZoom: defaultZoom, folded: folded, onPinchClosed: showTabs)
-                    .id(tab.id)
                     .overlay {
                         if !tab.hasDrawn {
                             ZStack {
@@ -545,7 +584,9 @@ private struct BrowserPage: View {
                     .id(prompt.id)
                     .transition(.move(edge: addressEdge == .top ? .bottom : .top).combined(with: .opacity))
             } else {
-                pageToolNotice
+                ZStack { pageToolNotice }
+                    .animation(motion, value: tab.readerUnavailable)
+                    .animation(motion, value: tab.translation)
             }
         }
         .animation(motion, value: tab.linkPrompt)
@@ -599,6 +640,7 @@ private struct BrowserPage: View {
         .padding(.trailing, 4)
         .floatingBrowserControl()
         .padding(12)
+        .transition(XenonTheme.rise)
 }
 
 struct LibraryNotice: View {
@@ -649,4 +691,16 @@ extension EnvironmentValues {
     /// Puts one of the browser's sheets up for a tab, for a view that does not hold them.
     @Entry var showSheet: (BrowserSheet, BrowserTab) -> Void = { _, _ in }
     @Entry var browserWindow = BrowserWindow(size: ToolbarLayout.compact.sample(folds: false), folds: false)
+}
+
+private struct PageActivity: View {
+    @ObservedObject var tab: BrowserTab
+    var body: some View {
+        Color.clear.userActivity(NSUserActivityTypeBrowsingWeb, element: tab.continuationURL) { url, activity in
+            activity.webpageURL = url
+            activity.isEligibleForHandoff = true
+            activity.isEligibleForSearch = false
+            activity.isEligibleForPublicIndexing = false
+        }
+    }
 }

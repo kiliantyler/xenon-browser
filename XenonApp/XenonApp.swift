@@ -33,8 +33,31 @@ struct XenonApp: App {
 }
 
 /// UIKit owns the persistent identifier, including when a disconnected scene returns.
-private final class BrowserApplication: NSObject, UIApplicationDelegate {
+final class BrowserApplication: NSObject, UIApplicationDelegate {
     static let profile = BrowserStore.Profile(supportsMultipleScenes: UIApplication.shared.supportsMultipleScenes)
+
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        Self.profile.downloads.reconnect()
+        return true
+    }
+
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        Self.profile.downloads.backgroundCompletion = completionHandler
+    }
+
+    static var deferredEntry: URL?
+
+    static func route(_ url: URL) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let target = scenes.first { $0.keyWindow != nil && $0.activationState == .foregroundActive }
+            ?? scenes.first { $0.activationState == .foregroundActive }
+        if let browser = (target?.delegate as? BrowserScene)?.browser {
+            browser.pendingEntry = url
+        } else {
+            deferredEntry = url
+        }
+    }
 
     func application(_ application: UIApplication, didDiscardSceneSessions sessions: Set<UISceneSession>) {
         for session in sessions where session.role == .windowApplication {
@@ -61,8 +84,22 @@ private final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObj
         windowScene = scene as? UIWindowScene
         let connected = BrowserApplication.profile.connect(session.persistentIdentifier)
         if scene.activationState == .background { connected.noteBackgrounding() }
+        if let item = options.shortcutItem { connected.pendingEntry = BrowserEntry.link(item.type) }
         browser = connected
         Self.disconnected.removeValue(forKey: session.persistentIdentifier)
+    }
+
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        if let url = BrowserApplication.deferredEntry, let browser {
+            BrowserApplication.deferredEntry = nil
+            browser.pendingEntry = url
+        }
+    }
+
+    func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
+                     completionHandler: @escaping (Bool) -> Void) {
+        browser?.pendingEntry = BrowserEntry.link(shortcutItem.type)
+        completionHandler(browser != nil)
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {

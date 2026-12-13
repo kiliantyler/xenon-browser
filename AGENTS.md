@@ -14,6 +14,9 @@ This file adds only what is local to this repository. A change to a shared rule 
 
 **Local rules.**
 
+- Animate changes to Xenon’s controls and pages by default. Use the shared `browserAnimation` and control styles,
+  follow the finger during drags, and tie haptics to the action they acknowledge. Respect Reduce Motion.
+  Keep startup, typing, web content and privacy changes immediate.
 - `project.yml` is the source of the Xcode project. After changing it, run `pnpm xcodegen generate` (the pinned
   XcodeGen) and commit the regenerated `Xenon.xcodeproj` in the same change.
 - App icons are Icon Composer `.icon` bundles in `XenonApp/Resources/` listed by category in

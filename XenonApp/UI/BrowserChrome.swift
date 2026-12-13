@@ -24,6 +24,8 @@ enum ToolbarOptions {
     static let clearCameraOpenDefault = false
     static let tabsOpenKey = "xenon.tabs.opens"
     static let tabsOpen = ["Tab Overview", "Tab List"]
+    static let tabLayoutKey = "xenon.tabs.layout"
+    static let tabLayouts = ["Stack", "Tiles"]
     static let suggestionsKey = "xenon.search.suggestions"
     static let pastSearchesKey = "xenon.address.pastSearches"
     static let openTabsKey = "xenon.address.openTabs"
@@ -127,6 +129,10 @@ extension PageMenuItem {
     var title: String {
         switch self {
         case .reader: "Reader"
+        case .listen: "Listen to Page"
+        case .printPage: "Print"
+        case .exportPDF: "Export PDF"
+        case .markup: "Markup"
         case .share: "Share"
         case .favorite: "Add to Favorites"
         case .bookmark: "Add Bookmark"
@@ -156,6 +162,10 @@ extension PageMenuItem {
     var symbol: String {
         switch self {
         case .reader: "doc.plaintext"
+        case .listen: "speaker.wave.2"
+        case .printPage: "printer"
+        case .exportPDF: "doc"
+        case .markup: "pencil.tip"
         case .share: "square.and.arrow.up"
         case .favorite: "star"
         case .bookmark: "bookmark"
@@ -188,6 +198,7 @@ struct BrowserChrome: View {
     @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
     @Environment(\.openWindow) private var openWindow
     @Environment(\.browserAnimation) private var motion
+    @ObservedObject private var speech = SpokenArticle.shared
     @ObservedObject var tab: BrowserTab
     @Environment(\.showSheet) private var showSheet
     let size: CGSize
@@ -328,7 +339,7 @@ struct BrowserChrome: View {
         .animation(motion, value: hidden)
         .animation(motion, value: isEditing)
         // What is typed takes the start page's place, and gives it back, without a jump.
-        .animation(.easeOut(duration: 0.15), value: typed.isEmpty)
+        .animation(motion?.speed(2), value: typed.isEmpty)
         // The keyboard moves the address after the typing ends, and the icons in it are to go along.
         .animation(motion, value: address)
         .animation(motion, value: buttonSlots)
@@ -448,7 +459,7 @@ struct BrowserChrome: View {
                 historyButton(backwards: false)
             }
         case .share:
-            ShareLink(item: tab.url ?? URL(filePath: "/")).disabled(tab.url == nil).help(button.title)
+            SharePageButton(tab: tab).help(button.title)
         case .tabs:
             let count = String(browser.siblings(of: tab).count)
             Button(action: showTabs) {
@@ -465,6 +476,15 @@ struct BrowserChrome: View {
             }
                 .accessibilityLabel("Tabs")
                 .accessibilityValue(count)
+                .dropDestination(for: URL.self) { urls, _ in
+                    guard urls.count == 1, let url = urls.first, BrowserEntry.web(url) else { return false }
+                    browser.newTab(isPrivate: tab.isPrivate, url: url)
+                    return true
+                }
+                .dropDestination(for: String.self) { items, _ in
+                    guard let value = items.first, let id = UUID(uuidString: value) else { return false }
+                    return browser.reorder(id, onto: tab.id)
+                }
                 .help(button.title)
         case .pageMenu:
             pageMenu.foregroundStyle(.primary)
@@ -614,8 +634,25 @@ struct BrowserChrome: View {
             }
         case (.reader, .some):
             Button(tab.isReader ? "Hide Reader" : "Show Reader", systemImage: item.symbol, action: tab.toggleReader)
-        case (.share, let url?):
-            ShareLink(item: url)
+        case (.listen, .some):
+            if speech.tabID == tab.id {
+                if speech.paused {
+                    Button("Resume Listening", systemImage: "play", action: speech.resume)
+                } else {
+                    Button("Pause Listening", systemImage: "pause", action: speech.pause)
+                }
+                Button("Stop Listening", systemImage: "stop", action: speech.stop)
+            } else {
+                Button(item.title, systemImage: item.symbol) { Task { await speech.play(tab) } }
+            }
+        case (.share, .some):
+            SharePageButton(tab: tab)
+        case (.printPage, .some):
+            if UIPrintInteractionController.isPrintingAvailable {
+                Button(item.title, systemImage: item.symbol, action: tab.printPage)
+            }
+        case (.exportPDF, .some), (.markup, .some):
+            Button(item.title, systemImage: item.symbol) { Task { await tab.exportPDF(markup: item == .markup) } }
         case (.favorite, let url?):
             toggle(browser.isFavorite(url), add: item.title, remove: "Remove from Favorites", symbol: item.symbol) {
                 browser.toggleFavorite(for: tab)
@@ -682,7 +719,25 @@ struct BrowserChrome: View {
     }
 }
 
+private struct SharePageButton: View {
+    @EnvironmentObject private var browser: BrowserStore
+    @ObservedObject var tab: BrowserTab
+
+    var body: some View {
+        if browser.defaultBrowser.eligible, tab.continuationURL != nil {
+            Button("Share", systemImage: "square.and.arrow.up", action: tab.shareWebPage)
+        } else {
+            // A failed or still loading page can share its address without a rendered document.
+            ShareLink(item: tab.url ?? URL(filePath: "/")) {
+                Label("Share", systemImage: "square.and.arrow.up")
+            }
+            .disabled(tab.url == nil)
+        }
+    }
+}
+
 struct AddressField<Leading: View>: View {
+    @Environment(\.tabOverviewPresented) private var overview
     @Environment(\.layoutDirection) private var direction
     @Environment(\.browserAnimation) private var motion
     @EnvironmentObject private var browser: BrowserStore
@@ -718,7 +773,11 @@ struct AddressField<Leading: View>: View {
                         .accessibilityHidden(true)
                 }
                 editor.padding(.leading, isEditing && !tab.isPrivate ? 16 : 0)
-                if !isEditing { connectionControl }
+                if !isEditing {
+                    if let url = tab.continuationURL {
+                        connectionControl.draggable(url)
+                    } else { connectionControl }
+                }
                 // The trailing slot keeps its width, so the domain stays centred in the pill.
                 Group {
                     if isEditing && !text.isEmpty {
@@ -768,8 +827,8 @@ struct AddressField<Leading: View>: View {
             completionURL = nil
             text = wanted
         }
-        // A tab the user just opened starts with the keyboard up.
-        .onChange(of: tab.wantsAddressFocus, initial: true) { _, wanted in
+        // Let the expanding page reach the window before the keyboard changes its geometry.
+        .onChange(of: tab.wantsAddressFocus && overview != nil, initial: true) { _, wanted in
             guard wanted else { return }
             tab.wantsAddressFocus = false
             Task { @MainActor in isFocused = true }
@@ -834,7 +893,7 @@ struct AddressField<Leading: View>: View {
             if !isEditing {
                 if let url = tab.url {
                     Button("Copy URL", systemImage: "doc.on.doc") { UIPasteboard.general.url = url }
-                    ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+                    SharePageButton(tab: tab)
                 }
                 Button("Paste and Go", systemImage: "arrow.up.forward") {
                     if let pasted = pastedAddress { browser.navigate(pasted, in: tab) }

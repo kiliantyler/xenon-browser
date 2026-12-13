@@ -1,0 +1,1 @@
+{"entries": [{"category": "Fixed", "summary": "Reloading a page no longer flashes an empty or half-built page: it stays as it was until the new one is filled in and its pictures are ready."}]}

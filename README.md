@@ -104,6 +104,28 @@ A build without the xcconfig is Xenon Browser, `dev.kil.xenon`. The release work
 `AppIconDev.icon` carries copies of `AppIcon.icon`'s layers under the
 banner, because an Icon Composer icon cannot reference another's files: change the two together.
 
+### Browser extensions and signing
+
+Before distribution, register the four extension identifiers under each app ID. Append `.OpenLink`,
+`.SaveBookmark`, `.SaveReading` and `.Widgets` to `dev.kil.xenon` for production or `dev.kil.xenon.dev`
+for Dev. Grant the app and its own four extensions access to the App Group named by prefixing the app ID
+with `group.`. Refresh the five profiles for each variant. Only the app uses App Attest, and only the
+production Release app uses the approved default-browser entitlement. The archive job maps each target
+to its own profile. No extension needs a browser entitlement.
+
+The three native actions take one web link. Saving writes a protected receipt that the shared library
+imports when Xenon becomes active. Open in Xenon immediately asks the extension's window scene to open
+a single-use receipt. It never opens a queued page on a later manual launch. The
+[scene method](https://developer.apple.com/documentation/uikit/uiscene/open(_:options:completionhandler:))
+is public, but [Apple does not guarantee this launch from an Action extension](https://developer.apple.com/forums/thread/773342).
+Recheck cold and warm handoff from Safari and a second app on each supported OS before distribution.
+If the system refuses the launch, the action reports the failure and removes the receipt.
+
+An explicit download link can continue in the background when it requests a public HTTPS file without
+cookies, credentials, a query or a form submission. WebKit keeps other downloads, including private
+downloads and files identified only after receiving a response. Leave Xenon open for those transfers.
+The app posts a completion notice for a background download only when notifications are already authorized.
+
 ## Tool updates
 
 `pnpm tool-updates` compares the XcodeGen pin and every commit-pinned action and `@maudecode/ci` with upstream, and
@@ -208,7 +230,7 @@ using `Config/Xenon.entitlements` in Release builds. The distribution workflow s
 profile manually. Sign these builds only with a profile that includes the entitlement.
 
 The production Release build also requests the production App Attest environment. Debug builds use
-`Config/Development.entitlements`, which requests only the development App Attest environment.
+`Config/Development.entitlements`, which selects the development App Attest environment and the matching App Group.
 `Config/Dev.xcconfig` selects that same file even for Release archives of Xenon Dev (`dev.kil.xenon.dev`),
 whose App ID lacks default-browser approval. When Xcode exports a Xenon Dev archive for ad hoc distribution
 (`release-testing`), it re-signs the app with the production App Attest environment. The exported app still
@@ -222,8 +244,8 @@ Keep these browser requirements intact when changing Xenon.
 | No `UIWebView` | Every page is a `WKWebView` |
 | A URL field, search tools or curated bookmarks on launch | The address field is on screen at launch, over the start page or the restored tab |
 | No Universal Links claimed for specific domains | The app has no associated-domains entitlement |
-| None of the restricted usage keys (photo library, always-on location, HomeKit, always-on Bluetooth, Health) | `Config/Info.plist` holds only `NSFaceIDUsageDescription`, for the private-tab lock |
-| A link opens its destination directly and renders what the site sent | `BrowserRootView` hands an incoming link to `BrowserStore.open`, which loads that URL unchanged in a tab. The rule that rewrote every `http://` request to HTTPS is off unless the user turns it on, and dark pages, cookie-popup answering, reader and zoom are off by default |
+| None of the restricted usage keys (photo library, always-on location, HomeKit, always-on Bluetooth, Health) | `Config/Info.plist` requests Face ID, camera, microphone and location while in use |
+| A link opens its destination directly and renders what the site sent | `BrowserRootView` hands an incoming link to `BrowserStore.open`, which loads that URL unchanged in a tab. The rule that rewrote every `http://` request to HTTPS is off unless the user turns it on, and cookie-popup answering, reader and zoom are off by default. Dark Pages defaults to Match System: a bright page turns dark only while Xenon is in Dark Mode, and Website Settings turns it off for every site and the Shields panel for one |
 
 ## Privacy model
 

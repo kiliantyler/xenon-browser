@@ -31,9 +31,57 @@
 			<string>Web page</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
+				<string>xenon$(APP_IDENTIFIER_SUFFIX)</string>
 				<string>http</string>
 				<string>https</string>
 			</array>
+		</dict>
+	</array>
+	<key>XenonScheme</key>
+	<string>xenon$(APP_IDENTIFIER_SUFFIX)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Allow sites you approve to use the camera for calls and scanning.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Allow sites you approve to use the microphone for calls and recording.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Share your location with sites you approve while using Xenon.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>new</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>New Tab</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>plus</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>private</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>New Private Tab</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>hand.raised</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>search</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Search</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>magnifyingglass</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>bookmarks</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Bookmarks</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>book</string>
 		</dict>
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>

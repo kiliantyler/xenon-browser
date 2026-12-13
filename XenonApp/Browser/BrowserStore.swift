@@ -8,6 +8,10 @@ import WebKit
 @MainActor
 final class BrowserStore: ObservableObject {
     @Published private(set) var tabs: [BrowserTab] = [] { didSet { invalidateSuggestions() } }
+    /// Only foreground tabs opened by a user action trigger motion and feedback in this window.
+    @Published private(set) var tabOpenEvents = 0
+    /// One event per manual close, even when a single action closes a whole group.
+    @Published private(set) var tabCloseEvents = 0
     /// The tab in front. None when the last tab of the page that was up has been closed: the overview is up then.
     @Published var selectedTabID: UUID? {
         didSet {
@@ -37,6 +41,19 @@ final class BrowserStore: ObservableObject {
         let snapshots: BrowserSnapshots
         let defaultBrowser: DefaultBrowser
         let downloads = DownloadStore()
+        let systemLibrary = SystemLibrary()
+        var indexing: Task<Void, Never>?
+        var importing: Task<Void, Never>?
+
+        func refreshSystemLibrary() {
+            guard defaults === UserDefaults.standard, hydrateLibrary == nil else { return }
+            indexing?.cancel()
+            indexing = Task {
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                await systemLibrary.publish(bookmarks: bookmarks, reading: readingList, favorites: shortcuts)
+            }
+        }
         var hydrateLibrary: Task<Void, Never>?
         var loadToken: Task<Void, Never>?
         var pendingLibraryWrites = Set<String>()
@@ -172,6 +189,7 @@ final class BrowserStore: ObservableObject {
         private func retireOwner(of session: Session) {
             for window in windows.allObjects where window.session.tabs == session.tabs {
                 window.retired = true
+                for tab in window.tabs { tab.endPageInteraction() }
                 window.undo = nil
                 window.launchPictureRequest = UUID()
                 windows.remove(window)
@@ -509,6 +527,7 @@ final class BrowserStore: ObservableObject {
             history = Array(previous.prefix(1_000))
         }
         profile.hydrateLibrary = nil
+        profile.refreshSystemLibrary()
         profile.removedDates.removeAll()
         for key in profile.pendingLibraryWrites {
             switch key {
@@ -575,6 +594,14 @@ final class BrowserStore: ObservableObject {
 
     @discardableResult
     func newTab(isPrivate: Bool = false, select: Bool = true, url: URL? = nil) -> BrowserTab {
+        let tab = insertTab(isPrivate: isPrivate, select: select, url: url)
+        if select && !isLocked(tab) { tabOpenEvents += 1 }
+        return tab
+    }
+
+    /// Automatic pages, once selected, behave like any other tab but do not announce a user action.
+    @discardableResult
+    private func insertTab(isPrivate: Bool = false, select: Bool = true, url: URL? = nil) -> BrowserTab {
         if select, !undoTabs.isEmpty { dismissUndo() }
         let tab = makeTab(url: url, isPrivate: isPrivate, group: currentGroup)
         tabs.append(tab)
@@ -590,9 +617,10 @@ final class BrowserStore: ObservableObject {
     }
 
     /// A new tab on `set`'s page of the tab overview, whichever page the selected tab is on.
-    func newTab(in set: TabSet) {
+    @discardableResult
+    func newTab(in set: TabSet) -> BrowserTab {
         if !set.isPrivate { currentGroup = set.group }
-        newTab(isPrivate: set.isPrivate)
+        return newTab(isPrivate: set.isPrivate)
     }
 
     func select(_ tab: BrowserTab) {
@@ -666,6 +694,19 @@ final class BrowserStore: ObservableObject {
     /// A drop and an accessibility move both target another tab, never a filtered offset.
     @discardableResult
     func reorder(_ id: UUID, onto target: UUID) -> Bool {
+        if !tabs.contains(where: { $0.id == id }) {
+            guard !retired, let anchor = tabs.first(where: { $0.id == target }), !isLocked(anchor),
+                  let source = profile.windows.allObjects.first(where: { $0.tabs.contains { $0.id == id } }),
+                  let tab = source.tabs.first(where: { $0.id == id }), !source.isLocked(tab),
+                  tab.isPrivate == anchor.isPrivate, !source.retired else { return false }
+            source.close([id], includingPinned: true, transferring: true)
+            tab.group = anchor.group
+            bind(tab)
+            tabs = orderedByPin(tabs + [tab])
+            select(tab)
+            persistSession()
+            return true
+        }
         guard id != target, let from = tabs.firstIndex(where: { $0.id == id }),
               let to = tabs.firstIndex(where: { $0.id == target }),
               tabs[from].set == tabs[to].set, tabs[from].isPinned == tabs[to].isPinned,
@@ -684,7 +725,7 @@ final class BrowserStore: ObservableObject {
         persist(groups, key: session.groups)
         // A new group starts with a start page.
         currentGroup = group.id
-        newTab().wantsAddressFocus = false
+        insertTab().wantsAddressFocus = false
     }
 
     /// Switch the overview to a group. One with no tabs has none in front.
@@ -744,11 +785,14 @@ final class BrowserStore: ObservableObject {
         close(ids, includingPinned: false)
     }
 
-    private func close(_ requested: Set<UUID>, includingPinned: Bool, scriptOpenerID: UUID? = nil) {
+    private func close(_ requested: Set<UUID>, includingPinned: Bool, scriptOpenerID: UUID? = nil, transferring: Bool = false) {
         let ids = includingPinned ? requested : requested.subtracting(tabs.filter(\.isPinned).map(\.id))
         guard let closing = tabs.first(where: { ids.contains($0.id) }) else { return }
         let remaining = tabs.filter { !ids.contains($0.id) }
-        if scriptOpenerID == nil { rememberClosedTabs(ids) }
+        if !transferring, scriptOpenerID == nil {
+            rememberClosedTabs(ids)
+            tabCloseEvents += 1
+        }
         let opener = remaining.first { $0.id == scriptOpenerID && $0.set == closing.set }
         let successor = selectedTabID.flatMap { selected in
             ids.contains(selected) ? opener ?? nextTab(closing: selected, excluding: ids) : selectedTab
@@ -760,6 +804,7 @@ final class BrowserStore: ObservableObject {
 
         for tab in tabs where ids.contains(tab.id) {
             pendingSettingsReloads.removeValue(forKey: tab.id)
+            if transferring { tab.cancelPanel() } else { tab.endPageInteraction() }
             tab.clearPagePreview()
         }
         tabs = remaining
@@ -987,6 +1032,14 @@ final class BrowserStore: ObservableObject {
         remove(page.id, from: \.readingList, key: Keys.readingList, message: "Removed from Reading List")
     }
 
+    func applyReadingChanges(_ changes: [BrowserEntry.ReadingChange]) {
+        for change in changes {
+            guard let page = readingList.first(where: { $0.id == change.id }),
+                  (page.readAt != nil) != change.read else { continue }
+            markRead(page, read: change.read)
+        }
+    }
+
     func markRead(_ page: Bookmark, read: Bool) {
         guard let index = readingList.firstIndex(where: { $0.id == page.id }) else { return }
         readingList[index].readAt = read ? Date() : nil
@@ -1125,11 +1178,11 @@ final class BrowserStore: ObservableObject {
             target = selected
             source = "reusedStartTab"
         } else {
-            target = newTab()
+            target = insertTab()
             source = "newTab"
         }
         let privacy = preferences.privacy
-        let darkChoice = defaults.string(forKey: BrowserTab.darkPagesKey) ?? "Off"
+        let darkChoice = defaults.string(forKey: BrowserTab.darkPagesKey) ?? BrowserTab.darkPagesDefault
         let clearCameraFolded = defaults.object(forKey: ToolbarOptions.clearCameraKey) as? Bool
             ?? ToolbarOptions.clearCameraFoldedDefault
         let clearCameraOpen = defaults.object(forKey: ToolbarOptions.clearCameraOpenKey) as? Bool
@@ -1139,15 +1192,96 @@ final class BrowserStore: ObservableObject {
         target.load(page, prefersBundled: true)
     }
 
+    @Published var pendingEntry: URL?
+    @Published var libraryDestination: BrowserSheet?
+
+    private func showLibrary(_ destination: BrowserSheet) {
+        if selectedTab == nil || selectedTab?.isPrivate == true { insertTab() }
+        libraryDestination = destination
+    }
+
+    private func openSaved(_ url: URL) {
+        if let hydration = profile.hydrateLibrary {
+            Task { [weak self] in
+                await hydration.value
+                self?.openSaved(url)
+            }
+            return
+        }
+        guard !retired, let id = UUID(uuidString: url.lastPathComponent) else { return }
+        let page: URL?
+        switch url.host {
+        case "favorite":
+            page = shortcuts.first { $0.id == id }.flatMap { AddressResolver.resolve($0.address, preferences: preferences) }
+        case "bookmark": page = bookmarks.first { $0.id == id }?.url
+        case "reading": page = readingList.first { $0.id == id }?.url
+        default: return
+        }
+        if let page, BrowserEntry.web(page) { open(page) }
+    }
+
+    private func importSharedPages() {
+        guard defaults === UserDefaults.standard, profile.importing == nil else { return }
+        profile.importing = Task {
+            defer { profile.importing = nil }
+            await profile.hydrateLibrary?.value
+            let items = await profile.systemLibrary.savedPages()
+            let changes = await profile.systemLibrary.readingChanges()
+            guard !retired else { return }
+            for (_, item) in items {
+                let url = Kagi.withoutToken(item.page)
+                let title = url.host ?? url.absoluteString
+                switch item.action {
+                case .bookmark where !isBookmarked(url): toggleBookmark(title, url)
+                case .reading where !isInReadingList(url): toggleReadingList(title, url)
+                default: break
+                }
+            }
+            applyReadingChanges(changes.map(\.1))
+            await snapshots.finish()
+            await profile.indexing?.value
+            await profile.systemLibrary.remove(items.map(\.0) + changes.map(\.0))
+        }
+    }
+
     /// A web link handed to Xenon by the system opens in a regular tab, in place of an empty start page.
     func open(_ url: URL) {
+        guard !retired else { return }
+        if url.scheme == BrowserEntry.scheme, url.user == nil, url.password == nil,
+           url.port == nil, url.query == nil, url.fragment == nil {
+            leftAt = nil
+            switch url.host {
+            case "new", "private", "search":
+                guard url.path.isEmpty else { return }
+                let tab = insertTab(isPrivate: url.host == "private")
+                tab.wantsAddressFocus = url.host == "search"
+            case "bookmarks", "favorites", "reading-list":
+                let destination: BrowserSheet = url.host == "reading-list" ? .reading : url.host == "bookmarks" ? .bookmarks : .favorites
+                if let restoreSession {
+                    // The launch placeholder retires as the restored tabs arrive. Present against the surviving tab.
+                    Task {
+                        await restoreSession.value
+                        if !retired { showLibrary(destination) }
+                    }
+                } else {
+                    showLibrary(destination)
+                }
+            case "open":
+                guard let id = UUID(uuidString: url.lastPathComponent) else { return }
+                Task {
+                    if let page = await profile.systemLibrary.redeem(id) { open(page) }
+                }
+            default: openSaved(url)
+            }
+            return
+        }
+        guard BrowserEntry.web(url) else { return }
         leftAt = nil
-        guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
         if let tab = selectedTab, tab.url == nil, !tab.isPrivate {
             tab.wantsAddressFocus = false
             tab.load(url)
         } else {
-            newTab(url: url)
+            insertTab(url: url)
         }
     }
 
@@ -1191,6 +1325,7 @@ final class BrowserStore: ObservableObject {
     }
 
     func activate() {
+        importSharedPages()
         findInstalledApps()
         guard activation == nil else { return }
         activation = Task {
@@ -1297,7 +1432,7 @@ final class BrowserStore: ObservableObject {
             self.leftAt = nil
             let minutes = defaults.integer(forKey: BrowserRootView.startPageAfterKey)
             if minutes > 0, now.timeIntervalSince(leftAt) >= Double(minutes) * 60, selectedTab?.url != nil {
-                newTab()
+                insertTab()
             }
         }
         if wasBackgrounded {
@@ -1318,7 +1453,12 @@ final class BrowserStore: ObservableObject {
     private func relockPrivate() {
         privateLockGeneration += 1
         privateUnlocked = false
-        if privateIsLocked { for tab in tabs where tab.isPrivate { tab.clearPagePreview() } }
+        if privateIsLocked {
+            for tab in tabs where tab.isPrivate {
+                tab.endPageInteraction()
+                tab.clearPagePreview()
+            }
+        }
     }
 
     func setPrivateLock(_ enabled: Bool) async {
@@ -1546,6 +1686,18 @@ final class BrowserStore: ObservableObject {
         let tab = BrowserTab(url: url, title: title, isPrivate: isPrivate, group: group,
                              prefersBundled: prefersBundled, restoring: restoring, defaults: defaults, websiteDataStore: websiteDataStore)
         tab.isPinned = pinned && !isPrivate
+        bind(tab)
+        return tab
+    }
+
+    private func bind(_ tab: BrowserTab) {
+        let isPrivate = tab.isPrivate
+        tab.onBackgroundLink = { [weak self, weak tab] url in
+            guard let self, let tab, tabs.contains(where: { $0 === tab }), !isLocked(tab) else { return }
+            let child = makeTab(url: url, isPrivate: tab.isPrivate, group: tab.group)
+            tabs.append(child)
+            persistSession()
+        }
         tab.onNavigation = { [weak self] tab, url, title, countsAsVisit in
             self?.recordNavigation(tab: tab, url: url, title: title, countsAsVisit: countsAsVisit)
         }
@@ -1578,6 +1730,7 @@ final class BrowserStore: ObservableObject {
             linkRules.sites[host] = LinkRule(opens: true)
         }
         tab.siteSettings = { [weak self] url in self?.site(for: url) ?? SiteSettings() }
+        tab.rememberDarkPage = { [weak self] url, choice in self?.updateSite(for: url) { $0.darkPage = choice } }
         tab.downloads = downloads
         tab.siteIcons = siteIcons
         tab.waitingForToken = { [weak self] in self?.profile.loadToken != nil }
@@ -1596,7 +1749,6 @@ final class BrowserStore: ObservableObject {
             return isExcepted(host)
         }
         if rulesReady { configure(tab) }
-        return tab
     }
 
     private func recordNavigation(tab: BrowserTab, url: URL, title: String, countsAsVisit: Bool) {
@@ -1711,7 +1863,10 @@ final class BrowserStore: ObservableObject {
         return components?.string ?? url.absoluteString
     }
 
-    private func normalizedHost(_ host: String?) -> String? {
+    private func normalizedHost(_ host: String?) -> String? { Self.siteHost(host) }
+
+    /// The name a site's settings are kept under.
+    nonisolated static func siteHost(_ host: String?) -> String? {
         guard var host = host?.lowercased(), !host.isEmpty else { return nil }
         if host.hasPrefix("www.") { host.removeFirst(4) }
         return host
@@ -1731,6 +1886,7 @@ final class BrowserStore: ObservableObject {
             return
         }
         snapshots.save(value, key: key)
+        if [Keys.bookmarks, Keys.readingList, Keys.shortcuts].contains(key) { profile.refreshSystemLibrary() }
     }
 
     nonisolated private static func read<T: Decodable>(_ defaults: UserDefaults, _ type: T.Type, key: String) -> T? {

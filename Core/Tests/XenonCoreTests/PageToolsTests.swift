@@ -43,6 +43,10 @@ struct PageToolsTests {
         <ul class="more"><li><a href="/a">Another story to read</a></li><li><a href="/b">One more story</a></li></ul>
         </div></main>
         """)
+        let speech = try #require(try await run(PageTools.articleText, in: view) as? String)
+        #expect(speech.contains("First part.") && speech.contains("Second part."))
+        #expect(!speech.contains("Share this story"))
+        #expect(try await run("document.querySelector('nav') !== null", in: view) as? Bool == true)
         #expect(try await run(PageTools.reader, in: view) as? Bool == true)
         let shown = try #require(try await run("document.body.innerText", in: view) as? String)
         for kept in ["The headline", "A. Writer", "First part.", "Second part."] { #expect(shown.contains(kept)) }
@@ -58,6 +62,9 @@ struct PageToolsTests {
         let file = try #require(Bundle.main.url(forResource: "darkreader", withExtension: "js"))
         #endif
         let engine = try String(contentsOf: file, encoding: .utf8)
+        // Dark Reader themes a page's own styles only while it is visible, as a tab on screen is.
+        // This view has no window, so tell the script's isolated world that it is shown.
+        try await run("void Object.defineProperty(document, 'hidden', {get: () => false})", in: view)
         #expect(try await run(PageTools.darkPage(engine: engine) + "(true)", in: view) as? Bool == true)
     }
 

@@ -1,0 +1,4 @@
+{"entries": [
+  {"category": "Changed", "summary": "Swipe through stacked tabs, swipe up to close one or pull past the first until the × turns red to close unpinned tabs in that group. Choose Tiles in Tab options to switch back."},
+  {"category": "Changed", "summary": "New tabs expand from the plus button. Feel taps build as you pull, a firmer snap as the × breaks free, and distinct taps when tabs open and close."}
+]}
