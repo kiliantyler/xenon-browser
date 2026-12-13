@@ -996,10 +996,13 @@ final class BrowserSessionTests: XCTestCase {
         _ = try await view.callAsyncJavaScript("""
             const nav = document.querySelector('nav');
             nav.style.visibility = 'hidden';
+            // A style mutation and a scroll can report the same gap before the next paint.
+            document.body.classList.add('scrolling');
             scrollTo(0, 59);
             dispatchEvent(new Event('scroll'));
             await new Promise(resolve => requestAnimationFrame(resolve));
             nav.style.removeProperty('visibility');
+            document.body.classList.remove('scrolling');
             scrollTo(0, 58);
             """, contentWorld: .page)
         try await checkBand(at: 26, blue: 143)

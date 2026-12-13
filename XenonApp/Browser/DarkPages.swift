@@ -91,7 +91,9 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             // Confirm a new colour on the next paint before changing the band.
             if (previous !== undefined && color !== previous && scrollY > 0 &&
                 (frame !== true || candidate !== color)) {
-              candidate = color;
+              // Native scroll callbacks and mutations can run before the same
+              // paint. Only a frame callback can supply a confirming sample.
+              if (frame === true) candidate = color;
               refreshEdge();
               return hits;
             }
