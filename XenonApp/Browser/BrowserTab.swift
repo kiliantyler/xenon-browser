@@ -126,12 +126,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var rememberDarkPage: (URL?, Bool?) -> Void = { _, _ in }
     /// The Dark Page button's choices in a private tab, by site. They end with the tab.
     private var privateDarkPages: [String: Bool] = [:]
-    /// A picture of the dark page being left. It covers the next dark page until Dark Reader has themed it,
-    /// so the loading placeholder never shows.
+    /// A picture of the page being left. It covers the next dark page until Dark Reader has themed it,
+    /// so the loading placeholder never shows, and a reload, dark or not, until the page is rebuilt.
     private var heldPage: UIView?
     private var heldPageAddress: URL?
-    /// A reload shows the same page again, so it is held until the pictures in view are drawn as well.
+    /// A reload shows the same page again, so it is held until the page is rebuilt and its pictures drawn.
     private var heldPageWaitsForPictures = false
+    private var heldPageHeight = 0.0
     private var heldPageDeadline: Task<Void, Never>?
     weak var downloads: DownloadStore?
     var siteIcons = SiteIcons.shared
@@ -272,6 +273,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                   pictured || !heldPageWaitsForPictures else { return }
             releaseHeldPage()
         }
+        darkPages?.heldHeight = { [weak self, weak webView] in
+            guard let self, webView === loadedWebView, heldPage?.superview != nil, heldPageWaitsForPictures else { return nil }
+            return heldPageHeight
+        }
         darkPages?.onBackground = { [weak self, weak webView] rgb in
             guard let self, let webView, webView === loadedWebView else { return }
             edgeColour = rgb.map {
@@ -340,23 +345,25 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     // ponytail: the picture is taken when the next page starts loading, so a scroll during that load is not in it.
     private func holdPage(of webView: WKWebView) {
         releaseHeldPage()
-        guard hasRenderedDocument, isDarkPage, failedNavigation == nil, webView.window != nil else { return }
+        guard hasRenderedDocument, failedNavigation == nil, webView.window != nil else { return }
         heldPage = webView.snapshotView(afterScreenUpdates: false)
+        heldPageHeight = webView.scrollView.contentSize.height / max(webView.scrollView.zoomScale, 0.01)
         heldPageAddress = displayedPage
     }
 
+    /// The picture covers a dark page until it is themed, and a reload of any page until it is rebuilt.
     /// Native time bounds the hold: a page that never finishes theming shows after 300 ms, and a
-    /// reloaded page still loading or drawing its pictures after 1 s.
+    /// reloaded page still building or drawing its pictures after 1 s.
     private func showHeldPage(over webView: WKWebView) {
         guard let picture = heldPage else { return }
-        guard lastDarkPreference, let host = webView.superview else { return releaseHeldPage() }
+        heldPageWaitsForPictures = heldPageAddress == displayedPage
+        guard lastDarkPreference || heldPageWaitsForPictures, let host = webView.superview else { return releaseHeldPage() }
         picture.frame = webView.frame
         picture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         // Touches stop at the picture: a tap must never land on a page the person cannot see yet.
         picture.isUserInteractionEnabled = true
         picture.accessibilityElementsHidden = true
         host.insertSubview(picture, aboveSubview: webView)
-        heldPageWaitsForPictures = heldPageAddress == displayedPage
         let limit = heldPageWaitsForPictures ? 1000 : 300
         heldPageDeadline = Task { [weak self, clock] in
             do { try await clock.sleep(for: .milliseconds(limit)) } catch { return }

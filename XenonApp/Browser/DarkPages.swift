@@ -123,9 +123,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
           };
           document.addEventListener('DOMContentLoaded', __xenonReportBackground, {once: true});
           // Dark Reader empties its loading placeholder for good once the parsed page is themed. The tab
-          // keeps the page it left on screen until then, and after a reload until the page has loaded,
-          // with what its scripts add, and the pictures in view are drawn. Watching ends when the
-          // document is ready.
+          // keeps the dark page it left on screen until then. Watching ends when the document is ready.
           const reportThemed = () => {
             if (document.readyState === 'loading') return;
             if (globalThis.DarkReader?.isEnabled() && document.querySelector('.darkreader--fallback')?.textContent) return;
@@ -133,17 +131,38 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             document.removeEventListener('readystatechange', reportThemed);
             if (!globalThis.DarkReader?.isEnabled()) return;
             bridge.postMessage('themed');
-            (async () => {
-              if (document.readyState !== 'complete') await new Promise(loaded => addEventListener('load', loaded, {once: true}));
-              const inView = [...document.images].filter(image => image.getBoundingClientRect().top < innerHeight);
-              await Promise.all(inView.map(image => image.decode().catch(() => {})));
-              await new Promise(drawn => requestAnimationFrame(() => requestAnimationFrame(drawn)));
-              bridge.postMessage('pictured');
-            })();
           };
           const themed = new MutationObserver(reportThemed);
           themed.observe(document, {childList: true, subtree: true, characterData: true});
           document.addEventListener('readystatechange', reportThemed);
+          // A reload, dark or not, keeps the page it replaces on screen until this one has loaded, grown to
+          // most of that page's height, stopped adding or removing elements for 6 frames, and drawn the
+          // pictures in view: many sites build their content with scripts after load.
+          // ponytail: height and quiet frames stand in for "the scripts are done"; the tab's 1 s deadline
+          // shows a page that never gets there.
+          (async () => {
+            if (document.readyState !== 'complete') await new Promise(loaded => addEventListener('load', loaded, {once: true}));
+            const height = await bridge.postMessage('rebuilding');
+            if (!height) return;
+            let changed = true;
+            const changes = new MutationObserver(() => { changed = true; });
+            changes.observe(document, {childList: true, subtree: true});
+            for (let frames = 0, quiet = 0;
+                 frames < 120 && (quiet < 6 || document.documentElement.scrollHeight < height * 0.75); frames++) {
+              await new Promise(frame => requestAnimationFrame(frame));
+              quiet = changed ? 0 : quiet + 1;
+              changed = false;
+            }
+            changes.disconnect();
+            // A carousel's other slides sit beside the view and may never load, so only pictures on screen count.
+            const inView = [...document.images].filter(image => {
+              const box = image.getBoundingClientRect();
+              return box.top < innerHeight && box.bottom > 0 && box.left < innerWidth && box.right > 0;
+            });
+            await Promise.all(inView.map(image => image.decode().catch(() => {})));
+            await new Promise(drawn => requestAnimationFrame(() => requestAnimationFrame(drawn)));
+            bridge.postMessage('pictured');
+          })();
           addEventListener('pageshow', async event => {
             if (event.persisted) {
               __xenonSetDark(await bridge.postMessage('restored'));
@@ -170,8 +189,10 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     var onBackground: (([Double]?) -> Void)?
-    /// The main document's dark theme is in place; with `true`, the page has loaded and the pictures in view are drawn as well.
+    /// The main document's dark theme is in place, or with `true`, a reloaded page is rebuilt and its pictures in view are drawn.
     var onThemed: ((_ pictured: Bool) -> Void)?
+    /// The height, in CSS pixels, of the page a reload keeps on screen; `nil` when nothing is held.
+    var heldHeight: (() -> Double?)?
     private let authorize: @MainActor (String, WKFrameInfo?, WKWebView) async throws -> Bool
     private let session: URLSession
     private var frames: [String: WKFrameInfo] = [:]
@@ -281,6 +302,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             onThemed?(stage == "pictured")
             return replyHandler(nil, nil)
         }
+        if message.frameInfo.isMainFrame, message.body as? String == "rebuilding" { return replyHandler(heldHeight?(), nil) }
         // A page-cache restore reports its pictures once it has the current theme again.
         if message.body as? String == "restored" { return replyHandler(enabled, nil) }
         let child = message.body as? [String: String]

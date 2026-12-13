@@ -834,7 +834,15 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(pages, [page])
     }
 
-    private func showing(_ view: WKWebView, style: UIUserInterfaceStyle = .unspecified) throws -> UIWindow {
+    /// Light unless a test asks otherwise: Dark Pages follows the window, so the host's own appearance never decides a result.
+    /// Met once nothing covers the web view in its host any more.
+    private func uncovered(_ view: WKWebView) -> XCTestExpectation {
+        XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { view.superview?.subviews.last === view }
+        }, object: nil)
+    }
+
+    private func showing(_ view: WKWebView, style: UIUserInterfaceStyle = .light) throws -> UIWindow {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         let host = UIViewController()
@@ -1255,6 +1263,7 @@ final class BrowserSessionTests: XCTestCase {
     func testLiveDarkPageToggleCannotChangeAnIncomingDocument() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
         let browser = await fixture.browser()
         await browser.prepareContentRules()
         let local = try LocalPageFixture { _ in ("text/html", Data("<body>Article</body>".utf8)) }
@@ -1423,68 +1432,71 @@ final class BrowserSessionTests: XCTestCase {
         }
         XCTAssertFalse(whileLoading === view, "The dark page being left stays on screen while the new one is themed")
         XCTAssertFalse(tapped?.isDescendant(of: view) ?? true, "A tap on the picture never reaches the page hidden under it")
-        // The loaded page reports itself two frames after load, well inside the 1 s deadline.
-        _ = try await view.callAsyncJavaScript(
-            "await new Promise(drawn => requestAnimationFrame(() => requestAnimationFrame(drawn)))",
-            contentWorld: .defaultClient)
+        // A reload also waits for the page to be rebuilt; testReloadKeepsThePageOnScreenUntilItsScriptsHaveRebuiltIt
+        // proves that report lifts the picture without the deadline.
+        await fulfillment(of: [uncovered(view)], timeout: 5)
         XCTAssertTrue(view.superview?.subviews.last === view, "The themed page shows once it is ready")
     }
 
-    func testReloadKeepsTheDarkPageOnScreenUntilThePageHasLoaded() async throws {
+    func testReloadKeepsThePageOnScreenUntilItsScriptsHaveRebuiltIt() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
-        let browser = await fixture.browser()
-        await browser.prepareContentRules()
-        let scriptRequested = DispatchSemaphore(value: 0)
-        let releaseScript = DispatchSemaphore(value: 0)
-        defer { releaseScript.signal() }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
+        let contentRequested = DispatchSemaphore(value: 0)
+        let releaseContent = DispatchSemaphore(value: 0)
+        defer { releaseContent.signal() }
         // A 1×1 PNG.
         let png = try XCTUnwrap(Data(base64Encoded:
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="))
-        // Each load asks for its own script, so a reload can never run it from the cache.
+        // Each load asks for its own content, so a reload can never take it from the cache.
         let loads = OSAllocatedUnfairLock(initialState: 0)
         let local = try LocalPageFixture { path in
             if path.hasPrefix("/photo") { return ("image/png", png) }
-            if path.hasPrefix("/app") {
-                scriptRequested.signal()
-                if releaseScript.wait(timeout: .now() + 15) != .success { XCTFail("Script was not released") }
-                return ("text/javascript", Data("""
-                    document.body.insertAdjacentHTML('beforeend', '<img src="/photo.png" width="100" height="100">');
+            if path.hasPrefix("/content") {
+                contentRequested.signal()
+                if releaseContent.wait(timeout: .now() + 15) != .success { XCTFail("Content was not released") }
+                return ("text/html", Data("""
+                    <div style="height:6000px">Cameras<img src="/photo.png" width="100" height="100"></div>
                     """.utf8))
             }
             let load = loads.withLock { $0 += 1; return $0 }
+            // Like many shops, the page builds its content with a script after load.
             return ("text/html", Data("""
-                <!doctype html><body style="background:white"><script async src="/app\(load).js"></script></body>
+                <!doctype html><meta name="viewport" content="width=device-width"><body style="margin:0"><main></main>
+                <script>addEventListener('load', async () => {
+                  document.querySelector('main').innerHTML = await (await fetch('/content\(load)')).text();
+                });</script></body>
                 """.utf8))
         }
         let page = try local.url()
-        let tab = try XCTUnwrap(browser.selectedTab)
+        // Only the page's own report can lift the picture: the native deadline never fires.
+        let tab = BrowserTab(defaults: fixture.defaults, clock: StoppedClock(), websiteDataStore: .nonPersistent())
+        tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
         let view = tab.displayWebView()
         let window = try showing(view)
         defer { window.isHidden = true; window.rootViewController = nil }
-        releaseScript.signal()
+        releaseContent.signal()
         await completedNavigation(of: tab) { tab.load(page) }
-        XCTAssertTrue(tab.isDarkPage)
-        var whileBuilding: UIView?
-        try await completedNavigation(of: tab, action: { tab.reload() }) {
-            let arrived = await Task.detached { Self.signalled(scriptRequested) && Self.signalled(scriptRequested) }.value
-            guard arrived else { return XCTFail("The reloaded page never asked for its script") }
-            // Dark Reader has themed the page: the script that adds its picture is still on its way.
-            _ = try await view.callAsyncJavaScript("""
-                await new Promise(resolve => {
-                  const themed = () => document.readyState !== 'loading'
-                    && !document.querySelector('.darkreader--fallback')?.textContent;
-                  if (themed()) return resolve();
-                  const watch = new MutationObserver(() => { if (themed()) { watch.disconnect(); resolve(); } });
-                  watch.observe(document, {childList: true, subtree: true, characterData: true});
-                });
-                """, contentWorld: .page)
-            _ = try await view.evaluateJavaScript("0", in: nil, contentWorld: .defaultClient)
-            whileBuilding = view.superview?.subviews.last
-            releaseScript.signal()
-        }
-        XCTAssertFalse(whileBuilding === view, "A reload keeps the dark page on screen until the page a script builds has loaded")
+        let built = await Task.detached { Self.signalled(contentRequested) }.value
+        XCTAssertTrue(built, "The first load fetched its content")
+        // The picture records the height the web view reports, which follows the page a frame later.
+        let measured = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { view.scrollView.contentSize.height / view.scrollView.zoomScale >= 5000 }
+        }, object: nil)
+        await fulfillment(of: [measured], timeout: 5)
+        await completedNavigation(of: tab) { tab.reload() }
+        let asked = await Task.detached { Self.signalled(contentRequested) }.value
+        XCTAssertTrue(asked, "The reloaded page asked for its content")
+        // The empty page has loaded and had time to report itself; its content is still on its way.
+        _ = try await view.callAsyncJavaScript("""
+            for (let frame = 0; frame < 12; frame++) await new Promise(next => requestAnimationFrame(next));
+            """, contentWorld: .defaultClient)
+        XCTAssertFalse(view.superview?.subviews.last === view,
+                       "A reload keeps the page on screen until its scripts have rebuilt it")
+        releaseContent.signal()
+        await fulfillment(of: [uncovered(view)], timeout: 5)
+        XCTAssertTrue(view.superview?.subviews.last === view,
+                      "The rebuilt page shows once its pictures on screen are drawn")
     }
 
     func testDarkPageButtonKeepsItsChoiceForTheSite() async throws {
@@ -2752,6 +2764,20 @@ extension XCTestCase {
         action()
         try await during()
         await fulfillment(of: [finished], timeout: 15)
+    }
+}
+
+/// A clock whose deadlines never arrive, so only the page's own reports move the tab on.
+/// (`CoverClock` asserts the 3 s cover deadline, so it cannot stand in for other deadlines.)
+private struct StoppedClock: Clock {
+    var now: ContinuousClock.Instant { .now }
+    var minimumResolution: Duration { .nanoseconds(1) }
+    func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
+        // The stream never yields; cancelling the waiting task ends it.
+        let (never, source) = AsyncStream<Void>.makeStream()
+        for await _ in never { break }
+        withExtendedLifetime(source) {}
+        try Task.checkCancellation()
     }
 }
 
