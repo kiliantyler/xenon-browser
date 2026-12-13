@@ -15,9 +15,18 @@ final class BrowserStore: ObservableObject {
             if let oldValue, oldValue != selectedTabID {
                 tabs.first { $0.id == oldValue }?.discardUnusedWebView()
             }
+            if selectedTabID != oldValue, !isBackgrounded, let tab = selectedTab, !isLocked(tab) {
+                tab.resumeAfterForeground()
+            }
         }
     }
-    @Published var splitTabID: UUID?
+    @Published var splitTabID: UUID? {
+        didSet {
+            if splitTabID != oldValue, !isBackgrounded, let tab = splitTab, !isLocked(tab) {
+                tab.resumeAfterForeground()
+            }
+        }
+    }
 
     /// Library and settings have one writer per profile. A window never copies another
     /// window's tabs or waits for a defaults notification to see an edit.
@@ -304,7 +313,17 @@ final class BrowserStore: ObservableObject {
     @Published private(set) var currentGroup: UUID?
     @Published private(set) var privacyError: String?
     /// Whether a locked private side has been opened since the app last left the screen.
-    @Published private(set) var privateUnlocked = false
+    @Published private(set) var privateUnlocked = false {
+        didSet {
+            // Disabling the shared lock also makes other windows' private tabs available.
+            if !privateIsLocked {
+                if privacyUpdateTask == nil, !privacyUpdateNeeded {
+                    applyPendingSettingsReloads()
+                }
+                resumeDisplayedTabs()
+            }
+        }
+    }
     private var privateLockGeneration = 0
     /// The login token of the saved Kagi Session Link. Private tabs sign in to Kagi with it.
     private var kagiSession: KagiSession { profile.kagiSession }
@@ -317,6 +336,7 @@ final class BrowserStore: ObservableObject {
     private var retired = false
     private var restoreSession: Task<Void, Never>?
     private var leftAt: Date?
+    private(set) var isBackgrounded = false
     /// A different system ID can take over the single window. A disk snapshot cannot
     /// carry an active document, an unfinished restore, an edit or a private pane.
     private var needsLiveHandoff: Bool {
@@ -338,7 +358,7 @@ final class BrowserStore: ObservableObject {
     var filterLists: FilterLists { profile.filterLists }
     private var privacyUpdateTask: Task<Void, Never>?
     private var privacyUpdateNeeded = false
-    private var reloadAfterPrivacy: Set<UUID> = []
+    private var pendingSettingsReloads: [UUID: BrowserTab.SettingsReload] = [:]
     private var currentRuleList: WKContentRuleList?
     private var currentRuleJSON: String?
     private var rulesReady = false
@@ -738,7 +758,10 @@ final class BrowserStore: ObservableObject {
             return successor == nil || companion == successor?.id ? nil : companion
         }
 
-        for tab in tabs where ids.contains(tab.id) { tab.clearPagePreview() }
+        for tab in tabs where ids.contains(tab.id) {
+            pendingSettingsReloads.removeValue(forKey: tab.id)
+            tab.clearPagePreview()
+        }
         tabs = remaining
         if let successor, !successor.isPrivate, currentGroup != successor.group { currentGroup = successor.group }
         if selectedTabID != successor?.id { selectedTabID = successor?.id }
@@ -1060,15 +1083,19 @@ final class BrowserStore: ObservableObject {
     func navigate(_ input: String, in tab: BrowserTab) {
         let resolver = BrowserAddressResolver(searchEngine: preferences.searchEngine)
         guard let resolved = resolver.resolveDetailed(input) else { return }
-        if case .search(let query, _) = resolved.kind { rememberSearch(query, in: tab) }
-        tab.load(resolved.url, prefersBundled: true, addressInput: input)
+        var searchQuery: String?
+        if case .search(let query, _) = resolved.kind {
+            searchQuery = query
+            rememberSearch(query, in: tab)
+        }
+        tab.load(resolved.url, prefersBundled: true, addressInput: input, searchQuery: searchQuery)
     }
 
     func search(_ input: String, in tab: BrowserTab) {
         let query = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty, let url = preferences.searchEngine.searchURL(for: query) else { return }
         rememberSearch(query, in: tab)
-        tab.load(url, addressInput: query)
+        tab.load(url, addressInput: query, searchQuery: query)
     }
 
     private func rememberSearch(_ query: String, in tab: BrowserTab) {
@@ -1137,7 +1164,9 @@ final class BrowserStore: ObservableObject {
         siteSettings[host] = settings == SiteSettings() ? nil : settings
         persist(siteSettings, key: Keys.sites)
         for window in profile.windows.allObjects {
-            for tab in window.tabs where normalizedHost(tab.url?.host) == host { tab.siteSettingsChanged(from: before) }
+            for tab in window.tabs where normalizedHost(tab.url?.host) == host {
+                tab.siteSettingsChanged(from: before) { window.reloadForSettings(tab, request: $0) }
+            }
         }
     }
 
@@ -1255,16 +1284,34 @@ final class BrowserStore: ObservableObject {
     }
 
     func noteBackgrounding() {
+        isBackgrounded = true
         if leftAt == nil { leftAt = .now }
         relockPrivate()
+        for tab in tabs { tab.noteBackgrounding() }
     }
 
     func returnToForeground(at now: Date = .now) {
-        guard let leftAt else { return }
-        self.leftAt = nil
-        let minutes = defaults.integer(forKey: BrowserRootView.startPageAfterKey)
-        if minutes > 0, now.timeIntervalSince(leftAt) >= Double(minutes) * 60, selectedTab?.url != nil {
-            newTab()
+        let wasBackgrounded = isBackgrounded
+        isBackgrounded = false
+        if let leftAt {
+            self.leftAt = nil
+            let minutes = defaults.integer(forKey: BrowserRootView.startPageAfterKey)
+            if minutes > 0, now.timeIntervalSince(leftAt) >= Double(minutes) * 60, selectedTab?.url != nil {
+                newTab()
+            }
+        }
+        if wasBackgrounded {
+            for tab in tabs where tab !== selectedTab && tab !== splitTab {
+                tab.clearBackgroundSuspension()
+            }
+            resumeDisplayedTabs()
+        }
+    }
+
+    private func resumeDisplayedTabs() {
+        guard !isBackgrounded else { return }
+        for tab in [selectedTab, splitTab].compactMap({ $0 }) where !isLocked(tab) {
+            tab.resumeAfterForeground()
         }
     }
 
@@ -1535,6 +1582,15 @@ final class BrowserStore: ObservableObject {
         tab.siteIcons = siteIcons
         tab.waitingForToken = { [weak self] in self?.profile.loadToken != nil }
         tab.kagiToken = { [weak self] in self?.kagiToken }
+        tab.isSceneBackgrounded = { [weak self] in self?.isBackgrounded == true }
+        tab.isDisplayedInWindow = { [weak self, weak tab] in
+            guard let self, let tab else { return false }
+            return selectedTab === tab || splitTab === tab
+        }
+        tab.isPrivateLocked = { [weak self, weak tab] in
+            guard let self, let tab else { return false }
+            return isLocked(tab)
+        }
         tab.isExcepted = { [weak self] url in
             guard let self, let host = normalizedHost(url.host) else { return false }
             return isExcepted(host)
@@ -1562,7 +1618,7 @@ final class BrowserStore: ObservableObject {
     }
 
     private func schedulePrivacyUpdate(reload tabToReload: BrowserTab? = nil) {
-        if let tabToReload, tabToReload.loadedWebView != nil { reloadAfterPrivacy.insert(tabToReload.id) }
+        if let tabToReload, tabToReload.loadedWebView != nil { pendingSettingsReloads[tabToReload.id] = .privacy }
         privacyUpdateNeeded = true
         guard profile.filtersReady, privacyUpdateTask == nil else { return }
         privacyUpdateTask = Task { [weak self] in
@@ -1592,9 +1648,28 @@ final class BrowserStore: ObservableObject {
             guard !privacyUpdateNeeded else { continue }
             rulesReady = true
             applyPrivacyToTabs()
-            let reload = reloadAfterPrivacy
-            reloadAfterPrivacy.removeAll()
-            for tab in tabs where reload.contains(tab.id) { tab.reload(countsAsVisit: false) }
+            applyPendingSettingsReloads()
+        }
+    }
+
+    private func applyPendingSettingsReloads() {
+        guard !pendingSettingsReloads.isEmpty else { return }
+        let reload = pendingSettingsReloads
+        pendingSettingsReloads.removeAll()
+        for tab in tabs {
+            if let request = reload[tab.id] { reloadForSettings(tab, request: request) }
+        }
+    }
+
+    private func reloadForSettings(_ tab: BrowserTab, request: BrowserTab.SettingsReload) {
+        guard tab.loadedWebView != nil else { return }
+        // A pending privacy refresh already covers a desktop change, even if the page moves on.
+        if case .privacy = pendingSettingsReloads[tab.id] { return }
+        // A privacy change can finish after the window has locked again.
+        if isLocked(tab) {
+            pendingSettingsReloads[tab.id] = request
+        } else {
+            tab.applySettingsReload(request)
         }
     }
 

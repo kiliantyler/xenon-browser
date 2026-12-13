@@ -353,11 +353,13 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertTrue(tab.hasDrawn)
         XCTAssertNil(tab.launchPicture)
         XCTAssertNotNil(tab.lastError)
+        XCTAssertEqual(tab.pageError?.kind, .crashed)
         XCTAssertTrue(tab.canRetryFailedNavigation)
         XCTAssertFalse(view.isLoading)
         XCTAssertTrue(browser.history.isEmpty)
         tab.load(URL(string: "about:blank")!)
         XCTAssertNil(tab.lastError)
+        XCTAssertNil(tab.pageError)
         XCTAssertEqual(tab.url?.absoluteString, "about:blank")
     }
 
@@ -483,6 +485,8 @@ final class BrowserSessionTests: XCTestCase {
         await fulfillment(of: [revealed], timeout: 15)
         XCTAssertNil(tab.launchPicture)
         XCTAssertTrue(tab.canRetryFailedNavigation)
+        XCTAssertEqual(tab.pageError?.kind, .timedOut)
+        XCTAssertEqual(tab.pageError?.allowsMiniGame, true)
         XCTAssertFalse(view.isLoading, "The deadline must not bypass pending privacy rules")
     }
 
@@ -500,6 +504,250 @@ final class BrowserSessionTests: XCTestCase {
         tab.webView(view, didFailProvisionalNavigation: replacement, withError: handoff)
         XCTAssertTrue(tab.hasDrawn)
         XCTAssertNotNil(tab.lastError)
+    }
+
+    func testBackgroundedRestoreDefersLoadingUntilReturnToForeground() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Restored</title>".utf8)) }
+        let restoredURL = try local.url("/restored")
+        try fixture.write([BrowserFixture.Tab(title: "Restored", url: restoredURL, group: nil, selected: true)],
+                          key: "browser.session.v1")
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        browser.noteBackgrounding()
+
+        let view = tab.displayWebView()
+        XCTAssertEqual(local.count("/restored"), 0, "A backgrounded scene must not start restored network loads")
+        XCTAssertFalse(view.isLoading)
+        XCTAssertNil(tab.lastError)
+
+        await completedNavigation(of: tab) { browser.returnToForeground() }
+        XCTAssertEqual(local.count("/restored"), 1)
+        XCTAssertNil(tab.lastError)
+        XCTAssertTrue(browser.history.isEmpty, "Resuming a restored tab must not record a duplicate history visit")
+        await browser.noteLeaving().value
+    }
+
+    func testNativeDeadlineRetiresCoverWithoutAbortingAnActiveLoad() async throws {
+        let requested = expectation(description: "The slow page request reached the local fixture")
+        let release = DispatchGroup()
+        release.enter()
+        var released = false
+        let releaseOnce = {
+            guard !released else { return }
+            released = true
+            release.leave()
+        }
+        defer { releaseOnce() }
+        let local = try LocalPageFixture { path in
+            if path == "/slow", release.wait(timeout: .now()) == .timedOut {
+                requested.fulfill()
+                if release.wait(timeout: .now() + 15) != .success { XCTFail("Slow page never released") }
+            }
+            return ("text/html", Data("<title>Slow Page</title><body style='height:2000px'>Slow</body>".utf8))
+        }
+        let slowURL = try local.url("/slow")
+        let clock = CoverClock()
+        let tab = BrowserTab(url: slowURL, restoring: true, clock: clock, websiteDataStore: .nonPersistent())
+        tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
+        tab.showAtLaunch(UIImage(), scrolledTo: 120)
+        let revealed = expectation(description: "The native cover retired while loading continued")
+        let observer = tab.$hasDrawn.first(where: { $0 }).sink { _ in revealed.fulfill() }
+        defer { observer.cancel() }
+
+        let view = tab.displayWebView()
+        let hostWindow = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow)
+        let host = try XCTUnwrap(hostWindow)
+        view.frame = CGRect(x: 0, y: 0, width: 320, height: 480)
+        host.addSubview(view)
+        defer { view.removeFromSuperview() }
+        view.layoutIfNeeded()
+        await fulfillment(of: [clock.started, requested], timeout: 15)
+        clock.advance()
+        await fulfillment(of: [revealed], timeout: 15)
+
+        XCTAssertNil(tab.launchPicture)
+        XCTAssertNil(tab.lastError, "The cover deadline must not fail an active network navigation")
+        XCTAssertTrue(view.isLoading)
+
+        let scrolled = expectation(description: "Saved scroll position was restored after early cover retirement")
+        let scrollObserver = view.scrollView.publisher(for: \.contentOffset)
+            .first(where: { $0.y > 0 })
+            .sink { _ in scrolled.fulfill() }
+        defer { scrollObserver.cancel() }
+        await completedNavigation(of: tab) { releaseOnce() }
+        await fulfillment(of: [scrolled], timeout: 15)
+        XCTAssertNil(tab.lastError)
+        XCTAssertEqual(tab.url, slowURL)
+        XCTAssertGreaterThan(view.scrollView.contentOffset.y, 0,
+                             "Retiring the cover before commit must still restore the saved scroll position")
+    }
+
+    func testBackgroundInterruptedNavigationRecoversOnceOnReturnToForeground() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let firstRequested = expectation(description: "The first load is in flight before backgrounding")
+        let secondRequested = expectation(description: "The second load is in flight before backgrounding")
+        final class HeldPaths: @unchecked Sendable {
+            private let lock = NSLock()
+            private var paths: Set<String> = ["/first", "/second"]
+            func take(_ path: String) -> Bool { lock.withLock { paths.remove(path) != nil } }
+        }
+        let heldPaths = HeldPaths()
+        let firstRelease = DispatchGroup()
+        firstRelease.enter()
+        let secondRelease = DispatchGroup()
+        secondRelease.enter()
+        var releasedFirst = false
+        var releasedSecond = false
+        let releaseFirst = {
+            guard !releasedFirst else { return }
+            releasedFirst = true
+            firstRelease.leave()
+        }
+        let releaseSecond = {
+            guard !releasedSecond else { return }
+            releasedSecond = true
+            secondRelease.leave()
+        }
+        defer {
+            releaseFirst()
+            releaseSecond()
+        }
+        let local = try LocalPageFixture { path in
+            let shouldHold = heldPaths.take(path)
+            if shouldHold, path == "/first" {
+                firstRequested.fulfill()
+                if firstRelease.wait(timeout: .now() + 15) != .success { XCTFail("First page never released") }
+            } else if shouldHold, path == "/second" {
+                secondRequested.fulfill()
+                if secondRelease.wait(timeout: .now() + 15) != .success { XCTFail("Second page never released") }
+            }
+            return ("text/html", Data("<title>Recovered</title>".utf8))
+        }
+        let firstURL = try local.url("/first")
+        let secondURL = try local.url("/second")
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+
+        let firstNav = try XCTUnwrap(view.load(URLRequest(url: firstURL)))
+        tab.webView(view, didStartProvisionalNavigation: firstNav)
+        await fulfillment(of: [firstRequested], timeout: 15)
+        browser.noteBackgrounding()
+        tab.webView(view, didFailProvisionalNavigation: firstNav,
+                    withError: URLError(.networkConnectionLost, userInfo: [NSURLErrorFailingURLErrorKey: firstURL]))
+        XCTAssertNil(tab.lastError, "A background connection drop must defer instead of stranding the tab on an error")
+        XCTAssertEqual(local.count("/first"), 1)
+
+        releaseFirst()
+        await completedNavigation(of: tab) { browser.returnToForeground() }
+        XCTAssertNil(tab.lastError)
+        XCTAssertEqual(local.count("/first"), 2)
+
+        // A queued failure delivered just after returning to foreground retries once, then surfaces real errors.
+        let secondNav = try XCTUnwrap(view.load(URLRequest(url: secondURL)))
+        tab.webView(view, didStartProvisionalNavigation: secondNav)
+        await fulfillment(of: [secondRequested], timeout: 15)
+        browser.noteBackgrounding()
+        browser.returnToForeground()
+        await completedNavigation(of: tab) {
+            tab.webView(view, didFailProvisionalNavigation: secondNav,
+                        withError: URLError(.cannotConnectToHost, userInfo: [NSURLErrorFailingURLErrorKey: secondURL]))
+            releaseSecond()
+        }
+        XCTAssertNil(tab.lastError)
+        XCTAssertEqual(local.count("/second"), 2)
+
+        let foregroundFailNav = try XCTUnwrap(view.load(URLRequest(url: secondURL)))
+        tab.webView(view, didStartProvisionalNavigation: foregroundFailNav)
+        tab.webView(view, didFailProvisionalNavigation: foregroundFailNav,
+                    withError: URLError(.cannotConnectToHost, userInfo: [NSURLErrorFailingURLErrorKey: secondURL]))
+        XCTAssertNotNil(tab.lastError, "A genuine foreground failure must still show recovery immediately")
+        await browser.noteLeaving().value
+    }
+
+    func testBackgroundWebContentTerminationRecoversVisibleTabAndDefersHiddenTab() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { path in
+            ("text/html", Data("<title>\(path)</title>".utf8))
+        }
+        let frontURL = try local.url("/front")
+        let hiddenURL = try local.url("/hidden")
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let hidden = browser.newTab(url: hiddenURL)
+        await completedNavigation(of: hidden) { _ = hidden.displayWebView() }
+        let front = browser.newTab(url: frontURL)
+        await completedNavigation(of: front) { _ = front.displayWebView() }
+        let frontView = try XCTUnwrap(front.loadedWebView)
+        let hiddenView = try XCTUnwrap(hidden.loadedWebView)
+        XCTAssertEqual(browser.history.first(where: { $0.url == frontURL })?.visitCount, 1)
+        XCTAssertEqual(browser.history.first(where: { $0.url == hiddenURL })?.visitCount, 1)
+
+        browser.noteBackgrounding()
+        front.webViewWebContentProcessDidTerminate(frontView)
+        hidden.webViewWebContentProcessDidTerminate(hiddenView)
+        XCTAssertNil(front.lastError)
+        XCTAssertNil(hidden.lastError)
+        XCTAssertEqual(local.count("/front"), 1, "Must not reload while backgrounded")
+        XCTAssertEqual(local.count("/hidden"), 1, "Must not reload hidden tabs while backgrounded")
+
+        await completedNavigation(of: front) { browser.returnToForeground() }
+        XCTAssertNil(front.lastError)
+        XCTAssertEqual(local.count("/front"), 2)
+        XCTAssertEqual(local.count("/hidden"), 1, "Hidden tabs wait until selected")
+        XCTAssertEqual(browser.history.first(where: { $0.url == frontURL })?.visitCount, 1)
+
+        await completedNavigation(of: hidden) { browser.select(hidden) }
+        XCTAssertNil(hidden.lastError)
+        XCTAssertEqual(local.count("/hidden"), 2)
+        XCTAssertEqual(browser.history.first(where: { $0.url == hiddenURL })?.visitCount, 1)
+
+        // A live foreground termination on the visible tab shows recovery instead of auto-reloading in a loop.
+        hidden.webViewWebContentProcessDidTerminate(hiddenView)
+        XCTAssertNotNil(hidden.lastError)
+        XCTAssertTrue(hidden.canRetryFailedNavigation)
+        await browser.noteLeaving().value
+    }
+
+    func testBackgroundSuspensionGraceExpiresSoLaterForegroundCrashShowsRecovery() async throws {
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Idle</title>".utf8)) }
+        let pageURL = try local.url("/idle")
+        let clock = CoverClock()
+        let tab = BrowserTab(clock: clock, websiteDataStore: .nonPersistent())
+        tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
+        await completedNavigation(of: tab) {
+            tab.load(pageURL)
+            _ = tab.displayWebView()
+        }
+        let view = try XCTUnwrap(tab.loadedWebView)
+        XCTAssertEqual(local.count("/idle"), 1)
+
+        var backgrounded = true
+        tab.isSceneBackgrounded = { backgrounded }
+        tab.noteBackgrounding()
+
+        let graceArmed = clock.expectSleep("Foreground return grace window armed")
+        let graceEnded = clock.expectFinish("Foreground return grace window elapsed")
+        backgrounded = false
+        tab.resumeAfterForeground()
+        await fulfillment(of: [graceArmed], timeout: 15)
+        clock.advance()
+        await fulfillment(of: [graceEnded], timeout: 15)
+        await Task.yield()
+
+        tab.webViewWebContentProcessDidTerminate(view)
+        XCTAssertNotNil(tab.lastError, "A crash after the return grace window must present recovery instead of reloading")
+        XCTAssertTrue(tab.canRetryFailedNavigation)
+        XCTAssertEqual(local.count("/idle"), 1)
     }
 
     func testCancelledImportLeavesFoldersAndBookmarksUntouched() async throws {
@@ -2096,17 +2344,39 @@ extension XCTestCase {
     }
 }
 
-private struct CoverClock: Clock {
+private final class CoverClock: Clock, @unchecked Sendable {
     let now = ContinuousClock.now
     let minimumResolution = Duration.nanoseconds(1)
     let started = XCTestExpectation(description: "Native deadline is armed")
+    private let lock = NSLock()
+    private var nextSleep: XCTestExpectation?
+    private var nextFinish: XCTestExpectation?
     private let ticks = AsyncStream<Void>.makeStream()
+
+    func expectSleep(_ description: String) -> XCTestExpectation {
+        let expectation = XCTestExpectation(description: description)
+        lock.withLock { nextSleep = expectation }
+        return expectation
+    }
+
+    func expectFinish(_ description: String) -> XCTestExpectation {
+        let expectation = XCTestExpectation(description: description)
+        lock.withLock { nextFinish = expectation }
+        return expectation
+    }
 
     func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
         XCTAssertEqual(now.duration(to: deadline), .seconds(3))
-        started.fulfill()
+        let (sleepExpectation, finishExpectation) = lock.withLock {
+            let pair = (nextSleep, nextFinish)
+            nextSleep = nil
+            nextFinish = nil
+            return pair
+        }
+        (sleepExpectation ?? started).fulfill()
         for await _ in ticks.stream { break }
         try Task.checkCancellation()
+        finishExpectation?.fulfill()
     }
 
     func advance() { ticks.continuation.yield(()) }

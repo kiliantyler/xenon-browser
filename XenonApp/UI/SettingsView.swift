@@ -10,7 +10,8 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
     @State private var query = ""
-    var onShowReleaseNotes: (() -> Void)?
+    let onShowPage: () -> Void
+    let onShowReleaseNotes: () -> Void
     var onSendFeedback: (() -> Void)?
 
     static let appearanceKey = "xenon.appearance.theme"
@@ -105,7 +106,7 @@ struct SettingsView: View {
         case .search:
             SearchSettings { url in
                 browser.newTab(url: url)
-                dismiss()
+                onShowPage()
             }
         case .privacy: PrivacySettings()
         case .privateBrowsing: PrivateBrowsingSettings()
@@ -122,24 +123,23 @@ struct SettingsView: View {
         case .openLinks: OpenLinksSettings()
         case .features: FeatureSettings()
         case .about:
-            AboutSettings(
-                showNotes: {
-                    if let onShowReleaseNotes {
-                        onShowReleaseNotes()
-                    } else {
-                        browser.showReleaseNotes()
-                        dismiss()
-                    }
-                },
-                sendFeedback: onSendFeedback
-            )
+            AboutSettings(showNotes: onShowReleaseNotes, sendFeedback: onSendFeedback)
         }
     }
 
+    private var libraryTab: BrowserTab? {
+        guard let tab = browser.selectedTab, !browser.isLocked(tab) else { return nil }
+        return tab
+    }
+
     private func library(_ kind: BrowserSheet) -> some View {
-        LibraryList(kind: kind, tab: browser.selectedTab, finish: { dismiss() }) { url in
-            if let tab = browser.selectedTab { browser.navigate(url.absoluteString, in: tab) }
-            dismiss()
+        LibraryList(kind: kind, tab: libraryTab, finish: onShowPage) { url in
+            if let tab = libraryTab {
+                browser.navigate(url.absoluteString, in: tab)
+            } else {
+                browser.newTab(url: url)
+            }
+            onShowPage()
         }
     }
 }

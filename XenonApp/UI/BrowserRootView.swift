@@ -64,8 +64,8 @@ struct BrowserRootView: View {
             try? await Task.sleep(for: .seconds(1))
             hasOpened = true
         }
-        .onChange(of: scenePhase) { was, phase in
-            if was == .active { browser.noteLeaving() }
+        .onChange(of: scenePhase, initial: true) { was, phase in
+            if was == .active, phase != .active { browser.noteLeaving() }
             if phase == .background {
                 browser.noteBackgrounding()
                 if let tab = pageFeedbackTab, browser.isLocked(tab) {
@@ -74,16 +74,15 @@ struct BrowserRootView: View {
                     pageFeedbackTab = nil
                 }
             } else if phase == .active {
+                browser.returnToForeground()
                 browser.activate()
             }
         }
         .task(id: scenePhase) {
             if scenePhase == .active {
-                browser.returnToForeground()
                 await browser.defaultBrowser.returnedToApp()
             }
         }
-        .task { browser.activate() }
         .background {
             Color.clear
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
@@ -94,12 +93,20 @@ struct BrowserRootView: View {
         }
     }
 
-    /// Show a link the system sent, in front of whatever Xenon had up.
-    private func open(_ url: URL) {
+    private func openSettings() {
+        showsSettings = true
+    }
+
+    /// Page-opening actions leave the overview. Simply dismissing Settings keeps it in place.
+    private func revealPage() {
         showsTabOverview = false
         overviewCovers = false
         showsSettings = false
         sheet = nil
+    }
+
+    private func open(_ url: URL) {
+        revealPage()
         browser.open(url)
     }
 
@@ -145,7 +152,7 @@ struct BrowserRootView: View {
                     TabOverview(supportsSplit: layout.supportsSplit,
                                 band: addressLane(above: window, in: proxy, headerPadding: overviewPadding),
                                 addressEdge: address.atTop ? .top : .bottom, addressRoom: address.room,
-                                covers: $overviewCovers, close: {
+                                covers: $overviewCovers, openSettings: openSettings, close: {
                                     withAnimation(motion) { showsTabOverview = false }
                                 }, page: tab?.set ?? TabSet(isPrivate: false, group: browser.currentGroup),
                                 flying: flies ? tab : nil)
@@ -281,9 +288,10 @@ struct BrowserRootView: View {
                 }
             }) {
                 SettingsView(
+                    onShowPage: revealPage,
                     onShowReleaseNotes: {
                         opensReleaseNotes = true
-                        showsSettings = false
+                        revealPage()
                     },
                     onSendFeedback: {
                         opensFeedbackAfterSettings = true
@@ -451,7 +459,7 @@ struct BrowserRootView: View {
                               safeBottom: bleed.bottom, supportsSplit: supportsSplit, pinnedRight: pinnedRight,
                               showTabs: showTabs, openPageFeedback: {
                                   presentPageFeedback(for: tab)
-                              }) { showsSettings = true }
+                              }, openSettings: openSettings)
             }
         }
         // While focus is inside a pane, as when its address is being edited, the keyboard's commands act on it.
@@ -521,23 +529,13 @@ private struct BrowserPage: View {
                     .padding(.top, -bleed.top)
                     .padding(.bottom, -bleed.bottom)
             }
-            if let error = tab.lastError {
-                ContentUnavailableView {
-                    Label("Couldn’t Open Page", systemImage: "wifi.exclamationmark")
-                } description: {
-                    Text(error)
-                } actions: {
-                    HStack {
-                        if tab.canRetryFailedNavigation {
-                            BrowserControl(title: "Retry", symbol: "arrow.clockwise", action: tab.retryFailedNavigation)
-                        }
-                        BrowserControl(title: "Edit Address", symbol: "pencil") { tab.wantsAddressFocus = true }
-                        if tab.canGoBackFromFailure {
-                            BrowserControl(title: "Back", symbol: "chevron.backward", action: tab.backFromFailure)
-                        }
-                    }
-                }
-                .background(.background)
+            if let error = tab.pageError {
+                PageErrorView(tab: tab, error: error, controlsEdge: addressEdge, controlsHeight: addressInset)
+                    .id(tab.id)
+                    .safeAreaPadding(.top, supportsMultipleWindows && atWindowTop && addressEdge == .bottom
+                                     ? max(0, 36 - bleed.top) : 0)
+                    .frame(width: chromeSize.width, height: chromeSize.height)
+                    .simultaneousGesture(MagnifyGesture().onEnded { if $0.magnification < 0.8 { showTabs() } })
             }
         }
         // The question stands at the edge the address pill is not on.
