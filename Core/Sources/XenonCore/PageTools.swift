@@ -40,7 +40,9 @@ public enum PageTools {
           delete setDark.restoreStyles;
         };
         try {
-          DarkReader.enable({ immediateModify: true });
+          // Not immediateModify: it reports the document as ready from the start, so Dark Reader drops its
+          // dark fallback before the site's stylesheets are themed and the page flashes white while they load.
+          DarkReader.enable();
         } catch (error) {
           setDark.restoreStyles();
           throw error;

@@ -885,6 +885,63 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(red * 255, CGFloat(colours[1][0]), accuracy: 1)
     }
 
+    func testDarkPagesStayCoveredWhileAStylesheetLoadsAndAcrossAReload() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let requested = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal(); release.signal() }
+        let local = try LocalPageFixture { path in
+            if path == "/site.css" {
+                requested.signal()
+                if release.wait(timeout: .now() + 15) != .success { XCTFail("Stylesheet was not released") }
+                return ("text/css", Data("main{background:white;color:black}".utf8))
+            }
+            if path == "/late.js" { return ("text/javascript", Data()) }
+            // Like a real page, the document is still parsing while its stylesheet loads:
+            // the script after the content waits for the stylesheet.
+            return ("text/html", Data("""
+                <!doctype html><head><link rel="stylesheet" href="/site.css"></head>
+                <body><main>Cameras</main><script src="/late.js"></script></body>
+                """.utf8))
+        }
+        let page = try local.url()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        func red(_ colour: String) -> Int { Int(colour.split(whereSeparator: { !$0.isNumber }).first ?? "") ?? 255 }
+        func main() async throws -> String {
+            let colour = try await view.callAsyncJavaScript("""
+                const main = document.querySelector('main') ?? await new Promise(resolve =>
+                  new MutationObserver((_, observer) => {
+                    const found = document.querySelector('main');
+                    if (found) { observer.disconnect(); resolve(found); }
+                  }).observe(document, {childList: true, subtree: true}));
+                return getComputedStyle(main).backgroundColor;
+                """, contentWorld: .page)
+            return try XCTUnwrap(colour as? String)
+        }
+        func checkCovered(_ moment: String, navigate: @escaping @MainActor () -> Void) async throws {
+            var loading = ""
+            try await completedNavigation(of: tab, action: navigate) {
+                let arrived = await Task.detached { Self.signalled(requested) }.value
+                XCTAssertTrue(arrived, "The page never asked for its stylesheet, \(moment)")
+                loading = try await main()
+                release.signal()
+            }
+            let loaded = try await main()
+            XCTAssertTrue(loading.hasPrefix("rgb("), "Unthemed while the stylesheet loads, \(moment): \(loading)")
+            XCTAssertLessThan(red(loading), 60, "Light while the stylesheet loads, \(moment): \(loading)")
+            XCTAssertLessThan(red(loaded), 60, "Light once the stylesheet loaded, \(moment): \(loaded)")
+        }
+        try await checkCovered("on a fresh load") { tab.load(page) }
+        try await checkCovered("after a reload") { tab.reload() }
+    }
+
     func testSlowPullReturnsThePinnedHeaderWithoutAFullBandJump() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -2364,16 +2421,28 @@ extension XCTestCase {
             .sink { _ in expectation.fulfill() }
     }
 
+    /// Waits off the main actor, so a fixture can hold a response until the test has looked at the page.
+    nonisolated static func signalled(_ semaphore: DispatchSemaphore) -> Bool {
+        semaphore.wait(timeout: .now() + 15) == .success
+    }
+
     @MainActor func completedNavigation(of tab: BrowserTab, action: @escaping @MainActor () -> Void) async {
+        await completedNavigation(of: tab, action: action, during: {})
+    }
+
+    /// `during` runs after the navigation starts and before it finishes.
+    @MainActor func completedNavigation(of tab: BrowserTab, action: @escaping @MainActor () -> Void,
+                                        during: @MainActor () async throws -> Void) async rethrows {
         let finished = expectation(description: "The browser processed the page's navigation")
         let record = tab.onNavigation
         tab.onNavigation = { tab, url, title, countsAsVisit in
             record?(tab, url, title, countsAsVisit)
             finished.fulfill()
         }
+        defer { tab.onNavigation = record }
         action()
+        try await during()
         await fulfillment(of: [finished], timeout: 15)
-        tab.onNavigation = record
     }
 }
 
