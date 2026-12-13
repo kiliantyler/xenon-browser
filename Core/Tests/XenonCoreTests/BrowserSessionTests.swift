@@ -915,13 +915,21 @@ final class BrowserSessionTests: XCTestCase {
         defer { window.isHidden = true; window.rootViewController = nil }
         func red(_ colour: String) -> Int { Int(colour.split(whereSeparator: { !$0.isNumber }).first ?? "") ?? 255 }
         func main() async throws -> String {
+            // A document that finishes parsing without `main` answers null instead of waiting forever.
             let colour = try await view.callAsyncJavaScript("""
-                const main = document.querySelector('main') ?? await new Promise(resolve =>
-                  new MutationObserver((_, observer) => {
-                    const found = document.querySelector('main');
-                    if (found) { observer.disconnect(); resolve(found); }
-                  }).observe(document, {childList: true, subtree: true}));
-                return getComputedStyle(main).backgroundColor;
+                const main = document.querySelector('main') ?? (document.readyState !== 'loading' ? null :
+                  await new Promise(resolve => {
+                    const observer = new MutationObserver(() => {
+                      const found = document.querySelector('main');
+                      if (found) { observer.disconnect(); resolve(found); }
+                    });
+                    observer.observe(document, {childList: true, subtree: true});
+                    addEventListener('DOMContentLoaded', () => {
+                      observer.disconnect();
+                      resolve(document.querySelector('main'));
+                    }, {once: true});
+                  }));
+                return main && getComputedStyle(main).backgroundColor;
                 """, contentWorld: .page)
             return try XCTUnwrap(colour as? String)
         }
@@ -929,7 +937,7 @@ final class BrowserSessionTests: XCTestCase {
             var loading = ""
             try await completedNavigation(of: tab, action: navigate) {
                 let arrived = await Task.detached { Self.signalled(requested) }.value
-                XCTAssertTrue(arrived, "The page never asked for its stylesheet, \(moment)")
+                guard arrived else { return XCTFail("The page never asked for its stylesheet, \(moment)") }
                 loading = try await main()
                 release.signal()
             }
