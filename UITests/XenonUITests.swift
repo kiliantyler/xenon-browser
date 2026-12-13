@@ -244,16 +244,45 @@ final class XenonUITests: XCTestCase {
         app.buttons["Tabs"].firstMatch.tap()
         let done = app.buttons["Close tab overview"]
         XCTAssertTrue(done.waitForExistence(timeout: 5))
-        app.scrollViews["browser.previewGrid"].swipeRight()
+        // A drag across a card browses the stack. Drag the group page above its picker instead.
+        let pager = app.scrollViews["browser.previewGrid"]
+        let y = app.segmentedControls.firstMatch.frame.minY - pager.frame.minY - 12
+        let left = pager.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0))
+            .withOffset(CGVector(dx: 0, dy: y))
+        let right = left.withOffset(CGVector(dx: pager.frame.width * 0.6, dy: 0))
+        left.press(forDuration: 0.05, thenDragTo: right)
         // A page with no tabs says what it is for, and has no tab to go back to.
         let purpose = "Private tabs stay out of your history, and their cookies go when you close them."
         XCTAssertTrue(app.staticTexts[purpose].waitForExistence(timeout: 5))
         XCTAssertTrue(done.waitForNonExistence(timeout: 5))
-        app.scrollViews["browser.previewGrid"].swipeLeft()
+        right.press(forDuration: 0.05, thenDragTo: left)
         XCTAssertTrue(done.waitForExistence(timeout: 5))
     }
 
-    func testSwipingATabsCardAwayClosesTheTab() throws {
+    func testStackBrowsesSidewaysAndClosesTheCenteredTabUpward() throws {
+        _ = try openReadingFixture()
+        openPrivateTab()
+        let cancel = app.buttons["Cancel"]
+        cancel.tap()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        app.buttons["Tabs"].firstMatch.tap()
+        let start = app.buttons["Private tab, Start Page"].firstMatch
+        let article = app.buttons["Private tab, Reading fixture"].firstMatch
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertEqual(start.frame.midX, app.frame.midX, accuracy: 2)
+        start.swipeRight()
+        XCTAssertTrue(article.waitForExistence(timeout: 5))
+        XCTAssertEqual(article.frame.midX, app.frame.midX, accuracy: 2)
+        article.swipeUp()
+        XCTAssertTrue(article.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(start.isHittable)
+        XCTAssertEqual(start.frame.midX, app.frame.midX, accuracy: 2)
+    }
+
+    func testSwipingATileLeftClosesTheTab() throws {
+        app.launchArguments += ["-xenon.tabs.layout", "Tiles"]
+        app.launch()
         _ = try openReadingFixture()
         app.buttons["Tabs"].firstMatch.tap()
         let card = app.buttons["Private tab, Reading fixture"].firstMatch
@@ -780,6 +809,8 @@ final class XenonUITests: XCTestCase {
         openAddress(url.absoluteString + "primary")
         XCTAssertTrue(app.webViews.staticTexts["Primary page"].waitForExistence(timeout: 5))
         app.buttons["Tabs"].firstMatch.tap()
+        // Bring the companion out from behind the front card before opening its context menu.
+        app.buttons["Private tab, Primary fixture"].firstMatch.swipeRight()
         app.buttons["Private tab, Companion"].firstMatch.press(forDuration: 1)
         app.buttons["Open in Split View"].tap()
         let second = app.buttons.matching(identifier: "Bookmarks").element(boundBy: 1)
@@ -808,7 +839,7 @@ final class XenonUITests: XCTestCase {
         openAddress(url.absoluteString + "primary")
         XCTAssertTrue(app.webViews.staticTexts["Primary page"].waitForExistence(timeout: 5))
         app.buttons["Tabs"].firstMatch.tap()
-        app.scrollViews["browser.previewGrid"].swipeRight()
+        app.segmentedControls.buttons["Private"].tap()
         app.buttons["Private tab, Companion fixture"].firstMatch.press(forDuration: 1)
         app.buttons["Open in Split View"].tap()
         let right = app.buttons.matching(identifier: "Xenon menu").element(boundBy: 1)

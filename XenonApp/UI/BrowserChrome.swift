@@ -24,6 +24,8 @@ enum ToolbarOptions {
     static let clearCameraOpenDefault = false
     static let tabsOpenKey = "xenon.tabs.opens"
     static let tabsOpen = ["Tab Overview", "Tab List"]
+    static let tabLayoutKey = "xenon.tabs.layout"
+    static let tabLayouts = ["Stack", "Tiles"]
     static let suggestionsKey = "xenon.search.suggestions"
     static let pastSearchesKey = "xenon.address.pastSearches"
     static let openTabsKey = "xenon.address.openTabs"

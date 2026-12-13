@@ -26,6 +26,8 @@ struct TabOverview: View {
     @State private var arriving = true
     @State private var cards = CardFrames()
     @State private var tools = TabTools()
+    @AppStorage(ToolbarOptions.tabLayoutKey) private var layout = ToolbarOptions.tabLayouts[0]
+    private var stacked: Bool { layout != ToolbarOptions.tabLayouts[1] }
 
     private var current: TabSet { page ?? TabSet(isPrivate: false, group: browser.currentGroup) }
 
@@ -149,38 +151,25 @@ struct TabOverview: View {
             Text($0).font(.largeTitle.bold()).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 .accessibilityAddTraits(.isHeader)
         }
-        // One tab gets a single large card; more share a grid of two columns on a phone and three on a
-        // wider display.
-        let large = typeSize.isAccessibilitySize
-        // Large text makes cards wider, so their titles have room to wrap.
-        let least = max(150, shape.screen.width / 3.6) * (large ? 1.5 : 1)
-        let columns: [GridItem]
-        if tabs.count == 1 {
-            columns = [GridItem(.fixed(shape.screen.width * 0.54))]
-        } else if tabs.count > 2 && shape.screen.width < 500 {
-            // Leave both captions above the controls on a portrait phone.
-            let available = shape.screen.height - shape.insets.top - shape.insets.bottom - 230
-            let width = max(108, available / 2 * shape.screen.width / shape.screen.height)
-            columns = Array(repeating: GridItem(.fixed(width * (large ? 2 : 1)), spacing: 24),
-                            count: BrowserLayout.cardColumns(2, accessibilityText: large))
-        } else {
-            columns = [GridItem(.adaptive(minimum: least, maximum: least * 1.5), spacing: 18)]
-        }
-        return ScrollViewReader { reader in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if band == nil { heading }
-                    LazyVGrid(columns: columns, spacing: 22) {
-                        ForEach(tabs) { card($0, shape) }
+        return Group {
+            if set.isPrivate && browser.privateIsLocked {
+                // Remove the whole stack immediately, without animating private cards out behind the lock.
+                Color.clear
+            } else if stacked {
+                VStack(alignment: .leading, spacing: 8) {
+                    if band == nil { heading.padding(.horizontal, 34) }
+                    TabStack(tabs: tabs, shape: shape, selected: browser.selectedTabID) { tab, focused in
+                        card(tab, shape, focused: focused)
                     }
-                    .animation(motion, value: tabs.map(\.id))
                 }
-                .padding(.horizontal, 34)
                 .padding(.top, 16)
-                .padding(.bottom, 150)
+                .padding(.bottom, 130)
+                .clipped()
+            } else {
+                tiles(tabs, shape, heading: heading)
             }
-            .onAppear { if let id = browser.selectedTabID { reader.scrollTo(id, anchor: .center) } }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay {
             ZStack {
                 if set.isPrivate, browser.privateIsLocked {
@@ -233,8 +222,44 @@ struct TabOverview: View {
         }
     }
 
-    private func card(_ tab: BrowserTab, _ shape: PageShape) -> some View {
-        TabCard(tab: tab, shape: shape, supportsSplit: supportsSplit, sorting: tools.sorting, marked: tools.selection?.contains(tab.id),
+    private func tiles(_ tabs: [BrowserTab], _ shape: PageShape, heading: (some View)?) -> some View {
+        // One tab gets a single large card; more share a grid of two columns on a phone and three on a
+        // wider display.
+        let large = typeSize.isAccessibilitySize
+        // Large text makes cards wider, so their titles have room to wrap.
+        let least = max(150, shape.screen.width / 3.6) * (large ? 1.5 : 1)
+        let columns: [GridItem]
+        if tabs.count == 1 {
+            columns = [GridItem(.fixed(shape.screen.width * 0.54))]
+        } else if tabs.count > 2 && shape.screen.width < 500 {
+            // Leave both captions above the controls on a portrait phone.
+            let available = shape.screen.height - shape.insets.top - shape.insets.bottom - 230
+            let width = max(108, available / 2 * shape.screen.width / shape.screen.height)
+            columns = Array(repeating: GridItem(.fixed(width * (large ? 2 : 1)), spacing: 24),
+                            count: BrowserLayout.cardColumns(2, accessibilityText: large))
+        } else {
+            columns = [GridItem(.adaptive(minimum: least, maximum: least * 1.5), spacing: 18)]
+        }
+        return ScrollViewReader { reader in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if band == nil { heading }
+                    LazyVGrid(columns: columns, spacing: 22) {
+                        ForEach(tabs) { card($0, shape) }
+                    }
+                    .animation(motion, value: tabs.map(\.id))
+                }
+                .padding(.horizontal, 34)
+                .padding(.top, 16)
+                .padding(.bottom, 150)
+            }
+            .onAppear { if let id = browser.selectedTabID { reader.scrollTo(id, anchor: .center) } }
+        }
+    }
+
+    private func card(_ tab: BrowserTab, _ shape: PageShape, focused: Bool = true) -> some View {
+        TabCard(tab: tab, shape: shape, stacked: stacked, focused: focused, supportsSplit: supportsSplit,
+                sorting: tools.sorting, marked: tools.selection?.contains(tab.id),
                 flying: flying?.id == tab.id, finish: { leave(for: nil, shape) }) { frame in
             cards.frames[tab.id] = frame
             guard flying?.id == tab.id, frame.intersects(shape.screen) else { return }
@@ -259,7 +284,7 @@ struct TabOverview: View {
                 UndoCloseButton(finish: close).padding(.bottom, 62)
             }
             TabOptions(tools: $tools, page: current, tabs: tabs(on: page), show: switchGroup,
-                       openSettings: openSettings)
+                       openSettings: openSettings, layout: $layout)
                 .labelStyle(.iconOnly)
                 .buttonStyle(BrowserIconButtonStyle(size: CGSize(width: 52, height: 52)))
                 .foregroundStyle(.tint)
@@ -320,6 +345,63 @@ struct TabOverview: View {
         }
         .padding(.horizontal, 25)
         .padding(.bottom, 8)
+    }
+}
+
+/// Each group owns its scroll position. Browsing previews never activates a web view.
+private struct TabStack<Card: View>: View {
+    @Environment(\.browserAnimation) private var motion
+    @Environment(\.layoutDirection) private var direction
+    @ScaledMetric(relativeTo: .subheadline) private var caption: CGFloat = 44
+    let tabs: [BrowserTab]
+    let shape: PageShape
+    let selected: UUID?
+    @State private var centered: UUID?
+    let card: (BrowserTab, Bool) -> Card
+
+    var body: some View {
+        GeometryReader { proxy in
+            let ids = tabs.map(\.id)
+            let available = max(80, proxy.size.height - caption)
+            let width = max(1, min(proxy.size.width * 0.70, available * shape.screen.width / shape.screen.height))
+            let margin = (proxy.size.width - width) / 2
+            let sign: CGFloat = direction == .rightToLeft ? -1 : 1
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: -width * 0.22) {
+                    ForEach(tabs) { tab in
+                        card(tab, centered == tab.id)
+                            .frame(width: width)
+                            .visualEffect { content, geometry in
+                                // Cards recede behind the current page, leaving the preceding site's icon in view.
+                                let frame = geometry.frame(in: .scrollView(axis: .horizontal))
+                                let past = sign * (width / 2 - frame.midX)
+                                let depth = min(1, max(0, past / width))
+                                return content
+                                    .scaleEffect(1 - depth * 0.04)
+                                    .offset(x: sign * max(0, past - width * 0.23))
+                                    .opacity(min(1, max(0, 3 - 2 * past / width)))
+                            }
+                            .transition(motion == nil ? .opacity :
+                                .asymmetric(insertion: .opacity, removal: .offset(y: -shape.screen.height)))
+                    }
+                }
+                .scrollTargetLayout()
+                .animation(motion, value: ids)
+            }
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+            .safeAreaPadding(.horizontal, margin)
+            .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
+            .scrollPosition(id: $centered, anchor: .center)
+            .scrollDisabled(tabs.count < 2)
+            .onAppear { centered = tabs.first(where: { $0.id == selected })?.id ?? tabs.first?.id }
+            .onChange(of: ids) { old, ids in
+                // Deleting a middle card brings the following one forward. At the end, reveal the previous one.
+                if let centered, ids.contains(centered) { return }
+                let index = centered.flatMap { old.firstIndex(of: $0) } ?? 0
+                self.centered = ids.isEmpty ? nil : ids[min(index, ids.count - 1)]
+            }
+        }
     }
 }
 
@@ -384,6 +466,7 @@ struct PagePicture: View {
 private struct TabPreview: View {
     @ObservedObject var tab: BrowserTab
     let shape: PageShape
+    var stacked = false
 
     var body: some View {
         if tab.url == nil {
@@ -395,9 +478,20 @@ private struct TabPreview: View {
         } else if let image = tab.cachedPreview {
             PagePicture(image: image).background(Color(uiColor: .secondarySystemBackground))
         } else {
-            Image(systemName: "globe").font(.system(size: 96)).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(uiColor: .secondarySystemBackground))
+            VStack(spacing: 16) {
+                if stacked, !tab.isPrivate, let url = tab.url, let site = AddressSuggestions.site(of: url) {
+                    // Use only the saved icon. An unavailable preview must never start a site request.
+                    IconTile(url: nil, site: site, initial: String(site.prefix(1)).uppercased(), size: 80)
+                } else {
+                    Image(systemName: "globe").font(.system(size: stacked ? 80 : 96))
+                }
+                if stacked, !tab.isPrivate, let host = tab.displayHost {
+                    Text(host).font(.title2).lineLimit(1).truncationMode(.middle)
+                }
+            }
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(uiColor: .secondarySystemBackground))
         }
     }
 }
@@ -557,6 +651,7 @@ private struct TabOptions: View {
     let tabs: [BrowserTab]
     let show: (UUID?) -> Void
     var openSettings: (() -> Void)?
+    var layout: Binding<String>?
 
     var body: some View {
         Menu("Tab options", systemImage: "ellipsis") {
@@ -610,6 +705,9 @@ private struct TabOptions: View {
                 }
                 if let openSettings {
                     Section {
+                        if let layout {
+                            choice("Tab Layout", layout, ToolbarOptions.tabLayouts).pickerStyle(.inline)
+                        }
                         Button(ToolbarButton.settings.title, systemImage: ToolbarButton.settings.symbol,
                                action: openSettings)
                     }
@@ -822,6 +920,8 @@ private struct TabCard: View {
     @EnvironmentObject private var browser: BrowserStore
     @ObservedObject var tab: BrowserTab
     let shape: PageShape
+    let stacked: Bool
+    let focused: Bool
     let supportsSplit: Bool
     let sorting: Bool
     /// Whether the card is picked while tabs are being selected; `nil` outside that mode.
@@ -835,19 +935,20 @@ private struct TabCard: View {
     @Environment(\.browserAnimation) private var motion
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .footnote) private var iconSize: CGFloat = 16
-    /// How far the card has been dragged towards closing its tab; never to the right.
+    /// Distance along the dismissal axis, up in the stack and left in the grid.
     @State private var swipe: CGFloat = 0
     /// Where on the card the finger took hold. The card turns about it, so that part leads and the rest trails.
     @State private var grip = UnitPoint.center
     @State private var size = CGSize(width: 1, height: 1)
 
     private var title: String { tab.title }
+    private var travel: CGFloat { max(1, stacked ? size.height : size.width) }
 
     /// The card goes with the finger, and closes its tab once let go most of the way out or flicked.
     private func swiped(from start: CGPoint, to offset: CGFloat, speed: CGFloat, ended: Bool) {
         grip = UnitPoint(x: start.x / size.width, y: start.y / size.height)
         guard ended else { return swipe = offset }
-        guard offset < -size.width * 0.4 || speed < -600 else { return withAnimation(motion) { swipe = 0 } }
+        guard offset < -travel * 0.4 || speed < -600 else { return withAnimation(motion) { swipe = 0 } }
         // The tab closes as it is let go, so the cards left move into place while this one goes.
         browser.close(tab)
     }
@@ -855,12 +956,19 @@ private struct TabCard: View {
     var body: some View {
         Button(action: select) {
             VStack(spacing: 8) {
+                if stacked {
+                    caption
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, 12)
+                        .padding(.trailing, max(44, size.width * 0.22))
+                        .frame(minHeight: 36)
+                }
                 // Cards keep the shape of the whole display, like the pages they show.
                 Color.clear
                     .aspectRatio(shape.screen.width / shape.screen.height, contentMode: .fit)
                     .overlay(alignment: .topLeading) {
                         GeometryReader { card in
-                            TabPreview(tab: tab, shape: shape)
+                            TabPreview(tab: tab, shape: shape, stacked: stacked)
                                 .flown(to: CGRect(origin: .zero, size: card.size),
                                        from: CGRect(origin: .zero, size: shape.screen.size))
                                 .frame(width: card.size.width, height: card.size.height, alignment: .topLeading)
@@ -868,15 +976,10 @@ private struct TabCard: View {
                     }
                     // A start page is the colour of the overview behind it.
                     .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(uiColor: .separator)) }
+                    .shadow(color: .black.opacity(stacked ? 0.2 : 0), radius: stacked ? 16 : 0, y: 6)
                     .opacity(flying ? 0 : 1)
                     .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(TabOverview.space)) }, action: place)
-                // The symbols take the title's size, so large text grows them beside it instead of over it.
-                HStack(spacing: 6) {
-                    if tab.isPinned { Image(systemName: "pin.fill").foregroundStyle(.tint) }
-                    favicon.frame(width: iconSize, height: iconSize).accessibilityHidden(true)
-                    Text(title).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                }
-                .font(.footnote.weight(.medium))
+                if !stacked { caption }
             }
             .contentShape(Rectangle())
         }
@@ -886,23 +989,35 @@ private struct TabCard: View {
         .accessibilityAddTraits(marked ?? (tab.id == browser.selectedTabID) ? .isSelected : [])
         .help(title)
         .onGeometryChange(for: CGSize.self, of: \.size) { size = $0 }
-        .gesture(SwipeAway(enabled: marked == nil && !sorting, action: swiped))
-        .overlay(alignment: .topTrailing) {
+        .gesture(SwipeAway(upward: stacked, enabled: marked == nil && !sorting, action: swiped))
+        .overlay(alignment: stacked ? .topLeading : .topTrailing) {
             if let marked {
                 Image(systemName: marked ? "checkmark.circle.fill" : "circle")
                     .font(.title2)
                     .foregroundStyle(marked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                     .frame(width: 44, height: 44)
                     .accessibilityHidden(true)
-            } else if !sorting {
+                    .offset(y: stacked ? 48 : 0)
+            } else if !sorting && focused {
                 closeButton
+                    .offset(x: stacked ? 4 : 14, y: stacked ? 48 : -14)
             }
         }
         .modifier(TabActions(tab: tab, sorting: sorting, supportsSplit: supportsSplit, finish: finish))
         // Held at the top, the top goes first; held at the bottom, the bottom; held in the middle, it stays level.
-        .rotationEffect(.degrees(15 * swipe / size.width * (1 - 2 * grip.y)), anchor: grip)
-        .offset(x: swipe)
-        .opacity(1 + Double(swipe / size.width))
+        .rotationEffect(.degrees(stacked ? 0 : 15 * swipe / travel * (1 - 2 * grip.y)), anchor: grip)
+        .offset(x: stacked ? 0 : swipe, y: stacked ? swipe : 0)
+        .opacity(stacked ? 1 : 1 + Double(swipe / travel))
+    }
+
+    private var caption: some View {
+        // The symbols take the title's size, so large text grows them beside it instead of over it.
+        HStack(spacing: 6) {
+            if focused && tab.isPinned { Image(systemName: "pin.fill").foregroundStyle(.tint) }
+            favicon.frame(width: iconSize, height: iconSize).accessibilityHidden(true)
+            Text(title).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).opacity(focused ? 1 : 0)
+        }
+        .font(stacked ? .subheadline.weight(.semibold) : .footnote.weight(.medium))
     }
 
     /// A solid circle on the card's corner.
@@ -913,14 +1028,13 @@ private struct TabCard: View {
         } label: {
             Image(systemName: "xmark")
                 .font(.caption2.weight(.heavy))
-                .foregroundStyle(Color(uiColor: .systemBackground))
+                .foregroundStyle(stacked ? Color.primary : Color(uiColor: .systemBackground))
                 .frame(width: 22, height: 22)
-                .background(.primary, in: Circle())
+                .background(stacked ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(.primary), in: Circle())
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .offset(x: 14, y: -14)
         .accessibilityLabel(closeTitle)
         .help(closeTitle)
     }
@@ -939,15 +1053,18 @@ private struct TabCard: View {
     }
 }
 
-/// A pan to the left that the scroll views around it wait on: the grid still scrolls up and down, and the pages
-/// still turn from a pan to the right or one that starts off a card.
+/// Reserve only the dismissal direction. The other axis belongs to the surrounding scroll view.
 private struct SwipeAway: UIGestureRecognizerRepresentable {
+    let upward: Bool
     let enabled: Bool
     let action: (CGPoint, CGFloat, CGFloat, Bool) -> Void
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
-    func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) { pan.isEnabled = enabled }
+    func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.upward = upward
+        pan.isEnabled = enabled
+    }
 
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
         let pan = UIPanGestureRecognizer()
@@ -957,12 +1074,14 @@ private struct SwipeAway: UIGestureRecognizerRepresentable {
 
     func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
         let held = context.coordinator
-        let offset = min(0, pan.translation(in: pan.view).x)
+        let delta = pan.translation(in: nil)
+        let velocity = pan.velocity(in: nil)
+        let offset = min(0, upward ? delta.y : delta.x)
         switch pan.state {
         // The view has not moved yet, so this is a point on it.
         case .began: held.start = context.converter.localLocation
         case .changed: action(held.start, offset, 0, false)
-        case .ended: action(held.start, offset, pan.velocity(in: pan.view).x, true)
+        case .ended: action(held.start, offset, upward ? velocity.y : velocity.x, true)
         case .cancelled, .failed: action(held.start, 0, 0, true)
         default: break
         }
@@ -970,10 +1089,12 @@ private struct SwipeAway: UIGestureRecognizerRepresentable {
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var start = CGPoint.zero
+        var upward = false
 
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
             guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
             let velocity = pan.velocity(in: pan.view)
+            if upward { return velocity.y < 0 && abs(velocity.y) > abs(velocity.x) }
             return velocity.x < 0 && abs(velocity.x) > abs(velocity.y)
         }
 

@@ -8,6 +8,8 @@ import WebKit
 @MainActor
 final class BrowserStore: ObservableObject {
     @Published private(set) var tabs: [BrowserTab] = [] { didSet { invalidateSuggestions() } }
+    /// One event per manual close, even when a single action closes a whole group.
+    @Published private(set) var tabCloseEvents = 0
     /// The tab in front. None when the last tab of the page that was up has been closed: the overview is up then.
     @Published var selectedTabID: UUID? {
         didSet {
@@ -776,7 +778,10 @@ final class BrowserStore: ObservableObject {
         let ids = includingPinned ? requested : requested.subtracting(tabs.filter(\.isPinned).map(\.id))
         guard let closing = tabs.first(where: { ids.contains($0.id) }) else { return }
         let remaining = tabs.filter { !ids.contains($0.id) }
-        if !transferring, scriptOpenerID == nil { rememberClosedTabs(ids) }
+        if !transferring, scriptOpenerID == nil {
+            rememberClosedTabs(ids)
+            tabCloseEvents += 1
+        }
         let opener = remaining.first { $0.id == scriptOpenerID && $0.set == closing.set }
         let successor = selectedTabID.flatMap { selected in
             ids.contains(selected) ? opener ?? nextTab(closing: selected, excluding: ids) : selectedTab

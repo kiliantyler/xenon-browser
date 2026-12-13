@@ -52,6 +52,7 @@ struct BrowserRootView: View {
 
     var body: some View {
         NavigationStack { workspace.statusClusterInCorner() }
+        .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.5), trigger: browser.tabCloseEvents)
         // A hardware keyboard's commands act on the tab in front, while no sheet or overview covers it.
         .focusedSceneValue(\.browserTab, showsTabOverview || showsSettings || sheet != nil ? nil : browser.selectedTab)
         // The system hands a default browser its links here, and a page handed over from another device.

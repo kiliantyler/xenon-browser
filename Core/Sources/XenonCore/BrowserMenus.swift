@@ -134,7 +134,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .toolbars: [("Toolbar Buttons", ["pill", "toolbar"]), ("Toolbar Position", ["toolbar", "left", "right"]),
                          ("Page Menu", ["toolbar"]), ("Address", ["toolbar", "top", "bottom"]),
                          ("Hide Toolbars", ["toolbar", "scrolling"]), ("Move Buttons Clear of Camera", ["toolbar"]),
-                         ("Show Tabs Opens", ["toolbar"])]
+                         ("Show Tabs Opens", ["toolbar"]), ("Tab Layout", ["stack", "tiles", "overview"])]
         case .websiteSettings: [("Dark Pages", []), ("Page Zoom", ["zoom", "text size"]), ("Scroll Bounce", []),
                                 ("Websites", ["site"])]
         case .openLinks: [("Open Links in Apps", ["app links"])]
