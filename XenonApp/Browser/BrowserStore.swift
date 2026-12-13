@@ -15,9 +15,18 @@ final class BrowserStore: ObservableObject {
             if let oldValue, oldValue != selectedTabID {
                 tabs.first { $0.id == oldValue }?.discardUnusedWebView()
             }
+            if selectedTabID != oldValue, !isBackgrounded, let tab = selectedTab, !isLocked(tab) {
+                tab.resumeAfterForeground()
+            }
         }
     }
-    @Published var splitTabID: UUID?
+    @Published var splitTabID: UUID? {
+        didSet {
+            if splitTabID != oldValue, !isBackgrounded, let tab = splitTab, !isLocked(tab) {
+                tab.resumeAfterForeground()
+            }
+        }
+    }
 
     /// Library and settings have one writer per profile. A window never copies another
     /// window's tabs or waits for a defaults notification to see an edit.
@@ -307,8 +316,11 @@ final class BrowserStore: ObservableObject {
     @Published private(set) var privateUnlocked = false {
         didSet {
             // Disabling the shared lock also makes other windows' private tabs available.
-            if !privateIsLocked, privacyUpdateTask == nil, !privacyUpdateNeeded {
-                applyPendingSettingsReloads()
+            if !privateIsLocked {
+                if privacyUpdateTask == nil, !privacyUpdateNeeded {
+                    applyPendingSettingsReloads()
+                }
+                resumeDisplayedTabs()
             }
         }
     }
@@ -324,6 +336,7 @@ final class BrowserStore: ObservableObject {
     private var retired = false
     private var restoreSession: Task<Void, Never>?
     private var leftAt: Date?
+    private(set) var isBackgrounded = false
     /// A different system ID can take over the single window. A disk snapshot cannot
     /// carry an active document, an unfinished restore, an edit or a private pane.
     private var needsLiveHandoff: Bool {
@@ -1271,16 +1284,34 @@ final class BrowserStore: ObservableObject {
     }
 
     func noteBackgrounding() {
+        isBackgrounded = true
         if leftAt == nil { leftAt = .now }
         relockPrivate()
+        for tab in tabs { tab.noteBackgrounding() }
     }
 
     func returnToForeground(at now: Date = .now) {
-        guard let leftAt else { return }
-        self.leftAt = nil
-        let minutes = defaults.integer(forKey: BrowserRootView.startPageAfterKey)
-        if minutes > 0, now.timeIntervalSince(leftAt) >= Double(minutes) * 60, selectedTab?.url != nil {
-            newTab()
+        let wasBackgrounded = isBackgrounded
+        isBackgrounded = false
+        if let leftAt {
+            self.leftAt = nil
+            let minutes = defaults.integer(forKey: BrowserRootView.startPageAfterKey)
+            if minutes > 0, now.timeIntervalSince(leftAt) >= Double(minutes) * 60, selectedTab?.url != nil {
+                newTab()
+            }
+        }
+        if wasBackgrounded {
+            for tab in tabs where tab !== selectedTab && tab !== splitTab {
+                tab.clearBackgroundSuspension()
+            }
+            resumeDisplayedTabs()
+        }
+    }
+
+    private func resumeDisplayedTabs() {
+        guard !isBackgrounded else { return }
+        for tab in [selectedTab, splitTab].compactMap({ $0 }) where !isLocked(tab) {
+            tab.resumeAfterForeground()
         }
     }
 
@@ -1551,6 +1582,15 @@ final class BrowserStore: ObservableObject {
         tab.siteIcons = siteIcons
         tab.waitingForToken = { [weak self] in self?.profile.loadToken != nil }
         tab.kagiToken = { [weak self] in self?.kagiToken }
+        tab.isSceneBackgrounded = { [weak self] in self?.isBackgrounded == true }
+        tab.isDisplayedInWindow = { [weak self, weak tab] in
+            guard let self, let tab else { return false }
+            return selectedTab === tab || splitTab === tab
+        }
+        tab.isPrivateLocked = { [weak self, weak tab] in
+            guard let self, let tab else { return false }
+            return isLocked(tab)
+        }
         tab.isExcepted = { [weak self] url in
             guard let self, let host = normalizedHost(url.host) else { return false }
             return isExcepted(host)

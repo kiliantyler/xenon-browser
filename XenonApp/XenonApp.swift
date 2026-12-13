@@ -50,7 +50,9 @@ private final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObj
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         windowScene = scene as? UIWindowScene
-        browser = BrowserApplication.profile.connect(session.persistentIdentifier)
+        let connected = BrowserApplication.profile.connect(session.persistentIdentifier)
+        if scene.activationState == .background { connected.noteBackgrounding() }
+        browser = connected
         Self.disconnected.removeValue(forKey: session.persistentIdentifier)
     }
 

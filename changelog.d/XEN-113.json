@@ -1,0 +1,1 @@
+{"entries": [{"category": "Fixed", "summary": "Reopening Xenon after switching away no longer strands tabs on a connection error when the page can load normally."}]}
