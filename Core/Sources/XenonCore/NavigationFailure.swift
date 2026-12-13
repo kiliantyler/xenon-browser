@@ -161,6 +161,7 @@ public struct PageError: Sendable, Equatable {
         localizedDescription: String,
         destination: URL?,
         addressInput: String? = nil,
+        explicitSearchQuery: String? = nil,
         canKeepPage: Bool = true
     ) -> PageError {
         let sanitizedDestination = destination.map(sanitizeURL)
@@ -207,7 +208,7 @@ public struct PageError: Sendable, Equatable {
         }
 
         let searchQuery = kind == .notFound
-            ? deriveSearchQuery(addressInput: addressInput, host: host)
+            ? deriveSearchQuery(explicitSearchQuery: explicitSearchQuery, addressInput: addressInput, host: host)
             : nil
 
         return PageError(
@@ -256,15 +257,12 @@ public struct PageError: Sendable, Equatable {
         return output
     }
 
-    private static func deriveSearchQuery(addressInput: String?, host: String?) -> String? {
-        if let rawInput = addressInput?.trimmingCharacters(in: .whitespacesAndNewlines), !rawInput.isEmpty {
-            let isPlainSearch = rawInput.contains(where: \.isWhitespace)
-                || (!rawInput.contains(".") && !rawInput.contains(":") && !rawInput.contains("/") && !rawInput.contains("@"))
-            if isPlainSearch {
-                return rawInput
-            }
+    private static func deriveSearchQuery(explicitSearchQuery: String?, addressInput: String?, host: String?) -> String? {
+        // When the address resolver already classified this navigation as a search, keep that exact query.
+        if let query = explicitSearchQuery?.trimmingCharacters(in: .whitespacesAndNewlines), !query.isEmpty {
+            return query
         }
-        // Prefer the sanitized destination host so host:port inputs stay searchable without sending
+        // Otherwise prefer the sanitized destination host so host:port inputs stay searchable without sending
         // URL paths, query parameters, or credentials to the search provider.
         if let host, !host.isEmpty {
             return host

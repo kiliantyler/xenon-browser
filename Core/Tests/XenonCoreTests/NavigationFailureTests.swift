@@ -116,15 +116,16 @@ final class NavigationFailureTests: XCTestCase {
         )
         XCTAssertEqual(hostPort.searchQuery, "example.test")
 
-        // Failed search-provider lookups preserve the original search words instead of replacing them with the engine host.
+        // Failed search-provider lookups preserve the resolved search query (including punctuation like emails).
         let failedSearch = PageError.classify(
             domain: NSURLErrorDomain,
             code: NSURLErrorCannotFindHost,
             localizedDescription: "Host not found",
-            destination: URL(string: "https://duckduckgo.com/?q=orbital+mechanics"),
-            addressInput: "orbital mechanics"
+            destination: URL(string: "https://duckduckgo.com/?q=user%40example.com"),
+            addressInput: "user@example.com",
+            explicitSearchQuery: "user@example.com"
         )
-        XCTAssertEqual(failedSearch.searchQuery, "orbital mechanics")
+        XCTAssertEqual(failedSearch.searchQuery, "user@example.com")
     }
 
     func testIonDriftGameStartsScoresCollidesAndResetsDeterministically() {

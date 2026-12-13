@@ -35,6 +35,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var pageError: PageError? { failedNavigation?.error }
     var lastError: String? { failedNavigation?.error.rawMessage }
     private var addressInput: String?
+    private var pendingSearchQuery: String?
     @Published var faviconURL: URL?
     /// Set while the address field is focused for this tab.
     @Published var editingAddress = false
@@ -369,11 +370,18 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     var shortID: String { String(id.uuidString.prefix(6)) }
 
-    func load(_ url: URL, prefersBundled: Bool = false, addressInput: String? = nil) {
-        queueLoad(url, prefersBundled: prefersBundled, countsAsVisit: true, addressInput: addressInput)
+    func load(_ url: URL, prefersBundled: Bool = false, addressInput: String? = nil, searchQuery: String? = nil) {
+        queueLoad(url, prefersBundled: prefersBundled, countsAsVisit: true,
+                  addressInput: addressInput, searchQuery: searchQuery)
     }
 
-    private func queueLoad(_ url: URL, prefersBundled: Bool, countsAsVisit: Bool, addressInput: String? = nil) {
+    private func queueLoad(
+        _ url: URL,
+        prefersBundled: Bool,
+        countsAsVisit: Bool,
+        addressInput: String? = nil,
+        searchQuery: String? = nil
+    ) {
         retireNavigation()
         committed = false
         attemptedBundledRecovery = false
@@ -385,6 +393,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         controls = .shown
         self.url = canonical
         self.addressInput = canonical == url ? addressInput : nil
+        self.pendingSearchQuery = searchQuery
         faviconURL = nil
         failedNavigation = nil
         pendingLoad = PendingLoad(url: url, prefersBundled: prefersBundled, countsAsVisit: countsAsVisit)
@@ -932,13 +941,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     private func retryFailedNavigation(countsAsVisit: Bool) {
         guard canRetryFailedNavigation, let destination = failedNavigation?.error.destination else { return }
-        queueLoad(destination, prefersBundled: true, countsAsVisit: countsAsVisit && !recovering, addressInput: addressInput)
+        queueLoad(destination, prefersBundled: true, countsAsVisit: countsAsVisit && !recovering,
+                  addressInput: addressInput, searchQuery: pendingSearchQuery)
         recovering = false
     }
 
     func backFromFailure() {
         let previousPage = failedNavigation?.previousPage
         addressInput = nil
+        pendingSearchQuery = nil
         failedNavigation = nil
         if let previousPage {
             url = previousPage
@@ -954,6 +965,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             localizedDescription: error.localizedDescription,
             destination: destination,
             addressInput: addressInput,
+            explicitSearchQuery: pendingSearchQuery,
             canKeepPage: canKeepPage
         )
         let previous = provisional ? loadedWebView?.backForwardList.currentItem.map { Self.publicURL($0.url) } : nil
@@ -1186,6 +1198,7 @@ extension BrowserTab: WKNavigationDelegate {
         DiagnosticLog.record("tab[\(shortID)] didFinish url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) theme=\(DiagnosticLog.colorDesc(webView.themeColor)) under=\(DiagnosticLog.colorDesc(webView.underPageBackgroundColor))")
         failedNavigation = nil
         addressInput = nil
+        pendingSearchQuery = nil
         guard let rawURL = webView.url else { return }
         let url = Self.publicURL(rawURL)
         let resolvedTitle = webView.title?.nilIfEmpty ?? url.host ?? url.absoluteString
