@@ -931,16 +931,17 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func toggleDarkPage() {
         guard let view = loadedWebView else { return }
         let wanted = !isDarkPage
-        if let site = BrowserStore.siteHost(url?.host) {
+        // The choice belongs to the page on screen, even while another one is on its way.
+        if let site = BrowserStore.siteHost(displayedPage?.host) {
             if isPrivate {
                 privateDarkPages[site] = wanted
             } else {
-                rememberDarkPage(url, wanted == defaultDarkPage(in: view) ? nil : wanted)
+                rememberDarkPage(displayedPage, wanted == defaultDarkPage(in: view) ? nil : wanted)
             }
         }
         guard isDarkPage != wanted else { return }
         // A page with no site, such as a local file, keeps a one-off change.
-        if wantsDarkPage(url, in: view) == wanted { applyDarkPagesSetting() } else { setDarkPage(wanted) }
+        setDarkPage(wanted)
     }
 
     private func wantsDarkPage(_ page: URL?, in view: WKWebView) -> Bool {

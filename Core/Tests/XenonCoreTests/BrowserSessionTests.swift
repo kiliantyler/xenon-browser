@@ -1465,6 +1465,13 @@ final class BrowserSessionTests: XCTestCase {
         _ = try await reloaded(secret)
         XCTAssertTrue(secret.isDarkPage, "A private tab keeps its choice while it is open")
         XCTAssertNil(browser.site(for: page).darkPage, "A private choice leaves no site setting behind")
+
+        browser.select(tab)
+        let next = try XCTUnwrap(URL(string: "https://next.example/"))
+        tab.load(next)
+        tab.toggleDarkPage()
+        XCTAssertEqual(browser.site(for: page).darkPage, true, "A load on its way leaves the choice with the page on screen")
+        XCTAssertNil(browser.site(for: next).darkPage)
     }
 
     private func privateDarkBrowser(_ fixture: BrowserFixture, blocking: Bool) async -> BrowserStore {
