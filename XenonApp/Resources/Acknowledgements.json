@@ -1,0 +1,47 @@
+[
+  {
+    "id": "helium-ios",
+    "name": "helium-ios",
+    "use": "The browser Xenon is based on",
+    "copyright": "© 2026 exlon360",
+    "url": "https://github.com/exlon360/helium-ios",
+    "license": "GNU General Public License v3",
+    "licenseFile": "LICENSE"
+  },
+  {
+    "id": "easylist",
+    "name": "EasyList and EasyPrivacy",
+    "use": "Ad and tracker blocking",
+    "copyright": "© The EasyList authors",
+    "url": "https://easylist.to/",
+    "license": "GNU General Public License v3 or later, or Creative Commons Attribution-ShareAlike 3.0 or later",
+    "licenseFile": "Licenses/GPL-3.0-or-later.json"
+  },
+  {
+    "id": "darkreader",
+    "name": "Dark Reader",
+    "use": "Dark Pages",
+    "copyright": "© 2026 Dark Reader Ltd.",
+    "url": "https://github.com/darkreader/darkreader",
+    "license": "MIT License",
+    "licenseFile": "DarkReader/LICENSE"
+  },
+  {
+    "id": "octicons",
+    "name": "Octicons",
+    "use": "The GitHub mark beside the source code link",
+    "copyright": "© 2026 GitHub Inc. The GitHub mark is a trademark of GitHub, Inc.",
+    "url": "https://github.com/primer/octicons",
+    "license": "MIT License",
+    "licenseFile": "Licenses/MIT.json"
+  },
+  {
+    "id": "simple-icons",
+    "name": "Simple Icons",
+    "use": "Git, GitBook and GitKraken site icons",
+    "copyright": "Simple Icons Collaborators. Each mark belongs to its owner.",
+    "url": "https://github.com/simple-icons/simple-icons",
+    "license": "Creative Commons Zero v1.0 Universal",
+    "licenseFile": "Licenses/CC0-1.0.json"
+  }
+]

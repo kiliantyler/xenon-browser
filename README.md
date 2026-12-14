@@ -49,8 +49,11 @@ open Xenon.xcodeproj
 ```
 
 Run the frozen install before Xcode builds and Swift package tests, including after a dependency change.
-Xcode copies the pinned Dark Reader runtime and MIT license directly from `node_modules` into the app for offline use.
-To verify a built app, run `scripts/darkreader.sh --check /path/to/Xenon.app`.
+Xcode copies the pinned Dark Reader runtime, its MIT license and the standard license texts from `spdx-license-list`
+directly from `node_modules` into the app for offline use. Settings › About › Acknowledgements lists the components in
+`XenonApp/Resources/Acknowledgements.json`: to credit another, add an entry there and, in `project.yml`, a copy of the
+license file its `licenseFile` names. No third-party license text is committed.
+To verify a built app, run `scripts/third-party.sh --check /path/to/Xenon.app`.
 
 Commit the regenerated project with every `project.yml` change; CI regenerates it and fails when the two differ.
 

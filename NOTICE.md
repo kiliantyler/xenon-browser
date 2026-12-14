@@ -9,3 +9,5 @@ Ad and tracker blocking uses [EasyList and EasyPrivacy](https://easylist.to/) by
 The GitHub mark beside the source code link in Settings is from [Octicons](https://github.com/primer/octicons) (MIT) and is a trademark of GitHub, Inc.
 
 Fallback site icons include Git, GitBook and GitKraken glyphs from [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0). These marks and the GitLab logo identify their respective sites and belong to their owners.
+
+The app credits the third-party components it ships in Settings › About › Acknowledgements. That list is `XenonApp/Resources/Acknowledgements.json`.

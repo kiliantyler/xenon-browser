@@ -9,6 +9,7 @@
   },
   "devDependencies": {
     "@maudecode/ci": "github:MaudeCode/.github#1e17ee3001c803227e0a82bd9e9a7ae8d278382f",
-    "darkreader": "4.9.135"
+    "darkreader": "4.9.135",
+    "spdx-license-list": "6.12.0"
   }
 }

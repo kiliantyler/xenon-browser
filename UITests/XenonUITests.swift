@@ -1395,6 +1395,17 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(diagnostics.isHittable)
     }
 
+    func testAcknowledgementsCreditAComponentWithItsLicence() {
+        openSettings()
+        openSettingsPage("About")
+        openSettingsPage("Acknowledgements")
+        // A row reads as the component and what Xenon uses it for.
+        openSettingsPage("EasyList and EasyPrivacy, Ad and tracker blocking")
+        XCTAssertTrue(app.staticTexts["© The EasyList authors"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.links["https://easylist.to/"].exists)
+        XCTAssertTrue(app.staticTexts["GNU GENERAL PUBLIC LICENSE Version 3, 29 June 2007"].waitForExistence(timeout: 3))
+    }
+
     private func assertVHMatchesWindow(in page: XCUIElement, zoom: Int, file: StaticString = #filePath,
                                        line: UInt = #line) {
         let measured = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'VH '")).firstMatch
