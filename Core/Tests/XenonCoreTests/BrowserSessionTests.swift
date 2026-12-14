@@ -1032,6 +1032,23 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(tab.controls, .tucked, "The next drag down hides the toolbars")
     }
 
+    func testAPageThatGoesSomewhereElseBringsHiddenToolbarsBack() async throws {
+        // The edge nub that hidden toolbars leave shows no host, so a page must not get anywhere new behind it.
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { _ in ("text/html", Data("<a href='/next'>Next</a>".utf8)) }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let first = try local.url()
+        await completedNavigation(of: tab) { tab.load(first); _ = tab.displayWebView() }
+        let view = try XCTUnwrap(tab.loadedWebView)
+        tab.controls = .away
+        await completedNavigation(of: tab) { view.evaluateJavaScript("document.querySelector('a').click()", completionHandler: nil) }
+        XCTAssertEqual(tab.url, try local.url("/next"))
+        XCTAssertEqual(tab.controls, .shown, "The page went on with the address hidden")
+    }
+
     /// Shows a tab's page as its pane does, filling the window and inset below an 82pt status band.
     private func showingPane(of tab: BrowserTab, keepsBarsBelowTop: Bool = true) throws -> UIWindow {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

@@ -355,19 +355,6 @@ final class XenonUITests: XCTestCase {
     }
 
     /// Sends the toolbars away with the pill's handle, as on a page that does not scroll, and returns what recalls them.
-    func testTheEdgeNubNamesTheSiteBeforeItShrinks() throws {
-        _ = try openTabBarFixture(["-xenon.pill.bottom", "NO"])
-        let nub = try hideToolbarsWithTheHandle()
-        XCTAssertEqual(nub.value as? String, "127.0.0.1")
-        // The bare nub is a 44pt target. Naming the site, it is as much wider as the name is long.
-        let named = NSPredicate { _, _ in nub.exists && nub.frame.width > 80 }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: named, object: nil)], timeout: 3),
-                       .completed, "The nub \(nub.frame) never named the site it stands over")
-        let bare = NSPredicate { _, _ in nub.exists && abs(nub.frame.width - 44) < 1 }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: bare, object: nil)], timeout: 10),
-                       .completed, "The nub \(nub.frame) went on naming the site")
-    }
-
     private func hideToolbarsWithTheHandle() throws -> XCUIElement {
         let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
         XCTAssertTrue(handle.waitForExistence(timeout: 5))

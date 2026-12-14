@@ -278,8 +278,6 @@ struct BrowserChrome: View {
     @AppStorage(BrowserTab.translateIntoKey) private var translateInto = ""
     @GestureState(resetTransaction: Transaction(animation: .spring(.browser))) private var drag = CGSize.zero
     @State private var isEditing = false
-    /// The host the edge nub has finished naming. The nub names any other host before it shrinks.
-    @State private var namedHost: String?
     /// What has been typed into the address since it took the keyboard.
     @State private var typed = ""
     /// A suggestion to put in the address field, to be typed on to.
@@ -363,39 +361,21 @@ struct BrowserChrome: View {
             if hidden {
                 // Hidden, the controls leave a slim nub on the buttons' edge, clear of the page's own bars. A tap,
                 // or a pull toward the page, brings them back. Put down along the edge or across on the other
-                // one, the nub stays there, and the buttons come out where it stands. It names the page's host
-                // as it takes the toolbars' place, and again when the host changes, so a page cannot pass an
-                // address it draws off as Xenon's.
+                // one, the nub stays there, and the buttons come out where it stands. It shows no host: a page
+                // that goes anywhere new brings the toolbars, and the address, back.
                 let nub = BrowserLayout.recallNubFrame(pane: size, placement: controls)
                 let inward: CGFloat = controls.onRight ? -1 : 1
-                let naming = tab.displayHost.flatMap { $0 == namedHost ? nil : $0 }
                 Button { tab.controls = .shown } label: {
-                    Group {
-                        if let naming {
-                            HStack(spacing: 5) {
-                                if tab.isPrivate { Image(systemName: "hand.raised.fill") }
-                                Text(naming).lineLimit(1)
-                            }
-                            .padding(.horizontal, 12)
-                            .frame(maxWidth: min(240, size.width / 2), minHeight: 30)
-                            .fixedSize()
-                            // The name is to be read, as the address is.
-                            .foregroundStyle(.primary)
-                        } else {
-                            VStack(spacing: 4) {
-                                if tab.isPrivate { Image(systemName: "hand.raised.fill").imageScale(.small) }
-                                Image(systemName: controls.onRight ? "chevron.compact.left" : "chevron.compact.right")
-                            }
-                            .frame(width: nub.width, height: nub.height)
-                        }
+                    VStack(spacing: 4) {
+                        if tab.isPrivate { Image(systemName: "hand.raised.fill").imageScale(.small) }
+                        Image(systemName: controls.onRight ? "chevron.compact.left" : "chevron.compact.right")
                     }
                     .font(.footnote.weight(.semibold))
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .foregroundStyle(.secondary)
+                    .frame(width: nub.width, height: nub.height)
                     .floatingBrowserControl()
-                    // The target reaches 11pt past the nub on each side: 44pt across the bare nub.
-                    .padding(.horizontal, 11)
-                    .frame(height: 60)
+                    .frame(width: 44, height: 60)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -418,17 +398,8 @@ struct BrowserChrome: View {
                 .accessibilityIdentifier("Show toolbars")
                 .accessibilityActions { moveActions }
                 .help("Show toolbars. Drag to move the buttons.")
-                // Its outer edge keeps the nub's place, and the host's name reaches from there toward the page.
-                .frame(width: size.width + 2 * (11 - (controls.onRight ? size.width - nub.maxX : nub.minX)),
-                       alignment: controls.onRight != (direction == .rightToLeft) ? .trailing : .leading)
-                .position(x: size.width / 2, y: nub.midY + band)
+                .position(x: nub.midX, y: nub.midY + band)
                 .transition(.offset(x: -inward * 44).combined(with: .opacity))
-                .task(id: tab.displayHost) {
-                    try? await Task.sleep(for: .seconds(4))
-                    guard !Task.isCancelled else { return }
-                    withAnimation(motion) { namedHost = tab.displayHost }
-                }
-                .onDisappear { namedHost = nil }
             } else {
                 addressPill
                     .frame(width: address.width, height: address.height)
