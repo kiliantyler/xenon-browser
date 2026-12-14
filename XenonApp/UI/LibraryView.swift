@@ -244,8 +244,6 @@ struct LibraryList: View {
     @State private var read: Bool?
     @State private var filtering = false
     @State private var query = ""
-    @FocusState private var filterFocused: Bool
-    @State private var filterSelection: TextSelection?
     @Environment(\.browserAnimation) private var motion
     @State private var folder: Bookmark.Path = []
     @State private var renaming: Bookmark.Path?
@@ -532,47 +530,7 @@ struct LibraryList: View {
                 if kind == .reading && compact {
                     readingStatus.pickerStyle(.menu).labelsHidden().tint(ink)
                 }
-                HStack(spacing: 9) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(ink.opacity(0.72))
-                        .accessibilityHidden(true)
-                    TextField("Title or address", text: $query, selection: $filterSelection,
-                              prompt: Text("Title or address").foregroundColor(ink.opacity(0.70)))
-                        .textFieldStyle(.plain)
-                        .focused($filterFocused)
-                        .task {
-                            // Let the toolbar finish its tap and the field join the sheet before
-                            // requesting the keyboard. Focus during insertion can leave it offscreen.
-                            await Task.yield()
-                            guard !Task.isCancelled else { return }
-                            filterFocused = true
-                        }
-                        .task(id: filterFocused) {
-                            // Becoming first responder places the caret at the end. Select only
-                            // once that has happened, and never overwrite an edit made meanwhile.
-                            guard filterFocused, !query.isEmpty else { return }
-                            let original = query
-                            await Task.yield()
-                            guard !Task.isCancelled, filterFocused, query == original else { return }
-                            filterSelection = TextSelection(range: query.startIndex..<query.endIndex)
-                        }
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.search)
-                        .onSubmit { filtering = false }
-                    if !query.isEmpty {
-                        BrowserControl(title: "Clear search", symbol: "xmark.circle.fill") { query = "" }
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.leading, 14)
-                .padding(.trailing, query.isEmpty ? 14 : 0)
-                .frame(minHeight: 46)
-                .foregroundStyle(ink)
-                .background(theme.panel,
-                            in: Capsule())
-                .overlay(Capsule().stroke(ink.opacity(0.12), lineWidth: 0.5))
-
+                SheetSearchField(prompt: "Title or address", query: $query) { filtering = false }
                 BrowserControl(title: "Close filter", symbol: "xmark.circle") { filtering = false }
                     .imageScale(.large)
             }

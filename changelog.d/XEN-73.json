@@ -11,6 +11,7 @@
     {"category": "Added", "summary": "Discover a hidden theme and app icon while browsing. You can switch themes from the prompt or keep your current look."},
     {"category": "Added", "summary": "Tap the Xenon mark on the start page to make it spin and scatter stars."},
     {"category": "Changed", "summary": "The start page has new light and dark artwork. Choosing a theme sets its matching background, which you can change separately."},
+    {"category": "Changed", "summary": "Tap the magnifying glass beside Done to search right in the Settings header. Close search to bring back the full list."},
     {"category": "Changed", "summary": "Theme changes blend smoothly across open menus, buttons, Settings and its submenus."},
     {"category": "Changed", "summary": "Your theme now carries through your library, downloads, offline reading, Website Settings and feedback. Empty lists have matching illustrations."},
     {"category": "Changed", "summary": "Larger site icons and clearer titles make favorites, bookmarks, articles and recent pages easier to scan."},

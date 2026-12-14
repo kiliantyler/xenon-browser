@@ -343,6 +343,60 @@ struct EmptyScene: View {
     }
 }
 
+/// A sheet that expands a search field should accept typing immediately.
+struct SheetSearchField: View {
+    @Environment(\.browserTheme) private var theme
+    @FocusState private var focused: Bool
+    @State private var selection: TextSelection?
+    let prompt: String
+    @Binding var query: String
+    var submit: () -> Void = {}
+
+    var body: some View {
+        let ink = theme.ink
+        HStack(spacing: 9) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(ink.opacity(0.72))
+                .accessibilityHidden(true)
+            TextField(prompt, text: $query, selection: $selection,
+                      prompt: Text(prompt).foregroundColor(ink.opacity(0.70)))
+                .textFieldStyle(.plain)
+                .focused($focused)
+                .task {
+                    // Let the toolbar finish its tap and the field join the sheet before
+                    // requesting the keyboard. Focus during insertion can leave it offscreen.
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                    focused = true
+                }
+                .task(id: focused) {
+                    // Becoming first responder places the caret at the end. Select only
+                    // once that has happened, and never overwrite an edit made meanwhile.
+                    guard focused, !query.isEmpty else { return }
+                    let original = query
+                    await Task.yield()
+                    guard !Task.isCancelled, focused, query == original else { return }
+                    selection = TextSelection(range: query.startIndex..<query.endIndex)
+                }
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .onSubmit(submit)
+            if !query.isEmpty {
+                BrowserControl(title: "Clear search", symbol: "xmark.circle.fill") { query = "" }
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, query.isEmpty ? 14 : 0)
+        .frame(minHeight: 46)
+        .foregroundStyle(ink)
+        .background(theme.panel,
+                    in: Capsule())
+        .overlay(Capsule().stroke(ink.opacity(0.12), lineWidth: 0.5))
+    }
+}
+
 struct BrowserControl: View {
     @Environment(\.browserAnimation) private var motion
     let title: String

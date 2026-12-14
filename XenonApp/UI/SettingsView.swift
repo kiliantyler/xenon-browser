@@ -13,6 +13,8 @@ struct SettingsView: View {
     @AppStorage(XenonTheme.Collection.themeKey) private var collection = XenonTheme.Collection.standard
     @Environment(\.browserTheme) private var theme
     @State private var query = ""
+    @State private var searching = false
+    @Environment(\.browserAnimation) private var motion
     let onShowPage: () -> Void
     let onShowReleaseNotes: () -> Void
     var onSendFeedback: (() -> Void)?
@@ -50,18 +52,45 @@ struct SettingsView: View {
                     results
                 }
             }
-            .skySheet("Settings", theme: theme)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search Settings")
+            .safeAreaInset(edge: .top, spacing: 0) { header }
+            .skySheet(nil, theme: theme)
             .settingsPage("Settings")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    BrowserControl(title: "Done", symbol: "checkmark") { dismiss() }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .task {
                 catalog = await Task.detached { AppIconCatalog.bundled }.value
             }
         }
+    }
+
+    // Keep the field and controls in one row so opening search never adds another inset.
+    private var header: some View {
+        HStack(spacing: 8) {
+            if searching {
+                SheetSearchField(prompt: "Search Settings", query: $query)
+                    .transition(.scale(scale: 0.65, anchor: .trailing).combined(with: .opacity))
+            } else {
+                theme.sheetHeading("Settings")
+                    .layoutPriority(-1)
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 4) {
+                BrowserControl(title: searching ? "Close search" : "Search Settings",
+                               symbol: searching ? "xmark" : "magnifyingglass") {
+                    withAnimation(motion) {
+                        searching.toggle()
+                        if !searching { query = "" }
+                    }
+                }
+                BrowserControl(title: "Done", symbol: "checkmark") { dismiss() }
+            }
+            .padding(.horizontal, 4)
+            .foregroundStyle(theme.ink)
+            .floatingBrowserControl()
+            .geometryGroup()
+        }
+        .frame(minHeight: 48)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
     }
 
     private var appearancePicker: some View {
@@ -230,6 +259,14 @@ extension XenonTheme {
 }
 
 extension XenonTheme {
+    func sheetHeading(_ title: String) -> some View {
+        Text(title).font(title == "Settings" ? .largeTitle.bold() : .title.bold())
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge).lineLimit(1).minimumScaleFactor(0.72)
+            .foregroundStyle(.white).shadow(color: secondary.opacity(0.7), radius: 5)
+            .contentTransition(.opacity)
+            .accessibilityAddTraits(.isHeader)
+    }
+
     var settingsCanvas: some View {
         canvas
             .overlay(alignment: .top) {
@@ -272,13 +309,8 @@ private struct SettingsSurface: ViewModifier {
 
 extension View {
     /// The sheet owns the sky. A nested library list can scroll independently below its fixed selector.
-    @ViewBuilder func skySheet(_ title: String, theme: XenonTheme?, skyHeight: CGFloat = 176) -> some View {
+    @ViewBuilder func skySheet(_ title: String?, theme: XenonTheme?, skyHeight: CGFloat = 176) -> some View {
         if let theme {
-            let heading = Text(title).font(title == "Settings" ? .largeTitle.bold() : .title.bold())
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge).lineLimit(1).fixedSize()
-                .foregroundStyle(.white).shadow(color: theme.secondary.opacity(0.7), radius: 5)
-                .contentTransition(.opacity)
-                .accessibilityAddTraits(.isHeader)
             self
                 .scrollContentBackground(.hidden)
                 .mask {
@@ -301,12 +333,14 @@ extension View {
                         .ignoresSafeArea()
                 }
                 .toolbar {
-                    ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
-                    if #available(iOS 26, *) {
-                        ToolbarItem(placement: .topBarLeading) { heading }
-                            .sharedBackgroundVisibility(.hidden)
-                    } else {
-                        ToolbarItem(placement: .topBarLeading) { heading }
+                    if let title {
+                        ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
+                        if #available(iOS 26, *) {
+                            ToolbarItem(placement: .topBarLeading) { theme.sheetHeading(title).fixedSize() }
+                                .sharedBackgroundVisibility(.hidden)
+                        } else {
+                            ToolbarItem(placement: .topBarLeading) { theme.sheetHeading(title).fixedSize() }
+                        }
                     }
                 }
         } else {

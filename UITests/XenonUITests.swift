@@ -1239,10 +1239,15 @@ final class XenonUITests: XCTestCase {
                                        ("toolbar", "Toolbar Buttons", "Toolbars"),
                                        ("translate", "Translate Pages Into", "Features")] {
             openSettings()
-            let search = app.searchFields["Search Settings"]
-            XCTAssertTrue(search.waitForExistence(timeout: 5))
+            XCTAssertFalse(app.searchFields["Search Settings"].exists)
+            let search = app.buttons["Search Settings"]
+            XCTAssertTrue(search.isHittable, "Settings should open with search beside Done")
             search.tap()
+            let field = app.textFields["Search Settings"]
+            XCTAssertTrue(field.waitForExistence(timeout: 3))
             waitForAddressKeyboard()
+            XCTAssertEqual(field.frame.midY, app.buttons["Close search"].frame.midY, accuracy: 4,
+                           "Search replaces the title within the header")
             // The list under the field changes with each letter, so the letters go to whatever has focus.
             app.typeText(query)
             let result = app.buttons[control + ", in " + page]
