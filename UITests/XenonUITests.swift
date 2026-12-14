@@ -514,7 +514,8 @@ final class XenonUITests: XCTestCase {
     @MainActor private func openScrollableStartPage() throws {
         app.terminate()
         XCUIDevice.shared.orientation = .portrait
-        let favorites = (1...80).map { index in
+        // Leave enough rows to scroll a full drag even in the widest iPad grid.
+        let favorites = (1...180).map { index in
             ["id": UUID().uuidString, "title": "Tile \(index)", "address": "https://example.test/\(index)",
              "icon": ["mark": ["_0": "X", "colour": 0]]] as [String: Any]
         }
