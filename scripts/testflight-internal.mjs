@@ -1,5 +1,6 @@
 // Selects the target commit, next-patch marketing version, and TestFlight notes
 // for the internal-only TestFlight workflow (.github/workflows/testflight-internal.yml).
+// `next-version` prints that marketing version for Xenon Dev archives (README, Xenon Dev).
 import { execFileSync } from "node:child_process";
 import { createPrivateKey, randomBytes, sign as signData } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -251,6 +252,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         reason: result.reason,
       })
     );
+  } else if (command === "next-version") {
+    // A shallow clone reaches no release tag; refuse rather than stamp the 0.1.0 placeholder.
+    const { latestTag, version } = selectInternalBuild();
+    if (!latestTag) {
+      console.error("No release tag is reachable from HEAD. Fetch full history and tags: git fetch --unshallow --tags");
+      process.exit(1);
+    }
+    process.stdout.write(`${version}\n`);
   } else if (command === "whats-new") {
     const notesFile = get("--notes-file");
     const notesText = notesFile ? readFileSync(notesFile, "utf8") : "";
@@ -277,7 +286,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       })
     );
   } else {
-    console.error("Usage: node scripts/testflight-internal.mjs <select|whats-new|check-build> [options]");
+    console.error("Usage: node scripts/testflight-internal.mjs <select|next-version|whats-new|check-build> [options]");
     process.exit(1);
   }
 }

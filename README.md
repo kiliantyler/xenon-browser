@@ -93,13 +93,16 @@ CI (`.github/workflows/ci.yml`) runs on every pull request, every push to `main`
 Development builds for a phone use the side-by-side Xenon Dev identity in `Config/Dev.xcconfig`: bundle ID
 `dev.kil.xenon.dev`, display name `Xenon Dev` and the DEV-banner icon `XenonApp/Resources/AppIconDev.icon`. Xenon Dev
 keeps its own tabs, history, settings and sign-ins, so it installs beside the App Store or TestFlight app and never
-replaces it. Add the xcconfig to an archive to build it:
+replaces it. Add the xcconfig to an archive to build it. Without `MARKETING_VERSION` it falls back to
+`project.yml`'s placeholder 0.1.0; `next-version` prints the patch after the newest release tag, as TestFlight Internal
+builds use:
 
 ```sh
+version="$(node scripts/testflight-internal.mjs next-version)" &&
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
   xcodebuild -project Xenon.xcodeproj -scheme Xenon -configuration Release \
   -destination 'generic/platform=iOS' -archivePath build/XenonDev.xcarchive \
-  -xcconfig Config/Dev.xcconfig CURRENT_PROJECT_VERSION=<build-number> archive
+  -xcconfig Config/Dev.xcconfig MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION=<build-number> archive
 ```
 
 A build without the xcconfig is Xenon Browser, `dev.kil.xenon`. The release workflow uses that identity.
