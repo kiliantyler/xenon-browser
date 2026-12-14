@@ -1,4 +1,5 @@
 {"entries": [
   {"category": "Fixed", "summary": "Move Aside now lifts a bottom address bar all the way to the top, beside the clock."},
+  {"category": "Fixed", "summary": "The menu icon in the address bar now travels with the bar when it moves, instead of catching up afterwards."},
   {"category": "Changed", "summary": "The page menu’s Move Controls Aside and Return Controls are now Move Aside and Put Back, so each fits on one line."}
 ]}

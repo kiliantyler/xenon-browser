@@ -193,13 +193,23 @@ extension PageMenuItem {
 }
 
 /// Keep the same trigger and action order for the page menu and the tab list.
+///
+/// The system holds a menu's own label while the menu closes, so a label inside a bar that moves on the
+/// chosen action arrives after the bar. The icon is therefore drawn beside the menu, as any other button of
+/// the bar is, and the menu lies over it with nothing to show.
 func browserMenu<Content: View>(_ title: LocalizedStringKey, isPrivate: Bool,
                                 @ViewBuilder content: () -> Content) -> some View {
-    Menu(title, systemImage: isPrivate ? ToolbarButton.newPrivateTab.symbol : ToolbarButton.pageMenu.symbol,
-         content: content)
-        .menuOrder(.fixed)
+    let symbol = isPrivate ? ToolbarButton.newPrivateTab.symbol : ToolbarButton.pageMenu.symbol
+    return Button(title, systemImage: symbol) {}
         .foregroundStyle(.tint)
-        .help(title)
+        .allowsHitTesting(false)
+        .accessibilityRepresentation { EmptyView() }
+        .overlay {
+            Menu(title, systemImage: symbol, content: content)
+                .menuOrder(.fixed)
+                .foregroundStyle(.clear)
+                .help(title)
+        }
 }
 
 @ViewBuilder
