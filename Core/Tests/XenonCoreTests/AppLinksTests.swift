@@ -104,6 +104,18 @@ struct AppLinksTests {
         #expect(rules.verdict(for: address, catalog: catalog, installed: []) == .stay)
     }
 
+    @Test(arguments: [
+        ("x-safari-https://redirect.x.com/a?ct=rw-null", "https://redirect.x.com/a?ct=rw-null"),
+        ("X-Safari-HTTP://example.com/", "http://example.com/"),
+        ("https://example.com/", nil),
+        ("itms-apps://apps.apple.com/app/id1", nil),
+        ("x-safari-ftp://example.com/", nil),
+    ] as [(String, String?)])
+    func aLinkMeantForSafariNamesItsPage(link: String, page: String?) throws {
+        let url = try #require(URL(string: link))
+        #expect(LinkRules.webAddress(leavingForSafari: url)?.absoluteString == page)
+    }
+
     @Test func anAppThatClaimsNoSiteOpensByItsOwnAddress() {
         #expect(apollo.address(for: post).absoluteString == "apollo://www.reddit.com/r/swift/comments/1")
         #expect(reddit.address(for: post) == post)
@@ -111,6 +123,7 @@ struct AppLinksTests {
 }
 
 #if !SWIFT_PACKAGE && os(iOS)
+import WebKit
 import XCTest
 @testable import Xenon
 
@@ -250,6 +263,83 @@ final class LinkConsentTests: XCTestCase {
             attempts.removeAll()
             available = false
         }
+    }
+
+    /// X sends an iPhone or iPad browser whose user agent lacks a Safari token on to Safari, as an app's web view.
+    func testSitesDoNotTakeATabForAnAppsWebView() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let (_, view, _) = try await openedPage(fixture)
+        let agent = try await view.evaluateJavaScript("navigator.userAgent") as? String ?? ""
+        // X's own test for an in-app web view.
+        let inApp = try Regex(#"(?i)WebView|(iPhone|iPod|iPad)(?!.*Safari\/)|FB_\w|FB\w"#)
+        XCTAssertNil(agent.firstMatch(of: inApp), agent)
+    }
+
+    /// Sites that look for "Mobi" would serve a desktop page the phone layout.
+    func testADesktopSiteSendsNoPhoneToken() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let (tab, view, page) = try await openedPage(fixture)
+        await completedNavigation(of: tab) { tab.toggleDesktopSite() }
+        XCTAssertEqual(tab.url, try page.url())
+        let agent = try await view.evaluateJavaScript("navigator.userAgent") as? String ?? ""
+        XCTAssertTrue(agent.contains("Macintosh"), agent)
+        XCTAssertFalse(agent.contains("Mobile"), agent)
+    }
+
+    func testALinkMeantForSafariLoadsInTheTab() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let (tab, view, page) = try await openedPage(fixture)
+        let next = try page.url("/next")
+        await completedNavigation(of: tab) {
+            view.evaluateJavaScript("location.href = 'x-safari-\(next.absoluteString)'")
+        }
+        XCTAssertEqual(tab.url, next)
+        XCTAssertNil(tab.linkPrompt)
+    }
+
+    func testAFrameCannotMoveTheTabWithALinkMeantForSafari() async throws {
+        // A frame opening the link itself, and a frame's link aimed at the whole tab.
+        let frames = [
+            "const frame = document.createElement('iframe'); frame.src = link; document.body.append(frame);",
+            """
+            const frame = document.createElement('iframe');
+            frame.srcdoc = `<a target=_top href="${link}">Away</a>`;
+            frame.onload = () => frame.contentDocument.querySelector('a').click();
+            document.body.append(frame);
+            """,
+        ]
+        for script in frames {
+            let fixture = try BrowserFixture()
+            defer { fixture.remove() }
+            let (tab, view, page) = try await openedPage(fixture)
+            let start = try page.url()
+            // The frame's link reaches the tab's own decision, which keeps the page.
+            let asked = expectation(description: "The frame's link was decided")
+            let decide = tab.linkVerdict
+            tab.linkVerdict = { url in
+                if url.scheme == "x-safari-http" { asked.fulfill() }
+                return decide(url)
+            }
+            let link = "x-safari-" + (try page.url("/next").absoluteString)
+            _ = try await view.callAsyncJavaScript(script, arguments: ["link": link], contentWorld: .page)
+            await fulfillment(of: [asked], timeout: 15)
+            XCTAssertEqual(tab.url, start, script)
+            XCTAssertEqual(view.url, start, script)
+        }
+    }
+
+    private func openedPage(_ fixture: BrowserFixture) async throws -> (BrowserTab, WKWebView, LocalPageFixture) {
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let page = try LocalPageFixture { _ in ("text/html", Data("<p>Page</p>".utf8)) }
+        let url = try page.url()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        await completedNavigation(of: tab) { tab.load(url) }
+        return (tab, view, page)
     }
 }
 #endif

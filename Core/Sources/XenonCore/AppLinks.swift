@@ -173,6 +173,15 @@ public struct LinkRules: Codable, Equatable, Sendable {
         }
     }
 
+    /// The page behind a link that asks to leave an app's web view for Safari ("x-safari-https://…").
+    /// Xenon is the browser it asks for, so the page loads here.
+    public static func webAddress(leavingForSafari url: URL) -> URL? {
+        guard let scheme = url.scheme?.lowercased(), ["x-safari-http", "x-safari-https"].contains(scheme),
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        parts.scheme = String(scheme.dropFirst("x-safari-".count))
+        return parts.url
+    }
+
     static func covers(_ site: String, _ url: URL) -> Bool {
         let parts = site.split(separator: "/", maxSplits: 1)
         guard let host = url.host?.lowercased(), let claimed = parts.first,

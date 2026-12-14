@@ -221,6 +221,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         super.init()
     }
 
+    private static let isPhone = UIDevice.current.userInterfaceIdiom == .phone
+    private static let safariVersion: String = {
+        let system = ProcessInfo.processInfo.operatingSystemVersion
+        return "Version/\(system.majorVersion).\(system.minorVersion)"
+    }()
+
     /// Each displayed pane acquires its view once. Unopened tabs keep only their saved metadata.
     func displayWebView() -> WKWebView {
         if let loadedWebView {
@@ -234,6 +240,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         configuration.allowsInlineMediaPlayback = true
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.upgradeKnownHostsToHTTPS = true
+        // Sites send a phone browser without Safari's token on to Safari, taking it for an app's web view.
+        // WebKit adds this suffix to the desktop agent as well, which iPad pages ask for, so only phones carry it.
+        if Self.isPhone {
+            configuration.applicationNameForUserAgent = "\(Self.safariVersion) Mobile/15E148 Safari/604.1"
+        }
         configuration.setURLSchemeHandler(
             BundledChangelogSchemeHandler(tabShortID: String(id.uuidString.prefix(6)), isPrivate: isPrivate),
             forURLScheme: ReleaseNotes.bundledScheme
@@ -1756,12 +1767,30 @@ extension BrowserTab: WKNavigationDelegate {
         DiagnosticLog.record("tab[\(shortID)] decidePolicyAction url=\(DiagnosticLog.redacted(navigationAction.request.url, isPrivate: isPrivate)) type=\(navigationAction.navigationType.rawValue) main=\(navigationAction.targetFrame?.isMainFrame == true)")
         let page = (navigationAction.targetFrame?.isMainFrame == false ? webView.url : navigationAction.request.url)
             .map(Self.publicURL)
-        preferences.preferredContentMode = desktopSite(for: page) ? .desktop : .recommended
+        let desktop = desktopSite(for: page)
+        preferences.preferredContentMode = desktop ? .desktop : .recommended
+        if Self.isPhone, navigationAction.targetFrame?.isMainFrame == true {
+            // A desktop page gets Safari's desktop agent, not the phone suffix the configuration adds.
+            // ponytail: WebKit's frozen desktop prefix, written out; revisit if WebKit changes it.
+            let agent = desktop ? "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+                + "(KHTML, like Gecko) \(Self.safariVersion) Safari/605.1.15" : nil
+            if webView.customUserAgent != agent { webView.customUserAgent = agent }
+        }
         guard let url = navigationAction.request.url else {
             return (.cancel, preferences)
         }
         let scheme = url.scheme?.lowercased() ?? ""
         guard ["http", "https", "about", "data", "blob", ReleaseNotes.bundledScheme].contains(scheme) else {
+            // Only the page itself: a frame must not move the tab by naming Safari. WebKit leaves the source
+            // frame nil for a load Xenon starts.
+            if (navigationAction.sourceFrame as WKFrameInfo?)?.isMainFrame != false,
+               navigationAction.targetFrame?.isMainFrame == true,
+               let page = LinkRules.webAddress(leavingForSafari: url) {
+                // Xenon's own load, so an earlier tap cannot hand it to another app.
+                ownLoad = page
+                track(webView.load(URLRequest(url: page)), restoring: reconstruction != nil)
+                return (.cancel, preferences)
+            }
             linkPrompt = await route(url).prompt
             return (.cancel, preferences)
         }
