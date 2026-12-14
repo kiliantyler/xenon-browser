@@ -27,6 +27,7 @@ struct LibraryView: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.browserTheme) private var theme
+    @Environment(\.browserAnimation) private var motion
     @State var selection: BrowserSheet
     /// Recently Closed can open from an empty overview. Other lists keep their presenting tab.
     var tab: BrowserTab?
@@ -42,6 +43,7 @@ struct LibraryView: View {
                 dismiss()
             }
             .skySheet(selection.libraryTitle, theme: theme, skyHeight: selection == .recentlyClosed ? 129 : 176)
+            .animation(motion, value: selection)
             .navigationTitle(selection.libraryTitle)
             .navigationBarTitleDisplayMode(.inline)
         }
@@ -178,8 +180,8 @@ struct ReadingLink<Content: View>: View {
                             .frame(maxWidth: 640, alignment: .leading).padding()
                     } else { ProgressView() }
                 }
-                .navigationTitle(page.title)
-                .navigationBarTitleDisplayMode(.inline)
+                .frame(maxWidth: .infinity)
+                .settingsPage(page.title)
                 .toolbar {
                     BrowserControl(title: "Close offline article", symbol: "xmark") { showing = false }
                 }
@@ -208,8 +210,7 @@ private struct HistoryRange: View {
                 Button("Clear Selected Dates", role: .destructive) { all = false; confirming = true }
                 Button("Clear All History", role: .destructive) { all = true; confirming = true }
             }
-            .navigationTitle("Clear history")
-            .navigationBarTitleDisplayMode(.inline)
+            .settingsPage("Clear history")
             .toolbar { BrowserControl(title: "Cancel", symbol: "xmark") { dismiss() } }
             .confirmationDialog(all ? "Clear all browsing history?" :
                 "Clear visits from \(start.formatted(date: .abbreviated, time: .omitted)) through \(end.formatted(date: .abbreviated, time: .omitted))?",
@@ -342,6 +343,8 @@ struct LibraryList: View {
                     libraryPicker(selection)
                 }
                 pages
+                    .id(kind)
+                    .transition(.opacity)
                     .safeAreaInset(edge: .bottom) { LibraryNotice() }
                 if filtering {
                     filterEditor(compact: compact)
@@ -352,6 +355,8 @@ struct LibraryList: View {
                 }
             }
             .animation(motion, value: filtering)
+            .animation(motion, value: sorting)
+            .animation(motion, value: folder)
         }
         .sheet(isPresented: $clearing) {
             let latest = browser.history.first?.lastVisitedAt ?? Date()
@@ -745,6 +750,7 @@ struct LibraryRow: View {
     private var site: String?
     private var favorite: QuickLink?
     private var status: String?
+    private var accessory: String?
     let title: Text
     var detail: String?
     var symbol = "globe"
@@ -762,9 +768,10 @@ struct LibraryRow: View {
 
     /// A page, with its host under the title unless another line is given.
     init(title: String, url: URL, detail: String? = nil, symbol: String = "globe",
-         favorite: QuickLink? = nil, open: @escaping (URL) -> Void) {
+         favorite: QuickLink? = nil, accessory: String? = nil, open: @escaping (URL) -> Void) {
         self.init(title: Text(title), detail: detail ?? url.host ?? url.absoluteString, symbol: symbol, url: url) { open(url) }
         self.favorite = favorite
+        self.accessory = accessory
     }
 
     var body: some View {
@@ -782,6 +789,13 @@ struct LibraryRow: View {
                             if let status {
                                 Text(status).font(.footnote.weight(.medium)).foregroundStyle(tintForDetail)
                             }
+                        }
+                        if let accessory {
+                            Spacer(minLength: 0)
+                            Image(systemName: accessory)
+                                .foregroundStyle(.tint)
+                                .contentTransition(.opacity)
+                                .accessibilityHidden(true)
                         }
                     }
                 } else {

@@ -34,6 +34,8 @@ struct FeedbackModalView: View {
 
 /// Native iOS `Form` feedback composer for both Page Problem and General Feedback modes.
 struct FeedbackComposerView: View {
+    @Environment(\.browserAnimation) private var motion
+    @Environment(\.browserTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     let store: XenonFeedbackStore
     let tab: BrowserTab?
@@ -47,6 +49,7 @@ struct FeedbackComposerView: View {
     @State private var thumbnails: [UUID: UIImage] = [:]
 
     private var draft: XenonFeedbackDraft { store.draft }
+    private var title: String { isPageMode ? "Report a Problem" : "Send Feedback" }
     private var isPageMode: Bool { draft.mode == .pageProblem }
     private var isPrivateTab: Bool { draft.pageContext?.isPrivate == true || tab?.isPrivate == true }
     private var remainingImageSlots: Int { max(0, XenonFeedbackDraft.maxImages - draft.images.count) }
@@ -78,8 +81,19 @@ struct FeedbackComposerView: View {
                 composerForm
             }
         }
-        .settingsPage(isPageMode ? "Report a Problem" : "Send Feedback")
+        .animation(motion, value: store.confirmation != nil)
+        .animation(motion, value: draft.images.map(\.id))
+        .settingsPage(title)
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                ViewThatFits(in: .horizontal) {
+                    Text(title).fixedSize()
+                    Text(isPageMode ? "Report" : "Feedback")
+                }
+                .font(.headline)
+                .accessibilityLabel(title)
+                .accessibilityAddTraits(.isHeader)
+            }
             if store.confirmation == nil {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(store.isLocked ? "Retry" : "Send") {
@@ -204,7 +218,7 @@ struct FeedbackComposerView: View {
     private var pageDetailsSection: some View {
         Section {
             NavigationLink {
-                ProblemPickerView(store: store)
+                categories
             } label: {
                 LabeledContent("What went wrong?") {
                     Text(selectedProblemsSummary)
@@ -245,7 +259,7 @@ struct FeedbackComposerView: View {
             .disabled(!store.isEditable)
 
             NavigationLink {
-                AreaPickerView(store: store)
+                categories
             } label: {
                 LabeledContent("Area") {
                     Text(selectedAreasSummary)
@@ -298,7 +312,7 @@ struct FeedbackComposerView: View {
                                         .scaledToFill()
                                         .opacity(0.45)
                                 } else {
-                                    Color.accentColor.opacity(0.12)
+                                    theme.tint.opacity(0.12)
                                 }
                                 VStack(spacing: 4) {
                                     if isAttachingPageShot {
@@ -318,7 +332,7 @@ struct FeedbackComposerView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 10))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 10)
-                                    .strokeBorder(Color.accentColor.opacity(0.45), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                                    .strokeBorder(theme.tint.opacity(0.45), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                             )
                         }
                         .buttonStyle(.plain)
@@ -337,7 +351,7 @@ struct FeedbackComposerView: View {
                                 Text("Add Photo")
                                     .font(.caption2.weight(.medium))
                             }
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(theme.tint)
                             .frame(width: 80, height: 80)
                             .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
                         }
@@ -464,66 +478,42 @@ struct FeedbackComposerView: View {
             .buttonStyle(.borderedProminent)
         }
     }
-}
 
-/// Native multi-select list for Page Problem categories (replaces capsule selection pills).
-private struct ProblemPickerView: View {
-    let store: XenonFeedbackStore
-
-    var body: some View {
-        List {
-            ForEach(XenonPageProblem.allCases) { problem in
-                let selected = store.draft.picks(problem)
-                Button {
-                    store.edit { $0.toggle(problem) }
-                } label: {
-                    HStack {
-                        Label(problem.label, systemImage: problem.symbol)
-                            .foregroundStyle(.primary)
-                        Spacer()
-                        if selected {
-                            Image(systemName: "checkmark")
-                                .foregroundStyle(.tint)
-                                .fontWeight(.semibold)
-                        }
+    private var categories: some View {
+        Form {
+            if isPageMode {
+                ForEach(XenonPageProblem.allCases) { problem in
+                    option(problem.label, symbol: problem.symbol, selected: draft.picks(problem)) {
+                        store.edit { $0.toggle(problem) }
                     }
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
+            } else {
+                ForEach(XenonFeedbackArea.allCases) { area in
+                    option(area.label, symbol: area.symbol, selected: draft.picks(area)) {
+                        store.edit { $0.toggle(area) }
+                    }
+                }
             }
         }
-        .settingsPage("What went wrong?")
+        .settingsPage(isPageMode ? "What went wrong?" : "Area")
     }
-}
 
-/// Native multi-select list for General Feedback browser areas (replaces capsule selection pills).
-private struct AreaPickerView: View {
-    let store: XenonFeedbackStore
-
-    var body: some View {
-        List {
-            ForEach(XenonFeedbackArea.allCases) { area in
-                let selected = store.draft.picks(area)
-                Button {
-                    store.edit { $0.toggle(area) }
-                } label: {
-                    HStack {
-                        Label(area.label, systemImage: area.symbol)
-                            .foregroundStyle(.primary)
-                        Spacer()
-                        if selected {
-                            Image(systemName: "checkmark")
-                                .foregroundStyle(.tint)
-                                .fontWeight(.semibold)
-                        }
-                    }
-                    .contentShape(Rectangle())
+    private func option(_ title: String, symbol: String, selected: Bool, toggle: @escaping () -> Void) -> some View {
+        Button(action: toggle) {
+            HStack {
+                Label { Text(title).foregroundStyle(theme.ink) } icon: {
+                    XenonTheme.glyph(symbol, color: theme.secondary, styled: true)
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
+                Spacer()
+                if selected {
+                    Image(systemName: "checkmark").foregroundStyle(.tint).fontWeight(.semibold)
+                        .transition(.scale.combined(with: .opacity))
+                }
             }
+            .contentShape(Rectangle())
         }
-        .settingsPage("Area")
+        .buttonStyle(.plain)
+        .animation(motion, value: selected)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

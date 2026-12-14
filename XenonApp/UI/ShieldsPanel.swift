@@ -28,7 +28,7 @@ struct SiteSettingsPanel: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            Form {
                 Section {
                     Toggle(isOn: Binding(get: { browser.shieldsAreEnabled(for: tab.url) },
                                          set: { _ in browser.toggleShields(for: tab) })) {
@@ -94,9 +94,7 @@ struct SiteSettingsPanel: View {
                     }
                 }
             }
-            .navigationTitle("Website Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .statusClusterInCorner()
+            .settingsPage("Website Settings")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     BrowserControl(title: "Close", symbol: "xmark") { dismiss() }

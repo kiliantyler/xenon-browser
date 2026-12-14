@@ -416,6 +416,7 @@ struct NewTabView: View {
 /// filled in from what is open, visited most or bookmarked instead of being typed, and changed before it is
 /// added.
 struct FavoriteEditor: View {
+    @Environment(\.browserAnimation) private var motion
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
     @State var favorite: QuickLink
@@ -448,7 +449,7 @@ struct FavoriteEditor: View {
                         ForEach(offer.pages) { page in
                             let isChosen = favorite.address == page.url.absoluteString
                             LibraryRow(title: page.title, url: page.url,
-                                       symbol: isChosen ? "checkmark.circle.fill" : "arrow.up.left.circle") { _ in
+                                       accessory: isChosen ? "checkmark.circle.fill" : "arrow.up.left.circle") { _ in
                                 favorite.title = page.title
                                 favorite.address = page.url.absoluteString
                                 // Letters chosen before there was a name start from this one.
@@ -456,6 +457,8 @@ struct FavoriteEditor: View {
                                     favorite.icon = .mark(String(page.title.prefix(1)).uppercased(), colour: colour)
                                 }
                             }
+                            .environment(\.libraryTint, BrowserSheet.favorites.libraryTint)
+                            .animation(motion, value: isChosen)
                             .accessibilityAddTraits(isChosen ? .isSelected : [])
                             .accessibilityHint("Fills in the name and address")
                         }
@@ -469,8 +472,7 @@ struct FavoriteEditor: View {
                     .labelStyle(.titleAndIcon)
                 }
             }
-            .navigationTitle(bookmark != nil ? "Edit Bookmark" : isNew ? "Add favorite" : "Edit Favorite")
-            .navigationBarTitleDisplayMode(.inline)
+            .settingsPage(bookmark != nil ? "Edit Bookmark" : isNew ? "Add favorite" : "Edit Favorite")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     BrowserControl(title: "Close", symbol: "xmark") { dismiss() }
@@ -556,8 +558,10 @@ struct FavoriteEditor: View {
                 }
             } set: { kind in
                 photoSelection.wrappedValue = nil
-                favorite.icon = [nil, .mark(String(favorite.title.prefix(1)).uppercased(), colour: 0),
-                                 .picture(Data())][kind]
+                withAnimation(motion) {
+                    favorite.icon = [nil, .mark(String(favorite.title.prefix(1)).uppercased(), colour: 0),
+                                     .picture(Data())][kind]
+                }
             }) {
                 Text("Site Icon").tag(0)
                 Text("Letters").tag(1)
@@ -572,7 +576,7 @@ struct FavoriteEditor: View {
                 .autocorrectionDisabled()
                 HStack(spacing: 0) {
                     ForEach(Array(FavoriteIcon.colours.enumerated()), id: \.offset) { place, choice in
-                        Button { favorite.icon = .mark(mark, colour: place) } label: {
+                        Button { withAnimation(motion) { favorite.icon = .mark(mark, colour: place) } } label: {
                             Circle().fill(choice.colour.gradient).frame(width: 26, height: 26)
                                 .padding(3)
                                 .overlay { if place == colour { Circle().strokeBorder(.primary, lineWidth: 2) } }

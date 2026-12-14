@@ -68,27 +68,48 @@ struct TabOverview: View {
                           addressRoom: addressRoom, theme: isPrivate ? privateTheme : regularTheme)
             }
             let shape = shapeFor(showsPrivate)
-            ScrollViewReader { pager in
-                ScrollView(.horizontal) {
-                    HStack(spacing: 0) {
-                        ForEach(pages, id: \.self) { set in
-                            let panelShape = shapeFor(set.isPrivate)
-                            panel(set, panelShape).browserPalette(panelShape.theme).frame(width: proxy.size.width)
+            Group {
+                if tools.search != nil && !(showsPrivate && browser.privateIsLocked) {
+                    // The keyboard can leave less height than one preview. Reuse the list's
+                    // readable rows, with the controls beside the field in a short, wide pane.
+                    let compact = proxy.size.height < 260 && proxy.size.width >= 540
+                    VStack(spacing: 0) {
+                        HStack(spacing: 0) {
+                            TabSearch(tools: $tools)
+                            if compact { bar(shape).frame(maxWidth: 340) }
+                        }
+                        .padding(.bottom, compact ? 4 : 12)
+                        TabRows(tabs: tabs(on: page), tools: $tools, supportsSplit: supportsSplit, compact: compact, close: close)
+                        if !compact {
+                            if !showsPrivate { undoButton(shape) }
+                            bar(shape)
                         }
                     }
-                    .scrollTargetLayout()
+                    .transition(.opacity)
+                } else {
+                    ScrollViewReader { pager in
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 0) {
+                                ForEach(pages, id: \.self) { set in
+                                    let panelShape = shapeFor(set.isPrivate)
+                                    panel(set, panelShape).browserPalette(panelShape.theme).frame(width: proxy.size.width)
+                                }
+                            }
+                            .scrollTargetLayout()
+                        }
+                        .scrollClipDisabled(stacked)
+                        .scrollTargetBehavior(.paging)
+                        .scrollPosition(id: $page)
+                        .scrollIndicators(.hidden)
+                        .accessibilityIdentifier("browser.previewGrid")
+                        // A scroll view starts at its first page whatever its position names, and a display that
+                        // folds leaves it between two.
+                        .onAppear { settle(pager) }
+                        .onChange(of: proxy.size) { settle(pager) }
+                    }
+                    .overlay(alignment: .bottom) { bar(shape) }
                 }
-                .scrollClipDisabled(stacked)
-                .scrollTargetBehavior(.paging)
-                .scrollPosition(id: $page)
-                .scrollIndicators(.hidden)
-                .accessibilityIdentifier("browser.previewGrid")
-                // A scroll view starts at its first page whatever its position names, and a display that
-                // folds leaves it between two.
-                .onAppear { settle(pager) }
-                .onChange(of: proxy.size) { settle(pager) }
             }
-            .overlay(alignment: .bottom) { bar(shape) }
             .allowsHitTesting(cards.openingFrom == nil)
             .opacity(1 - zoom)
             .blur(radius: 12 * zoom)
@@ -377,7 +398,7 @@ struct TabOverview: View {
                 .shadow(color: theme.secondary.opacity(0.15), radius: 14, y: 6)
         }
         .overlay(alignment: .bottom) {
-            if !showsPrivate && !visible.isEmpty {
+            if !showsPrivate && !visible.isEmpty && tools.search == nil {
                 undoButton(shape).offset(y: -68)
             }
         }
@@ -973,6 +994,7 @@ private struct TabOptions: View {
 }
 
 private struct TabDialogs: ViewModifier {
+    @Environment(\.browserAnimation) private var motion
     @EnvironmentObject private var browser: BrowserStore
     @Binding var tools: TabTools
     let page: TabSet
@@ -984,7 +1006,9 @@ private struct TabDialogs: ViewModifier {
         let title = tools.closeTitle(tabs, page)
         let confirm = Button(title, role: .destructive) { browser.close(tools.closable(tabs)) }
         content
-            .safeAreaInset(edge: .top) { TabSearch(tools: $tools) }
+            .animation(motion, value: tools.search != nil)
+            .animation(motion, value: tools.selection)
+            .animation(motion, value: tools.sorting)
             .onChange(of: page) { tools = TabTools() }
             .onChange(of: browser.privateIsLocked) { if page.isPrivate { tools = TabTools() } }
             .onChange(of: tools.query) { if tools.selection != nil { tools.selection = [] } }
@@ -1119,13 +1143,90 @@ struct UndoCloseButton: View {
     }
 }
 
+/// Search and Tab List use the same actions, accessible titles and private icon treatment.
+private struct TabRows: View {
+    @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let tabs: [BrowserTab]
+    @Binding var tools: TabTools
+    var supportsSplit = false
+    var compact = false
+    let close: () -> Void
+
+    var body: some View {
+        List {
+            ForEach(tabs) { tab in
+                let selected = tools.selection?.contains(tab.id) ?? (tab.id == browser.selectedTabID)
+                Button {
+                    guard tools.shouldOpen(tab.id) else { return }
+                    browser.select(tab)
+                    close()
+                } label: {
+                    HStack(spacing: 12) {
+                        if tools.selection != nil {
+                            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(.tint)
+                        } else {
+                            tab.previewIcon(size: 36, theme: theme)
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(tab.title).fontWeight(.semibold)
+                                .lineLimit(typeSize.isAccessibilitySize ? 4 : 1)
+                            if let detail = tab.displayHost ?? tab.url?.absoluteString, detail != tab.title {
+                                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        if tab.isPinned { Image(systemName: "pin.fill").font(.footnote) }
+                        if selected, tools.selection == nil {
+                            Image(systemName: "checkmark").foregroundStyle(.tint)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
+                }
+                .foregroundStyle(theme.ink)
+                .accessibilityLabel(tab.isPrivate ? "Private tab, " + tab.title : tab.title)
+                .accessibilityValue(tab.displayHost ?? "")
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .listRowInsets(compact ? EdgeInsets(top: 4, leading: 14, bottom: 4, trailing: 14) : nil)
+                .listRowBackground(theme.panel)
+                .listRowSeparator(.hidden)
+                .modifier(TabActions(tab: tab, sorting: false, supportsSplit: supportsSplit, finish: close))
+                .moveDisabled(!tools.sorting)
+                .deleteDisabled(tools.sorting || tools.selection != nil)
+            }
+            .onMove { [tabs] indices, destination in
+                guard let index = indices.first else { return }
+                let target = destination > index ? destination - 1 : destination
+                guard tabs.indices.contains(target) else { return }
+                browser.reorder(tabs[index].id, onto: tabs[target].id)
+            }
+            .onDelete { [tabs] offsets in
+                if let index = offsets.first { browser.close(tabs[index]) }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .contentMargins(.top, tools.search == nil ? nil : 0, for: .scrollContent)
+        .environment(\.editMode, .constant(tools.sorting ? .active : .inactive))
+        .overlay {
+            if tabs.isEmpty && !tools.query.isEmpty {
+                if compact {
+                    Label("No matching tabs", systemImage: "magnifyingglass").foregroundStyle(theme.ink)
+                } else { ContentUnavailableView.search(text: tools.query) }
+            }
+        }
+    }
+}
+
 /// The open tabs as a plain list, for a Tabs button set to open one.
 struct TabList: View {
     @Environment(\.browserTheme) private var regularTheme
     @Environment(\.privateBrowserTheme) private var privateTheme
     private var theme: XenonTheme { showsPrivate ? privateTheme : regularTheme }
     @EnvironmentObject private var browser: BrowserStore
-    @Environment(\.dynamicTypeSize) private var typeSize
     @State var page: TabSet
     @State private var tools = TabTools()
     let close: () -> Void
@@ -1136,64 +1237,13 @@ struct TabList: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                ForEach(tabs) { tab in
-                    let selected = tools.selection?.contains(tab.id) ?? (tab.id == browser.selectedTabID)
-                    Button {
-                        guard tools.shouldOpen(tab.id) else { return }
-                        browser.select(tab)
-                        close()
-                    } label: {
-                        HStack(spacing: 12) {
-                            if tools.selection != nil {
-                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(.tint)
-                            } else {
-                                tab.previewIcon(size: 36, theme: theme)
-                            }
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(tab.title).fontWeight(.semibold)
-                                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 1)
-                                if let detail = tab.displayHost ?? tab.url?.absoluteString, detail != tab.title {
-                                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
-                                        .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
-                                }
-                            }
-                            Spacer(minLength: 0)
-                            if tab.isPinned { Image(systemName: "pin.fill").font(.footnote) }
-                            if selected, tools.selection == nil {
-                                Image(systemName: "checkmark").foregroundStyle(.tint)
-                            }
-                        }
-                        .padding(.vertical, 4)
-                        .contentShape(Rectangle())
-                    }
-                    .foregroundStyle(theme.ink)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .listRowBackground(theme.panel)
-                    .listRowSeparator(.hidden)
-                    .modifier(TabActions(tab: tab, sorting: false, finish: close))
-                    .moveDisabled(!tools.sorting)
-                    .deleteDisabled(tools.sorting || tools.selection != nil)
-                }
-                .onMove { [tabs] indices, destination in
-                    guard let index = indices.first else { return }
-                    let target = destination > index ? destination - 1 : destination
-                    guard tabs.indices.contains(target) else { return }
-                    browser.reorder(tabs[index].id, onto: tabs[target].id)
-                }
-                .onDelete { [tabs] offsets in
-                    if let index = offsets.first { browser.close(tabs[index]) }
-                }
-            }
-            .scrollContentBackground(.hidden)
+            TabRows(tabs: tabs, tools: $tools, close: close)
+            .safeAreaInset(edge: .top) { TabSearch(tools: $tools) }
             .background {
                 theme.tabBackdrop(isPrivate: showsPrivate)
             }
-            .environment(\.editMode, .constant(tools.sorting ? .active : .inactive))
             .overlay {
                 if showsPrivate, browser.privateIsLocked { PrivateLock() }
-                else if tabs.isEmpty && !tools.query.isEmpty { ContentUnavailableView.search(text: tools.query) }
             }
             .safeAreaInset(edge: .bottom) {
                 if !showsPrivate {

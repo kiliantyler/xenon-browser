@@ -272,8 +272,7 @@ struct BrowserRootView: View {
                     case .downloads:
                         NavigationStack {
                             DownloadsList()
-                                .navigationTitle("Downloads")
-                                .navigationBarTitleDisplayMode(.inline)
+                                .settingsPage("Downloads")
                                 .toolbar {
                                     ToolbarItem(placement: .confirmationAction) {
                                         BrowserControl(title: "Close", symbol: "xmark") { sheet = nil }
@@ -287,7 +286,7 @@ struct BrowserRootView: View {
                         }
                     case .startPage:
                         NavigationStack {
-                            StartPageSettings()
+                            StartPageSettings(showsSky: true)
                                 .settingsPage("Start Page")
                                 .toolbar {
                                     ToolbarItem(placement: .confirmationAction) {
@@ -315,6 +314,7 @@ struct BrowserRootView: View {
                     capturedPageSnapshot: mode == .pageProblem ? pageFeedbackSnapshot : nil,
                     snapshotProvider: { diagnosticsSnapshot(for: tab, includePageState: mode == .pageProblem) }
                 )
+                .browserPalette((tab?.isPrivate ?? settingsFromPrivate) ? privateTheme : regularTheme)
                 .onAppear {
                     let context = mode == .pageProblem ? tab.map { XenonPageContext(url: $0.url, isPrivate: $0.isPrivate) } : nil
                     feedbackStore.open(mode: mode, pageContext: context)

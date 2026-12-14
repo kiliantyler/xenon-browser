@@ -328,6 +328,29 @@ final class XenonUITests: XCTestCase {
         XCTAssertEqual(regular.label, before)
     }
 
+    @MainActor func testTabSearchKeepsAMatchReadableAndTappableAboveTheKeyboard() {
+        XCUIDevice.shared.orientation = .portrait
+        openPrivateTab()
+        app.buttons["Cancel"].firstMatch.tap()
+        app.buttons["Tabs"].firstMatch.tap()
+        app.buttons["Tab options"].tap()
+        chooseMenuItem("Search Tabs")
+        waitForAddressKeyboard()
+        let field = app.textFields["Search tabs"].firstMatch
+        field.typeText("start")
+        let match = app.buttons["Private tab, Start Page"].firstMatch
+        XCTAssertTrue(match.waitForExistence(timeout: 5))
+        for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+            XCUIDevice.shared.orientation = orientation
+            waitForAddressKeyboard()
+            XCTAssertGreaterThan(match.frame.width, field.frame.width / 2, "The match needs room for its title")
+            XCTAssertLessThanOrEqual(match.frame.maxY, app.keyboards.firstMatch.frame.minY)
+            XCTAssertTrue(match.isHittable)
+        }
+        match.tap()
+        XCTAssertTrue(app.buttons["Tab options"].waitForNonExistence(timeout: 5))
+    }
+
     @MainActor func testTabActionsCanSelectAndCloseAStackCard() {
         openPrivateTab()
         app.buttons["Cancel"].firstMatch.tap()

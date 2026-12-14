@@ -62,8 +62,6 @@ struct SettingsView: View {
                 catalog = await Task.detached { AppIconCatalog.bundled }.value
             }
         }
-        .environment(\.settingsPalette, theme)
-        .formStyle(SettingsFormStyle(theme: theme))
     }
 
     private var appearancePicker: some View {
@@ -231,11 +229,7 @@ extension XenonTheme {
     }
 }
 
-private extension EnvironmentValues {
-    @Entry var settingsPalette: XenonTheme? = nil
-}
-
-private extension XenonTheme {
+extension XenonTheme {
     var settingsCanvas: some View {
         canvas
             .overlay(alignment: .top) {
@@ -264,17 +258,15 @@ private struct SettingsFormStyle: FormStyle {
     }
 }
 
-/// Settings also pushes plain lists and reading views. Scope the backdrop to this stack
-/// so other sheets that share the navigation title helper retain their own appearance.
+/// Apply the same surface to pushed pages and standalone sheets, using the presenting pane’s palette.
 private struct SettingsSurface: ViewModifier {
-    @Environment(\.settingsPalette) private var theme
+    @Environment(\.browserTheme) private var theme
 
     func body(content: Content) -> some View {
-        if let theme {
-            content.scrollContentBackground(.hidden).background { theme.settingsCanvas }
-        } else {
-            content
-        }
+        content
+            .formStyle(SettingsFormStyle(theme: theme))
+            .scrollContentBackground(.hidden)
+            .background { theme.settingsCanvas }
     }
 }
 
@@ -285,6 +277,7 @@ extension View {
             let heading = Text(title).font(title == "Settings" ? .largeTitle.bold() : .title.bold())
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge).lineLimit(1).fixedSize()
                 .foregroundStyle(.white).shadow(color: theme.secondary.opacity(0.7), radius: 5)
+                .contentTransition(.opacity)
                 .accessibilityAddTraits(.isHeader)
             self
                 .scrollContentBackground(.hidden)
@@ -704,6 +697,8 @@ private struct ToolbarSettings: View {
 /// The toolbars as a window of the layout shows them, laid out by the rule the browser uses: where the address
 /// and the buttons stand, in what order, with or without the handle, and which chosen buttons do not fit.
 private struct ToolbarPreview: View {
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.browserAnimation) private var motion
     let window: CGSize
     let addressAtTop: Bool
     @AppStorage(ToolbarOptions.rightKey) private var onRight = true
@@ -726,22 +721,24 @@ private struct ToolbarPreview: View {
             GeometryReader { proxy in
                 let scale = min(proxy.size.width / window.width, proxy.size.height / window.height)
                 ZStack(alignment: .topLeading) {
-                    RoundedRectangle(cornerRadius: 14).fill(.background.secondary)
-                        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.separator) }
+                    RoundedRectangle(cornerRadius: 14).fill(theme.canvas)
+                        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(theme.ink.opacity(0.18)) }
                         .frame(width: window.width * scale, height: window.height * scale)
-                    Capsule().fill(.background).overlay { Capsule().strokeBorder(.separator) }
+                    Capsule().fill(theme.panel).overlay { Capsule().strokeBorder(theme.ink.opacity(0.2)) }
                         .overlay { Text("example.com").font(.caption2).lineLimit(1).padding(.horizontal, 4) }
                         .frame(width: controls.address.width * scale, height: controls.address.height * scale)
                         .offset(x: controls.address.minX * scale, y: controls.address.minY * scale)
                     buttons(shown, bar: controls.bar, scale: scale)
                         .frame(width: controls.buttons.width * scale, height: controls.buttons.height * scale)
-                        .background(.background, in: Capsule())
-                        .overlay { Capsule().strokeBorder(.separator) }
+                        .foregroundStyle(theme.tint)
+                        .background(theme.panel, in: Capsule())
+                        .overlay { Capsule().strokeBorder(theme.ink.opacity(0.2)) }
                         .offset(x: controls.buttons.minX * scale, y: controls.buttons.minY * scale)
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height)
             }
             .frame(height: 220)
+            .animation(motion, value: controls)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Toolbar preview")
             .accessibilityValue(summary(shown, bar: controls.bar))
@@ -911,6 +908,7 @@ private extension XenonTheme {
 
 /// The same lock, selection indicator and Support destination for icons, themes and backgrounds.
 private struct AppearanceChoice<Preview: View>: View {
+    @Environment(\.browserAnimation) private var motion
     @Environment(\.browserTheme) private var theme
     let title: String
     let selected: Bool
@@ -931,6 +929,7 @@ private struct AppearanceChoice<Preview: View>: View {
             }
         }
         .buttonStyle(.plain)
+        .animation(motion, value: selected)
         .accessibilityLabel(title)
         .accessibilityValue(locked ? "Locked" : "")
         .accessibilityHint(locked ? "Opens Support Xenon" : "")
@@ -1021,7 +1020,6 @@ private struct ThemeSettings: View {
             gallery(palette)
                 .settingsPage("Private Theme")
                 .browserPalette(palette)
-                .environment(\.settingsPalette, palette)
         } else {
             gallery(theme)
         }
@@ -1084,7 +1082,7 @@ private struct ThemeSettings: View {
 
 /// A nil background follows the browser theme. An explicit choice survives theme changes.
 struct StartPageSettings: View {
-    @Environment(\.settingsPalette) private var settingsPalette
+    var showsSky = false
     @Environment(\.browserTheme) private var theme
     @AppStorage(XenonTheme.Collection.groundKey) private var ground: XenonTheme.Collection?
     @AppStorage(StartSection.key) private var stored = StartSection.standard
@@ -1127,11 +1125,10 @@ struct StartPageSettings: View {
                 .disabled(stored == StartSection.standard && glow && ground == nil)
             }
         }
-        .skySheet("Start Page", theme: settingsPalette == nil ? theme : nil, skyHeight: 129)
+        .skySheet("Start Page", theme: showsSky ? theme : nil, skyHeight: 129)
         .navigationDestination(isPresented: $showingBackgrounds) {
             ThemeSettings(selection: $ground, matching: theme)
                 .settingsPage("Background")
-                .environment(\.settingsPalette, theme)
         }
     }
 }
@@ -1455,6 +1452,8 @@ private struct SupportSettings: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var managing = false
+    @Environment(\.browserAnimation) private var motion
+    @Namespace private var modeHighlight
     @State private var wantsTip = false
     @State private var planID: Product.ID?
     @State private var tipID: Product.ID?
@@ -1595,14 +1594,16 @@ private struct SupportSettings: View {
 
     private func mode(_ title: String, tip: Bool) -> some View {
         let selected = tipping == tip
-        return Button { wantsTip = tip } label: {
+        return Button { withAnimation(motion) { wantsTip = tip } } label: {
             Text(title)
                 .font(.subheadline.weight(selected ? .bold : .medium))
                 .foregroundStyle(selected ? purple : ink.opacity(0.74))
                 .frame(maxWidth: .infinity, minHeight: 40)
                 .background {
                     if selected {
-                        Capsule().fill(dark ? highlight : surface).shadow(color: .black.opacity(0.16), radius: 3, y: 1)
+                        Capsule().fill(dark ? highlight : surface)
+                            .shadow(color: .black.opacity(0.16), radius: 3, y: 1)
+                            .matchedGeometryEffect(id: "mode", in: modeHighlight)
                     }
                 }
                 .contentShape(Rectangle())
@@ -1667,7 +1668,9 @@ private struct SupportSettings: View {
         if let product = products.first(where: { $0.id == selection.wrappedValue }) ?? products.first {
             let yearly = product.subscription?.subscriptionPeriod.unit == .year
             let choices = ForEach(products) { option in
-                price(option, selected: option.id == product.id) { selection.wrappedValue = option.id }
+                price(option, selected: option.id == product.id) {
+                    withAnimation(motion) { selection.wrappedValue = option.id }
+                }
             }
             if tipping {
                 // Size the row to the available prices. Long localized prices can use the full width.
@@ -1697,6 +1700,7 @@ private struct SupportSettings: View {
                         }
                     }
                     .font(.body.weight(.semibold))
+                    .contentTransition(.opacity)
                     .foregroundStyle(.white)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
