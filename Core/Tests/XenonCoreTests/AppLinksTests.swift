@@ -301,25 +301,34 @@ final class LinkConsentTests: XCTestCase {
     }
 
     func testAFrameCannotMoveTheTabWithALinkMeantForSafari() async throws {
-        let fixture = try BrowserFixture()
-        defer { fixture.remove() }
-        let (tab, view, page) = try await openedPage(fixture)
-        let start = try page.url()
-        // The frame's link reaches the tab's own decision, which keeps the page.
-        let asked = expectation(description: "The frame's link was decided")
-        let decide = tab.linkVerdict
-        tab.linkVerdict = { url in
-            if url.scheme == "x-safari-http" { asked.fulfill() }
-            return decide(url)
-        }
-        _ = try await view.callAsyncJavaScript("""
+        // A frame opening the link itself, and a frame's link aimed at the whole tab.
+        let frames = [
+            "const frame = document.createElement('iframe'); frame.src = link; document.body.append(frame);",
+            """
             const frame = document.createElement('iframe');
-            frame.src = 'x-safari-' + next;
+            frame.srcdoc = `<a target=_top href="${link}">Away</a>`;
+            frame.onload = () => frame.contentDocument.querySelector('a').click();
             document.body.append(frame);
-            """, arguments: ["next": try page.url("/next").absoluteString], contentWorld: .page)
-        await fulfillment(of: [asked], timeout: 15)
-        XCTAssertEqual(tab.url, start)
-        XCTAssertEqual(view.url, start)
+            """,
+        ]
+        for script in frames {
+            let fixture = try BrowserFixture()
+            defer { fixture.remove() }
+            let (tab, view, page) = try await openedPage(fixture)
+            let start = try page.url()
+            // The frame's link reaches the tab's own decision, which keeps the page.
+            let asked = expectation(description: "The frame's link was decided")
+            let decide = tab.linkVerdict
+            tab.linkVerdict = { url in
+                if url.scheme == "x-safari-http" { asked.fulfill() }
+                return decide(url)
+            }
+            let link = "x-safari-" + (try page.url("/next").absoluteString)
+            _ = try await view.callAsyncJavaScript(script, arguments: ["link": link], contentWorld: .page)
+            await fulfillment(of: [asked], timeout: 15)
+            XCTAssertEqual(tab.url, start, script)
+            XCTAssertEqual(view.url, start, script)
+        }
     }
 
     private func openedPage(_ fixture: BrowserFixture) async throws -> (BrowserTab, WKWebView, LocalPageFixture) {

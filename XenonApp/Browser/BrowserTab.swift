@@ -1781,9 +1781,14 @@ extension BrowserTab: WKNavigationDelegate {
         }
         let scheme = url.scheme?.lowercased() ?? ""
         guard ["http", "https", "about", "data", "blob", ReleaseNotes.bundledScheme].contains(scheme) else {
-            // Only the page itself: a frame must not move the tab by naming Safari.
-            if navigationAction.targetFrame?.isMainFrame == true, let page = LinkRules.webAddress(leavingForSafari: url) {
-                track(webView.load(URLRequest(url: page)))
+            // Only the page itself: a frame must not move the tab by naming Safari. WebKit leaves the source
+            // frame nil for a load Xenon starts.
+            if (navigationAction.sourceFrame as WKFrameInfo?)?.isMainFrame != false,
+               navigationAction.targetFrame?.isMainFrame == true,
+               let page = LinkRules.webAddress(leavingForSafari: url) {
+                // Xenon's own load, so an earlier tap cannot hand it to another app.
+                ownLoad = page
+                track(webView.load(URLRequest(url: page)), restoring: reconstruction != nil)
                 return (.cancel, preferences)
             }
             linkPrompt = await route(url).prompt
