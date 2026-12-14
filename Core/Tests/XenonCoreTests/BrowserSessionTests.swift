@@ -999,6 +999,199 @@ final class BrowserSessionTests: XCTestCase {
         try await checkCovered("after a reload") { tab.reload() }
     }
 
+    /// A scroll view that reports what UIKit does of a flung page: a drag still, and a coast once the finger lifts.
+    private final class FlungScroll: UIScrollView {
+        var coasting = false
+        override var isDragging: Bool { true }
+        override var isDecelerating: Bool { coasting }
+    }
+
+    func testAPageStillCoastingLeavesToolbarsThatWereBroughtBack() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let coordinator = BrowserWebView.Coordinator(tab: tab)
+        let scroll = FlungScroll(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+        scroll.contentSize = CGSize(width: 400, height: 20_000)
+        coordinator.scrollViewWillBeginDragging(scroll)
+        scroll.contentOffset.y = 200
+        coordinator.scrollViewDidScroll(scroll)
+        XCTAssertEqual(tab.controls, .tucked, "The fixture's drag down must hide the toolbars")
+        // The finger lifts, and a tap on the edge nub brings the toolbars back while the page coasts on.
+        scroll.coasting = true
+        tab.controls = .shown
+        scroll.contentOffset.y = 600
+        coordinator.scrollViewDidScroll(scroll)
+        XCTAssertEqual(tab.controls, .shown, "The coast hid the toolbars again")
+        // The next drag down hides them as any other does.
+        scroll.coasting = false
+        coordinator.scrollViewWillBeginDragging(scroll)
+        scroll.contentOffset.y = 800
+        coordinator.scrollViewDidScroll(scroll)
+        XCTAssertEqual(tab.controls, .tucked, "The next drag down hides the toolbars")
+    }
+
+    /// Shows a tab's page as its pane does, filling the window and inset below an 82pt status band.
+    private func showingPane(of tab: BrowserTab, keepsBarsBelowTop: Bool = true) throws -> UIWindow {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView:
+            BrowserWebView(tab: tab, top: 82, atWindowTop: true, keepsBarsBelowTop: keepsBarsBelowTop,
+                           defaultZoom: 1, folded: true, onPinchClosed: {})
+                .ignoresSafeArea())
+        window.isHidden = false
+        return window
+    }
+
+    /// A page three windows tall, with a tab bar fixed to its bottom when `pinned`.
+    private func tallPage(pinned: Bool) throws -> LocalPageFixture {
+        try LocalPageFixture { _ in ("text/html", Data("""
+            <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+            <style>body{margin:0;height:300vh}nav{position:\(pinned ? "fixed" : "static");bottom:0;left:0;right:0;
+            height:50px}</style><nav>Shop</nav><main>Cameras</main>
+            """.utf8)) }
+    }
+
+    /// How far the site's tab bar ends below the page's visible bottom, where the controls begin, once the
+    /// page has come to rest at its top or away from it.
+    private func overhang(in view: WKWebView, atTop: Bool) async throws -> Int? {
+        try await view.callAsyncJavaScript("""
+            const nav = document.querySelector('nav'), deadline = performance.now() + 5000;
+            const overhang = () => Math.round(nav.getBoundingClientRect().bottom) - innerHeight;
+            const frame = () => new Promise(requestAnimationFrame);
+            while ((scrollY === 0) !== atTop && performance.now() < deadline) await frame();
+            await frame(); await frame();
+            while (overhang() !== 0 && performance.now() < deadline) await frame();
+            return overhang();
+            """, arguments: ["atTop": atTop], contentWorld: .page) as? Int
+    }
+
+    /// Told of the controls over its bottom edge, WebKit no longer counts the scroll view's top inset: unless
+    /// it is told of the status band too, a new page starts under the band and its tab bar hangs that far below
+    /// the controls while the page rests at its top.
+    @available(iOS 26.0, *)
+    private func assertASitesTabBarEndsWhereTheControlsBegin(keepsBarsBelowTop: Bool, file: StaticString = #filePath,
+                                                             line: UInt = #line) async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try tallPage(pinned: true)
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showingPane(of: tab, keepsBarsBelowTop: keepsBarsBelowTop)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        tab.pageBottom = BrowserLayout.PageBottom(expanded: 76, obscured: 76)
+        let scroll = view.scrollView
+        for visit in ["first", "next"] {
+            let page = try local.url()
+            await completedNavigation(of: tab) { tab.load(page) }
+            let top = try await overhang(in: view, atTop: true)
+            XCTAssertEqual(scroll.contentOffset.y, -82, "The \(visit) page starts below the band", file: file, line: line)
+            XCTAssertEqual(top, 0, "At the top of the \(visit) page", file: file, line: line)
+            scroll.contentOffset.y = 300
+            let scrolled = try await overhang(in: view, atTop: false)
+            XCTAssertEqual(scrolled, 0, "Scrolled down the \(visit) page", file: file, line: line)
+        }
+        // A page that sends itself back to its top comes to rest below the band, as one pulled there does.
+        try await view.evaluateJavaScript("scrollTo(0, 0)", contentWorld: .page)
+        let returned = try await overhang(in: view, atTop: true)
+        XCTAssertEqual(scroll.contentOffset.y, -82, "A page sent to its top rests below the band", file: file, line: line)
+        XCTAssertEqual(returned, 0, "Back at the top of the page", file: file, line: line)
+    }
+
+    func testASitesTabBarEndsWhereTheControlsBeginOnAPageKeptBelowTheStatusBand() async throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("WebKit takes obscured insets from iOS 26") }
+        try await assertASitesTabBarEndsWhereTheControlsBegin(keepsBarsBelowTop: true)
+    }
+
+    func testASitesTabBarEndsWhereTheControlsBeginOnAPageThatScrollsUnderTheStatusBand() async throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("WebKit takes obscured insets from iOS 26") }
+        try await assertASitesTabBarEndsWhereTheControlsBegin(keepsBarsBelowTop: false)
+    }
+
+    /// WebKit seats a page's pinned bars where the page will come to rest, at once. Edges changed in one step
+    /// drop a site's tab bar below the window, to ride back up as the page slides: against the way the toolbars
+    /// leave. Moved a frame at a time with the page, the bar goes down with them.
+    func testASitesTabBarGoesDownWithTheToolbarsThatSlideAway() async throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("WebKit takes obscured insets from iOS 26") }
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try tallPage(pinned: true)
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showingPane(of: tab)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        tab.pageBottom = BrowserLayout.PageBottom(expanded: 76, obscured: 76)
+        let page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page) }
+        let shown = try await overhang(in: view, atTop: true)
+        XCTAssertEqual(shown, 0, "The site's tab bar starts where the controls begin")
+        let gone = expectation(description: "Nothing covers the page")
+        var steps: [UIEdgeInsets] = []
+        let observer = view.publisher(for: \.obscuredContentInsets).removeDuplicates()
+            .handleEvents(receiveOutput: { steps.append($0) })
+            .first { $0.top == 0 && $0.bottom == 0 }.sink { _ in gone.fulfill() }
+        defer { observer.cancel() }
+        tab.controls = .away
+        tab.pageBottom = BrowserLayout.PageBottom(expanded: 76, obscured: 0)
+        await fulfillment(of: [gone], timeout: 5)
+        XCTAssertTrue(steps.contains { $0.bottom > 0 && $0.bottom < 76 }, "The site's tab bar dropped in one step: \(steps)")
+        XCTAssertTrue(steps.contains { $0.top > 0 && $0.top < 82 }, "The page lost its top cover in one step: \(steps)")
+        XCTAssertEqual(steps.map(\.bottom), steps.map(\.bottom).sorted(by: >), "The site's tab bar rose on its way down")
+        XCTAssertEqual(view.scrollView.contentOffset.y, 0, "The page comes to rest at the window's top")
+    }
+
+    /// A pane on a system before iOS 26, where WebKit takes no obscured insets, with controls over its
+    /// bottom 76pt and a page loaded that scrolls up under the status band.
+    private func framedPane(showing local: LocalPageFixture, in fixture: BrowserFixture) async throws
+        -> (tab: BrowserTab, view: WKWebView, host: BrowserWebView.PageHost, window: UIWindow) {
+        if #available(iOS 26, *) { throw XCTSkip("Runs on a simulator before iOS 26, where the web view is framed") }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showingPane(of: tab, keepsBarsBelowTop: false)
+        window.layoutIfNeeded()
+        let host = try XCTUnwrap(view.superview as? BrowserWebView.PageHost)
+        tab.pageBottom = BrowserLayout.PageBottom(expanded: 76, obscured: 76)
+        let page = try local.url()
+        await completedNavigation(of: tab) { tab.load(page) }
+        return (tab, view, host, window)
+    }
+
+    /// Before iOS 26 WebKit is told nothing of what covers a page. A page with a tab bar of its own ends above
+    /// the controls instead, and below the status band its bar would otherwise hang under.
+    func testASitesTabBarEndsAboveTheControlsWhereWebKitTakesNoObscuredInsets() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let pane = try await framedPane(showing: try tallPage(pinned: true), in: fixture)
+        defer { pane.window.isHidden = true; pane.window.rootViewController = nil }
+        let top = try await overhang(in: pane.view, atTop: true)
+        XCTAssertEqual(top, 0, "At the top of the page")
+        XCTAssertEqual(pane.view.frame, CGRect(x: 0, y: 82, width: pane.host.bounds.width,
+                                               height: pane.host.bounds.height - 82 - 76),
+                       "The page runs from the status band to the controls")
+        pane.view.scrollView.contentOffset.y = 300
+        let scrolled = try await overhang(in: pane.view, atTop: false)
+        XCTAssertEqual(scrolled, 0, "Scrolled down the page")
+    }
+
+    func testAPageWithNoBarOfItsOwnScrollsClearOfTheControlsWhereWebKitTakesNoObscuredInsets() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let pane = try await framedPane(showing: try tallPage(pinned: false), in: fixture)
+        defer { pane.window.isHidden = true; pane.window.rootViewController = nil }
+        XCTAssertEqual(pane.view.frame, pane.host.bounds, "The page runs behind the controls")
+        XCTAssertEqual(pane.view.scrollView.contentInset.bottom, 76, "Its end scrolls up clear of them")
+    }
+
     func testSlowPullReturnsThePinnedHeaderWithoutAFullBandJump() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -1013,13 +1206,7 @@ final class BrowserSessionTests: XCTestCase {
             """.utf8)) }
         let tab = try XCTUnwrap(browser.selectedTab)
         let view = tab.displayWebView()
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView:
-            BrowserWebView(tab: tab, top: 82, atWindowTop: true, keepsBarsBelowTop: true,
-                           defaultZoom: 1, folded: true, onPinchClosed: {})
-                .ignoresSafeArea())
-        window.isHidden = false
+        let window = try showingPane(of: tab)
         defer { window.isHidden = true; window.rootViewController = nil }
         let page = try local.url()
         await completedNavigation(of: tab) { tab.load(page) }

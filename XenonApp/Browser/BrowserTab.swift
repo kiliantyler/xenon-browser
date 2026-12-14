@@ -62,6 +62,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var lastDarkPreference = false
     /// Whether the page holds something of its own at the top of the screen, such as a site's bar.
     @Published private(set) var pinsItsTop = false
+    /// Whether the page holds a bar of its own at the bottom of the screen, such as a site's tab bar. Looked
+    /// for only where the web view takes no obscured insets, and so keeps such a bar clear by its frame.
+    @Published private(set) var pinsItsBottom = false
+    /// What the pane's controls take of the page's bottom edge, which the page keeps its own bottom bars clear of.
+    @Published var pageBottom = BrowserLayout.PageBottom.none
     private var edgeColour: UIColor?
     private var pinCheck: Task<Void, Never>?
     private var pinIsStale = false
@@ -291,7 +296,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             // The rebuilt page decides whether it pins a bar under the band, and reports its colour, before it shows.
             Task { [weak self] in
                 guard let self else { return }
-                if let pinned = await run(Self.pinnedTopScript) as? Bool, heldPage === held { pinsItsTop = pinned }
+                if let pins = await pinnedBars(), heldPage === held { (pinsItsTop, pinsItsBottom) = pins }
                 if heldPage === held { releaseHeldPage() }
             }
         }
@@ -1152,7 +1157,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     // ponytail: the page is asked on load and at most five times a second while it scrolls, so a bar that
     // pins without a scroll goes unseen until the next one. A script that reports the change is the upgrade.
-    /// Looks again at whether the page holds a bar at its top.
+    /// Looks again at whether the page holds a bar at its top, and one at its bottom.
     func notePinnedTop() {
         // A page still under the picture is checked once it is rebuilt.
         guard !heldPageKeepsBand else { return }
@@ -1166,15 +1171,17 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 let settling = !pinIsStale
                 pinIsStale = false
                 let document = documents
-                if let pinned = await run(Self.pinnedTopScript) as? Bool,
-                   document == documents, !heldPageKeepsBand, pinsItsTop != pinned {
-                    // Rubber-banding can briefly move a fixed header off the hit-test line. Recheck
-                    // after the scroll settles before taking its space away.
-                    if !pinned, let scroll = loadedWebView?.scrollView,
-                       scroll.isDragging || scroll.isDecelerating || pinIsStale {
-                        pinIsStale = true
-                    } else {
-                        pinsItsTop = pinned
+                if let pins = await pinnedBars(), document == documents, !heldPageKeepsBand {
+                    for (edge, pinned) in [(\BrowserTab.pinsItsTop, pins.top), (\.pinsItsBottom, pins.bottom)]
+                    where self[keyPath: edge] != pinned {
+                        // Rubber-banding can briefly move a fixed bar off the hit-test line. Recheck
+                        // after the scroll settles before taking its space away.
+                        if !pinned, let scroll = loadedWebView?.scrollView,
+                           scroll.isDragging || scroll.isDecelerating || pinIsStale {
+                            pinIsStale = true
+                        } else {
+                            self[keyPath: edge] = pinned
+                        }
                     }
                 }
                 if settling && !pinIsStale { break }
@@ -1184,17 +1191,38 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
     }
 
-    /// Whether a bar is fixed or sticky under the top edge of the page's window. Something pinned that fills
-    /// the window, such as a backdrop, is no bar.
-    private static let pinnedTopScript = """
-    (globalThis.__xenonReportBackground?.() ?? document.elementsFromPoint(innerWidth / 2, 1)).some(hit => {
-      for (let element = hit; element && element !== document.documentElement; element = element.parentElement) {
-        if (['fixed', 'sticky'].includes(getComputedStyle(element).position)) {
-          return element.getBoundingClientRect().height < innerHeight / 2;
+    /// A bottom bar is looked for only where the web view keeps it clear by its frame.
+    private func pinnedBars() async -> (top: Bool, bottom: Bool)? {
+        let framed = (loadedWebView?.superview as? BrowserWebView.PageHost)?.usesObscuredInsets == false
+        guard let pins = await run("(\(Self.pinnedBarsScript))(\(framed))") as? [Bool], pins.count == 2 else { return nil }
+        return (pins[0], pins[1])
+    }
+
+    /// Whether a bar is fixed or sticky under the top edge of the page's window, and with `bottom` whether one
+    /// is over its bottom edge. Something pinned that fills the window, such as a backdrop, is no bar. WebKit
+    /// answers for no point outside what shows, and a page resting below the status band shows none of its
+    /// bottom edge (`innerHeight` leaves the band out), so there the page's elements are measured instead.
+    // ponytail: the first 3,000 elements are measured, so a bar deeper in a large page goes unseen until the
+    // page scrolls and shows its bottom edge. A script that reports its pinned bars is the upgrade.
+    private static let pinnedBarsScript = """
+    bottom => {
+      const pins = hits => hits.some(hit => {
+        for (let element = hit; element && element !== document.documentElement; element = element.parentElement) {
+          if (['fixed', 'sticky'].includes(getComputedStyle(element).position)) {
+            return element.getBoundingClientRect().height < innerHeight / 2;
+          }
         }
-      }
-      return false;
-    })
+        return false;
+      });
+      const height = document.documentElement.clientHeight, middle = innerWidth / 2;
+      const measured = y => Array.from(document.body.getElementsByTagName('*')).slice(0, 3000).filter(element => {
+        const box = element.getBoundingClientRect();
+        return box.top <= y && box.bottom > y && box.left <= middle && box.right > middle;
+      });
+      return [pins(globalThis.__xenonReportBackground?.() ?? document.elementsFromPoint(middle, 1)),
+              bottom && pins(innerHeight < height ? measured(height - 1)
+                                                  : document.elementsFromPoint(middle, height - 1))];
+    }
     """
 
     /// Xenon's page tools run apart from the page's own scripts.
@@ -1506,6 +1534,7 @@ extension BrowserTab: WKNavigationDelegate {
         translationCleanup?.cancel()
         translationCleanup = nil
         documents += 1
+        (webView.superview as? BrowserWebView.PageHost)?.seatPage()
         faviconURL = nil
         displayedPage = url
         stageRules(for: displayedPage, in: webView)
@@ -1523,6 +1552,7 @@ extension BrowserTab: WKNavigationDelegate {
             edgeColour = nil
             webView.underPageBackgroundColor = nil
             pinsItsTop = false
+            pinsItsBottom = false
         }
         uncoverAfterPaint(in: webView)
         applyZoom()

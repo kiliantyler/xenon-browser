@@ -236,15 +236,12 @@ struct PageControls: PreferenceKey, Equatable {
     let insets: EdgeInsets
 
     init(_ controls: BrowserLayout.Controls, in size: CGSize, hasButtons: Bool, direction: LayoutDirection) {
-        let address = controls.address
-        let top = controls.addressAtTop ? max(0, address.maxY) : 0
-        let bottom = controls.addressAtTop ? 0 : size.height - address.minY
-        let bar = hasButtons && controls.bar ? size.height - controls.buttons.minY : 0
+        let top = controls.addressAtTop ? max(0, controls.address.maxY) : 0
         rail = hasButtons && !controls.bar ? controls.buttons : nil
         let side = rail.map { controls.onRight ? size.width - $0.minX : $0.maxX } ?? 0
         let leading = controls.onRight == (direction == .rightToLeft)
-        insets = EdgeInsets(top: top, leading: leading ? side : 0, bottom: max(bottom, bar),
-                            trailing: leading ? 0 : side)
+        insets = EdgeInsets(top: top, leading: leading ? side : 0,
+                            bottom: controls.bottomReach(in: size, hasButtons: hasButtons), trailing: leading ? 0 : side)
     }
 }
 
@@ -279,7 +276,7 @@ struct BrowserChrome: View {
     @AppStorage(ToolbarButton.key) private var storedButtons = ToolbarButton.standard
     @AppStorage(PageMenuItem.key) private var hiddenMenuItems = ""
     @AppStorage(BrowserTab.translateIntoKey) private var translateInto = ""
-    @GestureState(resetTransaction: Transaction(animation: .smooth(duration: 0.3))) private var drag = CGSize.zero
+    @GestureState(resetTransaction: Transaction(animation: .spring(.browser))) private var drag = CGSize.zero
     @State private var isEditing = false
     /// What has been typed into the address since it took the keyboard.
     @State private var typed = ""
@@ -327,6 +324,9 @@ struct BrowserChrome: View {
         // Frames are in pane coordinates. An address in the status band sits above the pane.
         let band = max(0, -rest.minY)
         let hidden = tab.controls != .shown && !isEditing
+        let bottom = BrowserLayout.pageBottom(
+            pane: size, placement: controls, hasButtons: buttonSlots > 0, safeBottom: safeBottom,
+            previousExpanded: tab.pageBottom.expanded, controls: tab.controls, editing: isEditing)
         // A page behind the address while it is typed in keeps clear of the field.
         let controlsEdge = atTop ? VerticalEdge.top : .bottom
         let controlsHeight = alone.minY < 0 ? 0 : BrowserLayout.addressHeight + 12
@@ -354,27 +354,46 @@ struct BrowserChrome: View {
                     .transition(.opacity)
             }
             if hidden {
-                // Scrolled away, the address is a small pill with the domain; a tap brings the controls back.
+                // Hidden, the controls leave a slim nub on the buttons' edge, clear of the page's own bars. A tap,
+                // or a pull toward the page, brings them back. Put down along the edge or across on the other
+                // one, the nub stays there, and the buttons come out where it stands.
+                let nub = BrowserLayout.recallNubFrame(pane: size, placement: controls)
+                let inward: CGFloat = controls.onRight ? -1 : 1
                 Button { tab.controls = .shown } label: {
-                    HStack(spacing: 5) {
-                        if tab.isPrivate { Image(systemName: "hand.raised.fill") }
-                        Text(tab.displayHost ?? "").lineLimit(1)
+                    VStack(spacing: 4) {
+                        if tab.isPrivate { Image(systemName: "hand.raised.fill").imageScale(.small) }
+                        Image(systemName: controls.onRight ? "chevron.compact.left" : "chevron.compact.right")
                     }
-                        .font(.footnote.weight(.medium))
-                        .padding(.horizontal, 22)
-                        .frame(height: 30)
-                        .floatingBrowserControl()
+                    .font(.footnote.weight(.semibold))
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .foregroundStyle(.secondary)
+                    .frame(width: nub.width, height: nub.height)
+                    .floatingBrowserControl()
+                    .frame(width: 44, height: 60)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .frame(maxWidth: rest.width)
+                // The nub follows the finger, though not off its own edge.
+                .offset(x: inward * max(inward * drag.width, 0), y: drag.height)
+                .highPriorityGesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
+                    .updating($drag) { value, state, _ in state = value.translation }
+                    .onEnded { value in
+                        let move = value.translation
+                        let drop = CGPoint(x: nub.midX + move.width, y: nub.midY + move.height)
+                        let across = (drop.x > size.width / 2) != controls.onRight
+                        if across || abs(move.height) >= abs(move.width) {
+                            putDown(buttonsAt: drop, address: rest, slots: buttonSlots)
+                        } else if inward * move.width > 24 {
+                            tab.controls = .shown
+                        }
+                    })
                 .accessibilityLabel(tab.isPrivate ? "Show toolbars, Private Browsing" : "Show toolbars")
+                .accessibilityValue(tab.displayHost ?? "")
                 .accessibilityIdentifier("Show toolbars")
-                .accessibilityAction(named: asideTitle) {
-                    tab.controlsAside.toggle()
-                }
-                .help("Show toolbars")
-                .position(x: alone.midX, y: (atTop ? alone.minY + 15 : alone.maxY - 5) + band)
-                .transition(.opacity)
+                .accessibilityActions { moveActions }
+                .help("Show toolbars. Drag to move the buttons.")
+                .position(x: nub.midX, y: nub.midY + band)
+                .transition(.offset(x: -inward * 44).combined(with: .opacity))
             } else {
                 addressPill
                     .frame(width: address.width, height: address.height)
@@ -448,6 +467,10 @@ struct BrowserChrome: View {
         // A page opened from the start page under the keyboard ends the typing.
         .onChange(of: tab.isLoading) { _, loading in if loading { isEditing = false } }
         .statusBarHidden(hidden)
+        // The page keeps its own bottom bars clear of what these controls take of its bottom edge. A tab that
+        // takes this pane's place is told too, whatever the tab before it was told.
+        .onChange(of: bottom, initial: true) { tab.pageBottom = bottom }
+        .onChange(of: tab.id) { tab.pageBottom = bottom }
         .modifier(PageTranslation(tab: tab, into: translateInto))
     }
 
@@ -470,16 +493,7 @@ struct BrowserChrome: View {
         VStack(spacing: 0) {
             Group { ForEach(buttons) { pillButton($0) } }
                 // Without a handle, each button offers VoiceOver what the handle would: the pill's moves.
-                .accessibilityActions {
-                    if !hasHandle {
-                        Button("Move to the other edge") { if pinnedRight == nil { storedRight.toggle() } }
-                        Button("Move up") { fraction = max(fraction - 0.1, 0) }
-                        Button("Move down") { fraction = min(fraction + 0.1, 1) }
-                        Button(asideTitle) {
-                            tab.controlsAside.toggle()
-                        }
-                    }
-                }
+                .accessibilityActions { if !hasHandle { moveActions } }
         }
         // The pill follows the finger, so the drag is measured against the screen.
         .highPriorityGesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
@@ -492,16 +506,29 @@ struct BrowserChrome: View {
                     tab.controls = .away
                     return
                 }
-                let rest = BrowserLayout.pillRest(
-                    droppedAt: CGPoint(x: pill.midX + move.width, y: pill.midY + move.height),
-                    pane: size, address: address, buttons: buttonSlots, handle: hasHandle)
-                withAnimation(motion) {
-                    // A pill put down somewhere takes that place as its own.
-                    tab.controlsAside = false
-                    if pinnedRight == nil { storedRight = rest.onRight }
-                    fraction = rest.fraction
-                }
+                putDown(buttonsAt: CGPoint(x: pill.midX + move.width, y: pill.midY + move.height),
+                        address: address, slots: buttonSlots)
             })
+    }
+
+    /// The pill, or the nub that stands for it while the toolbars hide, takes the place it is put down in as
+    /// its own: the nearer side, at that height.
+    private func putDown(buttonsAt point: CGPoint, address: CGRect, slots: Int) {
+        let rest = BrowserLayout.pillRest(droppedAt: point, pane: size, address: address, buttons: slots,
+                                          handle: hasHandle)
+        withAnimation(motion) {
+            tab.controlsAside = false
+            if pinnedRight == nil { storedRight = rest.onRight }
+            fraction = rest.fraction
+        }
+    }
+
+    /// What VoiceOver can do to the buttons' place from a control with no handle to adjust.
+    @ViewBuilder private var moveActions: some View {
+        Button("Move to the other edge") { if pinnedRight == nil { storedRight.toggle() } }
+        Button("Move up") { fraction = max(fraction - 0.1, 0) }
+        Button("Move down") { fraction = min(fraction + 0.1, 1) }
+        Button(asideTitle) { tab.controlsAside.toggle() }
     }
 
     /// The buttons in a row on the bottom edge. It has no handle; a swipe down sends the toolbars away.

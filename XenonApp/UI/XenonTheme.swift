@@ -293,8 +293,13 @@ extension EnvironmentValues {
     @Entry var privateBrowserTheme: XenonTheme = .privateDefault
 
     var browserAnimation: Animation? {
-        accessibilityReduceMotion ? nil : .smooth(duration: 0.3)
+        accessibilityReduceMotion ? nil : .spring(.browser)
     }
+}
+
+extension Spring {
+    /// The curve Xenon's controls move on. What moves beside them, frame by frame, reads it too.
+    static let browser = Spring.smooth(duration: 0.3)
 }
 
 /// A decorative scene inside the native empty state. Keep the title, explanation and

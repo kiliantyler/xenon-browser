@@ -56,6 +56,13 @@ struct BrowserWebView: UIViewRepresentable {
         if webView.allowsLinkPreview != linkPreviews { webView.allowsLinkPreview = linkPreviews }
         let scroll = webView.scrollView
         if scroll.bounces != bounces { scroll.bounces = bounces }
+        if host.bottom != tab.pageBottom { host.bottom = tab.pageBottom }
+        if host.keepsBarsBelowTop != keepsBarsBelowTop { host.keepsBarsBelowTop = keepsBarsBelowTop }
+        if host.pinsItsBottom != tab.pinsItsBottom { host.pinsItsBottom = tab.pinsItsBottom }
+        if host.controlsShown != (tab.controls == .shown) { host.controlsShown = tab.controls == .shown }
+        // Where the web view takes no obscured insets, WebKit hangs a page's bottom bar as far below its place
+        // as the page rests inset below the status band. A page with such a bar is held below the band instead.
+        let framed = !host.usesObscuredInsets && tab.pinsItsBottom
         let from = scroll.contentOffset.y
         let layout = BrowserLayout.pageTop(
             top: top,
@@ -63,8 +70,8 @@ struct BrowserWebView: UIViewRepresentable {
             previousShownTop: context.coordinator.shownTop,
             controls: tab.controls,
             dragging: scroll.isDragging,
-            keepsBarsBelowTop: keepsBarsBelowTop,
-            pinsItsTop: tab.pinsItsTop,
+            keepsBarsBelowTop: keepsBarsBelowTop || framed,
+            pinsItsTop: tab.pinsItsTop || framed,
             previousBand: host.band,
             previousInset: scroll.contentInset.top,
             offset: from,
@@ -79,12 +86,18 @@ struct BrowserWebView: UIViewRepresentable {
         // with no bar fills the window and scrolls up through its top inset, behind the status icons.
         if scroll.clipsToBounds != layout.clipsToBounds { scroll.clipsToBounds = layout.clipsToBounds }
         if context.coordinator.slidingTo == nil { host.setBackdrop(tab.bandColour) }
-        if animated, layout.clipsToBounds, !insetChanged,
-           bandChanged || context.coordinator.slidingTo == layout.band {
-            context.coordinator.slideBand(in: host, to: layout.band)
+        // WebKit places a page's pinned bars where the page will come to rest, at once, even inside a UIView
+        // animation: a tab bar would drop below the window and ride back up. Wherever WebKit lays the page
+        // out against these edges, they move frame by frame instead, and the page with them.
+        let edges = Coordinator.Edges(band: layout.band, inset: layout.inset, bottom: tab.pageBottom.obscured)
+        let standing = Coordinator.Edges(band: host.band, inset: scroll.contentInset.top, bottom: host.shownBottom)
+        if animated, host.usesObscuredInsets || (layout.clipsToBounds && !insetChanged),
+           edges != standing || context.coordinator.slidingTo == edges {
+            context.coordinator.slideEdges(of: host, from: standing, to: edges, lift: layout.offset - from)
             return
         }
         context.coordinator.stopBandAnimation()
+        host.shownBottom = edges.bottom
         if bandChanged || insetChanged {
             host.band = layout.band
             // That scroll is the web view's, not the finger's, and is not to hide or show the controls.
@@ -93,6 +106,7 @@ struct BrowserWebView: UIViewRepresentable {
                 if insetChanged {
                     scroll.contentInset.top = layout.inset
                     scroll.verticalScrollIndicatorInsets.top = layout.inset
+                    host.setNeedsLayout()
                 }
                 if bandChanged { host.layoutIfNeeded() }
                 if scroll.contentOffset.y != layout.offset { scroll.contentOffset.y = layout.offset }
@@ -106,7 +120,9 @@ struct BrowserWebView: UIViewRepresentable {
         }
     }
 
-    /// The window a pane's page fills, with the web view held `band` below its top edge.
+    /// The window a pane's page fills, with the web view held `band` below its top edge and the page's own
+    /// bottom bars held clear of the controls on the bottom edge: by WebKit where it takes obscured insets,
+    /// and otherwise by ending the web view above them.
     final class PageHost: UIView {
         var tabShortID = ""
         var usesObscuredInsets: Bool {
@@ -115,6 +131,41 @@ struct BrowserWebView: UIViewRepresentable {
         }
         let cover = UIView()
         var band: CGFloat = 0 { didSet { if band != oldValue { setNeedsLayout() } } }
+        var bottom = BrowserLayout.PageBottom.none { didSet { if bottom != oldValue { setNeedsLayout() } } }
+        /// How much of the bottom edge the controls take right now, on its way to `bottom.obscured`.
+        var shownBottom: CGFloat = 0 { didSet { if shownBottom != oldValue { setNeedsLayout() } } }
+        /// The page's top inset is on its way to where it will rest, and the page is told of it as it goes.
+        var sliding = false
+        var keepsBarsBelowTop = false { didSet { if keepsBarsBelowTop != oldValue { setNeedsLayout() } } }
+        var pinsItsBottom = false { didSet { if pinsItsBottom != oldValue { setNeedsLayout() } } }
+        var controlsShown = true { didSet { if controlsShown != oldValue { setNeedsLayout() } } }
+        /// Whether WebKit has yet to seat the page that just took the web view, which it does at the top it is
+        /// told of. Until then that top is the whole band, wherever the page before it was scrolled to.
+        private var seating = false
+
+        /// A new page has taken the web view.
+        func seatPage() {
+            seating = true
+            layoutPageIfReady()
+        }
+
+        /// The page moved. A page that scrolls up under the status band uncovers as much of the band.
+        func pageScrolled(_ scroll: UIScrollView) {
+            // ponytail: a fling that outlasts the old page does not seat the new one, but a finger still
+            // dragging as a page arrives does, and that page starts under the band. Asking WebKit for its
+            // seat is the upgrade.
+            if !scroll.isDecelerating { seating = false }
+            // WebKit sends a page to the top it was last told of, and a page that scrolls up under the band was
+            // told of none while it was scrolled. Sent to its top by a script or the status bar, not a finger,
+            // it comes to rest below the band as a new page does.
+            // ponytail: a page resting part way up the band is not sent on, as WebKit then moves nothing.
+            if usesObscuredInsets, controlsShown, !keepsBarsBelowTop, scroll.contentOffset.y == 0,
+               scroll.contentInset.top > 0, !scroll.isTracking, !scroll.isDecelerating, !scroll.isZooming {
+                scroll.contentOffset.y = -scroll.contentInset.top
+                return
+            }
+            layoutPageIfReady()
+        }
 
         func setBackdrop(_ color: UIColor) {
             if backgroundColor != color { backgroundColor = color }
@@ -139,14 +190,36 @@ struct BrowserWebView: UIViewRepresentable {
                 // the scroll view or taking over an in-flight gesture.
                 if page.frame != bounds { page.frame = bounds }
                 cover.frame = CGRect(x: 0, y: 0, width: bounds.width, height: band)
-                if page.obscuredContentInsets.top != band { page.obscuredContentInsets.top = band }
+                let scroll = page.scrollView
+                let top = BrowserLayout.obscuredTop(
+                    band: band, inset: scroll.contentInset.top, offset: seating ? -.infinity : scroll.contentOffset.y,
+                    previous: page.obscuredContentInsets.top, shown: controlsShown || seating || sliding,
+                    clipped: scroll.clipsToBounds, keepsBarsBelowTop: keepsBarsBelowTop)
+                if page.obscuredContentInsets.top != top { page.obscuredContentInsets.top = top }
+                if page.obscuredContentInsets.bottom != shownBottom {
+                    page.obscuredContentInsets.bottom = shownBottom
+                }
+                // The large viewport, and so `100vh`, keeps the window's height. Only the small one ends above
+                // the controls. WebKit throws at an inset the web view has no height for.
+                let small = bottom.expanded < bounds.height ? bottom.expanded : 0
+                if page.maximumViewportInset.bottom != small {
+                    page.setMinimumViewportInset(.zero, maximumViewportInset:
+                        UIEdgeInsets(top: 0, left: 0, bottom: small, right: 0))
+                }
                 return
             }
+            var clear = BrowserLayout.legacyBottom(obscured: shownBottom, pinsItsBottom: pinsItsBottom)
+            // A window with no height for the controls and a page above them keeps its page.
+            if bounds.height - band <= clear.band { clear.band = 0 }
             let frame = CGRect(x: bounds.minX, y: bounds.minY + band,
-                               width: bounds.width, height: bounds.height - band)
-            for page in subviews where page.frame != frame {
+                               width: bounds.width, height: bounds.height - band - clear.band)
+            for page in subviews where page !== cover && page.frame != frame {
                 DiagnosticLog.record("tab[\(tabShortID)] PageHost.layoutSubviews frame=\(NSCoder.string(for: frame)) win=\(window != nil)")
                 page.frame = frame
+            }
+            if let scroll = (subviews.first as? WKWebView)?.scrollView, scroll.contentInset.bottom != clear.inset {
+                scroll.contentInset.bottom = clear.inset
+                scroll.verticalScrollIndicatorInsets.bottom = clear.inset
             }
         }
 
@@ -167,21 +240,33 @@ struct BrowserWebView: UIViewRepresentable {
         var shownTop: CGFloat = 0
         /// Where the scroll that hides and shows the controls is measured from.
         var anchor: CGFloat = 0
+        /// How scrolling last left the controls.
+        private var left = ControlsVisibility.shown
         private var pinchedClosed = false
         private weak var slidingHost: PageHost?
-        private var slide: (link: CADisplayLink, start: CFTimeInterval, from: CGFloat, to: CGFloat)?
-        var slidingTo: CGFloat? { slide?.to }
+        /// Where a page's edges stand: the band over its top, its top inset, and what the controls take of
+        /// its bottom.
+        struct Edges: Equatable {
+            var band: CGFloat, inset: CGFloat, bottom: CGFloat
+        }
+        private var slide: (link: CADisplayLink, start: CFTimeInterval, from: Edges, to: Edges,
+                            lift: CGFloat, lifted: CGFloat)?
+        var slidingTo: Edges? { slide?.to }
 
         init(tab: BrowserTab) { self.tab = tab }
 
         // WebKit lays out sticky elements at the model offset immediately, even
         // inside a UIView animation. Move the viewport and offset in lockstep.
-        func slideBand(in host: PageHost, to target: CGFloat) {
+        // `lift` is how far the page's scroll moves on the way, where WebKit takes obscured insets.
+        func slideEdges(of host: PageHost, from: Edges, to target: Edges, lift: CGFloat) {
             guard slide?.to != target else { return }
             stopBandAnimation()
             let link = CADisplayLink(target: self, selector: #selector(stepBand))
+            // A display link left to itself runs at 60 a second beside controls that move at 120.
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
             slidingHost = host
-            slide = (link, CACurrentMediaTime(), host.band, target)
+            host.sliding = from.inset != target.inset
+            slide = (link, CACurrentMediaTime(), from, target, lift, 0)
             link.add(to: .main, forMode: .common)
         }
 
@@ -189,31 +274,47 @@ struct BrowserWebView: UIViewRepresentable {
             guard slide != nil else { return }
             slide?.link.invalidate()
             slide = nil
+            slidingHost?.sliding = false
             slidingHost = nil
         }
 
         @objc private func stepBand() {
             guard let slide, let host = slidingHost, let view = tab.loadedWebView,
                   view.superview === host else { return stopBandAnimation() }
-            let t = min(1, max(0, (slide.link.targetTimestamp - slide.start) / 0.3))
+            // The edges move on the controls' own curve, so a site's bar keeps pace with them.
+            let time = max(0, slide.link.targetTimestamp - slide.start)
+            let done = time >= Spring.browser.settlingDuration
+            let eased = Spring.browser.value(target: 1.0, time: time)
             // UIScrollView rounds offsets to pixels. Round the absolute position
             // before taking its delta so rounding errors cannot accumulate.
             let scale = host.traitCollection.displayScale
-            let position = slide.from + (slide.to - slide.from) * t * t * (3 - 2 * t)
-            let band = t == 1 ? slide.to : (position * scale).rounded() / scale
-            if host.usesObscuredInsets {
-                host.band = band
-                host.layoutIfNeeded()
-            } else {
-                let scroll = view.scrollView
-                let from = scroll.contentOffset.y
-                let offset = from > 0 ? max(0, from + band - host.band) : from
-                anchor += offset - from
-                host.band = band
-                host.layoutIfNeeded()
-                if scroll.contentOffset.y != offset { scroll.contentOffset.y = offset }
+            func at(_ from: CGFloat, _ to: CGFloat) -> CGFloat {
+                done ? to : ((from + (to - from) * eased) * scale).rounded() / scale
             }
-            guard t == 1 else { return }
+            let band = at(slide.from.band, slide.to.band), inset = at(slide.from.inset, slide.to.inset)
+            let scroll = view.scrollView
+            let from = scroll.contentOffset.y
+            let offset: CGFloat
+            if host.usesObscuredInsets {
+                // A page resting at its top rides its inset exactly, whatever the rounding.
+                let lifted = slide.lift == slide.from.inset - slide.to.inset ? slide.from.inset - inset
+                    : at(0, slide.lift)
+                offset = from + lifted - slide.lifted
+                self.slide?.lifted = lifted
+            } else {
+                offset = from > 0 ? max(0, from + band - host.band) : from
+            }
+            anchor += offset - from
+            host.band = band
+            host.shownBottom = at(slide.from.bottom, slide.to.bottom)
+            if scroll.contentInset.top != inset {
+                scroll.contentInset.top = inset
+                scroll.verticalScrollIndicatorInsets.top = inset
+                host.setNeedsLayout()
+            }
+            host.layoutIfNeeded()
+            if scroll.contentOffset.y != offset { scroll.contentOffset.y = offset }
+            guard done else { return }
             slide.link.invalidate()
             guard band > 0 else { return stopBandAnimation() }
             // The last sample belongs to the moving viewport. Keep the old
@@ -227,7 +328,10 @@ struct BrowserWebView: UIViewRepresentable {
             }
         }
 
-        func scrollViewWillBeginDragging(_ scroll: UIScrollView) { anchor = scroll.contentOffset.y }
+        func scrollViewWillBeginDragging(_ scroll: UIScrollView) {
+            anchor = scroll.contentOffset.y
+            left = tab.controls
+        }
 
         func scrollViewDidZoom(_ scroll: UIScrollView) {
             guard scroll.isZooming, !pinchedClosed, scroll.zoomScale < scroll.minimumZoomScale * 0.8 else { return }
@@ -240,14 +344,18 @@ struct BrowserWebView: UIViewRepresentable {
         }
 
         func scrollViewDidScroll(_ scroll: UIScrollView) {
+            (tab.loadedWebView?.superview as? PageHost)?.pageScrolled(scroll)
             tab.notePinnedTop()
-            guard scroll.isDragging else { return }
+            // A flung page still reports a drag while it coasts. The coast goes on with what its drag did to
+            // the controls, and leaves alone what a tap has done to them since, until the next drag.
+            guard scroll.isDragging, !scroll.isDecelerating || tab.controls == left else { return }
             let offset = scroll.contentOffset.y
             let top = -scroll.contentInset.top
             let end = scroll.contentSize.height + scroll.contentInset.bottom - scroll.bounds.height
             guard let next = ToolbarHiding.current(folded: folded)
                 .dragged(tab.controls, from: anchor, to: offset, within: top...max(top, end)) else { return }
             anchor = offset
+            left = next
             if tab.controls != next { tab.controls = next }
         }
     }
