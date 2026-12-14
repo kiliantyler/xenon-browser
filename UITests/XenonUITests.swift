@@ -512,11 +512,11 @@ final class XenonUITests: XCTestCase {
         app.buttons["Close Tab"].tap()
     }
 
-    @MainActor private func openScrollableStartPage() throws {
+    @MainActor private func openScrollableStartPage(favoriteCount: Int = 180) throws {
         app.terminate()
         XCUIDevice.shared.orientation = .portrait
         // Leave enough rows to scroll a full drag even in the widest iPad grid.
-        let favorites = (1...180).map { index in
+        let favorites = (1...favoriteCount).map { index in
             ["id": UUID().uuidString, "title": "Tile \(index)", "address": "https://example.test/\(index)",
              "icon": ["mark": ["_0": "X", "colour": 0]]] as [String: Any]
         }
@@ -966,6 +966,20 @@ final class XenonUITests: XCTestCase {
         let index = try XCTUnwrap(app.launchArguments.firstIndex(of: key))
         app.launchArguments[index + 1] = value
         app.launch()
+    }
+
+    @MainActor func testSwitchingCollectionsEndsFavoriteReordering() throws {
+        try openScrollableStartPage(favoriteCount: 2)
+        app.buttons["Favorites"].firstMatch.tap()
+        let reorder = app.buttons["Reorder Favorites"]
+        XCTAssertTrue(reorder.waitForExistence(timeout: 5))
+        reorder.tap()
+        XCTAssertTrue(app.buttons["Done Reordering"].exists)
+        let picker = app.segmentedControls.firstMatch
+        picker.buttons["Bookmarks"].tap()
+        XCTAssertTrue(app.buttons["New Folder"].waitForExistence(timeout: 3))
+        picker.buttons["Favorites"].tap()
+        XCTAssertTrue(reorder.waitForExistence(timeout: 3), "Leaving Favorites must end reordering")
     }
 
     @MainActor func testLibraryActionsUseTheDuoRail() throws {

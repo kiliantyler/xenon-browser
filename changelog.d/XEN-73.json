@@ -24,6 +24,7 @@
     {"category": "Fixed", "summary": "The start page keeps its place when you scroll, edit the address, open Tabs or return to a tab."},
     {"category": "Fixed", "summary": "The start page no longer freezes when you rotate an unfolded iPhone Duo to portrait."},
     {"category": "Fixed", "summary": "On the Duo cover, library controls sit at the bottom of the side rail in portrait and landscape."},
+    {"category": "Fixed", "summary": "Switching away from Favorites ends reordering so the other library lists work normally."},
     {"category": "Fixed", "summary": "Library filters open ready to type. Reopen a filter to replace your search, or close it to keep the results."},
     {"category": "Fixed", "summary": "Search Tabs keeps results readable above the keyboard, even in landscape on the Duo cover."},
     {"category": "Fixed", "summary": "Tabs slide past the status bar without clipping or jitter when you swipe them away."},

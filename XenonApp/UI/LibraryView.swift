@@ -359,6 +359,8 @@ struct LibraryList: View {
             .animation(motion, value: sorting)
             .animation(motion, value: folder)
         }
+        // The list below .id(kind) is replaced before it can observe a collection change.
+        .onChange(of: kind) { sorting = false }
         .sheet(isPresented: $clearing) {
             let latest = browser.history.first?.lastVisitedAt ?? Date()
             HistoryRange(start: latest, end: latest)
@@ -403,7 +405,6 @@ struct LibraryList: View {
         .environment(\.libraryTint, kind.libraryTint)
         .scrollContentBackground(.hidden)
         .environment(\.editMode, .constant(sorting ? .active : .inactive))
-        .onChange(of: kind) { sorting = false }
         .onReceive(browser.profile.folderRenamed) { renamed in
             folder = renamed(folder)
             renaming = renaming.map(renamed)
