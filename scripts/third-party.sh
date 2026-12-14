@@ -18,7 +18,8 @@ cmp LICENSE "$2/LICENSE"
 for license in "$2"/Licenses/*.json; do
     cmp "node_modules/spdx-license-list/licenses/${license##*/}" "$license"
 done
-# Every component Settings credits has the licence text it names.
+# Settings reads the list as committed, and every component on it has the licence text it names.
+cmp XenonApp/Resources/Acknowledgements.json "$2/Acknowledgements.json"
 index=0
 while /usr/bin/plutil -extract "$index.id" raw "$2/Acknowledgements.json" >/dev/null 2>&1; do
     if file=$(/usr/bin/plutil -extract "$index.licenseFile" raw "$2/Acknowledgements.json" 2>/dev/null) && [ ! -s "$2/$file" ]; then
