@@ -1,0 +1,6 @@
+{
+  "entries": [
+    {"category": "Added", "summary": "Settings › About has an Acknowledgements page that credits each open-source component Xenon uses, with its license."},
+    {"category": "Changed", "summary": "The License page in Settings › About now shows only Xenon’s own license."}
+  ]
+}

@@ -17,7 +17,7 @@ test("a documentation or release-note change runs no suite", () => {
 });
 
 test("an app, package or project change runs only the iOS suite", () => {
-  for (const path of [...filesUnder("XenonApp"), ...filesUnder("Core"), ...filesUnder("UITests"), ...filesUnder("Config"), "project.yml", "Package.swift", "Xenon.xcodeproj/project.pbxproj", "scripts/xcodegen.cjs", "scripts/darkreader.sh", "scripts/check-responsiveness.mjs"]) {
+  for (const path of [...filesUnder("XenonApp"), ...filesUnder("Core"), ...filesUnder("UITests"), ...filesUnder("Config"), "project.yml", "Package.swift", "Xenon.xcodeproj/project.pbxproj", "scripts/xcodegen.cjs", "scripts/third-party.sh", "scripts/check-responsiveness.mjs"]) {
     assert.deepEqual(select(config, [path]).selected, ["ios"], path);
   }
 });

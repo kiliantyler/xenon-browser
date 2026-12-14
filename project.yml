@@ -76,6 +76,23 @@ targets:
           copyFiles:
             destination: resources
             subpath: DarkReader
+      # Standard licence texts for the credited components that are not packages, from the pinned SPDX list.
+      # Acknowledgements.json names each copy in a component's licenseFile.
+      - path: node_modules/spdx-license-list/licenses/CC0-1.0.json
+        buildPhase:
+          copyFiles:
+            destination: resources
+            subpath: Licenses
+      - path: node_modules/spdx-license-list/licenses/GPL-3.0-or-later.json
+        buildPhase:
+          copyFiles:
+            destination: resources
+            subpath: Licenses
+      - path: node_modules/spdx-license-list/licenses/MIT.json
+        buildPhase:
+          copyFiles:
+            destination: resources
+            subpath: Licenses
     dependencies:
       - target: OpenLink
       - target: SaveBookmark

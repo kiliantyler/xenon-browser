@@ -1429,7 +1429,15 @@ private struct AboutSettings: View {
                     }
                 }
                 // The licence asks an app for a plain way to its notices; this row is it.
-                NavigationLink("License") { LicenseText().settingsPage("License") }
+                NavigationLink("License") {
+                    LicenseText(file: "LICENSE") {
+                        Text("© 2026 Xenon Browser contributors. Based on helium-ios by exlon360. Free software you may share and change under the GNU General Public License v3, with no warranty.")
+                            .font(.subheadline)
+                            .foregroundStyle(.primary)
+                    }
+                    .settingsPage("License")
+                }
+                NavigationLink("Acknowledgements") { Acknowledgements().settingsPage("Acknowledgements") }
             }
             #if XENON_DEV
             Section("Dev Diagnostics") {
@@ -1456,46 +1464,60 @@ private struct AboutSettings: View {
     }
 }
 
-/// The notices the licence asks an app to show (who holds the copyright, that there is no warranty, that it may
-/// be passed on), then the repository's own `LICENSE`, bundled as it is and shown a paragraph at a time.
-private struct LicenseText: View {
-    /// The file wraps its lines for a terminal; each paragraph is joined so it wraps to the screen instead.
-    @State private var notices: [(heading: Bool, text: String)] = []
+/// One row per component in `Acknowledgements.json`, each opening its credit and its licence.
+private struct Acknowledgements: View {
+    @State private var components: [Acknowledgement] = []
 
-    nonisolated private static func licenses() -> [(heading: Bool, text: String)] {
-        let files = [("Dark Reader", "DarkReader"), ("Xenon Browser", nil)]
-        return files.flatMap { name, folder -> [(Bool, String)] in
-            guard let url = Bundle.main.url(forResource: "LICENSE", withExtension: nil, subdirectory: folder),
-                  let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
-            let paragraphs = text.components(separatedBy: "\n\n")
-                .map { $0.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ") }
-                .filter { !$0.isEmpty }
-            return paragraphs.isEmpty ? [] : [(true, name)] + paragraphs.map { (false, $0) }
+    var body: some View {
+        Form {
+            ForEach(components) { component in
+                NavigationLink {
+                    LicenseText(file: component.licenseFile) {
+                        Text(component.copyright).font(.subheadline).foregroundStyle(.primary)
+                        Link(component.url.absoluteString, destination: component.url).font(.subheadline).foregroundStyle(.tint)
+                        Text(component.license).font(.headline).foregroundStyle(.primary)
+                    }
+                    .settingsPage(component.name)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(component.name)
+                        Text(component.use).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+            }
         }
+        .task { components = await Task.detached { Self.bundled() }.value }
     }
+
+    nonisolated private static func bundled() -> [Acknowledgement] {
+        guard let file = Bundle.main.url(forResource: "Acknowledgements", withExtension: "json"),
+              let data = try? Data(contentsOf: file) else { return [] }
+        return (try? Acknowledgement.decode(from: data)) ?? []
+    }
+}
+
+/// A notice (who holds the copyright, and for Xenon that there is no warranty and that it may be passed on), then
+/// the licence the build put in the app at `file`, shown a paragraph at a time.
+private struct LicenseText<Notice: View>: View {
+    let file: String?
+    @ViewBuilder let notice: Notice
+    @State private var paragraphs: [String] = []
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
-                Text("© 2026 Xenon Browser contributors. Based on helium-ios by exlon360. Free software you may share and change under the GNU General Public License v3, with no warranty.")
-                    .font(.subheadline)
-                    .foregroundStyle(.primary)
-                Text("Ad and tracker blocking uses EasyList and EasyPrivacy by The EasyList authors (easylist.to), under the GNU General Public License v3 or later, or Creative Commons Attribution-ShareAlike 3.0 or later.")
-                    .padding(.bottom, 8)
-                ForEach(notices.indices, id: \.self) { index in
-                    let notice = notices[index]
-                    if notice.heading {
-                        Text(notice.text).font(.headline).foregroundStyle(.primary)
-                    } else {
-                        Text(notice.text)
-                    }
-                }
+                VStack(alignment: .leading, spacing: 12) { notice }.padding(.bottom, 8)
+                ForEach(paragraphs.indices, id: \.self) { Text(paragraphs[$0]) }
             }
             .font(.footnote)
             .foregroundStyle(.secondary)
             .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
-            .task { notices = await Task.detached { Self.licenses() }.value }
+            .task {
+                guard let file, let resources = Bundle.main.resourceURL else { return }
+                paragraphs = await Task.detached { LicenseFile.paragraphs(at: file, in: resources) }.value
+            }
         }
     }
 }

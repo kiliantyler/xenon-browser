@@ -172,6 +172,9 @@ importers:
       darkreader:
         specifier: 4.9.135
         version: 4.9.135
+      spdx-license-list:
+        specifier: 6.12.0
+        version: 6.12.0
 
 packages:
 
@@ -198,6 +201,10 @@ packages:
   malevic@0.20.3:
     resolution: {integrity: sha512-DzUDSf5MkW0Bjrk7l5j6hIN4uxMRGLKmblKvZ84Nu3V5bwAu4tzYX7Mds5HM5Vk1oZaTIeEPFbHaUU1YSWwOnw==}
 
+  spdx-license-list@6.12.0:
+    resolution: {integrity: sha512-+nUYqm3aZMSHbjsthK+i/HHI2okTElCvqwUd4k8QcSk+FTGgjq+fsdFj2wZOaX6XmR2JdWhf/NeflNnvKOjcnQ==}
+    engines: {node: '>=8'}
+
 snapshots:
 
   '@maudecode/ci@https://codeload.github.com/MaudeCode/.github/tar.gz/1e17ee3001c803227e0a82bd9e9a7ae8d278382f': {}
@@ -216,3 +223,5 @@ snapshots:
       '@rollup/rollup-win32-x64-msvc': 4.66.0
 
   malevic@0.20.3: {}
+
+  spdx-license-list@6.12.0: {}
