@@ -379,6 +379,8 @@ struct BrowserChrome: View {
                             .padding(.horizontal, 12)
                             .frame(maxWidth: min(240, size.width / 2), minHeight: 30)
                             .fixedSize()
+                            // The name is to be read, as the address is.
+                            .foregroundStyle(.primary)
                         } else {
                             VStack(spacing: 4) {
                                 if tab.isPrivate { Image(systemName: "hand.raised.fill").imageScale(.small) }
