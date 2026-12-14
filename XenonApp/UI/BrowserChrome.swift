@@ -192,7 +192,7 @@ extension PageMenuItem {
     }
 }
 
-/// The address bar and Tabs share the same menu trigger, action order and shortcut row.
+/// Keep the same trigger and action order for the page menu and the tab list.
 func browserMenu<Content: View>(_ title: LocalizedStringKey, isPrivate: Bool,
                                 @ViewBuilder content: () -> Content) -> some View {
     Menu(title, systemImage: isPrivate ? ToolbarButton.newPrivateTab.symbol : ToolbarButton.pageMenu.symbol,
@@ -202,13 +202,12 @@ func browserMenu<Content: View>(_ title: LocalizedStringKey, isPrivate: Bool,
         .help(title)
 }
 
+@ViewBuilder
 func browserShortcuts<Actions: View>(openSettings: @escaping () -> Void,
                                      @ViewBuilder actions: () -> Actions) -> some View {
-    ControlGroup {
-        actions()
-        Button(ToolbarButton.settings.title, systemImage: ToolbarButton.settings.symbol, action: openSettings)
-            .keyboardShortcut(",")
-    }
+    actions()
+    Button(ToolbarButton.settings.title, systemImage: ToolbarButton.settings.symbol, action: openSettings)
+        .keyboardShortcut(",")
 }
 
 extension EnvironmentValues {
@@ -635,8 +634,10 @@ struct BrowserChrome: View {
                 Section {
                     if section.inOneRow {
                         // The browser's own items share one row with Settings, so a phone shows them all.
-                        browserShortcuts(openSettings: openSettings) {
-                            ForEach(shown.items) { menuItem($0) }
+                        ControlGroup {
+                            browserShortcuts(openSettings: openSettings) {
+                                ForEach(shown.items) { menuItem($0) }
+                            }
                         }
                     } else {
                         ForEach(shown.items) { menuItem($0) }

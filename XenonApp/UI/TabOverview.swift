@@ -812,16 +812,17 @@ struct GroupActions: View {
     @EnvironmentObject private var browser: BrowserStore
     let group: TabGroup
     @Binding var edit: GroupEdit
+    var perform: (@escaping () -> Void) -> Void = { $0() }
 
     var body: some View {
-        Button("Rename Tab Group", systemImage: "pencil") { edit.edit(group) }
+        Button("Rename Tab Group", systemImage: "pencil") { perform { edit.edit(group) } }
         if browser.groups.first?.id != group.id {
-            Button("Move Group Earlier", systemImage: "arrow.up") { browser.moveGroup(group.id, by: -1) }
+            Button("Move Group Earlier", systemImage: "arrow.up") { perform { browser.moveGroup(group.id, by: -1) } }
         }
         if browser.groups.last?.id != group.id {
-            Button("Move Group Later", systemImage: "arrow.down") { browser.moveGroup(group.id, by: 1) }
+            Button("Move Group Later", systemImage: "arrow.down") { perform { browser.moveGroup(group.id, by: 1) } }
         }
-        Button("Delete Tab Group", systemImage: "trash", role: .destructive) { edit.deleting = group }
+        Button("Delete Tab Group", systemImage: "trash", role: .destructive) { perform { edit.deleting = group } }
     }
 }
 
@@ -898,91 +899,188 @@ private struct TabOptions: View {
     let show: (UUID?) -> Void
     var openSettings: (() -> Void)?
     var layout: Binding<String>?
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var presented = false
+    @State private var pending: (() -> Void)?
+
+    private var unlocked: Bool { !page.isPrivate || !browser.privateIsLocked }
 
     var body: some View {
-        browserMenu("Tab options", isPrivate: page.isPrivate) {
-            if let selection = tools.selection {
-                let selected = selection.intersection(tabs.map(\.id))
-                let eligible = tools.closable(tabs).intersection(selected)
-                Section(selected.count == 1 ? "1 Tab Selected" : "\(selected.count) Tabs Selected") {
-                    Button(eligible.count == 1 ? "Close 1 Tab" : "Close \(eligible.count) Tabs",
-                           systemImage: "xmark", role: .destructive) {
-                        browser.close(eligible)
-                        tools.selection = nil
-                    }
-                    .disabled(eligible.isEmpty)
-                    if !page.isPrivate {
-                        MoveTabs(ids: selected) { tools.selection = nil }.disabled(selected.isEmpty)
-                    }
+        if let openSettings, let layout, tools.selection == nil {
+            // A native Menu detaches its ControlGroup during dismissal. Keep the
+            // shortcuts and rows in one presentation until it has finished closing.
+            Button("Tab options", systemImage: page.isPrivate ? ToolbarButton.newPrivateTab.symbol : ToolbarButton.pageMenu.symbol) {
+                presented = true
+            }
+            .foregroundStyle(.tint)
+            .help("Tab options")
+            .background {
+                if !presented {
+                    Button("Settings", action: openSettings)
+                        .keyboardShortcut(",")
+                        .opacity(0)
+                        .accessibilityHidden(true)
                 }
-                Button("Done Selecting", systemImage: "checkmark") { tools.selection = nil }
-            } else {
-                let unlocked = !page.isPrivate || !browser.privateIsLocked
-                if unlocked {
-                    Section {
-                        Button("Search Tabs", systemImage: ToolbarButton.search.symbol) {
-                            tools.search = ""
-                            tools.sorting = false
+            }
+            .popover(isPresented: $presented) {
+                ViewThatFits(in: .vertical) {
+                    options(layout: layout, openSettings: openSettings).fixedSize(horizontal: false, vertical: true)
+                    ScrollView { options(layout: layout, openSettings: openSettings) }
+                }
+                .frame(width: typeSize.isAccessibilitySize ? 300 : 260)
+                .buttonStyle(.plain)
+                .browserPalette(theme)
+                .presentationCompactAdaptation(.popover)
+                .onDisappear {
+                    let action = pending
+                    pending = nil
+                    action?()
+                }
+            }
+        } else {
+            browserMenu("Tab options", isPrivate: page.isPrivate) {
+                if let selection = tools.selection {
+                    let selected = selection.intersection(tabs.map(\.id))
+                    let eligible = tools.closable(tabs).intersection(selected)
+                    Section(selected.count == 1 ? "1 Tab Selected" : "\(selected.count) Tabs Selected") {
+                        Button(eligible.count == 1 ? "Close 1 Tab" : "Close \(eligible.count) Tabs",
+                               systemImage: "xmark", role: .destructive) {
+                            browser.close(eligible)
+                            tools.selection = nil
                         }
+                        .disabled(eligible.isEmpty)
                         if !page.isPrivate {
-                            Button("Recently Closed", systemImage: "arrow.uturn.backward.square") {
-                                tools.showsClosed = true
-                            }
+                            MoveTabs(ids: selected) { tools.selection = nil }.disabled(selected.isEmpty)
                         }
-                        if tools.sorting {
-                            Button("Done Reordering", systemImage: "checkmark") { tools.sorting = false }
-                        }
+                    }
+                    Button("Done Selecting", systemImage: "checkmark") { tools.selection = nil }
+                } else {
+                    Section { pageActions }
+                    Section { submenus }
+                }
+            }
+        }
+    }
+
+    // Present the keyboard or the next sheet only after the popover has let go of its anchor.
+    private func choose(_ action: @escaping () -> Void) {
+        guard presented else { return action() }
+        pending = action
+        presented = false
+    }
+
+    @ViewBuilder private var pageActions: some View {
+        if unlocked {
+            Button("Search Tabs", systemImage: ToolbarButton.search.symbol) {
+                choose {
+                    tools.search = ""
+                    tools.sorting = false
+                }
+            }
+            if !page.isPrivate {
+                Button("Recently Closed", systemImage: "arrow.uturn.backward.square") {
+                    choose { tools.showsClosed = true }
+                }
+            }
+            if tools.sorting {
+                Button("Done Reordering", systemImage: "checkmark") { choose { tools.sorting = false } }
+            }
+        }
+    }
+
+    @ViewBuilder private var submenus: some View {
+        if unlocked {
+            Menu(PageMenuItem.tabActions.title, systemImage: PageMenuItem.tabActions.symbol) {
+                if !tools.sorting {
+                    Button("Reorder Tabs", systemImage: "arrow.up.arrow.down") { choose { tools.sorting = true } }
+                }
+                Button("Select Tabs", systemImage: "checkmark.circle") {
+                    choose {
+                        tools.sorting = false
+                        tools.selection = []
                     }
                 }
-                Section {
-                    if unlocked {
-                        Menu(PageMenuItem.tabActions.title, systemImage: PageMenuItem.tabActions.symbol) {
-                            if !tools.sorting {
-                                Button("Reorder Tabs", systemImage: "arrow.up.arrow.down") { tools.sorting = true }
-                            }
-                            Button("Select Tabs", systemImage: "checkmark.circle") {
-                                tools.sorting = false
-                                tools.selection = []
-                            }
-                            .disabled(tabs.isEmpty)
-                            if !tools.closable(tabs).isEmpty {
-                                Button(tools.closeTitle(tabs, page), systemImage: "xmark", role: .destructive) {
-                                    tools.asksToCloseAll = true
-                                }
-                            }
-                        }
-                    }
-                    Menu("Tab Groups", systemImage: "square.on.square") {
-                        Button("New Tab Group", systemImage: "plus.square.on.square") { tools.group.edit() }
-                        Picker("Tab Groups", selection: Binding { page.isPrivate ? browser.currentGroup : page.group } set: { id in
-                            browser.show(group: id)
-                            show(id)
-                        }) {
-                            Text("Tabs").tag(UUID?.none)
-                            ForEach(browser.groups) { Text($0.name).tag($0.id as UUID?) }
-                        }
-                        .pickerStyle(.inline)
-                        if let group = browser.groups.first(where: { $0.id == page.group }) {
-                            GroupActions(group: group, edit: $tools.group)
-                        }
+                .disabled(tabs.isEmpty)
+                if !tools.closable(tabs).isEmpty {
+                    Button(tools.closeTitle(tabs, page), systemImage: "xmark", role: .destructive) {
+                        choose { tools.asksToCloseAll = true }
                     }
                 }
-                if let openSettings {
-                    Section {
-                        browserShortcuts(openSettings: openSettings) {
-                            if let layout {
-                                ForEach(ToolbarOptions.tabLayouts, id: \.self) { style in
-                                    let selected = layout.wrappedValue == style
-                                    let symbol = style == ToolbarOptions.tabLayouts[0] ? "rectangle.stack" : "square.grid.2x2"
-                                    Button(style, systemImage: selected ? symbol + ".fill" : symbol) {
-                                        layout.wrappedValue = style
-                                    }
-                                    .accessibilityAddTraits(selected ? .isSelected : [])
-                                }
-                            }
+            }
+        }
+        Menu("Tab Groups", systemImage: "square.on.square") {
+            Button("New Tab Group", systemImage: "plus.square.on.square") { choose { tools.group.edit() } }
+            Picker("Tab Groups", selection: Binding { page.isPrivate ? browser.currentGroup : page.group } set: { id in
+                choose {
+                    browser.show(group: id)
+                    show(id)
+                }
+            }) {
+                Text("Tabs").tag(UUID?.none)
+                ForEach(browser.groups) { Text($0.name).tag($0.id as UUID?) }
+            }
+            .pickerStyle(.inline)
+            if let group = browser.groups.first(where: { $0.id == page.group }) {
+                GroupActions(group: group, edit: $tools.group, perform: choose)
+            }
+        }
+    }
+
+    private func options(layout: Binding<String>, openSettings: @escaping () -> Void) -> some View {
+        VStack(spacing: 0) {
+            if unlocked {
+                pageActions.labelStyle(OptionLabel.action)
+                Divider().padding(.vertical, 6)
+            }
+            submenus.labelStyle(OptionLabel.submenu)
+            Divider().padding(.vertical, 6)
+            let shortcuts = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+            shortcuts {
+                browserShortcuts(openSettings: { choose(openSettings) }) {
+                    ForEach(ToolbarOptions.tabLayouts, id: \.self) { style in
+                        let selected = layout.wrappedValue == style
+                        let symbol = style == ToolbarOptions.tabLayouts[0] ? "rectangle.stack" : "square.grid.2x2"
+                        Button(style, systemImage: selected ? symbol + ".fill" : symbol) {
+                            choose { layout.wrappedValue = style }
                         }
+                        .foregroundStyle(selected ? theme.tint : theme.ink)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
+            }
+            .labelStyle(typeSize.isAccessibilitySize ? OptionLabel.action : .shortcut)
+        }
+        .foregroundStyle(theme.ink)
+        .padding(12)
+    }
+
+    private enum OptionLabel: LabelStyle {
+        case action, submenu, shortcut
+
+        func makeBody(configuration: Configuration) -> some View {
+            if self == .shortcut {
+                VStack(spacing: 5) {
+                    configuration.icon.font(.body)
+                    configuration.title.font(.caption)
+                }
+                .frame(maxWidth: .infinity, minHeight: 54)
+                .contentShape(Rectangle())
+            } else {
+                HStack(spacing: 10) {
+                    configuration.icon.font(.system(size: 18)).frame(width: 24)
+                    configuration.title.fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    if self == .submenu {
+                        Image(systemName: "chevron.forward").font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
             }
         }
     }
