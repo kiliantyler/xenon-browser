@@ -195,7 +195,17 @@ struct BrowserWebView: UIViewRepresentable {
                     band: band, inset: scroll.contentInset.top, offset: seating ? -.infinity : scroll.contentOffset.y,
                     previous: page.obscuredContentInsets.top, shown: controlsShown || seating || sliding,
                     clipped: scroll.clipsToBounds, keepsBarsBelowTop: keepsBarsBelowTop)
-                if page.obscuredContentInsets.top != top { page.obscuredContentInsets.top = top }
+                let covered = page.obscuredContentInsets.top
+                if covered != top {
+                    page.obscuredContentInsets.top = top
+                    // A script that scrolls a page resting below the band is placed by WebKit against that
+                    // band. The band uncovers in the same step, which would leave the page as much short of
+                    // where it asked to be.
+                    if top == 0, covered == scroll.contentInset.top, scroll.contentOffset.y >= 0, !sliding,
+                       !scroll.isTracking, !scroll.isDecelerating, !scroll.isZooming {
+                        scroll.contentOffset.y += covered
+                    }
+                }
                 if page.obscuredContentInsets.bottom != shownBottom {
                     page.obscuredContentInsets.bottom = shownBottom
                 }
