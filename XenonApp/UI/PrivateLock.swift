@@ -4,6 +4,7 @@ import XenonCore
 
 /// Stands in for private tabs while Private Browsing is locked.
 struct PrivateLock: View {
+    @Environment(\.privateBrowserTheme) private var theme
     @EnvironmentObject private var browser: BrowserStore
     /// The way out to the other tabs, where the lock covers a page and its controls.
     var showTabs: (() -> Void)?
@@ -38,6 +39,7 @@ struct PrivateLock: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(XenonTheme.window)
+        .background { theme.settingsCanvas }
+        .browserPalette(theme)
     }
 }

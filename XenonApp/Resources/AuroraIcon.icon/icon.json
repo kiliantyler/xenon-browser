@@ -1,0 +1,62 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:0.020,0.32,0.40,1",
+          "extended-srgb:0.04,0.025,0.21,1"
+        ]
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:0.01,0.14,0.22,1",
+          "extended-srgb:0.015,0.011,0.060,1"
+        ]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "layers": [
+        {
+          "name": "Symbol",
+          "image-name": "Symbol.svg",
+          "glass": true
+        }
+      ],
+      "specular": true,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.58
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.14
+      }
+    },
+    {
+      "layers": [
+        {
+          "name": "Field",
+          "image-name": "Field.svg",
+          "glass": false
+        }
+      ],
+      "specular": false,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

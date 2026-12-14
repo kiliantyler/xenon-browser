@@ -85,6 +85,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var translationCleanup: Task<Void, Never>?
     nonisolated static let previewSettingKey = "xenon.appearance.showTabPreviews"
     @Published private var pagePreview: UIImage?
+    /// A native start page has no WebKit snapshot. Keep its position in memory only, without
+    /// publishing a browser update for every scroll frame.
+    var startPageOffset: CGFloat = 0
     /// Whether the web view has drawn a page. Until it has it is blank white, whatever the page or the
     /// appearance, so its pane shows `launchPicture` or the window's colour over it.
     @Published private(set) var hasDrawn = false
@@ -116,6 +119,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var onAppFound: ((URL) -> Void)?
     /// The question shown over the page: whether a link opens in another app.
     @Published var linkPrompt: LinkPrompt?
+    /// The unlock persists across windows. Only the page that earned it offers to switch.
+    @Published var offeredTheme: XenonTheme.Collection?
+
+    func acceptThemeOffer() {
+        offeredTheme?.apply(in: defaults)
+        offeredTheme = nil
+    }
+
     /// A tapped link is still on its way, through redirects, to the page it ends on.
     private var followsTap = false
     /// The link this tab loaded again as its own, which iOS hands to no app.
@@ -176,6 +187,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var loadedFromForm = false
     private var navigationSuspendedInBackground = false
     private var suspendedInBackground = false
+    private var backgroundTop: (document: Int, distance: CGFloat)?
     private let clock: any Clock<Duration>
 
     private struct PendingLoad {
@@ -421,6 +433,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func noteBackgrounding() {
+        // A Duo scene can lose the negative part of the scroll offset as its status
+        // area disappears. Remember only the part of the top inset still on screen.
+        if isDisplayedInWindow(), let scroll = loadedWebView?.scrollView,
+           scroll.contentOffset.y < 0, scroll.contentInset.top > 0,
+           !scroll.isDragging, !scroll.isDecelerating {
+            backgroundTop = (documents, max(0, scroll.contentInset.top + scroll.contentOffset.y))
+        } else {
+            backgroundTop = nil
+        }
         coverTimeout?.cancel()
         coverTimeout = nil
         backgroundSuspensionGrace?.cancel()
@@ -435,6 +456,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func clearBackgroundSuspension() {
+        backgroundTop = nil
         suspendedInBackground = false
         backgroundSuspensionGrace?.cancel()
         backgroundSuspensionGrace = nil
@@ -442,6 +464,16 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     func resumeAfterForeground() {
         guard !isSceneBackgrounded() else { return }
+        // Repair only the system's reset to zero, once, on the same document.
+        // Leave genuine scrolling, navigation and a changed pane size alone.
+        if let top = backgroundTop {
+            backgroundTop = nil
+            if top.document == documents, let scroll = loadedWebView?.scrollView,
+               scroll.contentOffset.y == 0, top.distance < scroll.contentInset.top,
+               !scroll.isDragging, !scroll.isDecelerating {
+                scroll.contentOffset.y = top.distance - scroll.contentInset.top
+            }
+        }
         if suspendedInBackground {
             startBackgroundSuspensionGrace()
         }
@@ -1465,6 +1497,7 @@ extension BrowserTab: WKNavigationDelegate {
         }
         followsTap = false
         if linkPrompt?.concerns(webView.url.map(Self.publicURL)) == false { linkPrompt = nil }
+        if offeredTheme != nil { offeredTheme = nil }
         controls = .shown
         isReader = false
         readerUnavailable = false

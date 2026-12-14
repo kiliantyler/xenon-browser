@@ -10,4 +10,11 @@ For app changes, include the [responsiveness evidence](https://github.com/xenonb
 - [ ] Show progress before releasing blocked work, including privacy and late replies where applicable.
 - [ ] Compare launch, app switching, Tabs and address input against the budgets. Attach changed UI evidence.
 
+For a native UI change, follow the [Xenon UI rules](https://github.com/xenonbrowser/browser/blob/main/XenonApp/AGENTS.md).
+
+- [ ] Identify the shared surface and controls used, and explain any new pattern.
+- [ ] Show theme, accessibility and layout coverage, including alternate entry points and empty states.
+- [ ] Include motion evidence and the Reduce Motion result for changed interactions.
+- [ ] For features in the [walkthrough map](https://github.com/xenonbrowser/browser/blob/main/XenonApp/AGENTS.md#keep-the-walkthrough-current), name the steps checked against the app and any updates to the tour, replay and tests.
+
 ## Risk and rollback

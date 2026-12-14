@@ -1,0 +1,11 @@
+{
+  "images": [
+    { "filename": "DefaultSky.png", "idiom": "universal" },
+    {
+      "appearances": [{ "appearance": "luminosity", "value": "dark" }],
+      "filename": "DefaultSky-dark.png",
+      "idiom": "universal"
+    }
+  ],
+  "info": { "author": "xcode", "version": 1 }
+}

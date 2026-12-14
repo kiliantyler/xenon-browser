@@ -1,0 +1,69 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:0.0039,0.5882,0.4588,1",
+          "extended-srgb:0.0078,0.2314,0.2392,1"
+        ]
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:0.0196,0.3137,0.3059,1",
+          "extended-srgb:0.0078,0.1216,0.1373,1"
+        ]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "layers": [
+        {
+          "name": "Symbol",
+          "image-name": "Symbol.svg",
+          "glass": true,
+          "position": {
+            "scale": 1.35,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          }
+        }
+      ],
+      "specular": true,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.58
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.14
+      }
+    },
+    {
+      "layers": [
+        {
+          "name": "Field",
+          "image-name": "Field.svg",
+          "glass": false
+        }
+      ],
+      "specular": false,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

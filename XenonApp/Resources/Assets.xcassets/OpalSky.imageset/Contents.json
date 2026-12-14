@@ -1,0 +1,11 @@
+{
+  "images": [
+    { "filename": "OpalSky.jpg", "idiom": "universal" },
+    {
+      "appearances": [{ "appearance": "luminosity", "value": "dark" }],
+      "filename": "OpalSky-dark.jpg",
+      "idiom": "universal"
+    }
+  ],
+  "info": { "author": "xcode", "version": 1 }
+}

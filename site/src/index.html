@@ -1,6 +1,6 @@
     <section class="wrap hero">
       <h1>A cleaner web on iPhone, iPad, and Duo</h1>
-      <p class="lead">Xenon is a native WebKit browser with built-in ad and tracker blocking, floating controls that tuck away as you scroll, and side-by-side browsing on iPad and Duo.</p>
+      <p class="lead">Xenon blocks ads and trackers, tucks the controls away as you scroll, and lets you browse two sites side by side on iPad and Duo.</p>
       <div class="hero-actions">
         <a class="cta-pill" href="https://testflight.apple.com/join/JKPsp9T6">
           <svg class="ic tf-prop" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M12 10.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6Zm0-8.2c1.15 0 2.05 1.15 1.85 2.45l-.95 5.1a2.6 2.6 0 0 0-1.8 0l-.95-5.1C9.95 3.15 10.85 2 12 2Zm8.66 15c-.58 1-2.02 1.2-3.04.38l-3.95-3.38a2.6 2.6 0 0 0 .9-1.56l4.9 1.72c1.22.43 1.77 1.84 1.19 2.84Zm-17.32 0c-.58-1-.03-2.41 1.19-2.84l4.9-1.72a2.6 2.6 0 0 0 .9 1.56l-3.95 3.38c-1.02.82-2.46.62-3.04-.38Z"/></svg>
@@ -17,9 +17,9 @@
           <span class="warp-glow"></span>
         </div>
         <div class="set">
-          <div class="device ipad"><div class="screen"><picture><source srcset="/shots/ipad-dark.webp" media="(prefers-color-scheme: dark)"><img src="/shots/ipad-light.webp" width="1800" height="1241" alt="Xenon on an iPad in landscape showing the Wikipedia article for Xenon edge to edge, with the address bar collapsed to a single floating domain pill."></picture></div></div>
-          <div class="device duo"><div class="screen"><picture><source srcset="/shots/duo-page-dark.webp" media="(prefers-color-scheme: dark)"><img src="/shots/duo-page-light.webp" width="840" height="1222" alt="Xenon on the outer display of an iPhone Duo showing Callanish Stones on Atlas Obscura edge to edge, with only a floating domain pill."></picture></div></div>
-          <div class="device phone"><div class="screen"><picture><source srcset="/shots/reading-dark.webp" media="(prefers-color-scheme: dark)"><img src="/shots/reading-light.webp" width="720" height="1565" alt="Xenon on an iPhone showing Lonely Planet edge to edge, with controls tucked down to a single floating domain pill."></picture></div></div>
+          <div class="device ipad"><div class="screen"><picture><source srcset="/shots/ipad-dark.webp" media="(prefers-color-scheme: dark)"><img src="/shots/ipad-light.webp" width="1800" height="1251" alt="A view of Yosemite Valley from yosemite.com fills the iPad screen, with the address bar tucked away."></picture></div></div>
+          <div class="device duo"><div class="screen"><picture><source srcset="/shots/duo-page-dark.webp" media="(prefers-color-scheme: dark)"><img src="/shots/duo-page-light.webp" width="840" height="1222" alt="Visit Utah’s guide to Arches National Park on the Duo cover, with the toolbar tucked away."></picture></div></div>
+          <div class="device phone"><div class="screen"><picture><source srcset="/shots/start-dark.webp" media="(prefers-color-scheme: dark)"><img src="/shots/start-light.webp" width="720" height="1565" alt="Xenon’s start page on iPhone with favorites, recent sites and recently closed tabs."></picture></div></div>
         </div>
       </div>
     </section>
@@ -32,22 +32,22 @@
       <div class="media">
         <div class="device phone video-demo">
           <div class="screen">
-            <video class="demo-video demo-light" autoplay loop muted playsinline preload="auto" poster="/shots/reading-light.webp" width="480" height="1044" aria-label="Lonely Planet scrolling in Xenon on iPhone: the floating address bar and side pill glide away as you scroll down, then return when you scroll back up.">
+            <video class="demo-video demo-light" autoplay loop muted playsinline preload="auto" poster="/shots/reading-light.webp" width="480" height="1044" aria-label="The address bar and toolbar tuck away while scrolling down the Arches National Park guide and return on the way back up.">
               <source src="/shots/reading-light.mp4" type="video/mp4">
             </video>
-            <video class="demo-video demo-dark" autoplay loop muted playsinline preload="auto" poster="/shots/reading-dark.webp" width="480" height="1044" aria-label="Lonely Planet scrolling in Xenon on iPhone in dark mode: the floating address bar and side pill glide away as you scroll down, then return when you scroll back up.">
+            <video class="demo-video demo-dark" autoplay loop muted playsinline preload="auto" poster="/shots/reading-dark.webp" width="480" height="1044" aria-label="The address bar and toolbar tuck away while scrolling down the Arches National Park guide and return on the way back up.">
               <source src="/shots/reading-dark.mp4" type="video/mp4">
             </video>
             <picture class="demo-still">
               <source srcset="/shots/reading-dark.webp" media="(prefers-color-scheme: dark)">
-              <img src="/shots/reading-light.webp" width="720" height="1565" loading="lazy" alt="Lonely Planet in Xenon on iPhone with the controls tucked down to a single floating domain pill.">
+              <img src="/shots/reading-light.webp" width="720" height="1565" loading="lazy" alt="Arches National Park on Visit Utah with the standard floating toolbar and address bar on iPhone.">
             </picture>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="wrap show flip">
+    <section id="website-settings" class="wrap show flip">
       <div class="copy">
         <h2 data-zapper-trigger>Native blocking, per-site control</h2>
         <p>WebKit content rules strip ads and trackers on your device, collapse the blank gaps blocked ads leave behind, send Global Privacy Control, and automatically decline cookie popups where a site offers a choice.</p>
@@ -58,7 +58,7 @@
           <div class="screen">
             <picture>
               <source srcset="/shots/duo-settings-dark.webp" media="(prefers-color-scheme: dark)">
-              <img src="/shots/duo-settings-light.webp" width="840" height="1222" loading="lazy" alt="Website Settings floating in translucent glass over Callanish Stones on Atlas Obscura on iPhone Duo: Content Blockers, Dark Page, Page Zoom, and Move Buttons Clear of Camera.">
+              <img class="settings-capture" src="/shots/duo-settings-light.webp" width="840" height="1222" loading="lazy" alt="Website Settings for visitutah.com on the Duo cover, including content blockers, Dark Page, zoom and camera clearance.">
             </picture>
           </div>
         </div>
@@ -77,7 +77,7 @@
             <div class="screen">
               <picture>
                 <source srcset="/shots/duo-split-dark.webp" media="(prefers-color-scheme: dark)">
-                <img src="/shots/duo-split-light.webp" width="1900" height="1337" loading="lazy" alt="Xenon on an unfolded iPhone Duo showing Atlas Obscura and Lonely Planet side by side in edge-to-edge mode.">
+                <img src="/shots/duo-split-light.webp" width="1900" height="1337" loading="lazy" alt="Xenon on an unfolded iPhone Duo showing Visit Utah and Yosemite Mariposa County side by side in edge-to-edge mode.">
               </picture>
             </div>
           </div>
@@ -116,30 +116,49 @@
       </ul>
     </section>
 
-    <section class="wrap show flip">
+    <section id="tabs" class="wrap show flip">
       <div class="copy">
-        <h2>Tabs that feel tactile</h2>
-        <p>Opening the tab overview shrinks the live page straight into its card. Swipe across between Private and each tab group, flick a tab away from wherever your finger holds it, or press and hold Done to clear open tabs.</p>
+        <h2>Close a tab. Bring it back.</h2>
+        <p>Flick a card up to close it. If you change your mind, tap Undo Close to bring it back.</p>
+        <p>Open the Tabs menu to search by title or address. To close several tabs at once, choose Tab Actions, then Select Tabs.</p>
       </div>
       <div class="media">
         <div class="device phone video-demo">
           <div class="screen">
-            <video class="demo-video demo-light" autoplay loop muted playsinline preload="auto" poster="/shots/tabs-light.webp" width="480" height="1044" aria-label="Xenon tab overview on iPhone in light mode: the live Lonely Planet page shrinks straight into its card, swipes across to Private Browsing and back to the 4-tab grid, then expands back to the live page.">
+            <video class="demo-video demo-light" autoplay loop muted playsinline preload="auto" poster="/shots/tabs-light.webp" width="480" height="1044" aria-label="In light mode, a swipe closes the start page between Yosemite and Utah. Undo Close brings the page back.">
               <source src="/shots/tabs-light.mp4" type="video/mp4">
             </video>
-            <video class="demo-video demo-dark" autoplay loop muted playsinline preload="auto" poster="/shots/tabs-dark.webp" width="480" height="1044" aria-label="Xenon tab overview on iPhone in dark mode: the live Lonely Planet page shrinks straight into its card, swipes across to Private Browsing and back to the 4-tab grid, then expands back to the live page.">
+            <video class="demo-video demo-dark" autoplay loop muted playsinline preload="auto" poster="/shots/tabs-dark.webp" width="480" height="1044" aria-label="In dark mode, a swipe closes the start page between Yosemite and Utah. Undo Close brings the page back.">
               <source src="/shots/tabs-dark.mp4" type="video/mp4">
             </video>
             <picture class="demo-still">
               <source srcset="/shots/tabs-dark.webp" media="(prefers-color-scheme: dark)">
-              <img src="/shots/tabs-light.webp" width="720" height="1565" loading="lazy" alt="Xenon tab overview on iPhone showing four live tab cards and the Private and tab group switcher.">
+              <img src="/shots/tabs-light.webp" width="720" height="1565" loading="lazy" alt="Xenon’s tab stack with the start page between Yosemite and Utah, and the Private switch below.">
             </picture>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="wrap show">
+    <section id="search" class="wrap show search-demo">
+      <div class="copy">
+        <h2>Already open? Jump back in.</h2>
+        <p>Start typing in the address bar. Xenon looks through open tabs, bookmarks and history on your device. Tap <strong>Switch to Tab</strong> to pick up where you left off.</p>
+        <p>By default, regular tabs also send what you type to your search engine for suggestions. You can turn this off in Settings → Search. Private tabs never send these requests.</p>
+      </div>
+      <div class="media">
+        <div class="device duo">
+          <div class="screen">
+            <picture>
+              <source srcset="/shots/search-dark.webp" media="(prefers-color-scheme: dark)">
+              <img src="/shots/search-light.webp" width="840" height="1222" loading="lazy" alt="The address field offers Switch to Tab for an open Yosemite trail, along with a saved Zion guide and a recent Arches search.">
+            </picture>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap show flip">
       <div class="copy">
         <h2>Dark mode for every site</h2>
         <p>Turn bright, light-only websites dark automatically when your system is in dark mode, or toggle Dark Page per site from the page menu. Backgrounds and text go dark while photos keep their true colors.</p>
@@ -165,7 +184,7 @@
       </div>
     </section>
 
-    <section class="wrap show flip">
+    <section class="wrap show">
       <div class="copy">
         <h2>Links stay in your browser</h2>
         <p>Stop getting yanked out of the web by a tapped link. Xenon asks once per site before handing a link to another app, then remembers whether to open once, always, or never.</p>
@@ -206,7 +225,7 @@
             <span class="kagi-chip" aria-live="polite">Translate with Kagi</span>
           </div>
           <h2>Search your way, with native Kagi</h2>
-          <p>Choose DuckDuckGo, Kagi, Brave, Google, Bing, or Ecosia, with local <code>!bangs</code> and your own custom Kagi bangs. Search suggestions stay off until you opt in, and a Keychain-stored Kagi Session Link keeps private tabs signed in while unlocking Summarize and Translate in the page menu.</p>
+          <p>Choose DuckDuckGo, Kagi, Brave, Google, Bing, or Ecosia. Use <code>!bangs</code> to search a site directly. Add a Kagi Session Link to stay signed in across private tabs and use Summarize and Translate from the page menu.</p>
         </li>
         <li>
           <span class="feat-icon" aria-hidden="true">

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs><linearGradient id="satin"  x1="0" y1="0" x2="1" y2="1">
+  <stop offset="0%" stop-color="#000000" stop-opacity="0.2"/>
+  <stop offset="34%" stop-color="#E9F1FF" stop-opacity="0.1"/>
+  <stop offset="56%" stop-color="#000000" stop-opacity="0.16"/>
+  <stop offset="75%" stop-color="#000000" stop-opacity="0.1"/>
+  <stop offset="100%" stop-color="#C2C6CD" stop-opacity="0.14"/>
+</linearGradient>
+</defs>
+<path fill="url(#satin)" d="M0 0H1024V1024H0Z"/>
+
+</svg>

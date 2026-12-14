@@ -1,0 +1,85 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:1.0000,0.9294,0.3255,1",
+          "extended-srgb:1.0000,0.7412,0.0431,1"
+        ]
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:0.2118,0.0667,0.2000,1",
+          "extended-srgb:0.0863,0.0588,0.1608,1"
+        ]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "layers": [
+        {
+          "name": "Symbol",
+          "image-name": "Symbol.svg",
+          "glass": true,
+          "position": {
+            "scale": 1.37,
+            "translation-in-points": [
+              24,
+              -18
+            ]
+          },
+          "fill-specializations": [
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-srgb:1,1,1,1"
+              }
+            }
+          ]
+        }
+      ],
+      "specular": true,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.13
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.14
+      }
+    },
+    {
+      "layers": [
+        {
+          "name": "Field",
+          "glass": false,
+          "image-name-specializations": [
+            {
+              "value": "Field.svg"
+            },
+            {
+              "appearance": "dark",
+              "value": "Night.svg"
+            }
+          ]
+        }
+      ],
+      "specular": false,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

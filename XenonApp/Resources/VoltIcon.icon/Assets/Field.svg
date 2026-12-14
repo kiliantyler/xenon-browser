@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs><radialGradient id="glow"><stop stop-color="#C2FF12" stop-opacity=".27"/><stop offset="1" stop-color="#B4FA00" stop-opacity="0"/></radialGradient></defs>
+<circle cx="512" cy="512" r="504" fill="url(#glow)"/><path fill="#B9FC19" d="M0 0H300L0 300Z M1024 1024H724L1024 724Z"/>
+</svg>

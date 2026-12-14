@@ -19,6 +19,9 @@ struct BrowserRootView: View {
     /// when the app opens, not on their way there.
     @State private var hasOpened = false
     @State private var sheet: BrowserSheet.Presentation?
+    @Environment(\.browserTheme) private var regularTheme
+    @Environment(\.privateBrowserTheme) private var privateTheme
+    @State private var settingsFromPrivate = false
     @State private var showsSettings = false
     /// Deferred until the Settings sheet finishes dismissing so a freshly mounted `WKWebView`
     /// paints into an unoccluded window instead of stalling behind the sheet transition.
@@ -53,9 +56,15 @@ struct BrowserRootView: View {
     var body: some View {
         NavigationStack { workspace.statusClusterInCorner() }
         .sensoryFeedback(.impact(weight: .light, intensity: 0.55), trigger: browser.tabOpenEvents)
-        .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.5), trigger: browser.tabCloseEvents)
+        .onChange(of: browser.tabCloseEvents) {
+            guard let window = windowScene?.keyWindow else { return }
+            let style = browser.tabCloseFeedback
+            let impact = UIImpactFeedbackGenerator(style: style, view: window)
+            impact.impactOccurred(intensity: style == .medium ? 0.7 : 0.5)
+            window.removeInteraction(impact)
+        }
         // A hardware keyboard's commands act on the tab in front, while no sheet or overview covers it.
-        .focusedSceneValue(\.browserTab, showsTabOverview || showsSettings || sheet != nil ? nil : browser.selectedTab)
+        .focusedSceneValue(\.browserTab, browser.showsWalkthrough || showsTabOverview || showsSettings || sheet != nil ? nil : browser.selectedTab)
         // The system hands a default browser its links here, and a page handed over from another device.
         .onChange(of: browser.selectedTabID) { _, _ in activePane = nil }
         .background {
@@ -63,6 +72,9 @@ struct BrowserRootView: View {
                let tab = browser.splitTab?.id == activePane ? (browser.splitTab ?? browser.selectedTab) : browser.selectedTab {
                 PageActivity(tab: tab)
             }
+        }
+        .fullScreenCover(isPresented: $browser.showsWalkthrough) {
+            BrowserWalkthrough()
         }
         .onOpenURL(perform: open)
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
@@ -123,12 +135,14 @@ struct BrowserRootView: View {
         }
     }
 
-    private func openSettings() {
+    private func openSettings(isPrivate: Bool) {
+        settingsFromPrivate = isPrivate
         showsSettings = true
     }
 
     /// Page-opening actions leave the overview. Simply dismissing Settings keeps it in place.
     private func revealPage() {
+        browser.showsWalkthrough = false
         showsTabOverview = false
         overviewCovers = false
         showsSettings = false
@@ -139,6 +153,8 @@ struct BrowserRootView: View {
         revealPage()
         browser.open(url)
     }
+
+    @State private var pageControls: [UUID: PageControls] = [:]
 
     private var workspace: some View {
         GeometryReader { proxy in
@@ -166,6 +182,7 @@ struct BrowserRootView: View {
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
             }
             panes(false)
+                .accessibilityHidden(showsTabOverview)
             .overlay {
                 // With no tab in front, the overview is what there is to show.
                 if showsTabOverview || browser.selectedTab == nil {
@@ -181,6 +198,7 @@ struct BrowserRootView: View {
                     } == true
                     TabOverview(supportsSplit: layout.supportsSplit,
                                 band: addressLane(above: window, in: proxy, headerPadding: overviewPadding),
+                                pageInsets: proxy.safeAreaInsets,
                                 addressEdge: address.atTop ? .top : .bottom, addressRoom: address.room,
                                 covers: $overviewCovers, openSettings: openSettings, close: {
                                     withAnimation(motion) { showsTabOverview = false }
@@ -194,36 +212,16 @@ struct BrowserRootView: View {
                         .transition(.opacity)
                 }
             }
+            // Both the live start page and its preview reserve the same space for the toolbar.
+            .environment(\.pageControls, pageControls)
             // The controls stand over the tab overview, so they fade while a page shrinks into its card under
             // them and come back while it grows, and nothing is covered or uncovered in a single frame.
             .overlay {
                 panes(true)
+                    .onPreferenceChange(PageControls.self) { pageControls = $0 }
                     .opacity(showsTabOverview && overviewCovers ? 0 : 1)
                     .allowsHitTesting(!showsTabOverview)
                     .accessibilityHidden(showsTabOverview)
-            }
-            .overlay(alignment: .bottom) {
-                if !showsTabOverview, !showsSettings, sheet == nil, let current = browser.selectedTab {
-                    VStack {
-                        if browser.notice != nil {
-                            LibraryNotice()
-                                .id(browser.notice?.id)
-                                .transition(XenonTheme.rise)
-                        } else {
-                            DownloadNotice(downloads: browser.downloads) {
-                                sheet = .init(destination: .downloads, tab: current)
-                            }.frame(maxWidth: 420)
-                            if !current.isPrivate { UndoCloseButton() }
-                        }
-                    }
-                    .padding(.bottom, 90)
-                    .animation(motion, value: browser.notice?.id)
-                    .task(id: browser.undoTabs.first?.id) {
-                        guard !browser.undoTabs.isEmpty else { return }
-                        do { try await Task.sleep(for: .seconds(8)) } catch { return }
-                        browser.dismissUndo()
-                    }
-                }
             }
             // The overview that came up for want of a tab leaves like one that was asked for.
             .onChange(of: browser.selectedTabID == nil) { _, none in
@@ -237,47 +235,50 @@ struct BrowserRootView: View {
                 }
             }) { presentation in
                 let tab = presentation.tab
-                switch presentation.destination {
-                case .shields:
-                    if browser.tabs.contains(where: { $0 === tab }) {
-                        SiteSettingsPanel(tab: tab) {
-                            pageFeedbackTab = tab
-                            opensFeedbackAfterShields = true
-                            sheet = nil
+                Group {
+                    switch presentation.destination {
+                    case .shields:
+                        if browser.tabs.contains(where: { $0 === tab }) {
+                            SiteSettingsPanel(tab: tab) {
+                                pageFeedbackTab = tab
+                                opensFeedbackAfterShields = true
+                                sheet = nil
+                            }
+                            .presentationDetents([.medium, .large])
+                            .presentationDragIndicator(.visible)
                         }
-                        .presentationDetents([.medium, .large])
-                        .presentationDragIndicator(.visible)
-                    }
-                case .bookmarks, .history, .reading, .recentlyClosed, .favorites:
-                    LibraryView(selection: presentation.destination, tab: tab)
-                        .id(presentation.id)
-                case .downloads:
-                    NavigationStack {
-                        DownloadsList()
-                            .navigationTitle("Downloads")
-                            .navigationBarTitleDisplayMode(.inline)
-                            .toolbar {
-                                ToolbarItem(placement: .confirmationAction) {
-                                    BrowserControl(title: "Close", symbol: "xmark") { sheet = nil }
+                    case .bookmarks, .history, .reading, .recentlyClosed, .favorites:
+                        LibraryView(selection: presentation.destination, tab: tab)
+                            .id(presentation.id)
+                    case .downloads:
+                        NavigationStack {
+                            DownloadsList()
+                                .settingsPage("Downloads")
+                                .toolbar {
+                                    ToolbarItem(placement: .confirmationAction) {
+                                        BrowserControl(title: "Close", symbol: "xmark") { sheet = nil }
+                                    }
                                 }
-                            }
-                    }
-                case .tabs:
-                    TabList(page: tab.set) {
-                        sheet = nil
-                        if browser.selectedTab != nil { showsTabOverview = false }
-                    }
-                case .startPage:
-                    NavigationStack {
-                        StartPageSettings()
-                            .settingsPage("Start Page")
-                            .toolbar {
-                                ToolbarItem(placement: .confirmationAction) {
-                                    BrowserControl(title: "Done", symbol: "checkmark") { sheet = nil }
+                        }
+                    case .tabs:
+                        TabList(page: tab.set) {
+                            sheet = nil
+                            if browser.selectedTab != nil { showsTabOverview = false }
+                        }
+                    case .startPage:
+                        NavigationStack {
+                            StartPageSettings(showsSky: true)
+                                .settingsPage("Start Page")
+                                .toolbar {
+                                    ToolbarItem(placement: .confirmationAction) {
+                                        BrowserControl(title: "Done", symbol: "checkmark") { sheet = nil }
+                                    }
                                 }
-                            }
+                        }
                     }
                 }
+                // The tab list chooses its own palette when switching groups.
+                .browserPalette(tab.isPrivate && presentation.destination != .tabs ? privateTheme : regularTheme)
             }
             .fullScreenCover(isPresented: Binding(
                 get: { feedbackPresentation != nil },
@@ -294,6 +295,7 @@ struct BrowserRootView: View {
                     capturedPageSnapshot: mode == .pageProblem ? pageFeedbackSnapshot : nil,
                     snapshotProvider: { diagnosticsSnapshot(for: tab, includePageState: mode == .pageProblem) }
                 )
+                .browserPalette((tab?.isPrivate ?? settingsFromPrivate) ? privateTheme : regularTheme)
                 .onAppear {
                     let context = mode == .pageProblem ? tab.map { XenonPageContext(url: $0.url, isPrivate: $0.isPrivate) } : nil
                     feedbackStore.open(mode: mode, pageContext: context)
@@ -332,6 +334,7 @@ struct BrowserRootView: View {
                         showsSettings = false
                     }
                 )
+                .browserPalette(settingsFromPrivate ? privateTheme : regularTheme)
                 .environment(\.browserWindow, BrowserWindow(size: viewportSize, folds: deviceFolds))
             }
         }
@@ -466,8 +469,9 @@ struct BrowserRootView: View {
     private func pane(_ tab: BrowserTab, page: CGRect, chrome: CGRect, pinnedRight: Bool?, supportsSplit: Bool,
                       controls: Bool, in proxy: GeometryProxy) -> some View {
         let (atTop, lane, room) = address(over: chrome, in: proxy)
-        let bleed = EdgeInsets(top: page.minY == 0 ? proxy.safeAreaInsets.top : 0, leading: 0,
-                               bottom: page.maxY == proxy.size.height ? proxy.safeAreaInsets.bottom : 0, trailing: 0)
+        let side = page.width == proxy.size.width ? min(proxy.safeAreaInsets.leading, proxy.safeAreaInsets.trailing) : 0
+        let bleed = EdgeInsets(top: page.minY == 0 ? proxy.safeAreaInsets.top : 0, leading: side,
+                               bottom: page.maxY == proxy.size.height ? proxy.safeAreaInsets.bottom : 0, trailing: side)
         let showOverview = {
             // The overview stands over the browser, so a field left in focus would keep its keyboard up over it.
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -489,14 +493,16 @@ struct BrowserRootView: View {
                             folded: compactWindow, showTabs: showOverview)
             } else if !browser.isLocked(tab) {
                 // The controls name the page and can share it, so a locked private tab goes without them.
-                BrowserChrome(tab: tab, size: chrome.size, lane: lane, addressAtTop: atTop,
+                BrowserChrome(tab: tab, size: chrome.size, lane: lane ?? addressLane(above: chrome, in: proxy), addressAtTop: atTop,
                               safeBottom: bleed.bottom, supportsSplit: supportsSplit, pinnedRight: pinnedRight,
+                              showsNotices: !showsTabOverview && !showsSettings && sheet == nil,
                               showTabs: showTabs, openPageFeedback: {
                                   presentPageFeedback(for: tab)
-                              }, openSettings: openSettings)
+                              }, openSettings: { openSettings(isPrivate: tab.isPrivate) })
             }
         }
         // While focus is inside a pane, as when its address is being edited, the keyboard's commands act on it.
+        .browserPalette(tab.isPrivate ? privateTheme : regularTheme)
         .focusedValue(\.browserTab, tab)
         .simultaneousGesture(TapGesture().onEnded { activePane = tab.id })
         .frame(width: page.width, height: page.height, alignment: .topLeading)
@@ -540,7 +546,8 @@ private struct BrowserPage: View {
     private var pageContent: some View {
         ZStack {
             if tab.url == nil {
-                NewTabView(tab: tab, controlsEdge: addressEdge, controlsHeight: addressInset)
+                NewTabView(tab: tab, controlsEdge: addressEdge, controlsHeight: addressInset,
+                           topInset: bleed.top, sideInset: bleed.leading, paneWidth: chromeSize.width)
                     // Floating windows can have a smaller top inset than the system window controls.
                     .safeAreaPadding(.top, supportsMultipleWindows && atWindowTop && addressEdge == .bottom
                                      ? max(0, 36 - bleed.top) : 0)
@@ -569,7 +576,7 @@ private struct BrowserPage: View {
                     .padding(.bottom, -bleed.bottom)
             }
             if let error = tab.pageError {
-                PageErrorView(tab: tab, error: error, controlsEdge: addressEdge, controlsHeight: addressInset)
+                PageErrorView(tab: tab, error: error)
                     .id(tab.id)
                     .safeAreaPadding(.top, supportsMultipleWindows && atWindowTop && addressEdge == .bottom
                                      ? max(0, 36 - bleed.top) : 0)
@@ -577,88 +584,11 @@ private struct BrowserPage: View {
                     .simultaneousGesture(MagnifyGesture().onEnded { if $0.magnification < 0.8 { showTabs() } })
             }
         }
-        // The question stands at the edge the address pill is not on.
-        .overlay(alignment: addressEdge == .top ? .bottom : .top) {
-            if let prompt = tab.linkPrompt {
-                LinkPromptCard(tab: tab, prompt: prompt)
-                    .id(prompt.id)
-                    .transition(.move(edge: addressEdge == .top ? .bottom : .top).combined(with: .opacity))
-            } else {
-                ZStack { pageToolNotice }
-                    .animation(motion, value: tab.readerUnavailable)
-                    .animation(motion, value: tab.translation)
-            }
-        }
-        .animation(motion, value: tab.linkPrompt)
         .overlay(alignment: .topLeading) {
             if tab.isLoading {
                 ProgressView(value: tab.estimatedProgress)
                     .progressViewStyle(.linear)
                     .accessibilityLabel("Loading page")
-            }
-        }
-    }
-
-    @ViewBuilder private var pageToolNotice: some View {
-        if tab.readerUnavailable {
-            toolNotice {
-                Label("Reader isn’t available for this page.", systemImage: "doc.plaintext")
-                BrowserControl(title: "Dismiss Reader notice", symbol: "xmark") { tab.readerUnavailable = false }
-            }
-        } else {
-            switch tab.translation {
-            case .translating:
-                toolNotice {
-                    ProgressView().accessibilityHidden(true)
-                    Text("Translating page")
-                    BrowserControl(title: "Cancel Translation", symbol: "xmark", action: tab.toggleTranslation)
-                }
-            case .translated(_, showsNotice: true):
-                toolNotice {
-                    Label("Page translated", systemImage: "checkmark")
-                    BrowserControl(title: "Show Original", symbol: "arrow.uturn.backward", action: tab.toggleTranslation)
-                    BrowserControl(title: "Dismiss Translation notice", symbol: "xmark", action: tab.dismissTranslationNotice)
-                }
-            case .failed:
-                toolNotice {
-                    Label("Couldn’t translate page", systemImage: "exclamationmark.circle")
-                    BrowserControl(title: "Retry Translation", symbol: "arrow.clockwise", action: tab.toggleTranslation)
-                    BrowserControl(title: "Dismiss Translation notice", symbol: "xmark", action: tab.dismissTranslationNotice)
-                }
-            default:
-                EmptyView()
-            }
-        }
-    }
-}
-
-@MainActor func toolNotice<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-    HStack(spacing: 4, content: content)
-        .font(.subheadline)
-        .labelStyle(.titleAndIcon)
-        .padding(.leading, 14)
-        .padding(.trailing, 4)
-        .floatingBrowserControl()
-        .padding(12)
-        .transition(XenonTheme.rise)
-}
-
-struct LibraryNotice: View {
-    @EnvironmentObject private var browser: BrowserStore
-
-    var body: some View {
-        if let notice = browser.notice {
-            toolNotice {
-                Text(notice.message)
-                BrowserControl(title: notice.action, symbol: "arrow.uturn.backward") {
-                    browser.notice = nil
-                    notice.perform(browser)
-                }
-                BrowserControl(title: "Dismiss", symbol: "xmark") { browser.notice = nil }
-            }
-            .task(id: notice.id) {
-                do { try await Task.sleep(for: .seconds(8)) } catch { return }
-                if browser.notice?.id == notice.id { browser.notice = nil }
             }
         }
     }

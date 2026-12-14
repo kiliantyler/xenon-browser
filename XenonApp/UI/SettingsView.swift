@@ -1,3 +1,4 @@
+import StoreKit
 import SwiftUI
 import Translation
 import UniformTypeIdentifiers
@@ -9,7 +10,11 @@ struct SettingsView: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
+    @AppStorage(XenonTheme.Collection.themeKey) private var collection = XenonTheme.Collection.standard
+    @Environment(\.browserTheme) private var theme
     @State private var query = ""
+    @State private var searching = false
+    @Environment(\.browserAnimation) private var motion
     let onShowPage: () -> Void
     let onShowReleaseNotes: () -> Void
     var onSendFeedback: (() -> Void)?
@@ -18,47 +23,114 @@ struct SettingsView: View {
     static let appearances = ["Automatic", "Light", "Dark"]
     private static let defaultBrowserTitle = "Default Browser"
 
+    @State private var catalog = AppIconCatalog(categories: [])
+    private var appIcon: AppIconEntry? {
+        catalog.selectedIcon(for: SupportStore.shared.iconName ?? UIApplication.shared.alternateIconName)
+    }
+
     var body: some View {
         NavigationStack {
-            List {
-                if showsDefaultBrowser {
-                    Section {
-                        Button(action: browser.openDefaultApps) {
-                            HStack {
-                                Label(Self.defaultBrowserTitle, systemImage: "globe")
-                                Spacer()
-                                if browser.defaultBrowser.status == true {
-                                    Image(systemName: "checkmark").accessibilityLabel("Xenon is the default")
-                                }
-                                Image(systemName: "arrow.up.right").foregroundStyle(.secondary).accessibilityHidden(true)
-                            }
-                        }
-                        .help("Open Default Apps")
-                    }
-                }
+            Form {
                 if query.trimmingCharacters(in: .whitespaces).isEmpty {
-                    Section { pages(.search, .privacy, .privateBrowsing) }
-                    Section { pages(.bookmarks, .readingList, .history, .downloads, .tabGroups, .importExport) }
-                    Section {
-                        Picker(selection: $appearance) {
-                            ForEach(Self.appearances, id: \.self) { Text($0).tag($0) }
-                        } label: {
-                            Label("Appearance", systemImage: "circle.lefthalf.filled")
-                        }
-                        pages(.appIcon, .startPage, .toolbars, .websiteSettings, .openLinks, .features)
+                    Section("Personalization") {
+                        pages(.browserTheme)
+                        appearancePicker
+                        pages(.appIcon, .startPage, .toolbars)
                     }
-                    Section { pages(.about) }
+                    Section("Browsing") {
+                        pages(.search, .privacy, .privateBrowsing, .websiteSettings, .openLinks)
+                        defaultBrowser
+                    }
+                    Section("Library") { libraryPages }
+                    Section("Xenon") { pages(.features, .support, .about) }
                 } else {
+                    defaultBrowser
                     results
                 }
             }
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search Settings")
+            .safeAreaInset(edge: .top, spacing: 0) { header }
+            .skySheet(nil, theme: theme)
             .settingsPage("Settings")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    BrowserControl(title: "Done", symbol: "checkmark") { dismiss() }
+            .toolbar(.hidden, for: .navigationBar)
+            .task {
+                catalog = await Task.detached { AppIconCatalog.bundled }.value
+            }
+        }
+    }
+
+    // Keep the field and controls in one row so opening search never adds another inset.
+    private var header: some View {
+        HStack(spacing: 8) {
+            if searching {
+                SheetSearchField(prompt: "Search Settings", query: $query)
+                    .transition(.scale(scale: 0.65, anchor: .trailing).combined(with: .opacity))
+            } else {
+                theme.sheetHeading("Settings")
+                    .layoutPriority(-1)
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 4) {
+                BrowserControl(title: searching ? "Close search" : "Search Settings",
+                               symbol: searching ? "xmark" : "magnifyingglass") {
+                    withAnimation(motion) {
+                        searching.toggle()
+                        if !searching { query = "" }
+                    }
+                }
+                BrowserControl(title: "Done", symbol: "checkmark") { dismiss() }
+            }
+            .padding(.horizontal, 4)
+            .foregroundStyle(theme.ink)
+            .floatingBrowserControl()
+            .geometryGroup()
+        }
+        .frame(minHeight: 48)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+
+    private var appearancePicker: some View {
+        Picker(selection: $appearance) {
+            ForEach(Self.appearances, id: \.self) { Text($0).tag($0) }
+        } label: {
+            Label { Text("Appearance") } icon: { XenonTheme.glyph("circle.lefthalf.filled", color: theme.primary, styled: true) }
+        }
+    }
+
+    private var libraryPages: some View {
+        pages(.bookmarks, .readingList, .history, .downloads, .tabGroups, .importExport)
+    }
+
+    @ViewBuilder private var defaultBrowser: some View {
+        if showsDefaultBrowser {
+            Button(action: browser.openDefaultApps) {
+                HStack {
+                    Label { Text(Self.defaultBrowserTitle) } icon: { XenonTheme.glyph("globe", color: theme.primary, styled: true) }
+                    Spacer()
+                    if browser.defaultBrowser.status == true {
+                        Image(systemName: "checkmark").accessibilityLabel("Xenon is the default")
+                    }
+                    Image(systemName: "arrow.up.right").foregroundStyle(.secondary).accessibilityHidden(true)
                 }
             }
+            .help("Open Default Apps")
+        }
+    }
+
+    @ViewBuilder private func icon(_ page: SettingsPage) -> some View {
+        if page == .browserTheme {
+            collection.available.palette.swatch
+        } else if page == .appIcon {
+            Image(appIcon?.previewAsset ?? "AppIconPreview")
+                .resizable().scaledToFit().frame(width: 31, height: 31).accessibilityHidden(true)
+        } else {
+            let tint: Color = switch page {
+            case .support: .pink
+            case .search, .readingList, .tabGroups, .features: theme.tertiary
+            case .startPage, .privacy, .websiteSettings, .history, .importExport: theme.secondary
+            default: theme.primary
+            }
+            XenonTheme.glyph(page.symbol, color: tint, styled: true)
         }
     }
 
@@ -70,7 +142,10 @@ struct SettingsView: View {
     @ViewBuilder private var results: some View {
         let matches = SettingsPage.search(query)
         if matches.isEmpty && !showsDefaultBrowser {
-            ContentUnavailableView.search(text: query)
+            ContentUnavailableView {
+                EmptyScene(symbol: "magnifyingglass")
+                Text("No matching settings").font(.title2.bold()).foregroundStyle(theme.ink)
+            }
         } else {
             ForEach(matches) { match in
                 NavigationLink {
@@ -78,15 +153,24 @@ struct SettingsView: View {
                 } label: {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(match.control)
-                            Text(match.page.title).font(.caption).foregroundStyle(.secondary)
+                            Text(match.control).font(.body.weight(.medium)).foregroundStyle(theme.ink)
+                            Text(match.page.title).font(.subheadline).foregroundStyle(theme.ink.opacity(0.74))
                         }
                     } icon: {
-                        Image(systemName: match.page.symbol)
+                        icon(match.page)
                     }
                 }
                 .accessibilityLabel(match.control + ", in " + match.page.title)
             }
+        }
+    }
+
+    private func currentValue(for page: SettingsPage) -> String? {
+        switch page {
+        case .browserTheme: collection.available.rawValue
+        case .appIcon: appIcon?.title ?? "Xenon"
+        case .search: browser.preferences.searchEngine.displayName
+        default: nil
         }
     }
 
@@ -95,8 +179,20 @@ struct SettingsView: View {
             NavigationLink {
                 destination(page).settingsPage(page.title)
             } label: {
-                Label(page.title, systemImage: page.symbol)
+                HStack {
+                    Label { Text(page.title) } icon: { icon(page) }
+                    if let value = currentValue(for: page) {
+                        Spacer()
+                        Text(value)
+                            .foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    if page == .support, SupportStore.shared.active {
+                        Spacer()
+                        Text("Supporter").font(.caption.bold()).foregroundStyle(.tint)
+                    }
+                }
             }
+            .accessibilityIdentifier(page.title)
         }
     }
 
@@ -116,12 +212,15 @@ struct SettingsView: View {
         case .downloads: DownloadsList()
         case .tabGroups: TabGroupSettings()
         case .importExport: ImportExportSettings()
+        case .browserTheme:
+            ThemeSettings(selection: Binding(get: { collection }, set: { ($0 ?? .standard).apply() }))
         case .appIcon: AppIconSettings()
         case .startPage: StartPageSettings()
         case .toolbars: ToolbarSettings()
         case .websiteSettings: WebsiteSettings()
         case .openLinks: OpenLinksSettings()
         case .features: FeatureSettings()
+        case .support: SupportSettings()
         case .about:
             AboutSettings(showNotes: onShowReleaseNotes, sendFeedback: onSendFeedback)
         }
@@ -144,10 +243,114 @@ struct SettingsView: View {
     }
 }
 
+extension XenonTheme {
+    @ViewBuilder static func glyph(_ symbol: String, color: Color, styled: Bool) -> some View {
+        if styled {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .medium)).imageScale(.medium).foregroundStyle(.white)
+                .frame(width: 31, height: 31)
+                .background(color.gradient, in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: symbol)
+        }
+    }
+}
+
+extension XenonTheme {
+    func sheetHeading(_ title: String) -> some View {
+        Text(title).font(title == "Settings" ? .largeTitle.bold() : .title.bold())
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge).lineLimit(1).minimumScaleFactor(0.72)
+            .foregroundStyle(.white).shadow(color: secondary.opacity(0.7), radius: 5)
+            .contentTransition(.opacity)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    var settingsCanvas: some View {
+        canvas
+            .overlay(alignment: .top) {
+                LinearGradient(colors: [primary.opacity(0.16), .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 210)
+            }
+            .ignoresSafeArea()
+    }
+}
+
+/// A single style for every Form in the Settings stack, including links pushed from another form.
+private struct SettingsFormStyle: FormStyle {
+    let theme: XenonTheme
+
+    func makeBody(configuration: Configuration) -> some View {
+        List {
+            configuration.content
+                .listRowBackground(theme.panel)
+                .listRowSeparatorTint(theme.ink.opacity(0.14))
+        }
+        .listStyle(.insetGrouped)
+        .listSectionSpacing(22)
+        .headerProminence(.increased)
+        .environment(\.defaultMinListRowHeight, 50)
+        .scrollContentBackground(.hidden)
+    }
+}
+
+/// Apply the same surface to pushed pages and standalone sheets, using the presenting pane’s palette.
+private struct SettingsSurface: ViewModifier {
+    @Environment(\.browserTheme) private var theme
+
+    func body(content: Content) -> some View {
+        content
+            .formStyle(SettingsFormStyle(theme: theme))
+            .scrollContentBackground(.hidden)
+            .background { theme.settingsCanvas }
+    }
+}
+
 extension View {
+    /// The sheet owns the sky. A nested library list can scroll independently below its fixed selector.
+    @ViewBuilder func skySheet(_ title: String?, theme: XenonTheme?, skyHeight: CGFloat = 176) -> some View {
+        if let theme {
+            self
+                .scrollContentBackground(.hidden)
+                .mask {
+                    // Keep scrolling rows out of the glass controls and fade the last row at the sheet edge.
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 10)
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 22)
+                    }
+                }
+                .background {
+                    theme.canvas
+                        .overlay(alignment: .top) {
+                            theme.horizon().frame(height: skyHeight)
+                                .overlay(alignment: .top) {
+                                    LinearGradient(colors: [theme.secondary.opacity(0.42), .clear], startPoint: .top, endPoint: .bottom)
+                                        .frame(height: skyHeight / 2)
+                                }
+                        }
+                        .ignoresSafeArea()
+                }
+                .toolbar {
+                    if let title {
+                        ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
+                        if #available(iOS 26, *) {
+                            ToolbarItem(placement: .topBarLeading) { theme.sheetHeading(title).fixedSize() }
+                                .sharedBackgroundVisibility(.hidden)
+                        } else {
+                            ToolbarItem(placement: .topBarLeading) { theme.sheetHeading(title).fixedSize() }
+                        }
+                    }
+                }
+        } else {
+            self
+        }
+    }
+
     /// Every settings page: a small title, and the whole sheet's width beside the status cluster.
     func settingsPage(_ title: String) -> some View {
         navigationTitle(title).navigationBarTitleDisplayMode(.inline).statusClusterInCorner()
+            .modifier(SettingsSurface())
     }
 }
 
@@ -155,6 +358,15 @@ extension View {
 func choice(_ title: String, _ selection: Binding<String>, _ options: [String]) -> some View {
     Picker(title, selection: selection) {
         ForEach(options, id: \.self) { Text($0).tag($0) }
+    }
+}
+
+func enginePicker(_ selection: Binding<SearchEngine>) -> some View {
+    Picker("Search Engine", selection: selection) {
+        // A badge keeps each row the button it is for VoiceOver.
+        ForEach(SearchEngine.allCases) { engine in
+            Text(engine.displayName).badge(engine == .recommended ? Text("Recommended") : nil).tag(engine)
+        }
     }
 }
 
@@ -173,13 +385,8 @@ private struct SearchSettings: View {
 
     var body: some View {
         Form {
-            Picker("Search Engine", selection: $browser.preferences.searchEngine) {
-                // A badge keeps each row the button it is for VoiceOver.
-                ForEach(SearchEngine.allCases) { engine in
-                    Text(engine.displayName).badge(engine == .recommended ? Text("Recommended") : nil).tag(engine)
-                }
-            }
-            .pickerStyle(.inline)
+            enginePicker($browser.preferences.searchEngine)
+                .pickerStyle(.inline)
             if browser.preferences.searchEngine == .kagi { kagi }
             Section {
                 Toggle("Search Suggestions", isOn: $suggestions)
@@ -247,6 +454,12 @@ private extension SearchSettings {
     }
 }
 
+func blockerToggle(_ level: Binding<ShieldLevel>) -> some View {
+    Toggle("Block Ads and Trackers", isOn: Binding {
+        level.wrappedValue != .off
+    } set: { level.wrappedValue = $0 ? .standard : .off })
+}
+
 private struct PrivacySettings: View {
     @EnvironmentObject private var browser: BrowserStore
     @State private var confirmsClear = false
@@ -256,9 +469,7 @@ private struct PrivacySettings: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Block Ads and Trackers", isOn: Binding {
-                    browser.preferences.privacy.shieldLevel != .off
-                } set: { browser.preferences.privacy.shieldLevel = $0 ? .standard : .off })
+                blockerToggle($browser.preferences.privacy.shieldLevel)
                 Toggle("Global Privacy Control", isOn: $browser.preferences.privacy.sendGlobalPrivacyControl)
                 Toggle("Answer Cookie Popups", isOn: $cookiePopups)
                 NavigationLink("Filter Lists") {
@@ -299,6 +510,7 @@ private struct PrivateBrowsingSettings: View {
 
     var body: some View {
         Form {
+            Section { PrivateThemeLink() }
             Section {
                 Toggle("Block Ads and Trackers", isOn: $blocks)
                 Toggle("Dark Pages", isOn: $darkPages)
@@ -321,7 +533,7 @@ private struct WebsiteDataSettings: View {
     @State private var records: [WKWebsiteDataRecord] = []
     @State private var loaded = false
     var body: some View {
-        List {
+        Form {
             ForEach(records, id: \.displayName) { record in
                 LabeledContent(record.displayName, value: record.dataTypes.count == 1 ? "1 kind" : "\(record.dataTypes.count) kinds")
             }
@@ -333,8 +545,12 @@ private struct WebsiteDataSettings: View {
         }
         .overlay {
             if loaded, records.isEmpty {
-                ContentUnavailableView("No website data", systemImage: "externaldrive",
-                                       description: Text("Sites have stored nothing on this device."))
+                ContentUnavailableView {
+                    EmptyScene(symbol: "externaldrive.fill")
+                    Text("No website data")
+                } description: {
+                    Text("Sites have stored nothing on this device.")
+                }
             }
         }
         .task {
@@ -425,7 +641,7 @@ private struct TabGroupSettings: View {
     @State private var edit = GroupEdit()
 
     var body: some View {
-        List {
+        Form {
             ForEach(browser.groups) { group in
                 let count = browser.tabs(inGroup: group.id).count
                 HStack {
@@ -448,8 +664,12 @@ private struct TabGroupSettings: View {
         .modifier(GroupDialogs(edit: $edit))
         .overlay {
             if browser.groups.isEmpty {
-                ContentUnavailableView("No tab groups", systemImage: "square.on.square",
-                                       description: Text("Make one from the menu in the tab overview."))
+                ContentUnavailableView {
+                    EmptyScene(symbol: "square.on.square.fill")
+                    Text("No tab groups")
+                } description: {
+                    Text("Make one from the menu in the tab overview.")
+                }
             }
         }
     }
@@ -526,6 +746,8 @@ private struct ToolbarSettings: View {
 /// The toolbars as a window of the layout shows them, laid out by the rule the browser uses: where the address
 /// and the buttons stand, in what order, with or without the handle, and which chosen buttons do not fit.
 private struct ToolbarPreview: View {
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.browserAnimation) private var motion
     let window: CGSize
     let addressAtTop: Bool
     @AppStorage(ToolbarOptions.rightKey) private var onRight = true
@@ -548,22 +770,24 @@ private struct ToolbarPreview: View {
             GeometryReader { proxy in
                 let scale = min(proxy.size.width / window.width, proxy.size.height / window.height)
                 ZStack(alignment: .topLeading) {
-                    RoundedRectangle(cornerRadius: 14).fill(.background.secondary)
-                        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.separator) }
+                    RoundedRectangle(cornerRadius: 14).fill(theme.canvas)
+                        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(theme.ink.opacity(0.18)) }
                         .frame(width: window.width * scale, height: window.height * scale)
-                    Capsule().fill(.background).overlay { Capsule().strokeBorder(.separator) }
+                    Capsule().fill(theme.panel).overlay { Capsule().strokeBorder(theme.ink.opacity(0.2)) }
                         .overlay { Text("example.com").font(.caption2).lineLimit(1).padding(.horizontal, 4) }
                         .frame(width: controls.address.width * scale, height: controls.address.height * scale)
                         .offset(x: controls.address.minX * scale, y: controls.address.minY * scale)
                     buttons(shown, bar: controls.bar, scale: scale)
                         .frame(width: controls.buttons.width * scale, height: controls.buttons.height * scale)
-                        .background(.background, in: Capsule())
-                        .overlay { Capsule().strokeBorder(.separator) }
+                        .foregroundStyle(theme.tint)
+                        .background(theme.panel, in: Capsule())
+                        .overlay { Capsule().strokeBorder(theme.ink.opacity(0.2)) }
                         .offset(x: controls.buttons.minX * scale, y: controls.buttons.minY * scale)
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height)
             }
             .frame(height: 220)
+            .animation(motion, value: controls)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Toolbar preview")
             .accessibilityValue(summary(shown, bar: controls.bar))
@@ -603,18 +827,33 @@ protocol ShownItem: StoredOrder, Identifiable {
     var title: String { get }
     var symbol: String { get }
     var detail: String? { get }
+    var tint: Color { get }
 }
 
-extension ToolbarButton: ShownItem {}
+extension ToolbarButton: ShownItem {
+    var tint: Color { .accentColor }
+}
 extension StartSection: ShownItem {
     var detail: String? { nil }
+
+    var tint: Color {
+        switch self {
+        case .favorites: .orange
+        case .recent: .blue
+        case .recentlyClosed: .indigo
+        case .readingList: .purple
+        case .bookmarks: .teal
+        }
+    }
 }
 
 /// The shown items of such a setting, to put in order and take away, over the rest, to add.
 private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View {
+    @Environment(\.browserTheme) private var theme
     let shown: [Item]
     /// The title over the items left to add.
     let rest: String
+    var styled = false
     var canAdd: (Item) -> Bool = { _ in true }
     let save: ([Item]) -> Void
     @ViewBuilder let footer: () -> Footer
@@ -623,7 +862,7 @@ private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View
 
     var body: some View {
         let hidden = Item.allCases.filter { !shown.contains($0) }
-        List {
+        Form {
             Section {
                 ForEach(shown) { item in
                     row(item)
@@ -643,6 +882,7 @@ private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View
             } footer: {
                 footer()
             }
+            .listRowBackground(theme.panel)
             if !hidden.isEmpty {
                 Section(rest) {
                     ForEach(hidden) { item in
@@ -657,8 +897,9 @@ private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View
                         }
                     }
                 }
+                .listRowBackground(theme.panel)
             }
-            more()
+            more().listRowBackground(theme.panel)
         }
         .environment(\.editMode, .constant(.active))
         // A row added to an always-editing list comes without its remove and reorder controls, so the
@@ -675,7 +916,7 @@ private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View
                 }
             }
         } icon: {
-            Image(systemName: item.symbol)
+            XenonTheme.glyph(item.symbol, color: item.tint, styled: styled)
         }
     }
 }
@@ -699,29 +940,244 @@ private struct ToolbarButtonSettings: View {
     }
 }
 
-/// Which sections the start page shows, in what order, and whether its ground glows. Settings shows it, and so
-/// does the start page's own button.
-struct StartPageSettings: View {
-    @AppStorage(StartSection.key) private var stored = StartSection.standard
-    @AppStorage(StartSection.glowKey) private var glow = true
+private extension XenonTheme {
+    func preview(markSize: CGFloat) -> some View {
+        horizon(markSize: markSize)
+            .background(paper)
+            .overlay { headerMark(size: markSize) }
+            .accessibilityHidden(true)
+    }
+
+    var swatch: some View {
+        preview(markSize: 17)
+            .frame(width: 31, height: 31)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+/// The same lock, selection indicator and Support destination for icons, themes and backgrounds.
+private struct AppearanceChoice<Preview: View>: View {
+    @Environment(\.browserAnimation) private var motion
+    @Environment(\.browserTheme) private var theme
+    let title: String
+    let selected: Bool
+    let locked: Bool
+    let tipTier: Int?
+    var canApply = true
+    let choose: () -> Void
+    @ViewBuilder let preview: () -> Preview
 
     var body: some View {
-        ShownItemsEditor(shown: StartSection.named(stored), rest: "More Sections",
+        Group {
+            if locked {
+                NavigationLink {
+                    SupportSettings(tipTier: tipTier).settingsPage(SettingsPage.support.title)
+                } label: { tile }
+            } else {
+                Button(action: choose) { tile }.disabled(!canApply)
+            }
+        }
+        .buttonStyle(.plain)
+        .animation(motion, value: selected)
+        .accessibilityLabel(title)
+        .accessibilityValue(locked ? "Locked" : "")
+        .accessibilityHint(locked ? "Opens Support Xenon" : "")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var tile: some View {
+        VStack(spacing: 0) {
+            preview()
+            HStack(spacing: 6) {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(theme.ink)
+                Spacer(minLength: 0)
+                if locked {
+                    Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary)
+                } else if selected {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint)
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 41)
+            .padding(.vertical, 2)
+        }
+        .background(theme.panel)
+        .clipShape(RoundedRectangle(cornerRadius: 17))
+        .overlay {
+            RoundedRectangle(cornerRadius: 17)
+                .strokeBorder(selected ? theme.tint : theme.ink.opacity(0.09), lineWidth: selected ? 2 : 0.6)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+/// Reach the same private override from Browser Theme and Private Browsing.
+private struct PrivateThemeLink: View {
+    var showsChevron = false
+    @AppStorage(XenonTheme.Collection.themeKey) private var regular = XenonTheme.Collection.standard
+    @AppStorage(XenonTheme.Collection.privateKey) private var selection: XenonTheme.Collection?
+    @Environment(\.privateBrowserTheme) private var palette
+    private let store = SupportStore.shared
+
+    var body: some View {
+        NavigationLink {
+            if store.active {
+                ThemeSettings(selection: $selection, matching: regular.available.privateVariant, privateBrowsing: true)
+            } else {
+                SupportSettings().settingsPage(SettingsPage.support.title)
+            }
+        } label: {
+            HStack {
+                palette.swatch
+                Text("Private Theme").foregroundStyle(.primary)
+                Spacer(minLength: 6)
+                if store.active {
+                    Text(selection.flatMap { store.offers($0) ? $0.rawValue : nil } ?? "Match Browser")
+                        .foregroundStyle(.secondary)
+                    if showsChevron {
+                        Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary).accessibilityHidden(true)
+                    }
+                } else {
+                    Image(systemName: "lock.fill").foregroundStyle(.secondary)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("Private Theme")
+        .accessibilityValue(store.active ? palette.collection.rawValue : "Locked")
+        .accessibilityHint(store.active ? "Choose a theme for private tabs" : "Opens Support Xenon")
+    }
+}
+
+private struct ThemeSettings: View {
+    @Binding var selection: XenonTheme.Collection?
+    var matching: XenonTheme?
+    var privateBrowsing = false
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var textSize
+    private let store = SupportStore.shared
+
+    private var selected: XenonTheme.Collection? {
+        if privateBrowsing, let selection, !store.offers(selection) { return nil }
+        return selection?.available
+    }
+
+    var body: some View {
+        if privateBrowsing, let matching {
+            let palette = store.privatePalette(matching: matching.collection, selection: selection)
+            gallery(palette)
+                .settingsPage("Private Theme")
+                .browserPalette(palette)
+        } else {
+            gallery(theme)
+        }
+    }
+
+    private func gallery(_ palette: XenonTheme) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if matching == nil {
+                    PrivateThemeLink(showsChevron: true)
+                        .buttonStyle(.plain)
+                        .padding(12)
+                        .background(palette.panel, in: RoundedRectangle(cornerRadius: 17))
+                }
+                if let matching {
+                    Button {
+                        selection = nil
+                    } label: {
+                        HStack {
+                            matching.swatch
+                            Text(privateBrowsing ? "Match Browser Theme" : "Match Theme")
+                            Spacer()
+                            if selected == nil { Image(systemName: "checkmark").foregroundStyle(.tint) }
+                        }
+                        .padding(12)
+                        .background(palette.panel, in: RoundedRectangle(cornerRadius: 17))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected == nil ? .isSelected : [])
+                }
+                choices(tips: false)
+                Text("One-Time Tip").font(.headline).accessibilityAddTraits(.isHeader)
+                choices(tips: true)
+            }
+            .padding(16)
+        }
+        .task { await store.loadTipIcons() }
+    }
+
+    private func choices(tips: Bool) -> some View {
+        let available = store.availableThemes
+        let items = XenonTheme.Collection.allCases.filter {
+            store.shows($0.requirement) && ($0.requirement == .qualifyingTip) == tips
+        }
+        let columns = [GridItem(.adaptive(minimum: textSize.isAccessibilitySize ? 270 : 144), spacing: 12)]
+        return LazyVGrid(columns: columns, spacing: 12) {
+            ForEach(items, id: \.self) { item in
+                let locked = !available.contains(item)
+                let tier = store.tipIcon(for: item)?.minimumTipTier
+                AppearanceChoice(title: item.rawValue, selected: selected == item,
+                                 locked: locked, tipTier: tier, choose: {
+                    if store.offers(item), !privateBrowsing || store.active { selection = item }
+                }) {
+                    (privateBrowsing ? item.privateVariant : item.palette).preview(markSize: 48).frame(height: 91)
+                }
+            }
+        }
+    }
+}
+
+/// A nil background follows the browser theme. An explicit choice survives theme changes.
+struct StartPageSettings: View {
+    var showsSky = false
+    @Environment(\.browserTheme) private var theme
+    @AppStorage(XenonTheme.Collection.groundKey) private var ground: XenonTheme.Collection?
+    @AppStorage(StartSection.key) private var stored = StartSection.standard
+    @AppStorage(StartSection.glowKey) private var glow = true
+    @State private var showingBackgrounds = false
+
+    var body: some View {
+        ShownItemsEditor(shown: StartSection.named(stored), rest: "More Sections", styled: true,
                          save: { stored = StartSection.store($0) }) {
             Text("A section with nothing in it yet is left off the start page.")
         } more: {
             Section {
-                Toggle("Glow", isOn: $glow)
+                // A NavigationLink is disabled while the sections above it are in edit mode.
+                Button { showingBackgrounds = true } label: {
+                    HStack {
+                        Label { Text("Background") } icon: { theme.background(ground).swatch }
+                        Spacer()
+                        Text(ground?.available.rawValue ?? "Match Theme").foregroundStyle(.secondary)
+                        Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary).accessibilityHidden(true)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("Background")
+                Toggle(isOn: $glow) {
+                    Label { Text("Artwork") } icon: { XenonTheme.glyph("photo", color: theme.secondary, styled: true) }
+                }
             } footer: {
-                Text("A soft light in the accent colour behind the start page.")
+                Text("Show the sky and landscape behind your start page.")
             }
             Section {
-                Button("Reset Start Page") {
+                Button {
                     stored = StartSection.standard
                     glow = true
+                    ground = nil
+                } label: {
+                    Label("Reset Start Page", systemImage: "arrow.counterclockwise")
                 }
-                .disabled(stored == StartSection.standard && glow)
+                .disabled(stored == StartSection.standard && glow && ground == nil)
             }
+        }
+        .skySheet("Start Page", theme: showsSky ? theme : nil, skyHeight: 129)
+        .navigationDestination(isPresented: $showingBackgrounds) {
+            ThemeSettings(selection: $ground, matching: theme)
+                .settingsPage("Background")
         }
     }
 }
@@ -863,7 +1319,7 @@ private struct FeatureSettings: View {
     }
 }
 
-private extension AppIconCatalog {
+extension AppIconCatalog {
     /// The app icon catalog bundled from `XenonApp/Resources/AppIcons.json`.
     static let bundled: Self = {
         guard let file = Bundle.main.url(forResource: "AppIcons", withExtension: "json"),
@@ -880,56 +1336,46 @@ private extension AppIconCatalog {
 }
 
 private struct AppIconSettings: View {
-    private let catalog = AppIconCatalog.bundled
+    @State private var catalog = AppIconCatalog(categories: [])
     @State private var selectedID: String?
     @State private var errorMessage: String?
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
     var body: some View {
-        Form {
-            ForEach(catalog.nonEmptyCategories) { category in
-                Section(category.title) {
-                    ForEach(category.icons) { icon in
-                        let isSelected = selectedID == icon.id
-                        Button {
-                            choose(icon)
-                        } label: {
-                            HStack(spacing: 14) {
+        let available = Set(SupportStore.shared.availableIcons(in: catalog).icons.map(\.id))
+        let free = AppIconCategory(id: "included", title: "Included", icons: catalog.available().icons)
+        let sections = [free] + catalog.nonEmptyCategories.filter {
+            $0.requirement != nil && SupportStore.shared.shows($0.requirement)
+        }
+        let columns = [GridItem(.adaptive(minimum: textSize.isAccessibilitySize ? 230 : 105), spacing: 10)]
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(sections) { category in
+                    Text(category.title).font(.headline).accessibilityAddTraits(.isHeader)
+                    LazyVGrid(columns: columns, spacing: 10) {
+                        ForEach(category.icons) { icon in
+                            AppearanceChoice(title: icon.title, selected: selectedID == icon.id,
+                                             locked: !available.contains(icon.id), tipTier: icon.minimumTipTier,
+                                             canApply: UIApplication.shared.supportsAlternateIcons,
+                                             choose: { choose(icon) }) {
                                 Image(icon.previewAsset)
-                                    .resizable()
-                                    .scaledToFit()
-                                    .frame(width: 52, height: 52)
+                                    .resizable().scaledToFit().frame(width: 64, height: 64)
+                                    .padding(.top, 13)
                                     .accessibilityHidden(true)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(icon.title)
-                                        .foregroundStyle(.primary)
-                                    if let subtitle = icon.subtitle {
-                                        Text(subtitle)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                                Spacer()
-                                if isSelected {
-                                    Image(systemName: "checkmark")
-                                        .foregroundStyle(.tint)
-                                        .fontWeight(.semibold)
-                                }
                             }
-                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
-                        .disabled(!UIApplication.shared.supportsAlternateIcons)
-                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
                 }
+                if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
             }
-            if let errorMessage {
-                Section {
-                    Text(errorMessage).foregroundStyle(.red)
-                }
-            }
+            .padding(16)
         }
-        .onAppear { syncSelection() }
+        .task {
+            catalog = await Task.detached { AppIconCatalog.bundled }.value
+            syncSelection()
+        }
+        .onChange(of: SupportStore.shared.iconName) { syncSelection() }
     }
 
     private func syncSelection() {
@@ -941,7 +1387,7 @@ private struct AppIconSettings: View {
         errorMessage = nil
         Task {
             do {
-                try await UIApplication.shared.setAlternateIconName(icon.alternateIconName)
+                try await SupportStore.shared.choose(icon, from: catalog)
                 syncSelection()
             } catch {
                 errorMessage = error.localizedDescription
@@ -952,6 +1398,7 @@ private struct AppIconSettings: View {
 }
 
 private struct AboutSettings: View {
+    @State private var replaysWalkthrough = false
     /// Opens what changed in this version, in a tab behind Settings.
     let showNotes: () -> Void
     /// Dismisses Settings and opens the full-screen feedback composer.
@@ -967,6 +1414,10 @@ private struct AboutSettings: View {
                 LabeledContent("Engine", value: "Apple WebKit")
                 LabeledContent("Version", value: BrowserStore.version)
                 Button(action: showNotes) { Label("What’s New", systemImage: "sparkles") }
+                Button { replaysWalkthrough = true } label: {
+                    Label("Replay Walkthrough", systemImage: "play.circle")
+                }
+                .fullScreenCover(isPresented: $replaysWalkthrough) { BrowserWalkthrough() }
                 if let sendFeedback {
                     Button(action: sendFeedback) { Label("Send Feedback", systemImage: "exclamationmark.bubble") }
                 }
@@ -1045,6 +1496,344 @@ private struct LicenseText: View {
             .textSelection(.enabled)
             .padding()
             .task { notices = await Task.detached { Self.licenses() }.value }
+        }
+    }
+}
+
+private struct SupportSettings: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.purchase) private var purchase
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var textSize
+    @State private var managing = false
+    @Environment(\.browserAnimation) private var motion
+    @Namespace private var modeHighlight
+    @State private var wantsTip = false
+    @State private var planID: Product.ID?
+    @State private var tipID: Product.ID?
+    @State private var catalog = AppIconCatalog(categories: [])
+    private let store = SupportStore.shared
+
+    init(tipTier: Int? = nil) {
+        _wantsTip = State(initialValue: tipTier != nil)
+        _tipID = State(initialValue: tipTier.flatMap(SupportStore.tipID(for:)))
+    }
+
+    private var dark: Bool { scheme == .dark }
+    private var ink: Color {
+        dark ? Color(red: 0.97, green: 0.95, blue: 1) : Color(red: 0.16, green: 0.10, blue: 0.28)
+    }
+    private var purple: Color {
+        dark ? Color(red: 0.78, green: 0.68, blue: 1) : Color(red: 0.38, green: 0.21, blue: 0.79)
+    }
+    // Match the two edges of the corresponding SupportSky rendition.
+    private var sky: Color {
+        dark ? Color(red: 0.086, green: 0.075, blue: 0.22) : Color(red: 0.224, green: 0.192, blue: 0.722)
+    }
+    private var clouds: Color {
+        dark ? Color(red: 0.09, green: 0.075, blue: 0.157) : Color(red: 1, green: 0.973, blue: 0.965)
+    }
+    private var floorColor: Color {
+        dark ? Color(red: 0.065, green: 0.055, blue: 0.12) : Color(red: 0.965, green: 0.95, blue: 1)
+    }
+    private var surface: Color {
+        dark ? Color(red: 0.16, green: 0.135, blue: 0.24) : .white
+    }
+    private var highlight: Color {
+        dark ? Color(red: 0.24, green: 0.17, blue: 0.38) : Color(red: 0.95, green: 0.93, blue: 1)
+    }
+
+    private var canSubscribe: Bool { !store.active && !store.plans.isEmpty }
+    private var tipping: Bool { !canSubscribe || (wantsTip && !store.tips.isEmpty) }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let compact = proxy.size.height < 720
+            ScrollView {
+                VStack(spacing: 0) {
+                    // The wide illustration extends the sky on iPad without stretching the heart.
+                    Color.clear
+                        .frame(height: compact ? 174 : min(255, proxy.size.width * 0.61))
+                        .overlay { Image("SupportSky").resizable().scaledToFill() }
+                        .clipped()
+                        .overlay(alignment: .top) {
+                            // Continue the sky through overscroll without stretching the heart.
+                            LinearGradient(colors: [sky, sky.opacity(0)], startPoint: .top, endPoint: .bottom)
+                                .frame(height: 14)
+                                .background(alignment: .top) {
+                                    sky.frame(height: proxy.size.height).offset(y: 1 - proxy.size.height)
+                                }
+                                .allowsHitTesting(false)
+                        }
+                        .accessibilityHidden(true)
+                        .padding(.bottom, -18)
+                    VStack(spacing: compact ? 12 : 17) {
+                        welcome
+                        if store.loading && store.plans.isEmpty && store.tips.isEmpty {
+                            ProgressView("Checking availability…")
+                        } else if canSubscribe || !store.tips.isEmpty {
+                            if canSubscribe && !store.tips.isEmpty {
+                                HStack(spacing: 0) {
+                                    mode("Xenon Supporter", tip: false)
+                                    mode("One-time tip", tip: true)
+                                }
+                                .padding(4)
+                                .background(purple.opacity(0.11), in: Capsule())
+                            }
+                            if tipping {
+                                tipBenefits
+                                offers(store.tips, selection: $tipID)
+                            } else {
+                                benefits(catalog.categories.filter { $0.requirement == .supporter }.flatMap(\.icons),
+                                         "Get exclusive app icons, themes, start page backgrounds and a Supporter badge in Settings.")
+                                offers(store.plans, selection: $planID)
+                            }
+                        } else if !store.active {
+                            Text("Purchases are unavailable right now.").font(.subheadline)
+                        }
+                        accountLinks
+                    }
+                    .frame(maxWidth: 440)
+                    .padding(.horizontal, proxy.size.width < 375 ? 14 : 22)
+                    .padding(.bottom, 20)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .background(LinearGradient(colors: [clouds, clouds, floorColor],
+                                        startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+            .overlay(alignment: .topLeading) {
+                BrowserControl(title: "Back to Settings", symbol: "chevron.backward") { dismiss() }
+                    .foregroundStyle(.white)
+                    .background(.black.opacity(0.36), in: Circle())
+                    .overlay { Circle().strokeBorder(.white.opacity(0.3)).allowsHitTesting(false) }
+                    .padding(14)
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .multilineTextAlignment(.center)
+        .foregroundStyle(ink.opacity(0.8))
+        .tint(purple)
+        .buttonStyle(.plain)
+        .alert("Support Xenon", isPresented: Binding(
+            get: { store.message != nil },
+            set: { if !$0 { store.message = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(store.message ?? "")
+        }
+        .manageSubscriptionsSheet(isPresented: $managing)
+        .task {
+            catalog = await Task.detached { AppIconCatalog.bundled }.value
+            await store.load()
+        }
+    }
+
+    private var welcome: some View {
+        VStack(spacing: 7) {
+            Text("Thank you!")
+                .font(.system(.largeTitle, design: .rounded, weight: .heavy))
+                .foregroundStyle(ink)
+                .accessibilityAddTraits(.isHeader)
+            if store.active {
+                Text("You’re a Xenon Supporter. Your support helps keep Xenon free for everyone.")
+            } else {
+                Text("It means a lot that you want to support Xenon. Every gift helps keep it free.")
+            }
+        }
+        .font(.callout)
+        .frame(maxWidth: 350)
+    }
+
+    private func mode(_ title: String, tip: Bool) -> some View {
+        let selected = tipping == tip
+        return Button { withAnimation(motion) { wantsTip = tip } } label: {
+            Text(title)
+                .font(.subheadline.weight(selected ? .bold : .medium))
+                .foregroundStyle(selected ? purple : ink.opacity(0.74))
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .background {
+                    if selected {
+                        Capsule().fill(dark ? highlight : surface)
+                            .shadow(color: .black.opacity(0.16), radius: 3, y: 1)
+                            .matchedGeometryEffect(id: "mode", in: modeHighlight)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder private var tipBenefits: some View {
+        let rewards = catalog.tipIcons.compactMap { icon -> (AppIconEntry, String)? in
+            if icon.isUnlocked(byTipTier: store.highestTipTier) {
+                return (icon, "Unlocked")
+            }
+            guard let first = store.tips.first(where: { icon.isUnlocked(byTipTier: SupportStore.tipTier($0.id)) })
+            else { return nil }
+            return (icon, "\(first.displayPrice) or more")
+        }
+        if rewards.isEmpty {
+            Text("Every tip helps build the next version of Xenon.").font(.subheadline)
+        } else {
+            VStack(spacing: 10) {
+                Text("Each set includes an app icon, theme and start page background.")
+                    .font(.subheadline)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: textSize.isAccessibilitySize ? 260 : 142),
+                                              spacing: 12, alignment: .leading)], spacing: 10) {
+                    ForEach(rewards, id: \.0.id) { icon, price in
+                        HStack(spacing: 9) {
+                            Image(icon.previewAsset).resizable().frame(width: 38, height: 38)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(icon.title).font(.subheadline.weight(.semibold))
+                                Text(price).font(.caption).foregroundStyle(ink.opacity(0.75))
+                            }
+                            .multilineTextAlignment(.leading)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+        }
+    }
+
+    private func benefits(_ icons: [AppIconEntry], _ description: LocalizedStringKey) -> some View {
+        let previews = icons.prefix(2)
+        return HStack(spacing: 15) {
+            if !textSize.isAccessibilitySize && !previews.isEmpty {
+                HStack(spacing: -20) {
+                    ForEach(previews) { icon in
+                        Image(icon.previewAsset).resizable().frame(width: 49, height: 49)
+                            .rotationEffect(.degrees(previews.count == 1 ? 0 : (icon.id == previews.first?.id ? -11 : 11)))
+                            .shadow(color: .black.opacity(0.18), radius: 4, y: 4)
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+            Text(description)
+                .font(.subheadline)
+                .multilineTextAlignment(.leading)
+        }
+    }
+
+    @ViewBuilder private func offers(_ products: [Product], selection: Binding<Product.ID?>) -> some View {
+        if let product = products.first(where: { $0.id == selection.wrappedValue }) ?? products.first {
+            let yearly = product.subscription?.subscriptionPeriod.unit == .year
+            let choices = ForEach(products) { option in
+                price(option, selected: option.id == product.id) {
+                    withAnimation(motion) { selection.wrappedValue = option.id }
+                }
+            }
+            if tipping {
+                // Size the row to the available prices. Long localized prices can use the full width.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { choices }
+                    VStack(spacing: 8) { choices }
+                }
+            } else {
+                let count = textSize.isAccessibilitySize ? 1 : products.count
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: count), spacing: 8) {
+                    choices
+                }
+            }
+            VStack(spacing: 12) {
+                Button {
+                    Task { await store.purchase(product) { try await purchase($0) } }
+                } label: {
+                    Group {
+                        if store.busy {
+                            ProgressView().tint(.white)
+                        } else if tipping {
+                            Text("Send a \(product.displayPrice) tip")
+                        } else if yearly {
+                            Text("Subscribe for \(product.displayPrice) a year")
+                        } else {
+                            Text("Subscribe for \(product.displayPrice) a month")
+                        }
+                    }
+                    .font(.body.weight(.semibold))
+                    .contentTransition(.opacity)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(LinearGradient(colors: [Color(red: 0.31, green: 0.22, blue: 0.8),
+                                                        Color(red: 0.56, green: 0.19, blue: 0.76)],
+                                               startPoint: .leading, endPoint: .trailing), in: Capsule())
+                    .shadow(color: purple.opacity(0.18), radius: 7, y: 5)
+                }
+                .disabled(store.busy)
+                Group {
+                    if tipping {
+                        let additions = catalog.tipIcons.filter {
+                            !$0.isUnlocked(byTipTier: store.highestTipTier) &&
+                                $0.isUnlocked(byTipTier: SupportStore.tipTier(product.id))
+                        }
+                        if !additions.isEmpty {
+                            Text("One payment. Includes \(additions.map(\.title).formatted()).")
+                        } else {
+                            Text("One payment. No renewal.")
+                        }
+                    } else if yearly {
+                        Text("Renews yearly until canceled. Manage or cancel in your Apple Account.")
+                    } else {
+                        Text("Renews monthly until canceled. Manage or cancel in your Apple Account.")
+                    }
+                }
+                .font(.footnote)
+                .frame(maxWidth: 320)
+            }
+        }
+    }
+
+    private func price(_ product: Product, selected: Bool, select: @escaping () -> Void) -> some View {
+        let shape = RoundedRectangle(cornerRadius: tipping ? 15 : 19)
+        return Button(action: select) {
+            VStack(alignment: .leading, spacing: 4) {
+                if !tipping {
+                    HStack {
+                        Text(product.subscription?.subscriptionPeriod.unit == .year ? "Yearly" : "Monthly")
+                            .font(.subheadline.weight(.medium))
+                        Spacer(minLength: 4)
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(purple.opacity(selected ? 1 : 0.3))
+                            .accessibilityHidden(true)
+                    }
+                }
+                Text(product.displayPrice)
+                    .font(tipping ? .subheadline.weight(.semibold) : .title2.bold())
+                    .foregroundStyle(tipping && selected ? purple : ink)
+            }
+            .padding(tipping ? 4 : 14)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: tipping ? .center : .leading)
+            .background(selected ? highlight : surface.opacity(0.75), in: shape)
+            .overlay(shape.strokeBorder(purple.opacity(selected ? 1 : 0.2), lineWidth: selected ? 2 : 1))
+        }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var accountLinks: some View {
+        VStack(spacing: 10) {
+            let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 18))
+            layout {
+                Button("Restore Purchases") {
+                    Task {
+                        do { try await store.restore() }
+                        catch { store.message = error.localizedDescription }
+                    }
+                }
+                .disabled(store.busy)
+                Button("Manage Subscriptions") { managing = true }
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(purple)
+            layout {
+                Link("Privacy Policy", destination: URL(string: "https://xenonbrowser.com/privacy")!)
+                Link("Terms of Use", destination: URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
+            }
+            .font(.caption)
         }
     }
 }

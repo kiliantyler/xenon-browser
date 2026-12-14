@@ -1,6 +1,9 @@
 # Upstream Helium design QA
 
-final result: passed
+This is the historical Helium comparison. Follow [Xenon’s current UI rules](XenonApp/AGENTS.md)
+for new work.
+
+The original comparison passed.
 
 ## Visual truth and implementation evidence
 

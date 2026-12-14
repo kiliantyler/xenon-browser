@@ -1,5 +1,36 @@
 // Small self-hosted site interactions and Easter eggs for xenonbrowser.com.
 (() => {
+  // A shared FAQ URL should open the answer even when the visitor starts on another page.
+  const faq = document.querySelector(".faq");
+  if (faq) {
+    const topics = faq.querySelector(".topics");
+    const compact = matchMedia("(max-width: 52rem)");
+    const fitTopics = () => { topics.open = !compact.matches; };
+    fitTopics();
+    compact.addEventListener("change", fitTopics);
+    topics.addEventListener("click", (event) => {
+      if (compact.matches && event.target.closest("a")) topics.open = false;
+    });
+
+    const revealAnswer = () => {
+      const answer = document.getElementById(location.hash.slice(1));
+      if (answer instanceof HTMLDetailsElement && faq.contains(answer)) {
+        answer.open = true;
+        answer.scrollIntoView();
+      }
+    };
+    // A reload can restore an old scroll offset after previously open answers have closed.
+    window.addEventListener("pageshow", (event) => {
+      if (!event.persisted && location.hash) requestAnimationFrame(revealAnswer);
+    });
+    window.addEventListener("hashchange", revealAnswer);
+    faq.addEventListener("toggle", ({ target }) => {
+      if (!(target instanceof HTMLDetailsElement) || !target.id) return;
+      if (target.open) history.replaceState(null, "", "#" + target.id);
+      else if (location.hash === "#" + target.id) history.replaceState(null, "", location.pathname + location.search);
+    }, true);
+  }
+
   const repository = document.documentElement.dataset.repository;
   // #6: Styled Element 54 periodic table badge in DevTools console.
   if (typeof console !== "undefined" && console.log) {

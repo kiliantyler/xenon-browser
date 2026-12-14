@@ -23,6 +23,11 @@ const pages = {
     description: "What Xenon Browser keeps on your device, what leaves it, and where it goes.",
     current: "privacy",
   },
+  "faq.html": {
+    title: "Frequently asked questions · Xenon Browser",
+    description: "Help using Xenon on iPhone, iPad and Duo, from opening a closed tab to reading offline and managing purchases.",
+    current: "faq",
+  },
   "support.html": {
     title: "Support · Xenon Browser",
     description: "Get help with Xenon Browser, troubleshoot content blocking, or report a broken page.",
@@ -441,7 +446,7 @@ function renderContributionPage(env) {
     </section>`,
     content: `    <div class="wrap tips">
       ${sections.join("\n      ")}
-      <p class="tip-footnote">Website tips don’t unlock Xenon Supporter benefits in the app.</p>
+      <p class="tip-footnote">Website tips go through Stripe and don’t unlock anything in the app. For purchases made in Xenon, see <a href="/support#purchases">in-app purchase help</a>.</p>
     </div>`,
   };
 }
@@ -462,7 +467,11 @@ export function build(output, options = {}) {
     writeFileSync(join(output, "contribute.html"), wrapLayout(layout, contributions));
   }
   for (const [file, page] of Object.entries(pages)) {
-    const raw = template(file).replaceAll("{{intakeOrigin}}", esc(intakeOrigin));
+    const raw = template(file)
+      .replaceAll("{{intakeOrigin}}", esc(intakeOrigin))
+      .replaceAll("{{websiteTips}}", contributions
+        ? '<p><a href="/contribute">Website tips</a> use Stripe. They are separate from Apple purchases and don’t unlock anything in the app.</p>'
+        : "");
     const [hero, content] = raw.split("<!--main-->\n").map((part) => part.trimEnd());
     writeFileSync(join(output, file), wrapLayout(layout, { ...page, hero, content }));
   }

@@ -22,6 +22,132 @@
           "subtitle": "Deep space starlight"
         }
       ]
+    },
+    {
+      "id": "community",
+      "title": "Community",
+      "icons": [
+        {
+          "id": "PrideIcon",
+          "title": "Pride",
+          "subtitle": "Progress rainbow"
+        }
+      ]
+    },
+    {
+      "id": "supporter",
+      "requirement": "supporter",
+      "title": "Xenon Supporter",
+      "icons": [
+        {
+          "id": "AuroraIcon",
+          "title": "Aurora",
+          "subtitle": "Northern lights"
+        },
+        {
+          "id": "EmberIcon",
+          "title": "Ember",
+          "subtitle": "Solar flares"
+        },
+        {
+          "id": "EclipseIcon",
+          "title": "Eclipse",
+          "subtitle": "A corona of gold"
+        },
+        {
+          "id": "AlpineIcon",
+          "title": "Alpine",
+          "subtitle": "Mountain green"
+        },
+        {
+          "id": "RewindIcon",
+          "title": "Rewind",
+          "subtitle": "Retro rainbow ribbon"
+        },
+        {
+          "id": "SpectrumIcon",
+          "title": "Side B",
+          "subtitle": "Rainbow stripes on midnight blue"
+        },
+        {
+          "id": "PopIcon",
+          "title": "Pop",
+          "subtitle": "Comic book red"
+        },
+        {
+          "id": "RippleIcon",
+          "title": "Ripple",
+          "subtitle": "Waves of turquoise"
+        },
+        {
+          "id": "OrbitIcon",
+          "title": "Orbit",
+          "subtitle": "A ring of starlight"
+        },
+        {
+          "id": "EchoIcon",
+          "title": "Echo",
+          "subtitle": "Chromatic split"
+        },
+        {
+          "id": "FlipIcon",
+          "title": "Flip",
+          "subtitle": "Day and night"
+        },
+        {
+          "id": "VoltIcon",
+          "title": "Volt",
+          "subtitle": "Electric lime"
+        },
+        {
+          "id": "ArcadeIcon",
+          "title": "Arcade",
+          "subtitle": "Pixel sunset"
+        }
+      ]
+    },
+    {
+      "id": "tips",
+      "title": "One-Time Tip",
+      "requirement": "qualifyingTip",
+      "icons": [
+        {
+          "id": "OpalIcon",
+          "title": "Opal",
+          "subtitle": "Iridescent glass",
+          "minimumTipTier": 499
+        },
+        {
+          "id": "AlloyIcon",
+          "title": "Alloy",
+          "subtitle": "Polished silver",
+          "minimumTipTier": 999
+        },
+        {
+          "id": "GoldIcon",
+          "title": "Gold",
+          "subtitle": "Burnished gold",
+          "minimumTipTier": 2499
+        },
+        {
+          "id": "DiamondIcon",
+          "title": "Diamond",
+          "subtitle": "Brilliant cut",
+          "minimumTipTier": 4999
+        }
+      ]
+    },
+    {
+      "id": "discoveries",
+      "requirement": "t3Visit",
+      "title": "Discoveries",
+      "icons": [
+        {
+          "id": "XeIcon",
+          "title": "Xe",
+          "subtitle": "T3 Code"
+        }
+      ]
     }
   ]
 }

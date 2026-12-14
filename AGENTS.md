@@ -12,6 +12,10 @@ This file adds only what is local to this repository. A change to a shared rule 
 - `tooling`: CI (`.github/`, `.githooks/`, `scripts/`, `package.json`), release and agent documentation, including this
   file
 
+**Before any native UI work**, open and apply [XenonApp/AGENTS.md](XenonApp/AGENTS.md). This includes
+app-facing features in `Core/`, `Config/` and `UITests/` as well as `XenonApp/`. Review the feature against the
+same rules before handoff, even if the request never mentioned styling or motion.
+
 **Local rules.**
 
 - Animate changes to Xenon’s controls and pages by default. Use the shared `browserAnimation` and control styles,
@@ -23,11 +27,11 @@ This file adds only what is local to this repository. A change to a shared rule 
   `XenonApp/Resources/AppIcons.json` (Settings reads that manifest directly, so adding an icon or category needs no
   Swift edits). Scaffold a new alternate icon with
   `pnpm app-icons --new <IconId> --title "<Title>" [--subtitle "<Subtitle>"] --category <id> [--category-title "<Title>"]`,
-  keep the shared sculpted Liquid Glass X (`AppIcon.icon/Assets/Symbol.svg`) over a full-bleed `fill-specializations`
+  by default keep the shared sculpted Liquid Glass X (`AppIcon.icon/Assets/Symbol.svg`) over a full-bleed `fill-specializations`
   (Default + Dark) and a non-blank atmospheric `Field.svg` (no Safari-style compass dials or wireframe dev grids), then
   run `pnpm app-icons` to validate, regenerate Light/Dark Settings previews via `ictool`, and update `Xenon.xcodeproj`.
   Preview Default, Dark, Clear, and Tinted renders with `ictool` before committing icon changes, and get approval before
-  changing the primary `AppIcon.icon`.
+  changing the primary `AppIcon.icon`. Preserve approved alternate silhouettes, including Xe.
 - A change to the shipped app (`XenonApp/`, `Core/Sources/`, `Config/`, `project.yml`) adds its release note,
   `changelog.d/XEN-<number>.json`, written as
   [Release notes](https://github.com/MaudeCode/.github/blob/main/RELEASES.md#release-notes) says: one line per change

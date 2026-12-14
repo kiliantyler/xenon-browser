@@ -1,6 +1,6 @@
 # xenonbrowser.com
 
-The public home page, privacy policy and support page for Xenon Browser. Static HTML, CSS and a small self-hosted
+The public home page, FAQ, privacy policy and support page for Xenon Browser. Static HTML, CSS and a small self-hosted
 WebGL script (`duo3d.js`): `build.mjs` wraps each page in `src/` in `src/layout.html` and writes the result to `dist/`.
 
 ```sh
@@ -13,9 +13,12 @@ Everything in `src/` that is not a page is served as it is:
 - `icon.png` is the app icon, rendered at 360 px by Icon Composer's `ictool` (`--platform iOS --rendition Default`).
   `symbol.svg` is the icon's Symbol layer as it is, and `warp.svg` is its field of streaks, redrawn wide and
   transparent to sit behind text. Replace all three when the icon changes.
-- `shots/` holds light and dark captures (`*-light.webp`, `*-dark.webp`, and the looping `reading-*.mp4` clips) of the
-  app on iPhone 18 Pro, iPad Pro 11-inch, and iPhone Duo simulators, switched automatically with `prefers-color-scheme`.
-  Retake them when the app's look changes, and keep the footer attribution in step with what the captures show.
+- `shots/` holds light and dark captures (`*-light.webp`, `*-dark.webp`, and the looping `reading-*.mp4` and `tabs-*.mp4` clips) of the
+  app on iPhone 18 Pro, iPad Air 11-inch and iPhone Duo simulators, switched automatically with `prefers-color-scheme`.
+  Use the free Default theme in both appearances and the shipping toolbar order from `ToolbarButton.standard`.
+  Choose readable sites, dismiss overlays and inspect every visible tab preview and the entire clip for popups.
+  Capture Website Settings fully expanded. Check the sheet meets the device frame along both sides and the bottom.
+  Update posters, reduced-motion fallbacks, alt text, video labels and footer attribution with each capture change.
 - `og-image.png` is the 1200×630 Open Graph preview card for link shares.
 - `fonts/Unbounded.woff2` is the heading face, Unbounded under the SIL Open Font License (`fonts/Unbounded-LICENSE.txt`),
   cut down to the Latin characters the pages use.

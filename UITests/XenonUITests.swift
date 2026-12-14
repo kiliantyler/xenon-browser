@@ -18,6 +18,7 @@ final class XenonUITests: XCTestCase {
                                 "-xenon.tabs.layout", "Stack", "-xenon.search.suggestions", "NO"]
         // The UI suite uses only bundled rules and its loopback fixtures.
         app.launchArguments += ["-xenon.filters.checked", String(Date.distantFuture.timeIntervalSince1970)]
+        app.launchArguments += ["-xenon.walkthrough.seen", "YES"]
         // No test meets an offer of what changed that an earlier build left owed. This pair stays last.
         app.launchArguments += ["-xenon.notes.owed", "NO"]
         app.launch()
@@ -96,6 +97,23 @@ final class XenonUITests: XCTestCase {
         XCTAssertEqual(page.frame.minY, app.frame.minY, accuracy: 1)
         XCTAssertEqual(page.frame.height, app.frame.height, accuracy: 1)
         assertVHMatchesWindow(in: page, zoom: 100)
+    }
+
+    @MainActor func testSwitchingAppsKeepsTheTopOfThePageBelowTheStatusBar() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let url = try readingFixture()
+        openTab(named: "New Tab")
+        openAddress(url.absoluteString)
+        let article = app.webViews.firstMatch.staticTexts["Long article"]
+        XCTAssertTrue(article.waitForExistence(timeout: 5))
+        let top = article.frame.minY
+        // The Duo can keep a window visible over Home. Switch to another app and
+        // confirm that this scene really left the foreground before returning.
+        XCUIApplication(bundleIdentifier: "com.apple.Preferences").activate()
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(article.waitForExistence(timeout: 5))
+        XCTAssertEqual(article.frame.minY, top, accuracy: 1, "App switching must preserve the page's top inset")
     }
 
     func testSafeAreaPaddingDoesNotMoveTheArticleWhenToolbarsHideAndReturn() throws {
@@ -226,9 +244,10 @@ final class XenonUITests: XCTestCase {
         let pageWidth = page.frame.width
         let tabs = app.buttons["Tabs"].firstMatch
         tabs.tap()
-        let overview = app.buttons["Close tab overview"]
+        let overview = app.scrollViews["browser.previewGrid"]
         XCTAssertTrue(overview.waitForExistence(timeout: 5))
-        XCTAssertGreaterThanOrEqual(app.scrollViews["browser.previewGrid"].frame.width, pageWidth - 2)
+        XCTAssertGreaterThanOrEqual(overview.frame.width, pageWidth - 2)
+        XCTAssertFalse(app.buttons["Close tab overview"].exists, "The card itself opens the tab")
         let privateTab = app.buttons["Private tab, Reading fixture"].firstMatch
         XCTAssertTrue(privateTab.images["browser.pagePreview"].waitForExistence(timeout: 5))
         privateTab.tap()
@@ -242,8 +261,8 @@ final class XenonUITests: XCTestCase {
 
     func testSwipingTheTabOverviewMovesBetweenThePrivateAndTheRegularTabs() {
         app.buttons["Tabs"].firstMatch.tap()
-        let done = app.buttons["Close tab overview"]
-        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        let regular = app.buttons["Start Page"].firstMatch
+        XCTAssertTrue(regular.waitForExistence(timeout: 5))
         // A drag across a card browses the stack. Drag the group page above its picker instead.
         let pager = app.scrollViews["browser.previewGrid"]
         let y = app.segmentedControls.firstMatch.frame.minY - pager.frame.minY - 12
@@ -254,9 +273,10 @@ final class XenonUITests: XCTestCase {
         // A page with no tabs says what it is for, and has no tab to go back to.
         let purpose = "Private tabs stay out of your history, and their cookies go when you close them."
         XCTAssertTrue(app.staticTexts[purpose].waitForExistence(timeout: 5))
-        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["New private tab"].exists)
         right.press(forDuration: 0.05, thenDragTo: left)
-        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["New tab"].waitForExistence(timeout: 5))
+        XCTAssertTrue(regular.isHittable)
     }
 
     @MainActor
@@ -320,9 +340,50 @@ final class XenonUITests: XCTestCase {
         let confirm = app.alerts.buttons["Close All 2 Private Tabs"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
-        XCTAssertTrue(app.buttons["Close tab overview"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(article.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(start.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.buttons["New private tab"].exists)
         XCTAssertEqual(regular.label, before)
+    }
+
+    @MainActor func testTabSearchKeepsAMatchReadableAndTappableAboveTheKeyboard() {
+        XCUIDevice.shared.orientation = .portrait
+        openPrivateTab()
+        app.buttons["Cancel"].firstMatch.tap()
+        app.buttons["Tabs"].firstMatch.tap()
+        app.buttons["Tab options"].tap()
+        chooseMenuItem("Search Tabs")
+        waitForAddressKeyboard()
+        let field = app.textFields["Search tabs"].firstMatch
+        field.typeText("start")
+        let match = app.buttons["Private tab, Start Page"].firstMatch
+        XCTAssertTrue(match.waitForExistence(timeout: 5))
+        for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+            XCUIDevice.shared.orientation = orientation
+            waitForAddressKeyboard()
+            XCTAssertGreaterThan(match.frame.width, field.frame.width / 2, "The match needs room for its title")
+            XCTAssertLessThanOrEqual(match.frame.maxY, app.keyboards.firstMatch.frame.minY)
+            XCTAssertTrue(match.isHittable)
+        }
+        match.tap()
+        XCTAssertTrue(app.buttons["Tab options"].waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor func testTabActionsCanSelectAndCloseAStackCard() {
+        openPrivateTab()
+        app.buttons["Cancel"].firstMatch.tap()
+        app.buttons["Tabs"].firstMatch.tap()
+        let options = app.buttons["Tab options"]
+        XCTAssertTrue(options.waitForExistence(timeout: 5))
+        options.tap()
+        chooseMenuItem("Tab Actions", "Select Tabs")
+        let card = app.buttons["Private tab, Start Page"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.tap()
+        options.tap()
+        chooseMenuItem("Close 1 Tab")
+        XCTAssertTrue(card.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["New private tab"].isHittable)
     }
 
     func testSwipingATileLeftClosesTheTab() throws {
@@ -337,12 +398,16 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(app.buttons["New private tab"].exists)
     }
 
-    func testALongPressOnDoneOffersToCloseThePagesTabs() throws {
+    private func showCloseTabsShortcut(on title: String) {
+        let add = app.buttons[title].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.press(forDuration: 1)
+    }
+
+    func testALongPressOnNewTabOffersToCloseThePagesTabs() throws {
         _ = try openReadingFixture()
         app.buttons["Tabs"].firstMatch.tap()
-        let done = app.buttons["Close tab overview"]
-        XCTAssertTrue(done.waitForExistence(timeout: 5))
-        done.press(forDuration: 1)
+        showCloseTabsShortcut(on: "New private tab")
         let closeAll = app.buttons["Close Private Tab"].firstMatch
         XCTAssertTrue(closeAll.waitForExistence(timeout: 5))
         closeAll.tap()
@@ -350,7 +415,7 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Close Private Tab?"].waitForExistence(timeout: 5))
         closeAll.tap()
         XCTAssertTrue(app.buttons["Private tab, Reading fixture"].waitForNonExistence(timeout: 5))
-        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["New private tab"].isHittable)
     }
 
     func testClosingTheLastTabLeavesNoTabsUntilOneIsOpened() {
@@ -369,7 +434,7 @@ final class XenonUITests: XCTestCase {
         [{"id":"62E01356-D3F5-4CB1-A59B-639339DA3DE5","title":"Saved page","url":"\(url.absoluteString)","lastVisitedAt":720014400,"visitCount":1}]
         """)
         openSettingsFromEmptyOverview()
-        app.buttons["History"].tap()
+        openSettingsPage("History")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Saved page,'")).firstMatch.tap()
         XCTAssertTrue(app.webViews.staticTexts["Saved destination"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Tab options"].waitForNonExistence(timeout: 5))
@@ -381,7 +446,7 @@ final class XenonUITests: XCTestCase {
         [{"id":"62E01356-D3F5-4CB1-A59B-639339DA3DE5","title":"Saved bookmark","url":"https://a.test","createdAt":720014400}]
         """)
         openSettingsFromEmptyOverview()
-        app.buttons["Bookmarks"].tap()
+        openSettingsPage("Bookmarks")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Saved bookmark,'")).firstMatch.press(forDuration: 1)
         app.buttons["Edit Bookmark"].tap()
         XCTAssertTrue(app.navigationBars["Edit Bookmark"].waitForExistence(timeout: 5))
@@ -389,9 +454,7 @@ final class XenonUITests: XCTestCase {
 
     private func openSettingsFromEmptyOverview() {
         app.buttons["Tabs"].firstMatch.tap()
-        let done = app.buttons["Close tab overview"]
-        XCTAssertTrue(done.waitForExistence(timeout: 5))
-        done.press(forDuration: 1)
+        showCloseTabsShortcut(on: "New tab")
         // However many tabs an earlier session left on the page.
         let wording = NSPredicate(format: "label == 'Close Tab' OR label MATCHES 'Close All [0-9]+ Tabs'")
         let closeAll = app.buttons.matching(wording).firstMatch
@@ -401,9 +464,30 @@ final class XenonUITests: XCTestCase {
         // No start page takes their place, and there is no tab to go back to.
         let empty = app.staticTexts["No Tabs"]
         XCTAssertTrue(empty.waitForExistence(timeout: 5))
-        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
         openSettings(from: "Tab options")
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Settings"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor func testPageNoticesStayCenteredAboveTheAddressWithASideRail() {
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments += ["-xenon.pill.bottom", "NO", "-xenon.pill.onRight", "YES",
+                                "-xenon.pill.buttons", "newTab,closeTab,handle,tabs,search,darkPage",
+                                "-xenon.pill.fraction", "1", "-xenon.defaultBrowser.offerDone", "YES",
+                                "-xenon.address.folded", "Bottom", "-xenon.address.open", "Bottom"]
+        app.launch()
+        app.buttons["New Tab"].firstMatch.tap()
+        waitForAddressKeyboard()
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        app.buttons["Close Tab"].firstMatch.tap()
+        // Undo Close exposes the full shared notification pill as a single accessible button.
+        let notice = app.buttons["Undo close tab"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        let frame = notice.frame
+        XCTAssertEqual(frame.midX, app.frame.midX, accuracy: 1, "The rail must not shift a notice that fits")
+        XCTAssertLessThan(frame.maxX, app.buttons["Dark Page"].firstMatch.frame.minX)
+        XCTAssertLessThan(frame.maxY, app.textFields.firstMatch.frame.minY)
     }
 
     func testUndoReopensTheClosedPageAlongsideItsNeighbor() throws {
@@ -426,6 +510,78 @@ final class XenonUITests: XCTestCase {
         app.buttons["Xenon menu"].tap()
         chooseMenuItem("Tab Actions")
         app.buttons["Close Tab"].tap()
+    }
+
+    @MainActor private func openScrollableStartPage(favoriteCount: Int = 180) throws {
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        // Leave enough rows to scroll a full drag even in the widest iPad grid.
+        let favorites = (1...favoriteCount).map { index in
+            ["id": UUID().uuidString, "title": "Tile \(index)", "address": "https://example.test/\(index)",
+             "icon": ["mark": ["_0": "X", "colour": 0]]] as [String: Any]
+        }
+        let data = try JSONSerialization.data(withJSONObject: favorites)
+        app.launchArguments += ["-browser.shortcuts.v1", "<" + data.map { String(format: "%02x", $0) }.joined() + ">",
+                                "-xenon.start.sections", "favorites", "-xenon.tabs.opens", "Tab Overview",
+                                "-xenon.pill.bottom", "NO",
+                                "-xenon.pill.onRight", "YES", "-xenon.pill.fraction", "0.14",
+                                "-xenon.defaultBrowser.offerDone", "YES", "-xenon.support.theme", "Default"]
+        app.launch()
+        // A reconnected window can restore a website independently of the profile session.
+        openTab(named: "New Tab")
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Add favorite"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor private func scrollStartPage() {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.68))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -125)),
+                    withVelocity: .slow, thenHoldForDuration: 0.3)
+    }
+
+    @MainActor func testStartPageKeepsItsAlignmentWhileScrollingPastTheToolbar() throws {
+        try openScrollableStartPage()
+        let customize = app.buttons["Customize start page"]
+        let add = app.buttons["Add favorite"]
+        let header = customize.frame
+        let before = add.frame
+        let mark = app.buttons["Make Xenon sparkle"]
+        XCTAssertTrue(mark.isHittable, "The start page mark must respond to a tap")
+        mark.tap()
+        XCTAssertEqual(customize.frame, header)
+        XCTAssertEqual(add.frame, before)
+
+        app.textFields["Address"].firstMatch.tap()
+        waitForAddressKeyboard()
+        XCTAssertEqual(add.frame, before, "Editing the address must preserve the space for the side toolbar")
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertEqual(add.frame, before, "Dismissing the keyboard must leave Favorites in place")
+
+        scrollStartPage()
+        XCTAssertLessThan(add.frame.midY, before.midY - 50)
+        XCTAssertEqual(customize.frame.midX, header.midX, accuracy: 1, "Scrolling must not move Customize sideways")
+        XCTAssertEqual(add.frame.midX, before.midX, accuracy: 1, "Favorites must keep their width while scrolling")
+    }
+
+    @MainActor func testReturningFromTheNextTabKeepsTheStartPagePosition() throws {
+        try openScrollableStartPage()
+        let add = app.buttons["Add favorite"]
+        let top = add.frame.midY
+        scrollStartPage()
+        let scrolled = add.frame.midY
+        XCTAssertLessThan(scrolled, top - 50)
+
+        let tabs = app.buttons["Tabs"].firstMatch
+        tabs.tap()
+        app.buttons["New tab"].firstMatch.tap()
+        waitForAddressKeyboard()
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertEqual(add.frame.midY, top, accuracy: 1, "A new tab starts at the top")
+        tabs.tap()
+        app.buttons["Close Start Page"].firstMatch.tap()
+        app.buttons["Start Page"].firstMatch.tap()
+        XCTAssertTrue(app.scrollViews["browser.previewGrid"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(add.frame.midY, scrolled, accuracy: 1, "The original tab must keep its scroll position")
     }
 
     func testTheStartPageShowsTheSectionsChosenForIt() {
@@ -477,6 +633,19 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Wikipedia, wikipedia.org"].waitForExistence(timeout: 5))
     }
 
+    func testAddressSuggestionIdentifiesAndSwitchesToTheOpenSite() throws {
+        _ = try openReadingFixture()
+        openPrivateTab()
+        app.textFields.firstMatch.typeText("reading")
+        let match = app.buttons.matching(NSPredicate(
+            format: "label CONTAINS 'Reading fixture' AND label CONTAINS 'Switch to Tab'"
+        )).firstMatch
+        XCTAssertTrue(match.waitForExistence(timeout: 5))
+        XCTAssertTrue(match.label.contains("127.0.0.1"), "A tab suggestion must identify its site alongside the title")
+        match.tap()
+        XCTAssertTrue(app.webViews.staticTexts["Long article"].waitForExistence(timeout: 5))
+    }
+
     func testPrivateAddressSuggestionsOmitRegularVisits() throws {
         let title = "Regular suggestion fixture"
         let url = try readingFixture(title: title)
@@ -525,6 +694,27 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["PageErrorTitle"].waitForExistence(timeout: 5))
 
         return url
+    }
+
+    @MainActor func testErrorMessageStaysClearOfTheSideToolbar() {
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments += ["-xenon.pill.buttons", "backForward,share,handle,tabs,search,darkPage",
+                                "-xenon.pill.onRight", "YES", "-xenon.pill.bottom", "NO", "-xenon.pill.fraction", "1",
+                                "-xenon.address.folded", "Bottom", "-xenon.address.open", "Bottom",
+                                "-xenon.defaultBrowser.offerDone", "YES"]
+        app.launch()
+        openPrivateTab()
+        // A cleartext destination fails locally with a long, multi-line explanation.
+        let address = "http://ipv4.download.example.invalid/file"
+        app.textFields.firstMatch.typeText(address)
+        app.buttons[address + ", Open Address"].tap()
+        let reason = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'App Transport Security'")).firstMatch
+        XCTAssertTrue(reason.waitForExistence(timeout: 5))
+        let rail = app.buttons["Share"].firstMatch
+        XCTAssertLessThan(reason.frame.maxX, rail.frame.minX, "The error reason must clear the floating toolbar")
+        app.buttons["PageErrorDetailsToggle"].tap()
+        XCTAssertLessThan(app.staticTexts["NSURLErrorDomain"].frame.maxX, rail.frame.minX)
     }
 
     func testEditingAFailedDestinationKeepsTheAttemptedAddress() throws {
@@ -689,6 +879,40 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(app.textFields["URL"].waitForExistence(timeout: 5))
     }
 
+    func testWalkthroughCanBeSkippedAndReplayedFromAbout() throws {
+        XCUIDevice.shared.orientation = .portrait
+        try relaunch(overriding: "-xenon.walkthrough.seen", with: "NO")
+        let welcome = app.staticTexts["Welcome to Xenon"]
+        XCTAssertTrue(welcome.waitForExistence(timeout: 5), "The first window should welcome a new user")
+        app.buttons["Skip walkthrough"].tap()
+        XCTAssertTrue(app.buttons["Xenon menu"].waitForExistence(timeout: 3))
+        app.terminate()
+        let flag = try XCTUnwrap(app.launchArguments.firstIndex(of: "-xenon.walkthrough.seen"))
+        app.launchArguments.removeSubrange(flag...flag + 1)
+        app.launch()
+        openSettings()
+        openSettingsPage("About")
+        openSettingsPage("Replay Walkthrough")
+        XCTAssertTrue(welcome.waitForExistence(timeout: 3))
+        let next = app.buttons["Next"]
+        next.tap()
+        XCTAssertTrue(app.buttons["Search Engine"].waitForExistence(timeout: 3))
+        next.tap()
+        let blocker = app.switches["Block Ads and Trackers"].firstMatch
+        XCTAssertTrue(blocker.waitForExistence(timeout: 3))
+        let initial = try XCTUnwrap(blocker.value as? String)
+        blocker.tap()
+        XCTAssertNotEqual(blocker.value as? String, initial)
+        app.buttons["Back"].firstMatch.tap()
+        next.tap()
+        XCTAssertNotEqual(blocker.value as? String, initial)
+        blocker.tap()
+        next.tap()
+        XCTAssertTrue(app.staticTexts["Find your tabs"].waitForExistence(timeout: 3))
+        app.buttons["Finish walkthrough"].tap()
+        XCTAssertTrue(app.buttons["Replay Walkthrough"].waitForExistence(timeout: 3))
+    }
+
     func testSettingsSurface() {
         let menu = app.buttons["Xenon menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
@@ -700,7 +924,11 @@ final class XenonUITests: XCTestCase {
 
         // Settings is a sheet over the page, closed with its checkmark.
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 3))
-        app.buttons["Search"].tap()
+        XCTAssertTrue(app.buttons["App Icon"].isHittable, "Personalization must be visible when Settings opens")
+        let search = app.buttons["Search"]
+        revealSettingsControl(search)
+        XCTAssertLessThan(app.buttons["App Icon"].frame.minY, search.frame.minY)
+        search.tap()
         XCTAssertTrue(app.buttons["DuckDuckGo"].waitForExistence(timeout: 3))
 
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -710,9 +938,8 @@ final class XenonUITests: XCTestCase {
 
         // About opens the legal notices and the licence the app ships with.
         app.navigationBars.buttons.firstMatch.tap()
-        app.buttons["Privacy & Security"].swipeUp()
-        app.buttons["About"].tap()
-        app.buttons["License"].tap()
+        openSettingsPage("About")
+        openSettingsPage("License")
         XCTAssertTrue(app.staticTexts
             .matching(NSPredicate(format: "label CONTAINS 'GNU General Public License v3, with no warranty'"))
             .firstMatch.waitForExistence(timeout: 3))
@@ -739,6 +966,93 @@ final class XenonUITests: XCTestCase {
         let index = try XCTUnwrap(app.launchArguments.firstIndex(of: key))
         app.launchArguments[index + 1] = value
         app.launch()
+    }
+
+    @MainActor func testSwitchingCollectionsEndsFavoriteReordering() throws {
+        try openScrollableStartPage(favoriteCount: 2)
+        app.buttons["Favorites"].firstMatch.tap()
+        let reorder = app.buttons["Reorder Favorites"]
+        XCTAssertTrue(reorder.waitForExistence(timeout: 5))
+        reorder.tap()
+        XCTAssertTrue(app.buttons["Done Reordering"].exists)
+        let picker = app.segmentedControls.firstMatch
+        picker.buttons["Bookmarks"].tap()
+        XCTAssertTrue(app.buttons["New Folder"].waitForExistence(timeout: 3))
+        picker.buttons["Favorites"].tap()
+        XCTAssertTrue(reorder.waitForExistence(timeout: 3), "Leaving Favorites must end reordering")
+    }
+
+    @MainActor func testLibraryActionsUseTheDuoRail() throws {
+        // The UI runner has its own traits. Exercise the actual Duo cover in the app.
+        let size = app.frame.size
+        try XCTSkipUnless([size.width, size.height].sorted() == [466, 678], "Requires the Duo cover display")
+        XCUIDevice.shared.orientation = .portrait
+        try launchWithLibrary("-browser.history.v1", """
+        [{"id":"62E01356-D3F5-4CB1-A59B-639339DA3DE5","title":"Library page","url":"https://a.test","lastVisitedAt":720014400,"visitCount":1}]
+        """)
+        app.buttons["Xenon menu"].tap()
+        chooseMenuItem("Library", "History")
+        let filter = app.buttons["Filter"]
+        let clear = app.buttons["Clear history"]
+        let close = app.buttons["Close"]
+        XCTAssertTrue(filter.waitForExistence(timeout: 5))
+        XCTAssertTrue(clear.isHittable && close.isHittable)
+        XCTAssertEqual(close.frame.midX, filter.frame.midX, accuracy: 2, "Sheet actions should share the vertical rail")
+        XCTAssertEqual(clear.frame.midX, filter.frame.midX, accuracy: 2)
+        let picker = app.segmentedControls.firstMatch.frame
+        XCTAssertFalse(picker.intersects(filter.frame))
+        let bottom = max(close.frame.maxY, filter.frame.maxY, clear.frame.maxY)
+        XCTAssertLessThan(app.frame.maxY - bottom, close.frame.height * 1.5,
+                          "Keep the library actions at the bottom of the rail")
+        close.tap()
+        XCTAssertTrue(filter.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor func testLibraryFilterClosesWithoutDiscardingTheQuery() throws {
+        try launchWithLibrary("-browser.bookmarks.v1", """
+        [{"id":"62E01356-D3F5-4CB1-A59B-639339DA3DE5","title":"Atlas","url":"https://a.test","createdAt":720014400},
+         {"id":"F04182DE-E7DA-4EB6-AC79-189FD29C6D90","title":"Birch","url":"https://b.test","createdAt":719755200}]
+        """)
+        app.buttons["Xenon menu"].tap()
+        chooseMenuItem("Library", "Bookmarks")
+        let filter = app.buttons["Filter"]
+        XCTAssertTrue(filter.waitForExistence(timeout: 5))
+        filter.tap()
+        let field = app.textFields["Title or address"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "Opening Filter must focus the field without a second tap")
+        // The keyboard frame can omit the suggestion strip. The field must sit below the
+        // library picker, in the lower part of the usable screen, without covering the keys.
+        let screen = app.frame
+        let bottom = min(keyboard.frame.minY, screen.maxY)
+        let picker = app.segmentedControls.firstMatch
+        let header = picker.exists ? picker : app.navigationBars.firstMatch
+        XCTAssertGreaterThanOrEqual(field.frame.minY, header.frame.maxY)
+        XCTAssertGreaterThan(field.frame.midY, (header.frame.minY + bottom) / 2)
+        XCTAssertLessThanOrEqual(field.frame.maxY, bottom)
+        let dismiss = app.buttons["Close filter"]
+        dismiss.tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 3), "The X should dismiss an empty filter")
+
+        filter.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        app.typeText("Atlas")
+        dismiss.tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 3))
+        let remove = app.buttons["Remove filter Atlas"]
+        XCTAssertTrue(remove.isHittable)
+        XCTAssertTrue(app.buttons["Atlas, a.test"].exists)
+        XCTAssertFalse(app.buttons["Birch, b.test"].exists)
+        filter.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        app.typeText("Birch")
+        dismiss.tap()
+        let replacement = app.buttons["Remove filter Birch"]
+        XCTAssertTrue(replacement.waitForExistence(timeout: 3), "Reopening should select the existing query for replacement")
+        replacement.tap()
+        XCTAssertTrue(app.buttons["Atlas, a.test"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Birch, b.test"].waitForExistence(timeout: 3))
     }
 
     func testClearLatestDayKeepsEarlierHistory() throws {
@@ -939,10 +1253,15 @@ final class XenonUITests: XCTestCase {
                                        ("toolbar", "Toolbar Buttons", "Toolbars"),
                                        ("translate", "Translate Pages Into", "Features")] {
             openSettings()
-            let search = app.searchFields["Search Settings"]
-            XCTAssertTrue(search.waitForExistence(timeout: 5))
+            XCTAssertFalse(app.searchFields["Search Settings"].exists)
+            let search = app.buttons["Search Settings"]
+            XCTAssertTrue(search.isHittable, "Settings should open with search beside Done")
             search.tap()
+            let field = app.textFields["Search Settings"]
+            XCTAssertTrue(field.waitForExistence(timeout: 3))
             waitForAddressKeyboard()
+            XCTAssertEqual(field.frame.midY, app.buttons["Close search"].frame.midY, accuracy: 4,
+                           "Search replaces the title within the header")
             // The list under the field changes with each letter, so the letters go to whatever has focus.
             app.typeText(query)
             let result = app.buttons[control + ", in " + page]
@@ -969,9 +1288,7 @@ final class XenonUITests: XCTestCase {
         app.launchArguments += ["-xenon.device.folds", "YES"]
         app.launch()
         openSettings()
-        let toolbars = app.buttons["Toolbars"]
-        for _ in 0..<3 where !toolbars.isHittable { app.collectionViews.firstMatch.swipeUp() }
-        toolbars.tap()
+        openSettingsPage("Toolbars")
         XCTAssertTrue(app.segmentedControls.buttons["Unfolded"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.segmentedControls.buttons["Unfolded"].isSelected)
         XCTAssertTrue(app.segmentedControls.buttons["Folded"].exists)
@@ -998,17 +1315,84 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(global.exists, "The protections every site shares say so")
     }
 
+    @MainActor func testBackgroundChoicesOpenWhileReorderingStartSections() {
+        openSettings()
+        app.buttons["Start Page"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Start Page"].waitForExistence(timeout: 5))
+        let background = app.buttons["Background"]
+        XCTAssertTrue(background.waitForExistence(timeout: 5))
+        XCTAssertTrue(background.isEnabled, "Editing the section order must not disable Background")
+        background.tap()
+        XCTAssertTrue(app.navigationBars["Background"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Match Theme"].exists)
+    }
+
+    @MainActor func testPrivateThemeOpensSupportForNonSubscribers() {
+        openSettings()
+        openSettingsPage("Private Browsing")
+        let link = app.buttons["Private Theme"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5), "Private Browsing should show the private theme control")
+        XCTAssertEqual(link.value as? String, "Locked")
+        link.tap()
+        XCTAssertTrue(app.staticTexts["Thank you!"].waitForExistence(timeout: 5))
+        app.buttons["Back to Settings"].tap()
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        XCTAssertEqual(link.value as? String, "Locked")
+    }
+
+    @MainActor func testLockedBrowserThemeOpensSupportWithoutSelectingIt() {
+        openSettings()
+        let theme = app.buttons["Browser Theme"]
+        XCTAssertTrue(theme.waitForExistence(timeout: 5), "Browser Theme must open a page")
+        theme.tap()
+        XCTAssertTrue(app.navigationBars["Browser Theme"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["T3 Code"].exists, "Undiscovered themes stay hidden")
+        tryLockedChoice("Aurora", selected: "Default")
+    }
+
+    @MainActor func testLockedAppIconOpensSupportWithoutChangingTheIcon() {
+        openSettings()
+        app.buttons["App Icon"].tap()
+        XCTAssertTrue(app.navigationBars["App Icon"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Discoveries"].exists, "An undiscovered icon must not reveal its section")
+        tryLockedChoice("Aurora", selected: "Xenon")
+    }
+
+    @MainActor private func tryLockedChoice(_ title: String, selected: String) {
+        let choice = app.buttons[title]
+        XCTAssertTrue(choice.waitForExistence(timeout: 5), "Locked choices must remain visible")
+        XCTAssertEqual(choice.value as? String, "Locked")
+        // The underlying start page can also have a favorite named Xenon.
+        let current = app.buttons.matching(identifier: selected).matching(NSPredicate(format: "isSelected == true"))
+        XCTAssertEqual(current.count, 1)
+        choice.tap()
+        XCTAssertTrue(app.staticTexts["Thank you!"].waitForExistence(timeout: 5))
+        app.buttons["Back to Settings"].tap()
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        XCTAssertEqual(current.count, 1)
+        XCTAssertFalse(choice.isSelected)
+    }
+
+    func testSupportXenonOpensFromSettingsWithoutAnAccount() {
+        openSettings()
+        openSettingsPage("Support Xenon")
+        XCTAssertTrue(app.staticTexts["Thank you!"].waitForExistence(timeout: 5),
+                      "The support page should welcome visitors before they buy anything")
+        XCTAssertTrue(app.buttons["Restore Purchases"].exists)
+    }
+
     func testSettingsAboutOpensGeneralFeedbackSheet() {
         app.buttons["Xenon menu"].tap()
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 3))
-        app.buttons["Privacy & Security"].swipeUp()
-        app.buttons["About"].tap()
+        openSettingsPage("About")
         XCTAssertTrue(app.buttons["Send Feedback"].waitForExistence(timeout: 3))
         app.buttons["Send Feedback"].tap()
         XCTAssertTrue(app.navigationBars["Send Feedback"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Area"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.switches["Include Browser Diagnostics"].exists)
+        let diagnostics = app.switches["Include Browser Diagnostics"]
+        revealSettingsControl(diagnostics)
+        XCTAssertTrue(diagnostics.isHittable)
     }
 
     private func assertVHMatchesWindow(in page: XCUIElement, zoom: Int, file: StaticString = #filePath,
@@ -1039,6 +1423,24 @@ final class XenonUITests: XCTestCase {
 
     private func openPrivateTab() {
         openTab(named: "New Private Tab")
+    }
+
+    /// Navigate by destination as the sheet height and the visible personalization options vary.
+    private func openSettingsPage(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let page = app.buttons[name]
+        revealSettingsControl(page)
+        XCTAssertTrue(page.isHittable, "Settings must offer \(name)", file: file, line: line)
+        page.tap()
+    }
+
+    private func revealSettingsControl(_ control: XCUIElement) {
+        // Even a slow fling can skip an entire section on a landscape phone.
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<12 where !control.exists || !control.isHittable {
+            let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.82))
+            let end = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.46))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
     }
 
     private func openSettings(from menuName: String = "Xenon menu") {

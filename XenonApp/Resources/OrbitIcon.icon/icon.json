@@ -1,0 +1,103 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:0.2745,0.1451,0.7490,1",
+          "extended-srgb:0.1098,0.0431,0.3412,1"
+        ]
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:0.1098,0.0549,0.3451,1",
+          "extended-srgb:0.0235,0.0118,0.0980,1"
+        ]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "layers": [
+        {
+          "name": "Ring",
+          "glass": false,
+          "image-name-specializations": [
+            {
+              "value": "Ring.svg"
+            },
+            {
+              "appearance": "tinted",
+              "value": "RingMono.svg"
+            }
+          ]
+        }
+      ],
+      "specular": false,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.36
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    },
+    {
+      "layers": [
+        {
+          "name": "Symbol",
+          "glass": true,
+          "position": {
+            "scale": 1.29,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          },
+          "image-name-specializations": [
+            {
+              "value": "Symbol.svg"
+            },
+            {
+              "appearance": "tinted",
+              "value": "Mono.svg"
+            }
+          ]
+        }
+      ],
+      "specular": true,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.65
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.14
+      }
+    },
+    {
+      "layers": [
+        {
+          "name": "Field",
+          "image-name": "Field.svg",
+          "glass": false
+        }
+      ],
+      "specular": false,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

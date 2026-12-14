@@ -1,18 +1,399 @@
 import SwiftUI
 import XenonCore
 
-enum XenonTheme {
+struct XenonTheme {
+    // The same collection is selectable independently in Appearance and Start Page.
+    enum Collection: String, CaseIterable {
+        case standard = "Default", aurora = "Aurora", ember = "Ember"
+
+        case rewind = "Rewind", ripple = "Ripple", orbit = "Orbit"
+        case t3 = "T3 Code"
+        case opal = "Opal", alloy = "Alloy", gold = "Gold", diamond = "Diamond"
+
+        static let themeKey = "xenon.support.theme"
+        static let privateKey = "xenon.support.privateTheme"
+        static let groundKey = "xenon.support.background"
+
+        var palette: XenonTheme {
+            switch self {
+            case .standard: .standard
+            case .aurora: .aurora
+            case .ember: .ember
+            case .rewind: .rewind
+            case .ripple: .ripple
+            case .orbit: .orbit
+            case .opal: .opal
+            case .alloy: .alloy
+            case .gold: .gold
+            case .diamond: .diamond
+            case .t3: .t3
+            }
+        }
+
+        var privateVariant: XenonTheme {
+            self == .standard ? .privateDefault : palette
+        }
+
+        @MainActor var available: Self { SupportStore.shared.offers(self) ? self : .standard }
+
+        /// Only an explicit theme choice replaces a custom background.
+        func apply(in defaults: UserDefaults = .standard) {
+            defaults.removeObject(forKey: Self.groundKey)
+            defaults.set(rawValue, forKey: Self.themeKey)
+        }
+
+        var requirement: AppIconCategory.Requirement? {
+            switch self {
+            case .standard: nil
+            case .t3: .t3Visit
+            case .aurora, .ember, .rewind, .ripple, .orbit: .supporter
+            case .opal, .alloy, .gold, .diamond: .qualifyingTip
+            }
+        }
+
+        var markAsset: String {
+            switch self {
+            case .standard, .aurora, .ember: "StartSymbol"
+            default: rawValue + "Symbol"
+            }
+        }
+    }
+
+    private static func adaptive(_ light: UIColor, _ dark: UIColor) -> Color {
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+    }
+
+    let collection: Collection
+    let tint: Color
+    let ink: Color
+    let paper: Color
+    let mist: Color
+    let panel: Color
+    let primary: Color
+    let secondary: Color
+    let tertiary: Color
+    let markHue: Double
+    fileprivate var ownsBackground = false
+
+    // Only the Default artwork shifts hue. Other collections have their own colored marks.
+    var artworkHue: Angle { .degrees(collection == .standard ? markHue : 0) }
+
+    static let standard = XenonTheme(
+        collection: .standard, tint: .accentColor,
+        ink: adaptive(UIColor(red: 0.07, green: 0.14, blue: 0.29, alpha: 1),
+                      UIColor(red: 0.94, green: 0.96, blue: 1, alpha: 1)),
+        paper: adaptive(UIColor(red: 0.93, green: 0.96, blue: 1, alpha: 1),
+                        UIColor(red: 0.043, green: 0.071, blue: 0.18, alpha: 1)),
+        mist: adaptive(UIColor(red: 0.85, green: 0.9, blue: 1, alpha: 1),
+                       UIColor(red: 0.1, green: 0.16, blue: 0.32, alpha: 1)),
+        panel: adaptive(.white.withAlphaComponent(0.76), UIColor(red: 0.13, green: 0.18, blue: 0.32, alpha: 0.87)),
+        primary: .blue, secondary: .indigo, tertiary: .purple, markHue: 0
+    )
+
+    static let aurora = XenonTheme(
+        collection: .aurora, tint: adaptive(UIColor(red: 0, green: 0.42, blue: 0.42, alpha: 1), .systemMint),
+        ink: adaptive(UIColor(red: 0.02, green: 0.20, blue: 0.23, alpha: 1),
+                      UIColor(red: 0.88, green: 1, blue: 0.98, alpha: 1)),
+        paper: adaptive(UIColor(red: 0.90, green: 0.97, blue: 0.96, alpha: 1),
+                        UIColor(red: 0.02, green: 0.114, blue: 0.157, alpha: 1)),
+        mist: adaptive(UIColor(red: 0.75, green: 0.92, blue: 0.94, alpha: 1),
+                       UIColor(red: 0.025, green: 0.23, blue: 0.28, alpha: 1)),
+        panel: adaptive(.white.withAlphaComponent(0.77), UIColor(red: 0.065, green: 0.25, blue: 0.30, alpha: 0.87)),
+        primary: Color(red: 0, green: 0.66, blue: 0.56), secondary: Color(red: 0.03, green: 0.39, blue: 0.53),
+        tertiary: Color(red: 0.38, green: 0.39, blue: 0.83), markHue: -46
+    )
+
+    static let ember = XenonTheme(
+        collection: .ember, tint: adaptive(UIColor(red: 0.72, green: 0.12, blue: 0.28, alpha: 1),
+                                          UIColor(red: 1, green: 0.58, blue: 0.49, alpha: 1)),
+        ink: adaptive(UIColor(red: 0.31, green: 0.09, blue: 0.15, alpha: 1),
+                      UIColor(red: 1, green: 0.94, blue: 0.89, alpha: 1)),
+        paper: adaptive(UIColor(red: 1, green: 0.95, blue: 0.91, alpha: 1),
+                        UIColor(red: 0.15, green: 0.07, blue: 0.13, alpha: 1)),
+        mist: adaptive(UIColor(red: 1, green: 0.84, blue: 0.78, alpha: 1),
+                       UIColor(red: 0.30, green: 0.10, blue: 0.17, alpha: 1)),
+        panel: adaptive(.white.withAlphaComponent(0.76), UIColor(red: 0.34, green: 0.16, blue: 0.21, alpha: 0.86)),
+        primary: Color(red: 0.98, green: 0.39, blue: 0.16), secondary: Color(red: 0.76, green: 0.14, blue: 0.28),
+        tertiary: Color(red: 0.58, green: 0.16, blue: 0.42), markHue: 163
+    )
+
+    /// Pairs are the light and dark sRGB colors used in each collection's artwork.
+    private static func palette(_ collection: Collection, tint: (Int, Int), ink: (Int, Int),
+                                paper: (Int, Int), mist: (Int, Int), panel: Int,
+                                accents: (Int, Int, Int), hue: Double = 0) -> XenonTheme {
+        func rgb(_ hex: Int) -> UIColor {
+            UIColor(red: CGFloat(hex >> 16) / 255, green: CGFloat(hex >> 8 & 255) / 255,
+                    blue: CGFloat(hex & 255) / 255, alpha: 1)
+        }
+        func pair(_ values: (Int, Int)) -> Color { adaptive(rgb(values.0), rgb(values.1)) }
+        return XenonTheme(collection: collection, tint: pair(tint), ink: pair(ink), paper: pair(paper),
+                          mist: pair(mist), panel: adaptive(.white.withAlphaComponent(0.78),
+                                                          rgb(panel).withAlphaComponent(0.88)),
+                          primary: Color(uiColor: rgb(accents.0)), secondary: Color(uiColor: rgb(accents.1)),
+                          tertiary: Color(uiColor: rgb(accents.2)), markHue: hue)
+    }
+
+    static let privateDefault = palette(.standard, tint: (0x7330bf, 0xcfafff), ink: (0x321650, 0xf9efff),
+                                        paper: (0xf7f0ff, 0x1d0e36), mist: (0xe6d6ff, 0x371f5a), panel: 0x40265f,
+                                        accents: (0x975be8, 0x6230ac, 0xba5adb), hue: 48)
+
+    static let t3 = palette(.t3, tint: (0x1b4ed8, 0x7ca6ff), ink: (0x27272a, 0xf5f5f5),
+                            paper: (0xfcfcfc, 0x0a0a0a), mist: (0xe9edf5, 0x15171c), panel: 0x191b20,
+                            accents: (0x346bf1, 0x1b4ed8, 0x606d86))
+    static let rewind = palette(.rewind, tint: (0xa43320, 0xff996b), ink: (0x352327, 0xffefda),
+                                paper: (0xfff5dd, 0x211c24), mist: (0xf6dfbb, 0x382a30), panel: 0x43343b,
+                                accents: (0xf47329, 0xc43446, 0x098375))
+    static let ripple = palette(.ripple, tint: (0x006484, 0x64e6ff), ink: (0x033453, 0xe6faff),
+                                paper: (0xe8f8ff, 0x051a35), mist: (0xb3ebfa, 0x063962), panel: 0x103d5f,
+                                accents: (0x00acc5, 0x0462a2, 0x3763ce))
+    static let orbit = palette(.orbit, tint: (0x6829ae, 0xffc96b), ink: (0x2d174d, 0xf7eeff),
+                               paper: (0xf6efff, 0x160e31), mist: (0xe1d5fc, 0x382054), panel: 0x382455,
+                               accents: (0xe1742d, 0x6235b9, 0xab4dc5))
+    static let opal = palette(.opal, tint: (0x933287, 0xffa8e2), ink: (0x391d51, 0xffefff),
+                              paper: (0xfcf1ff, 0x201536), mist: (0xe4defd, 0x322450), panel: 0x422958,
+                              accents: (0xda4898, 0x7251ba, 0x228db9))
+    static let alloy = palette(.alloy, tint: (0x354057, 0xd9e4f6), ink: (0x14181e, 0xf2f5fa),
+                               paper: (0xf3f5f8, 0x111318), mist: (0xd7dce5, 0x292d36), panel: 0x30343e,
+                               accents: (0x8a97ab, 0x455066, 0x596e92))
+    static let gold = palette(.gold, tint: (0x88510a, 0xffd477), ink: (0x402607, 0xfff3d9),
+                              paper: (0xfff6df, 0x211609), mist: (0xf9e6b6, 0x412a0b), panel: 0x463117,
+                              accents: (0xd79918, 0x925009, 0xb26020))
+    static let diamond = palette(.diamond, tint: (0x1a51ab, 0x91e2ff), ink: (0x142d50, 0xf1faff),
+                                 paper: (0xeff8ff, 0x091632), mist: (0xd0eaff, 0x142e59), panel: 0x203761,
+                                 accents: (0x3f9cd5, 0x325abe, 0x656eda))
+
+    /// No override means the start page follows the browser, including a later theme change.
+    @MainActor func background(_ choice: Collection?) -> XenonTheme {
+        ownsBackground ? self : choice?.available.palette ?? self
+    }
+
+    var canvas: LinearGradient {
+        LinearGradient(colors: [paper, paper, mist], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    /// GoldSky's rings share a center at (1150, 335.8) in the 2300 × 860 artwork.
+    /// Cover both sides of the mark vertically and keep its tips inside the innermost ring.
+    func horizonFrame(in size: CGSize, markSize: CGFloat, centerY: CGFloat) -> CGRect {
+        guard collection == .gold else {
+            let width = max(size.width, size.height * 2.68)
+            return CGRect(x: (size.width - width) / 2, y: 0, width: width, height: size.height)
+        }
+        let scale = max(centerY / 335.8, (size.height - centerY) / (860 - 335.8), markSize / 260)
+        return CGRect(x: size.width / 2 - 1150 * scale, y: centerY - 335.8 * scale,
+                      width: 2300 * scale, height: 860 * scale)
+    }
+
+    /// On wide windows only stretch the outer scenery. The middle 60% contains all the rings.
+    func horizon(markSize: CGFloat = 0, centerY: CGFloat? = nil) -> some View {
+        Canvas { context, size in
+            let sky = context.resolve(Image(decorative: collection.rawValue + "Sky"))
+            let frame = horizonFrame(in: size, markSize: markSize, centerY: centerY ?? size.height / 2)
+            context.draw(sky, in: frame)
+            if frame.width < size.width {
+                let edge = (size.width - frame.width * 0.6) / 2
+                let width = edge / 0.2
+                for left in [true, false] {
+                    var side = context
+                    side.clip(to: Path(CGRect(x: left ? 0 : size.width - edge, y: 0, width: edge, height: size.height)))
+                    side.draw(sky, in: CGRect(x: left ? 0 : size.width - width, y: frame.minY,
+                                              width: width, height: frame.height))
+                }
+            }
+        }
+        .hueRotation(artworkHue)
+        .mask(LinearGradient(stops: [.init(color: .black, location: 0.7), .init(color: .clear, location: 1)],
+                             startPoint: .top, endPoint: .bottom))
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// The full-size T3 header is a periodic-table cell. Small favicons keep just the glyph.
+    @ViewBuilder func headerMark(size: CGFloat) -> some View {
+        if collection == .t3, size >= 40 {
+            let unit = size / 80
+            let outline = RoundedRectangle(cornerRadius: 10 * unit, style: .continuous)
+            ZStack {
+                outline.fill(Color(red: 0.025, green: 0.06, blue: 0.16).opacity(0.56))
+                outline.strokeBorder(.white.opacity(0.84), lineWidth: 1.6 * unit)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(verbatim: "54").font(.system(size: 12 * unit, weight: .bold))
+                    Spacer(minLength: 0)
+                    Text(verbatim: "131.293").font(.system(size: 9 * unit, weight: .medium))
+                }
+                .padding(.horizontal, 7 * unit)
+                .offset(y: -28 * unit)
+                mark.frame(width: 52 * unit, height: 52 * unit)
+                Text(verbatim: "Xenon")
+                    .font(.system(size: 11 * unit, weight: .semibold))
+                    .offset(y: 27 * unit)
+            }
+            .foregroundStyle(.white)
+            .environment(\.layoutDirection, .leftToRight)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+        } else {
+            mark.frame(width: size, height: size)
+        }
+    }
+
+    var mark: some View {
+        Image(decorative: collection.markAsset).resizable().scaledToFit()
+            // Orbit's view box includes the full tilted ring. Keep the central X at its original size.
+            .scaleEffect(collection == .orbit ? 920.0 / 740.0 : 1)
+            .hueRotation(.degrees(markHue))
+            .shadow(color: .white.opacity(0.4), radius: 12)
+            .shadow(color: secondary.opacity(0.35), radius: 7, y: 5)
+            .accessibilityHidden(true)
+    }
+
     static let window = Color(uiColor: .systemGroupedBackground)
-    static let selected = Color.accentColor.opacity(0.12)
     static let accent = Color.accentColor
+    func badgeGradient(isPrivate: Bool) -> LinearGradient {
+        LinearGradient(colors: isPrivate ? [tertiary, secondary] : [primary, secondary],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
     /// Controls and notices rise from their resting edge and settle as one piece.
     @MainActor static let rise = AnyTransition.scale(scale: 0.9, anchor: .bottom)
         .combined(with: .offset(y: 16)).combined(with: .opacity)
 }
 
+extension SupportStore {
+    /// An override needs an active subscription and access to the specific collection.
+    /// Keep the saved choice intact across expiry or a refund.
+    func privatePalette(matching regular: XenonTheme.Collection, selection: XenonTheme.Collection?) -> XenonTheme {
+        let inherited = offers(regular) ? regular : .standard
+        let selected = active ? selection.flatMap { offers($0) ? $0 : nil } : nil
+        var palette = (selected ?? inherited).privateVariant
+        palette.ownsBackground = selected != nil || palette.collection == .standard
+        return palette
+    }
+
+
+    func tipIcon(for collection: XenonTheme.Collection) -> AppIconEntry? {
+        tipIcons.first { $0.id == collection.rawValue + "Icon" }
+    }
+
+    func offers(_ collection: XenonTheme.Collection) -> Bool {
+        switch collection.requirement {
+        case nil: true
+        case .t3Visit: unlockedT3
+        case .supporter: active
+        case .qualifyingTip: tipIcon(for: collection)?.isUnlocked(byTipTier: highestTipTier) == true
+        }
+    }
+
+    var availableThemes: [XenonTheme.Collection] {
+        XenonTheme.Collection.allCases.filter { offers($0) }
+    }
+}
+
 extension EnvironmentValues {
+    @Entry var browserTheme: XenonTheme = .standard
+    @Entry var privateBrowserTheme: XenonTheme = .privateDefault
+
     var browserAnimation: Animation? {
         accessibilityReduceMotion ? nil : .smooth(duration: 0.3)
+    }
+}
+
+/// A decorative scene inside the native empty state. Keep the title, explanation and
+/// actions outside the artwork so they reflow independently with Dynamic Type.
+struct EmptyScene: View {
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.browserAnimation) private var motion
+    @State private var appeared = false
+    let symbol: String?
+    private static let stars: [CGPoint] = [
+        .init(x: -64, y: -29), .init(x: 50, y: -34), .init(x: 82, y: 7),
+        .init(x: -46, y: 34), .init(x: 62, y: 29), .init(x: -87, y: -8)
+    ]
+
+    var body: some View {
+        let gradient = LinearGradient(colors: [theme.primary, theme.secondary, theme.tertiary],
+                                      startPoint: .topLeading, endPoint: .bottomTrailing)
+        ZStack {
+            Ellipse().fill(gradient).opacity(0.2).blur(radius: 18)
+                .frame(width: 120, height: 58)
+            ForEach([-14.0, 12.0], id: \.self) { tilt in
+                Ellipse().stroke(gradient.opacity(0.45), lineWidth: 1)
+                    .frame(width: 158, height: 44).rotationEffect(.degrees(tilt))
+            }
+            ForEach(Self.stars.indices, id: \.self) { index in
+                Image(systemName: "sparkle").font(.system(size: index.isMultiple(of: 2) ? 13 : 7))
+                    .foregroundStyle(index.isMultiple(of: 2) ? theme.primary : theme.tertiary)
+                    .offset(x: Self.stars[index].x, y: Self.stars[index].y)
+            }
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 56, weight: .semibold))
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(gradient, theme.tint)
+                    .rotationEffect(.degrees(symbol == "bookmark.fill" ? 12 : 0))
+                    .shadow(color: theme.secondary.opacity(0.24), radius: 7, y: 5)
+            } else {
+                theme.headerMark(size: 66)
+            }
+        }
+        .frame(width: 190, height: 90)
+        .scaleEffect(appeared || motion == nil ? 1 : 0.85)
+        .onAppear { withAnimation(motion) { appeared = true } }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+}
+
+/// A sheet that expands a search field should accept typing immediately.
+struct SheetSearchField: View {
+    @Environment(\.browserTheme) private var theme
+    @FocusState private var focused: Bool
+    @State private var selection: TextSelection?
+    let prompt: String
+    @Binding var query: String
+    var submit: () -> Void = {}
+
+    var body: some View {
+        let ink = theme.ink
+        HStack(spacing: 9) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(ink.opacity(0.72))
+                .accessibilityHidden(true)
+            TextField(prompt, text: $query, selection: $selection,
+                      prompt: Text(prompt).foregroundColor(ink.opacity(0.70)))
+                .textFieldStyle(.plain)
+                .focused($focused)
+                .task {
+                    // Let the toolbar finish its tap and the field join the sheet before
+                    // requesting the keyboard. Focus during insertion can leave it offscreen.
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                    focused = true
+                }
+                .task(id: focused) {
+                    // Becoming first responder places the caret at the end. Select only
+                    // once that has happened, and never overwrite an edit made meanwhile.
+                    guard focused, !query.isEmpty else { return }
+                    let original = query
+                    await Task.yield()
+                    guard !Task.isCancelled, focused, query == original else { return }
+                    selection = TextSelection(range: query.startIndex..<query.endIndex)
+                }
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .onSubmit(submit)
+            if !query.isEmpty {
+                BrowserControl(title: "Clear search", symbol: "xmark.circle.fill") { query = "" }
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, query.isEmpty ? 14 : 0)
+        .frame(minHeight: 46)
+        .foregroundStyle(ink)
+        .background(theme.panel,
+                    in: Capsule())
+        .overlay(Capsule().stroke(ink.opacity(0.12), lineWidth: 0.5))
     }
 }
 
@@ -78,6 +459,14 @@ private struct BrowserControlMenu: UIViewRepresentable {
 
 /// A site's or an app's icon from the web, or an initial while there is none.
 struct IconTile: View {
+    /// Use exact hosts and local artwork when the cache has no icon. A logo never adds
+    /// a suggestion or gives a typed address permission to contact that site.
+    static let bundled: [String: (name: String, asset: String)] = [
+        "github.com": ("GitHub", "GitHubMark"), "docs.github.com": ("GitHub Docs", "GitHubMark"),
+        "gitlab.com": ("GitLab", "GitLabMark"), "git-scm.com": ("Git", "GitMark"),
+        "gitbook.com": ("GitBook", "GitBookMark"), "gitkraken.com": ("GitKraken", "GitKrakenMark")
+    ]
+
     let url: URL?
     /// The site whose kept icon this shows. `url` is then where to ask for one while none is kept.
     var site: String?
@@ -97,6 +486,10 @@ struct IconTile: View {
             let shown = fetched?.site == site && fetched?.generation == icons.generation ? fetched?.icon : nil
             if let icon = icons.kept(for: site) ?? shown {
                 Image(uiImage: icon).resizable().scaledToFill()
+            } else if let site, let mark = Self.bundled[site] {
+                Image(mark.asset).resizable().scaledToFit().foregroundStyle(.white)
+                    .padding(mark.asset == "GitHubMark" ? size * 0.14 : 0)
+                    .background(Color(white: 0.10))
             } else {
                 AsyncImage(url: site == nil ? url : nil) { image in
                     image.resizable().scaledToFill()
@@ -240,6 +633,10 @@ struct BrowserIconButtonStyle: ButtonStyle {
 }
 
 extension View {
+    func browserPalette(_ palette: XenonTheme) -> some View {
+        environment(\.browserTheme, palette).tint(palette.tint)
+    }
+
     /// Xenon draws its own controls, so the status cluster keeps to its corner instead of a side rail.
     @ViewBuilder func statusClusterInCorner() -> some View {
         if #available(iOS 27.1, *) {
@@ -254,12 +651,12 @@ extension View {
         }
     }
 
-    func floatingBrowserControl() -> some View {
+    func floatingBrowserControl(in shape: some Shape = Capsule()) -> some View {
         background {
             if #available(iOS 26, *) {
-                Color.clear.glassEffect(.regular, in: Capsule())
+                Color.clear.glassEffect(.regular, in: shape)
             } else {
-                Capsule().fill(.regularMaterial)
+                shape.fill(.regularMaterial)
                     .shadow(color: .black.opacity(0.13), radius: 5, y: 2)
             }
         }
