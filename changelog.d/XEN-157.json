@@ -1,0 +1,5 @@
+{"entries": [
+  {"category": "Fixed", "summary": "Reopening Xenon now shows the start page all at once, with its favorites, sections and icons in place, instead of filling in and shifting."},
+  {"category": "Fixed", "summary": "Reopening Xenon with a website in front no longer flashes the start page before the website appears."},
+  {"category": "Fixed", "summary": "History, Bookmarks, Reading List, Recently Closed and Favorites show their saved icons straight away after reopening Xenon, without letters first."}
+]}

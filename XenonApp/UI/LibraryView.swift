@@ -361,6 +361,8 @@ struct LibraryList: View {
         }
         // The list below .id(kind) is replaced before it can observe a collection change.
         .onChange(of: kind) { sorting = false }
+        // Rows further down have their kept icons by the time they scroll into view. No row waits for this.
+        .task(id: kind) { await browser.warmIcons(in: kind) }
         .sheet(isPresented: $clearing) {
             let latest = browser.history.first?.lastVisitedAt ?? Date()
             HistoryRange(start: latest, end: latest)

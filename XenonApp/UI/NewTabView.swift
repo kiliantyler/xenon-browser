@@ -160,6 +160,8 @@ struct NewTabView: View {
         // A short top inset in landscape must still leave room for the top of Gold's circle.
         let markTop = glow && backgroundTheme.collection == .gold ? max(14, 34 - contentTop) : 14
         let markCenter = contentTop + markTop + StartPageMark.side / 2
+        // A launch draws the canvas alone until the page can show its final layout, then all of it at once.
+        let ready = browser.startPageReady
         viewport {
             VStack(alignment: .leading, spacing: 10) {
                 ZStack(alignment: .topTrailing) {
@@ -225,14 +227,18 @@ struct NewTabView: View {
         }
         .background {
             if glow {
-                backgroundTheme.startCanvas(sparse: sparse)
-                    .ignoresSafeArea(edges: isPreview ? [] : .all)
-                    .allowsHitTesting(false)
+                Group {
+                    if ready { backgroundTheme.startCanvas(sparse: sparse) } else { backgroundTheme.canvas }
+                }
+                .ignoresSafeArea(edges: isPreview ? [] : .all)
+                .allowsHitTesting(false)
             } else {
                 (theme.collection == .standard && !tab.isPrivate ? XenonTheme.window : theme.paper)
                     .ignoresSafeArea(edges: isPreview ? [] : .all)
             }
         }
+        // Startup stays immediate: the page appears in one step.
+        .animation(nil, value: ready)
         .task(id: overview?.wrappedValue == false && !browser.owesNotes ? tab.id : nil) {
             guard let overview, !overview.wrappedValue, browser.defaultBrowser.eligible else { return }
             await browser.prepareDefaultBrowserOffer(in: tab) { !overview.wrappedValue }
@@ -242,11 +248,12 @@ struct NewTabView: View {
 
     @ViewBuilder
     private func viewport<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        let content = browser.startPageReady ? content() : nil
         if let insets = previewInsets {
             // A scroll view recomputes its safe area as the flying card crosses the status bar.
             // Lay out the same column once in page coordinates and let the card move it as a unit.
             Color.clear.overlay(alignment: .top) {
-                content()
+                content
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, insets.leading)
                     .padding(.trailing, insets.trailing)
@@ -256,7 +263,7 @@ struct NewTabView: View {
         } else {
             // Extend the sky past the landscape camera margins, keeping controls in the safe area.
             ScrollView {
-                content().padding(.horizontal, sideInset)
+                content.padding(.horizontal, sideInset)
             }
             .padding(.horizontal, -sideInset)
             .scrollPosition($position)
@@ -362,7 +369,7 @@ struct NewTabView: View {
         let columns = BrowserLayout.cardColumns(width == .compact ? 2 : 3,
                                                 accessibilityText: typeSize.isAccessibilitySize)
         StartHeading(section.title, styled: true, all: all.map { list in { show(list, tab) } })
-        let items = pages.prefix(columns * 2)
+        let items = pages.prefix(columns * BrowserLayout.startCardRows)
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: columns), spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, page in
                 card(page)
@@ -770,7 +777,7 @@ struct FavoriteIcon: View {
     let favorite: QuickLink
     let fetches: Bool
     var size: CGFloat = 60
-    @State private var prepared: (source: Data, picture: UIImage)?
+    @ObservedObject private var icons = SiteIcons.shared
 
     /// The colours a mark can stand on. A favorite names one by its place, so new ones go at the end.
     static let colours: [(name: String, colour: Color)] = [
@@ -790,18 +797,14 @@ struct FavoriteIcon: View {
             } else if case .picture(let data) = favorite.icon {
                 Color.clear.frame(width: size, height: size)
                     .overlay {
-                        if let prepared, prepared.source == data {
-                            Image(uiImage: prepared.picture).resizable().scaledToFill()
+                        if let picture = icons.picture(for: data) {
+                            Image(uiImage: picture).resizable().scaledToFill()
                         } else {
                             Text(favorite.title.prefix(1).uppercased()).font(.headline)
                         }
                     }
-                    .task(id: data) {
-                        guard prepared?.source != data else { return }
-                        let picture = await Task.detached { UIImage(data: data)?.preparingForDisplay() }.value
-                        guard !Task.isCancelled, let picture else { return }
-                        prepared = (data, picture)
-                    }
+                    // Launch decodes the pictures kept then. One chosen since is decoded here, once for every tile.
+                    .task(id: data) { await icons.prepare([data]) }
             } else {
                 // The icon is the one kept from a visit, or the site's own apple-touch-icon, asked for once
                 // and never from a private tab.

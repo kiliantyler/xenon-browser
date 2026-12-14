@@ -43,6 +43,10 @@ public struct BrowserLayout {
         accessibilityText ? max(1, columns - 1) : columns
     }
 
+    /// A start page section shows its first two rows of cards, at most three to a row.
+    public static let startCardRows = 2
+    public static let mostStartCards = 3 * startCardRows
+
     /// Drag is positive toward earlier tabs. Only the distance actually pulled beyond the first
     /// preview counts toward Close All. A fast flick can change the destination, never arm a close.
     public static func tabStack(from index: Int, count: Int, step: CGFloat, drag: CGFloat, velocity: CGFloat = 0)
