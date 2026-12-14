@@ -187,6 +187,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var loadedFromForm = false
     private var navigationSuspendedInBackground = false
     private var suspendedInBackground = false
+    private var backgroundTop: (document: Int, distance: CGFloat)?
     private let clock: any Clock<Duration>
 
     private struct PendingLoad {
@@ -432,6 +433,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func noteBackgrounding() {
+        // A Duo scene can lose the negative part of the scroll offset as its status
+        // area disappears. Remember only the part of the top inset still on screen.
+        if isDisplayedInWindow(), let scroll = loadedWebView?.scrollView,
+           scroll.contentOffset.y < 0, scroll.contentInset.top > 0,
+           !scroll.isDragging, !scroll.isDecelerating {
+            backgroundTop = (documents, max(0, scroll.contentInset.top + scroll.contentOffset.y))
+        } else {
+            backgroundTop = nil
+        }
         coverTimeout?.cancel()
         coverTimeout = nil
         backgroundSuspensionGrace?.cancel()
@@ -446,6 +456,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     func clearBackgroundSuspension() {
+        backgroundTop = nil
         suspendedInBackground = false
         backgroundSuspensionGrace?.cancel()
         backgroundSuspensionGrace = nil
@@ -453,6 +464,16 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     func resumeAfterForeground() {
         guard !isSceneBackgrounded() else { return }
+        // Repair only the system's reset to zero, once, on the same document.
+        // Leave genuine scrolling, navigation and a changed pane size alone.
+        if let top = backgroundTop {
+            backgroundTop = nil
+            if top.document == documents, let scroll = loadedWebView?.scrollView,
+               scroll.contentOffset.y == 0, top.distance < scroll.contentInset.top,
+               !scroll.isDragging, !scroll.isDecelerating {
+                scroll.contentOffset.y = top.distance - scroll.contentInset.top
+            }
+        }
         if suspendedInBackground {
             startBackgroundSuspensionGrace()
         }

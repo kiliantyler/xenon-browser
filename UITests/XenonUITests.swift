@@ -98,6 +98,23 @@ final class XenonUITests: XCTestCase {
         assertVHMatchesWindow(in: page, zoom: 100)
     }
 
+    @MainActor func testSwitchingAppsKeepsTheTopOfThePageBelowTheStatusBar() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let url = try readingFixture()
+        openTab(named: "New Tab")
+        openAddress(url.absoluteString)
+        let article = app.webViews.firstMatch.staticTexts["Long article"]
+        XCTAssertTrue(article.waitForExistence(timeout: 5))
+        let top = article.frame.minY
+        // The Duo can keep a window visible over Home. Switch to another app and
+        // confirm that this scene really left the foreground before returning.
+        XCUIApplication(bundleIdentifier: "com.apple.Preferences").activate()
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(article.waitForExistence(timeout: 5))
+        XCTAssertEqual(article.frame.minY, top, accuracy: 1, "App switching must preserve the page's top inset")
+    }
+
     func testSafeAreaPaddingDoesNotMoveTheArticleWhenToolbarsHideAndReturn() throws {
         let page = try openReadingFixture(path: "safe-area")
         let article = page.staticTexts["Long article"]
