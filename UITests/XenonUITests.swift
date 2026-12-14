@@ -889,8 +889,10 @@ final class XenonUITests: XCTestCase {
         // Settings is a sheet over the page, closed with its checkmark.
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["App Icon"].isHittable, "Personalization must be visible when Settings opens")
-        XCTAssertLessThan(app.buttons["App Icon"].frame.minY, app.buttons["Search"].frame.minY)
-        app.buttons["Search"].tap()
+        let search = app.buttons["Search"]
+        revealSettingsControl(search)
+        XCTAssertLessThan(app.buttons["App Icon"].frame.minY, search.frame.minY)
+        search.tap()
         XCTAssertTrue(app.buttons["DuckDuckGo"].waitForExistence(timeout: 3))
 
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -901,7 +903,7 @@ final class XenonUITests: XCTestCase {
         // About opens the legal notices and the licence the app ships with.
         app.navigationBars.buttons.firstMatch.tap()
         openSettingsPage("About")
-        app.buttons["License"].tap()
+        openSettingsPage("License")
         XCTAssertTrue(app.staticTexts
             .matching(NSPredicate(format: "label CONTAINS 'GNU General Public License v3, with no warranty'"))
             .firstMatch.waitForExistence(timeout: 3))
@@ -1333,7 +1335,9 @@ final class XenonUITests: XCTestCase {
         app.buttons["Send Feedback"].tap()
         XCTAssertTrue(app.navigationBars["Send Feedback"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Area"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.switches["Include Browser Diagnostics"].exists)
+        let diagnostics = app.switches["Include Browser Diagnostics"]
+        revealSettingsControl(diagnostics)
+        XCTAssertTrue(diagnostics.isHittable)
     }
 
     private func assertVHMatchesWindow(in page: XCUIElement, zoom: Int, file: StaticString = #filePath,
@@ -1369,9 +1373,19 @@ final class XenonUITests: XCTestCase {
     /// Navigate by destination as the sheet height and the visible personalization options vary.
     private func openSettingsPage(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
         let page = app.buttons[name]
-        for _ in 0..<4 where !page.isHittable { app.collectionViews.firstMatch.swipeUp(velocity: .slow) }
+        revealSettingsControl(page)
         XCTAssertTrue(page.isHittable, "Settings must offer \(name)", file: file, line: line)
         page.tap()
+    }
+
+    private func revealSettingsControl(_ control: XCUIElement) {
+        // Even a slow fling can skip an entire section on a landscape phone.
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<12 where !control.exists || !control.isHittable {
+            let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.82))
+            let end = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.46))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
     }
 
     private func openSettings(from menuName: String = "Xenon menu") {
