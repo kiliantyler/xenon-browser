@@ -1,1 +1,34 @@
-{"entries": [{"category": "Added", "summary": "Settings · heart · Support Xenon — You can now leave a one-time tip or become a Xenon Supporter for exclusive icons, themes and start page backgrounds."}]}
+{
+  "entries": [
+    {"category": "Added", "summary": "Settings · heart · Support Xenon — You can now leave a one-time tip or become a Xenon Supporter for exclusive icons, themes and start page backgrounds."},
+    {"category": "Added", "summary": "Choose a monthly or yearly plan, restore purchases and manage your subscription from Support Xenon. All browsing features stay free."},
+    {"category": "Added", "summary": "A qualifying one-time tip unlocks the Opal, Alloy, Gold or Diamond icon, theme and background, plus every lower tier. Separate tips don’t add up."},
+    {"category": "Added", "summary": "The Pride app icon is free for everyone."},
+    {"category": "Added", "summary": "Browse icons and preview themes in Settings. Tap a locked choice to see how to unlock it."},
+    {"category": "Added", "summary": "Supporters can choose Aurora, Ember, Rewind, Ripple and Orbit themes, plus app icons including Eclipse, Alpine, Side B, Pop, Echo, Flip, Volt and Arcade."},
+    {"category": "Added", "summary": "Default turns purple in Private Browsing. Supporters can choose a separate theme for private tabs."},
+    {"category": "Added", "summary": "Discover a hidden theme and app icon while browsing. You can switch themes from the prompt or keep your current look."},
+    {"category": "Added", "summary": "Tap the Xenon mark on the start page to make it spin and scatter stars."},
+    {"category": "Changed", "summary": "The start page has new light and dark artwork. Choosing a theme sets its matching background, which you can change separately."},
+    {"category": "Changed", "summary": "Theme changes blend smoothly across open menus, buttons, Settings and its submenus."},
+    {"category": "Changed", "summary": "Your theme now carries through your library, downloads, offline reading, Website Settings and feedback. Empty lists have matching illustrations."},
+    {"category": "Changed", "summary": "Larger site icons and clearer titles make favorites, bookmarks, articles and recent pages easier to scan."},
+    {"category": "Changed", "summary": "Address suggestions show the site behind each open tab. Tap Switch to Tab to return to it."},
+    {"category": "Changed", "summary": "The tab overview has a new backdrop and rounded previews. Open the Tabs menu to switch between Stack and Tiles or go to Settings."},
+    {"category": "Changed", "summary": "Swiping a tab away or closing several tabs gives a firmer tap. Undo Close brings the page back in one smooth motion."},
+    {"category": "Changed", "summary": "Notices for saved pages, downloads, Reader and translation match your theme and stay centered above the address bar when there’s room."},
+    {"category": "Added", "summary": "The Xenon website has new browser demos and an FAQ with shareable answers about setup, tabs, privacy, saved pages and purchases."},
+    {"category": "Fixed", "summary": "Supporter access stays active during a billing grace period."},
+    {"category": "Fixed", "summary": "The start page keeps its place when you scroll, edit the address, open Tabs or return to a tab."},
+    {"category": "Fixed", "summary": "The start page no longer freezes when you rotate an unfolded iPhone Duo to portrait."},
+    {"category": "Fixed", "summary": "On the Duo cover, library controls sit at the bottom of the side rail in portrait and landscape."},
+    {"category": "Fixed", "summary": "Library filters open ready to type. Reopen a filter to replace your search, or close it to keep the results."},
+    {"category": "Fixed", "summary": "Search Tabs keeps results readable above the keyboard, even in landscape on the Duo cover."},
+    {"category": "Fixed", "summary": "Tabs slide past the status bar without clipping or jitter when you swipe them away."},
+    {"category": "Fixed", "summary": "The Tabs menu closes smoothly when you choose Search Tabs or tap outside it."},
+    {"category": "Fixed", "summary": "Toolbar buttons move with the bar when you dismiss the keyboard."},
+    {"category": "Fixed", "summary": "When you switch back to Xenon, the top of the page stays below the status bar."},
+    {"category": "Fixed", "summary": "Error messages, recovery buttons and details stay clear of the floating toolbar, with actions beside the illustration in landscape."},
+    {"category": "Fixed", "summary": "Orbit shows its full ring, and Gold keeps the Xenon mark centered inside its rings as you rotate."}
+  ]
+}
