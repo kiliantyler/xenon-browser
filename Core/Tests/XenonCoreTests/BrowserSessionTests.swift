@@ -283,6 +283,83 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(restored.tabs.map(\.url), [retained])
     }
 
+    func testDiscardForConnectedSceneLeavesItsWindowLiveAndLoading() async throws {
+        let application = UIApplication.shared
+        let scene = try XCTUnwrap(application.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let delegate = try XCTUnwrap(application.delegate)
+        let window = BrowserApplication.profile.connect(scene.session.persistentIdentifier)
+        await window.finishRestoration()
+        XCTAssertTrue(BrowserApplication.profile.windows.contains(window))
+
+        delegate.application?(application, didDiscardSceneSessions: [scene.session])
+
+        XCTAssertTrue(BrowserApplication.profile.windows.contains(window),
+                      "A late discard for a connected scene must not retire its live window")
+
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Kept</title>".utf8)) }
+        let page = try local.url("/kept")
+        let previousSelection = window.selectedTabID
+        let tab = window.newTab(isPrivate: true, select: false)
+        defer {
+            window.close(tab)
+            window.selectedTabID = previousSelection
+        }
+        await window.prepareContentRules()
+        await completedNavigation(of: tab) {
+            tab.load(page)
+            _ = tab.displayWebView()
+        }
+        XCTAssertEqual(local.count("/kept"), 1)
+        XCTAssertNil(tab.lastError)
+        XCTAssertEqual(tab.url, page)
+    }
+
+    func testDiscardForUnconnectedSessionRemovesSavedStateAndKeepsConnectedSession() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let live = fixture.launch(sceneID: "connected")
+        let gone = fixture.launch(sceneID: "gone", sharing: live)
+        await live.finishRestoration()
+        await gone.finishRestoration()
+
+        gone.newGroup(named: "Work")
+        gone.open(URL(string: "https://gone.example/")!)
+        gone.close(gone.newTab(select: false, url: URL(string: "https://closed.example/")!))
+        await gone.noteLeaving().value
+        let pictureFile = fixture.directory.appending(path: "LaunchPicture.gone.jpg")
+        try LocalPageFixture.pixel.write(to: pictureFile)
+        let pictureKey = "browser.launchPicture.v1.gone"
+        fixture.defaults.set(Data(#"{"url":"https://gone.example/","top":120}"#.utf8), forKey: pictureKey)
+        XCTAssertNotNil(fixture.defaults.data(forKey: "browser.session.v1.gone"))
+        XCTAssertNotNil(fixture.defaults.data(forKey: "browser.groups.v1.gone"))
+        XCTAssertNotNil(fixture.defaults.data(forKey: "browser.recentlyClosed.v1.gone"))
+        XCTAssertNotNil(fixture.defaults.data(forKey: pictureKey))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: pictureFile.path))
+
+        BrowserApplication.discard(sceneIDs: ["connected", "gone"], connected: ["connected"], in: live.profile)
+        await live.profile.snapshots.finish()
+
+        XCTAssertTrue(live.profile.windows.contains(live))
+        XCTAssertFalse(live.profile.windows.contains(gone))
+        XCTAssertNil(fixture.defaults.data(forKey: "browser.session.v1.gone"))
+        XCTAssertNil(fixture.defaults.data(forKey: "browser.groups.v1.gone"))
+        XCTAssertNil(fixture.defaults.data(forKey: "browser.recentlyClosed.v1.gone"))
+        XCTAssertNil(fixture.defaults.data(forKey: pictureKey))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: pictureFile.path))
+
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Live</title>".utf8)) }
+        let page = try local.url("/live")
+        let tab = try XCTUnwrap(live.selectedTab)
+        await live.prepareContentRules()
+        await completedNavigation(of: tab) {
+            tab.load(page)
+            _ = tab.displayWebView()
+        }
+        XCTAssertEqual(local.count("/live"), 1)
+        XCTAssertNil(tab.lastError)
+        XCTAssertEqual(tab.url, page)
+    }
+
     func testWindowsRestoreTheirOwnSelectionAndImportTheOldSessionOnce() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
