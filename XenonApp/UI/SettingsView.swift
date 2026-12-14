@@ -30,23 +30,19 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            Form {
                 if query.trimmingCharacters(in: .whitespaces).isEmpty {
                     Section("Personalization") {
                         pages(.browserTheme)
                         appearancePicker
                         pages(.appIcon, .startPage, .toolbars)
                     }
-                    .listRowBackground(theme.panel)
                     Section("Browsing") {
                         pages(.search, .privacy, .privateBrowsing, .websiteSettings, .openLinks)
                         defaultBrowser
                     }
-                    .listRowBackground(theme.panel)
                     Section("Library") { libraryPages }
-                        .listRowBackground(theme.panel)
                     Section("Xenon") { pages(.features, .support, .about) }
-                        .listRowBackground(theme.panel)
                 } else {
                     defaultBrowser
                     results
@@ -146,7 +142,10 @@ struct SettingsView: View {
     @ViewBuilder private var results: some View {
         let matches = SettingsPage.search(query)
         if matches.isEmpty && !showsDefaultBrowser {
-            ContentUnavailableView.search(text: query)
+            ContentUnavailableView {
+                EmptyScene(symbol: "magnifyingglass")
+                Text("No matching settings").font(.title2.bold()).foregroundStyle(theme.ink)
+            }
         } else {
             ForEach(matches) { match in
                 NavigationLink {
@@ -154,8 +153,8 @@ struct SettingsView: View {
                 } label: {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(match.control)
-                            Text(match.page.title).font(.caption).foregroundStyle(.secondary)
+                            Text(match.control).font(.body.weight(.medium)).foregroundStyle(theme.ink)
+                            Text(match.page.title).font(.subheadline).foregroundStyle(theme.ink.opacity(0.74))
                         }
                     } icon: {
                         icon(match.page)
