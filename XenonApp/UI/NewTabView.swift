@@ -2,6 +2,99 @@ import PhotosUI
 import SwiftUI
 import XenonCore
 
+/// The chrome already knows where each pane's movable buttons rest. Pass those frames to the
+/// corresponding start pages without observing a drag or writing scroll offsets into the browser model.
+struct StartPills: PreferenceKey {
+    static let defaultValue: [UUID: CGRect] = [:]
+    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var startPills: [UUID: CGRect] = [:]
+    @Entry var groupedStartCards = false
+}
+
+/// Keep the tap animation local to the start page. Settings uses the same mark as a static swatch.
+private struct StartPageMark: View {
+    static let side: CGFloat = 80
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var taps = 0
+    @State private var progress = 1.0
+    @State private var startAngle = 0.0
+
+    /// A quick second tap starts where the first left off and still lands upright.
+    private var angle: Double {
+        let t = min(progress / 0.74, 1)
+        let eased = t * t * (3 - 2 * t)
+        return startAngle + (360 - startAngle) * eased + 16 * progress * sin(.pi * progress)
+    }
+
+    var body: some View {
+        Button {
+            startAngle = angle.remainder(dividingBy: 360)
+            progress = 0
+            taps += 1
+        } label: {
+            TimelineView(.animation(paused: progress >= 1)) { frame in
+                let glow = sin(.pi * progress)
+                theme.headerMark(size: Self.side)
+                    .rotationEffect(.degrees(reduceMotion ? 0 : angle))
+                    .scaleEffect(reduceMotion ? 1 : 1 + 0.16 * glow * sin(2 * .pi * progress))
+                    .brightness(0.18 * glow)
+                    .shadow(color: (theme.collection == .standard ? Color.cyan : theme.primary).opacity(0.85 * glow), radius: 15)
+                    .overlay {
+                        if !reduceMotion {
+                            Self.sparks(progress)
+                                .frame(width: 220, height: 144)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .onChange(of: frame.date) { old, new in
+                        // A delayed first draw must not skip straight to the end of the spin.
+                        let step = min(1.0 / 30, max(0, new.timeIntervalSince(old)))
+                        progress = min(1, progress + step / 0.9)
+                    }
+            }
+            .frame(width: Self.side, height: Self.side)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Make Xenon sparkle")
+        .help("Make Xenon sparkle")
+        .sensoryFeedback(.impact(weight: .light), trigger: taps)
+    }
+
+    private static func sparks(_ progress: Double) -> some View {
+        Canvas { context, size in
+            guard progress > 0, progress < 1 else { return }
+            let colors: [Color] = [.white, .cyan, .yellow, .white, .mint, .pink]
+            let star = Path { path in
+                path.move(to: CGPoint(x: 0, y: -1))
+                for tip in [CGPoint(x: 1, y: 0), CGPoint(x: 0, y: 1), CGPoint(x: -1, y: 0), CGPoint(x: 0, y: -1)] {
+                    path.addQuadCurve(to: tip, control: .zero)
+                }
+            }
+            let dot = Path(ellipseIn: CGRect(x: -1, y: -1, width: 2, height: 2))
+            for i in 0..<16 {
+                let t = min(1, max(0, (progress - Double(i % 3) * 0.07) / 0.86))
+                guard t > 0, t < 1 else { continue }
+                let angle = Double(i) * .pi / 8 + 0.45 * t
+                let radius = 22 + (1 - pow(1 - t, 3)) * (i.isMultiple(of: 2) ? 76 : 54)
+                let point = CGPoint(x: size.width / 2 + cos(angle) * radius,
+                                    y: size.height / 2 + sin(angle) * radius * 0.63)
+                let isStar = i.isMultiple(of: 2)
+                let scale = (isStar ? 8.5 : 2.5) * sin(.pi * t)
+                let transform = CGAffineTransform(translationX: point.x, y: point.y).scaledBy(x: scale, y: scale)
+                context.fill((isStar ? star : dot).applying(transform), with: .color(colors[i % colors.count]))
+            }
+        }
+    }
+}
+
 /// The start page: the sections chosen for it, favorites as tiles and pages as cards, with the full lists a tap
 /// on a heading away. Nothing on it is pulled sideways.
 struct NewTabView: View {
@@ -12,59 +105,152 @@ struct NewTabView: View {
     @ObservedObject var tab: BrowserTab
     let controlsEdge: VerticalEdge
     let controlsHeight: CGFloat
+    let topInset: CGFloat
+    let sideInset: CGFloat
+    @Environment(\.startPills) private var pills
+    @Environment(\.layoutDirection) private var direction
+    /// The parent already sized this pane. Measuring it from inside the scroll view can feed
+    /// intermediate widths back into layout during an unfolded rotation.
+    let paneWidth: CGFloat
+    private let previewInsets: EdgeInsets?
+    @State private var position: ScrollPosition
+
+    init(tab: BrowserTab, controlsEdge: VerticalEdge, controlsHeight: CGFloat,
+         topInset: CGFloat = 0, sideInset: CGFloat = 0, paneWidth: CGFloat = 0, previewInsets: EdgeInsets? = nil) {
+        self.tab = tab
+        self.controlsEdge = controlsEdge
+        self.controlsHeight = controlsHeight
+        self.topInset = previewInsets?.top ?? topInset
+        self.sideInset = previewInsets.map { min($0.leading, $0.trailing) } ?? sideInset
+        self.paneWidth = paneWidth
+        self.previewInsets = previewInsets
+        _position = State(initialValue: previewInsets == nil && tab.url == nil && tab.startPageOffset > 0
+                          ? ScrollPosition(y: tab.startPageOffset) : ScrollPosition(edge: .top))
+    }
+
+    /// When only the front tab has chrome, its neighbours share that placement in the overview.
+    private var pillFrame: CGRect? {
+        pills[tab.id] ?? (previewInsets != nil && pills.count == 1 ? pills.values.first : nil)
+    }
+
+    /// The whole column uses the same gutter, regardless of scroll position.
+    private var gutter: EdgeInsets {
+        guard let pill = pillFrame, paneWidth > 0 else { return EdgeInsets() }
+        let left = pill.midX < paneWidth / 2
+        let margin = max(20, (paneWidth - 660) / 2)
+        let amount = max(0, (left ? pill.maxX : paneWidth - pill.minX) + 10 - margin)
+        let leading = left == (direction == .leftToRight)
+        return EdgeInsets(top: 0, leading: leading ? amount : 0, bottom: 0, trailing: leading ? 0 : amount)
+    }
+
+    @Environment(\.browserTheme) private var theme
+    @AppStorage(XenonTheme.Collection.groundKey) private var ground: XenonTheme.Collection?
+    @AppStorage(StartSection.glowKey) private var glow = true
+    private var contentTop: CGFloat { topInset + (controlsEdge == .top ? controlsHeight : 0) }
+    private var fetchesIcons: Bool { previewInsets == nil && !tab.isPrivate }
+    private var backgroundTheme: XenonTheme { theme.background(ground) }
     @Environment(\.tabOverviewPresented) private var overview
     @AppStorage(StartSection.key) private var sections = StartSection.standard
     /// The favorite being changed, or a new one being made.
     @State private var edited: QuickLink?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                if tab.isPrivate {
-                    Label("Private Browsing", systemImage: "hand.raised.fill")
-                        .font(.headline)
-                        .labelStyle(.titleAndIcon)
-                        .padding(.top, 14)
-                }
-                // After an update, what changed leads the page until it is opened or closed. A private tab opens
-                // nothing in a regular one, so it makes no offer.
-                if browser.owesNotes, !tab.isPrivate {
-                    StartCard(title: "What’s New in Xenon \(BrowserStore.version)",
-                              url: ReleaseNotes.page(BrowserStore.version), icon: Image("AppIconPreview"),
-                              fetches: false, dismiss: ("Close What’s New", { browser.owesNotes = false })) {
-                        browser.showReleaseNotes(in: tab)
-                    }
-                    .padding(.top, 14)
-                } else if !tab.isPrivate, browser.defaultBrowser.showsOffer {
-                    StartCard(title: "Make Xenon Your Default Browser", url: nil,
-                              detail: "Links from other apps open here", icon: Image("AppIconPreview"),
-                              fetches: false, dismiss: ("Close Default Browser", browser.defaultBrowser.dismissOffer),
-                              open: browser.openDefaultApps)
-                        .padding(.top, 14)
-                }
-                let activity = browser.suggestedActivity(in: tab)
-                ForEach(StartSection.named(sections)) { section($0, visits: activity.visits, closed: activity.closed) }
-                BrowserControl(title: "Customize start page", symbol: "slider.horizontal.3") { show(.startPage, tab) }
-                    .foregroundStyle(.secondary)
-                    .floatingBrowserControl()
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 18)
+        let activity = browser.suggestedActivity(in: tab)
+        let visible = StartSection.named(sections).filter { section in
+            switch section {
+            case .favorites: true
+            case .recent: !activity.visits.isEmpty
+            case .recentlyClosed: !activity.closed.isEmpty
+            case .bookmarks: !browser.bookmarks.isEmpty
+            case .readingList: !browser.readingList.isEmpty
             }
+        }
+        let sparse = visible.allSatisfy { $0 == .favorites } && browser.shortcuts.count < 4
+        let isPreview = previewInsets != nil
+        // A short top inset in landscape must still leave room for the top of Gold's circle.
+        let markTop = glow && backgroundTheme.collection == .gold ? max(14, 34 - contentTop) : 14
+        let markCenter = contentTop + markTop + StartPageMark.side / 2
+        viewport {
+            VStack(alignment: .leading, spacing: 10) {
+                ZStack(alignment: .topTrailing) {
+                    StartPageMark()
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, markTop)
+                    customize
+                        .foregroundStyle(glow ? .white : theme.tint)
+                        .background(glow ? backgroundTheme.secondary.opacity(0.55) : theme.panel, in: Circle())
+                        .overlay(Circle().stroke(.white.opacity(0.42)))
+                        .padding(.trailing, (pillFrame?.minY ?? .infinity) < 54 ? gutter.trailing : 0)
+                }
+                .frame(height: 132, alignment: .top)
+                .padding(.horizontal, 20)
+                .frame(maxWidth: 700)
+                .frame(maxWidth: .infinity)
+                .background(alignment: .top) {
+                    if glow {
+                        backgroundTheme.horizon(markSize: StartPageMark.side, centerY: markCenter)
+                            .padding(.horizontal, -sideInset)
+                            .frame(height: 212 + contentTop).offset(y: -contentTop)
+                    }
+                }
+                // The sky and its controls travel as one. The scroll view measures from the
+                // resting content origin, so only a pull past that origin needs compensation.
+                .visualEffect { content, proxy in
+                    content.offset(y: isPreview ? 0 : -max(0, proxy.frame(in: .scrollView).minY))
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    if tab.isPrivate {
+                        Label("Private Browsing", systemImage: "hand.raised.fill")
+                            .font(.headline)
+                            .labelStyle(.titleAndIcon)
+                            .padding(.top, 14)
+                    }
+                    // After an update, what changed leads the page until it is opened or closed. A private tab opens
+                    // nothing in a regular one, so it makes no offer.
+                    if browser.owesNotes, !tab.isPrivate {
+                        StartCard(title: "What’s New in Xenon \(BrowserStore.version)",
+                                  url: ReleaseNotes.page(BrowserStore.version), icon: Image("AppIconPreview"),
+                                  fetches: false, dismiss: ("Close What’s New", { browser.owesNotes = false })) {
+                            browser.showReleaseNotes(in: tab)
+                        }
+                        .padding(.top, 14)
+                    } else if !tab.isPrivate, browser.defaultBrowser.showsOffer {
+                        StartCard(title: "Make Xenon Your Default Browser", url: nil,
+                                  detail: "Links from other apps open here", icon: Image("AppIconPreview"),
+                                  fetches: false, dismiss: ("Close Default Browser", browser.defaultBrowser.dismissOffer),
+                                  open: browser.openDefaultApps)
+                            .padding(.top, 14)
+                    }
+                    ForEach(visible) { section($0, visits: activity.visits, closed: activity.closed) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(gutter)
+                .padding(.horizontal, 20)
+                .frame(maxWidth: 700)
+                .frame(maxWidth: .infinity)
+            }
+            .foregroundStyle(theme.ink)
             .buttonStyle(.plain)
-            .padding(.horizontal, 20)
             .padding(.bottom, 16)
-            .frame(maxWidth: 700, alignment: .leading)
-            .frame(maxWidth: .infinity)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        // The address field's keyboard can be up over this page; pulling the page down puts it away, and so
-        // does a tap on the page that lands on nothing.
-        .scrollDismissesKeyboard(.immediately)
-        .onTapGesture {
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        .background {
+            if glow {
+                backgroundTheme.canvas
+                    .overlay(alignment: .bottom) {
+                        Color.clear.overlay {
+                            Image(decorative: backgroundTheme.collection.rawValue + "Waves")
+                                .resizable().scaledToFill().hueRotation(backgroundTheme.artworkHue)
+                        }
+                            .frame(height: sparse ? 442 : 267).clipped().opacity(sparse ? 0.78 : 0.53)
+                            .mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom))
+                    }
+                    .ignoresSafeArea(edges: isPreview ? [] : .all)
+                    .allowsHitTesting(false)
+            } else {
+                (theme.collection == .standard && !tab.isPrivate ? XenonTheme.window : theme.paper)
+                    .ignoresSafeArea(edges: isPreview ? [] : .all)
+            }
         }
-        .safeAreaInset(edge: controlsEdge, spacing: 0) { Color.clear.frame(height: controlsHeight) }
-        .background { StartGround() }
         .task(id: overview?.wrappedValue == false && !browser.owesNotes ? tab.id : nil) {
             guard let overview, !overview.wrappedValue, browser.defaultBrowser.eligible else { return }
             await browser.prepareDefaultBrowserOffer(in: tab) { !overview.wrappedValue }
@@ -73,17 +259,72 @@ struct NewTabView: View {
     }
 
     @ViewBuilder
+    private func viewport<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        if let insets = previewInsets {
+            // A scroll view recomputes its safe area as the flying card crosses the status bar.
+            // Lay out the same column once in page coordinates and let the card move it as a unit.
+            Color.clear.overlay(alignment: .top) {
+                content()
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, insets.leading)
+                    .padding(.trailing, insets.trailing)
+                    .offset(y: contentTop - tab.startPageOffset)
+            }
+            .clipped()
+        } else {
+            // Extend the sky past the landscape camera margins, keeping controls in the safe area.
+            ScrollView {
+                content().padding(.horizontal, sideInset)
+            }
+            .padding(.horizontal, -sideInset)
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                max(0, geometry.contentOffset.y + geometry.contentInsets.top)
+            } action: { _, offset in
+                if tab.url == nil { tab.startPageOffset = offset }
+            }
+            .safeAreaPadding(.top, glow ? topInset : 0)
+            .ignoresSafeArea(.container, edges: glow ? .top : [])
+            .scrollBounceBehavior(.basedOnSize)
+            // The address field's keyboard can be up over this page; pulling the page down puts it away, and so
+            // does a tap on the page that lands on nothing.
+            .scrollDismissesKeyboard(.immediately)
+            .onTapGesture {
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            }
+            .safeAreaInset(edge: controlsEdge, spacing: 0) { Color.clear.frame(height: controlsHeight) }
+        }
+    }
+
+    private var customize: some View {
+        BrowserControl(title: "Customize start page", symbol: "slider.horizontal.3") { show(.startPage, tab) }
+    }
+
+    private var addFavorite: some View {
+        BrowserControl(title: "Add favorite", symbol: "plus") { edited = QuickLink(title: "", address: "") }
+    }
+
+    @ViewBuilder
     private func section(_ section: StartSection, visits: [HistoryEntry], closed: [BrowserStore.ClosedTab]) -> some View {
         switch section {
         case .favorites:
-            StartHeading(section.title, all: browser.shortcuts.isEmpty ? nil : { show(.favorites, tab) })
+            let addInHeading = browser.shortcuts.count >= 4
+            HStack {
+                StartHeading(section.title, styled: true, all: browser.shortcuts.isEmpty ? nil : { show(.favorites, tab) })
+                if addInHeading {
+                    Spacer()
+                    addFavorite.foregroundStyle(theme.tint)
+                        .background { Circle().fill(theme.panel).frame(width: 32, height: 32) }
+                }
+            }
             // Large text gives each tile room for its name.
-            let tile: CGFloat = typeSize.isAccessibilitySize ? 132 : 76
+            let tile: CGFloat = typeSize.isAccessibilitySize ? 132 : 68
             LazyVGrid(columns: [GridItem(.adaptive(minimum: tile, maximum: tile * 1.4))], alignment: .leading, spacing: 14) {
                 ForEach(browser.shortcuts) { favorite in
                     Button { browser.navigate(favorite.address, in: tab) } label: {
                         StartTile(title: favorite.title) {
-                            FavoriteIcon(favorite: favorite, fetches: !tab.isPrivate)
+                            FavoriteIcon(favorite: favorite, fetches: fetchesIcons)
+                                .shadow(color: theme.secondary.opacity(0.15), radius: 5, y: 3)
                         }
                     }
                     .help(favorite.title)
@@ -98,10 +339,13 @@ struct NewTabView: View {
                         return true
                     }
                 }
-                BrowserControl(title: "Add favorite", symbol: "plus") { edited = QuickLink(title: "", address: "") }
-                    .frame(width: 60, height: 60)
-                    .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 14))
-                    .frame(maxHeight: .infinity, alignment: .top)
+                if !addInHeading {
+                    addFavorite
+                        .foregroundStyle(theme.tint)
+                        .frame(width: 60, height: 60)
+                        .background(theme.panel, in: RoundedRectangle(cornerRadius: 14))
+                        .frame(maxHeight: .infinity, alignment: .top)
+                }
             }
         case .recent:
             cards(section, visits, all: .history) { visit in card(visit.title, visit.url) { open(visit.url) } }
@@ -114,7 +358,7 @@ struct NewTabView: View {
         case .readingList:
             cards(section, browser.readingList, all: .reading) { page in
                 ReadingLink(page: page, tab: tab, open: open) { action in
-                    StartCard(title: page.title, url: page.url, fetches: !tab.isPrivate, open: action)
+                    StartCard(title: page.title, url: page.url, fetches: fetchesIcons, open: action)
                         .overlay(alignment: .topTrailing) {
                             if page.offlineCopy != nil {
                                 Image(systemName: "arrow.down.circle.fill").accessibilityLabel("Available offline").padding(6)
@@ -127,26 +371,39 @@ struct NewTabView: View {
         }
     }
 
-    /// A section of pages: its heading over the first of them as two rows of cards. With no pages there is no
-    /// section.
+    /// Show the first two rows of each nonempty section, with its full list behind the heading.
     @ViewBuilder
     private func cards<Page: Identifiable, Card: View>(_ section: StartSection, _ pages: [Page],
                                                        all: BrowserSheet? = nil,
                                                        @ViewBuilder card: @escaping (Page) -> Card) -> some View {
-        if !pages.isEmpty {
-            // A folded Duo and a phone hold two cards side by side; anything wider holds three.
-            let columns = BrowserLayout.cardColumns(width == .compact ? 2 : 3,
-                                                    accessibilityText: typeSize.isAccessibilitySize)
-            StartHeading(section.title, all: all.map { list in { show(list, tab) } })
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: 10) {
-                ForEach(pages.prefix(columns * 2)) { card($0) }
+        // A folded Duo and a phone hold two cards side by side; anything wider holds three.
+        let columns = BrowserLayout.cardColumns(width == .compact ? 2 : 3,
+                                                accessibilityText: typeSize.isAccessibilitySize)
+        StartHeading(section.title, styled: true, all: all.map { list in { show(list, tab) } })
+        let items = pages.prefix(columns * 2)
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: columns), spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, page in
+                card(page)
+                    .overlay(alignment: .bottom) {
+                        if index + columns < items.count { Divider().padding(.horizontal, 12) }
+                    }
+                    .overlay(alignment: .leading) {
+                        if !index.isMultiple(of: columns) {
+                            Rectangle().fill(theme.ink.opacity(0.13)).frame(width: 0.5).padding(.vertical, 14)
+                        }
+                    }
             }
+        }
+        .environment(\.groupedStartCards, true)
+        .background {
+            RoundedRectangle(cornerRadius: 22).fill(theme.panel)
+                .shadow(color: theme.secondary.opacity(0.055), radius: 8, y: 4)
         }
     }
 
     /// A page's card. A long press makes a favorite of the page, opens it beside this tab or copies its link.
     private func card(_ title: String, _ url: URL, bookmark: Bookmark? = nil, open: @escaping () -> Void) -> some View {
-        StartCard(title: title, url: url, fetches: !tab.isPrivate, open: open)
+        StartCard(title: title, url: url, fetches: fetchesIcons, open: open)
             .pageActions(title, url, tab: tab, bookmark: bookmark)
     }
 
@@ -363,20 +620,21 @@ extension StartSection {
 /// under a glow in the given tint (the accent colour by default), unless the glow is turned off.
 struct StartGround: View {
     var tint: Color?
-    @AppStorage(XenonTheme.Collection.groundKey) private var ground = XenonTheme.Collection.standard
-    @AppStorage(XenonTheme.Collection.themeKey) private var theme = XenonTheme.Collection.standard
+    @AppStorage(XenonTheme.Collection.groundKey) private var ground: XenonTheme.Collection?
+    @Environment(\.browserTheme) private var theme
     @Environment(\.colorScheme) private var scheme
     @AppStorage(StartSection.glowKey) private var glow = true
 
     var body: some View {
         XenonTheme.window
             .overlay {
-                if tint == nil, ground.available != .standard {
-                    LinearGradient(colors: ground.available.sky, startPoint: .topLeading, endPoint: .bottomTrailing)
+                let palette = theme.background(ground)
+                if glow, tint == nil, palette.collection != .standard {
+                    LinearGradient(colors: [palette.primary, palette.secondary, palette.tertiary], startPoint: .topLeading, endPoint: .bottomTrailing)
                         .opacity(scheme == .dark ? 0.45 : 0.25)
                         .accessibilityHidden(true)
                 } else if glow {
-                    let tint = tint ?? theme.available.accent
+                    let tint = tint ?? theme.tint
                     // A light ground takes less of the colour than a dark one to carry the same glow.
                     let strength = scheme == .dark ? 0.34 : 0.24
                     let light = EllipticalGradient(colors: [tint.opacity(strength), .clear],
@@ -395,16 +653,20 @@ struct StartGround: View {
 /// The title over a section of the start page, and of the address suggestions shown on it. One with a full list
 /// behind it opens that list.
 struct StartHeading: View {
+    @Environment(\.browserTheme) private var theme
     let title: String
     var all: (() -> Void)?
 
-    init(_ title: String, all: (() -> Void)? = nil) {
+    var styled: Bool
+    init(_ title: String, styled: Bool = false, all: (() -> Void)? = nil) {
+        self.styled = styled
         self.title = title
         self.all = all
     }
 
     var body: some View {
-        let text = Text(title).font(.footnote.weight(.semibold)).kerning(0.6).textCase(.uppercase)
+        let text = Text(title).font(styled ? .title2.bold() : .footnote.weight(.semibold))
+            .kerning(styled ? -0.4 : 0.6).textCase(styled ? nil : .uppercase)
         Group {
             if let all {
                 Button(action: all) {
@@ -412,7 +674,7 @@ struct StartHeading: View {
                         text
                         Image(systemName: "chevron.right").font(.caption2.weight(.bold)).opacity(0.6)
                     }
-                    .frame(height: 30)
+                    .frame(minHeight: 30)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -420,11 +682,11 @@ struct StartHeading: View {
                 .accessibilityHint("Opens the full list")
                 .help("All " + title)
             } else {
-                text.frame(height: 30).accessibilityAddTraits(.isHeader)
+                text.frame(minHeight: 30).accessibilityAddTraits(.isHeader)
             }
         }
-        .foregroundStyle(.secondary)
-        .padding(.top, 8)
+        .foregroundStyle(styled ? theme.ink : Color.secondary)
+        .padding(.top, styled ? 12 : 8)
     }
 }
 
@@ -432,6 +694,7 @@ struct StartHeading: View {
 /// same page as a row in a list, with a symbol; the start page lays cards of one size side by side, each with
 /// the site's own icon.
 struct StartCard: View {
+    @Environment(\.groupedStartCards) private var grouped
     let title: String
     let url: URL?
     /// The quieter line; the site's name when none is given.
@@ -447,29 +710,33 @@ struct StartCard: View {
     var body: some View {
         let site = url.flatMap(AddressSuggestions.site(of:))
         Button(action: open) {
-            HStack(spacing: 10) {
+            HStack(spacing: grouped ? 8 : 10) {
                 if let icon {
                     icon.resizable().scaledToFill().frame(width: 36, height: 36)
                         .clipShape(RoundedRectangle(cornerRadius: 36 * 0.23))
                         .accessibilityHidden(true)
                 } else if let url {
                     IconTile(url: fetches ? IconTile.siteIcon(host: url.host) : nil, site: site,
-                             initial: (site ?? title).prefix(1).uppercased(), size: 36)
+                             initial: (site ?? title).prefix(1).uppercased(), size: grouped ? 32 : 36)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     // Large text wraps a long title within the card, which grows to hold it.
-                    Text(title).font(.subheadline.weight(.medium)).lineLimit(typeSize.isAccessibilitySize ? 5 : 2)
+                    Text(title).font(grouped ? .subheadline.weight(.semibold) : .subheadline.weight(.medium))
+                        .minimumScaleFactor(grouped && !typeSize.isAccessibilitySize ? 0.88 : 1)
+                        .lineLimit(typeSize.isAccessibilitySize ? 5 : 2)
                     Text(detail ?? site ?? "").font(.caption).foregroundStyle(.secondary)
                         .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 }
                 Spacer(minLength: 0)
             }
             .padding(.trailing, dismiss == nil ? 0 : 40)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, grouped ? 10 : 12)
             .frame(maxWidth: .infinity)
             .padding(.vertical, typeSize.isAccessibilitySize ? 10 : 0)
-            .frame(minHeight: 70)
-            .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .frame(minHeight: grouped ? 72 : 70)
+            .background {
+                if !grouped { RoundedRectangle(cornerRadius: 20).fill(Color(uiColor: .tertiarySystemFill)) }
+            }
             .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -504,6 +771,7 @@ struct FavoriteIcon: View {
     let favorite: QuickLink
     let fetches: Bool
     var size: CGFloat = 60
+    @State private var prepared: (source: Data, picture: UIImage)?
 
     /// The colours a mark can stand on. A favorite names one by its place, so new ones go at the end.
     static let colours: [(name: String, colour: Color)] = [
@@ -520,8 +788,21 @@ struct FavoriteIcon: View {
                     .foregroundStyle(.white)
                     .frame(width: size, height: size)
                     .background(Self.colours[Self.colours.indices.contains(colour) ? colour : 0].colour.gradient)
-            } else if case .picture(let data) = favorite.icon, let picture = UIImage(data: data) {
-                Image(uiImage: picture).resizable().scaledToFill().frame(width: size, height: size)
+            } else if case .picture(let data) = favorite.icon {
+                Color.clear.frame(width: size, height: size)
+                    .overlay {
+                        if let prepared, prepared.source == data {
+                            Image(uiImage: prepared.picture).resizable().scaledToFill()
+                        } else {
+                            Text(favorite.title.prefix(1).uppercased()).font(.headline)
+                        }
+                    }
+                    .task(id: data) {
+                        guard prepared?.source != data else { return }
+                        let picture = await Task.detached { UIImage(data: data)?.preparingForDisplay() }.value
+                        guard !Task.isCancelled, let picture else { return }
+                        prepared = (data, picture)
+                    }
             } else {
                 // The icon is the one kept from a visit, or the site's own apple-touch-icon, asked for once
                 // and never from a private tab.

@@ -12,6 +12,7 @@ final class BrowserStore: ObservableObject {
     @Published private(set) var tabOpenEvents = 0
     /// One event per manual close, even when a single action closes a whole group.
     @Published private(set) var tabCloseEvents = 0
+    private(set) var tabCloseFeedback: UIImpactFeedbackGenerator.FeedbackStyle = .soft
     /// The tab in front. None when the last tab of the page that was up has been closed: the overview is up then.
     @Published var selectedTabID: UUID? {
         didSet {
@@ -98,6 +99,7 @@ final class BrowserStore: ObservableObject {
         let kagiSession: KagiSession
         let websiteDataStore: WKWebsiteDataStore
         let siteIcons: SiteIcons
+        let support: SupportStore
         let filterLists: FilterLists
         var initialFiltersTask: Task<Void, Never>?
         var filtersReady = false
@@ -112,6 +114,7 @@ final class BrowserStore: ObservableObject {
             kagiSession: KagiSession = .device,
             websiteDataStore: WKWebsiteDataStore = .default(),
             siteIcons: SiteIcons = .shared,
+            support: SupportStore = .shared,
             filterLists: FilterLists? = nil,
             handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = LinkApp.hand,
             authenticateOwner: @escaping @MainActor (String) async -> Bool = BrowserStore.authenticate
@@ -120,6 +123,7 @@ final class BrowserStore: ObservableObject {
             self.kagiSession = kagiSession
             self.websiteDataStore = websiteDataStore
             self.siteIcons = siteIcons
+            self.support = support
             self.filterLists = filterLists ?? FilterLists(defaults: defaults)
             self.handLink = handLink
             self.authenticateOwner = authenticateOwner
@@ -785,12 +789,14 @@ final class BrowserStore: ObservableObject {
         close(ids, includingPinned: false)
     }
 
-    private func close(_ requested: Set<UUID>, includingPinned: Bool, scriptOpenerID: UUID? = nil, transferring: Bool = false) {
+    private func close(_ requested: Set<UUID>, includingPinned: Bool, swiped: Bool = false,
+                       scriptOpenerID: UUID? = nil, transferring: Bool = false) {
         let ids = includingPinned ? requested : requested.subtracting(tabs.filter(\.isPinned).map(\.id))
         guard let closing = tabs.first(where: { ids.contains($0.id) }) else { return }
         let remaining = tabs.filter { !ids.contains($0.id) }
         if !transferring, scriptOpenerID == nil {
             rememberClosedTabs(ids)
+            tabCloseFeedback = swiped || tabs.count - remaining.count > 1 ? .medium : .soft
             tabCloseEvents += 1
         }
         let opener = remaining.first { $0.id == scriptOpenerID && $0.set == closing.set }
@@ -832,7 +838,9 @@ final class BrowserStore: ObservableObject {
         }
     }
 
-    func close(_ tab: BrowserTab) { close([tab.id], includingPinned: true) }
+    func close(_ tab: BrowserTab, swiped: Bool = false) {
+        close([tab.id], includingPinned: true, swiped: swiped)
+    }
 
     /// Keep the next tab on this overview page in front, or the previous one if it's the last.
     private func nextTab(closing selected: UUID, excluding closed: Set<UUID>) -> BrowserTab? {
@@ -1756,6 +1764,10 @@ final class BrowserStore: ObservableObject {
         persistSession()
         let url = Kagi.withoutToken(url)
         guard tab.canKeepPage, countsAsVisit, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
+
+        if profile.support.unlockAppearance(for: url) {
+            tab.offeredTheme = .t3
+        }
 
         let key = historyKey(url)
         if let index = history.firstIndex(where: { historyKey($0.url) == key }) {

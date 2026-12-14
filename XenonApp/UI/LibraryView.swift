@@ -2,53 +2,48 @@ import QuickLook
 import SwiftUI
 import XenonCore
 
+private extension EnvironmentValues {
+    /// The system maps bottom-bar items to the lower end of the vertical rail.
+    var bottomLibraryRail: Bool {
+        if #available(iOS 27.1, *) {
+            return toolbarVerticalEdge != nil
+        }
+        return false
+    }
+}
+
+private extension ToolbarContent {
+    /// Prefer the system rail for sheet actions when the display has one. Leave the title horizontal.
+    @ToolbarContentBuilder func libraryRail(_ enabled: Bool) -> some ToolbarContent {
+        if #available(iOS 27.1, *), enabled {
+            self.axisBehavior(.verticalPreferred)
+        } else {
+            self
+        }
+    }
+}
+
 struct LibraryView: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.browserTheme) private var theme
     @State var selection: BrowserSheet
     /// Recently Closed can open from an empty overview. Other lists keep their presenting tab.
     var tab: BrowserTab?
     var didRecover: () -> Void = {}
-    @State private var confirmsClear = false
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                if selection != .recentlyClosed {
-                    Picker("Library", selection: $selection) {
-                        Image(systemName: "star").accessibilityLabel("Favorites").tag(BrowserSheet.favorites)
-                        Image(systemName: "book").accessibilityLabel("Bookmarks").tag(BrowserSheet.bookmarks)
-                        Image(systemName: "eyeglasses").accessibilityLabel("Reading List").tag(BrowserSheet.reading)
-                        Image(systemName: "clock").accessibilityLabel("History").tag(BrowserSheet.history)
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal)
-                    .padding(.bottom, 8)
-                }
-                LibraryList(kind: selection, tab: tab, finish: { dismiss() }, recovered: {
-                    dismiss()
-                    didRecover()
-                }) { url in
-                    if let tab, browser.tabs.contains(where: { $0 === tab }) { browser.navigate(url.absoluteString, in: tab) }
-                    dismiss()
-                }
+            LibraryList(kind: selection, tab: tab, selection: $selection, finish: { dismiss() }, recovered: {
+                dismiss()
+                didRecover()
+            }) { url in
+                if let tab, browser.tabs.contains(where: { $0 === tab }) { browser.navigate(url.absoluteString, in: tab) }
+                dismiss()
             }
+            .skySheet(selection.libraryTitle, theme: theme, skyHeight: selection == .recentlyClosed ? 129 : 176)
             .navigationTitle(selection.libraryTitle)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    if selection == .recentlyClosed && !browser.recentlyClosed.isEmpty {
-                        BrowserControl(title: "Clear All", symbol: "trash") { confirmsClear = true }
-                    }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    BrowserControl(title: "Close", symbol: "xmark") { dismiss() }
-                }
-            }
-            .confirmationDialog("Clear all recently closed tabs?",
-                                isPresented: $confirmsClear, titleVisibility: .visible) {
-                Button("Clear All", role: .destructive, action: browser.clearClosed)
-            }
         }
     }
 }
@@ -234,15 +229,23 @@ private struct HistoryRange: View {
 struct LibraryList: View {
     @EnvironmentObject private var browser: BrowserStore
     let kind: BrowserSheet
+    @Environment(\.browserTheme) private var theme
     var tab: BrowserTab?
+    @Environment(\.bottomLibraryRail) private var bottomRail
+    var selection: Binding<BrowserSheet>?
+    private var embedded: Bool { selection != nil }
     var finish: () -> Void = {}
     var recovered: () -> Void = {}
     let open: (URL) -> Void
     @State private var sorting = false
     @State private var clearing = false
+    @State private var confirmsClear = false
     @State private var read: Bool?
     @State private var filtering = false
     @State private var query = ""
+    @FocusState private var filterFocused: Bool
+    @State private var filterSelection: TextSelection?
+    @Environment(\.browserAnimation) private var motion
     @State private var folder: Bookmark.Path = []
     @State private var renaming: Bookmark.Path?
     @State private var folderName = ""
@@ -320,8 +323,9 @@ struct LibraryList: View {
         ForEach(pages) { page in
             ReadingLink(page: page, tab: tab, finish: finish, open: open) { action in
                 let state = page.readAt == nil ? "Unread" : "Read"
-                LibraryRow(title: Text(page.title), detail: "\(page.url.host ?? "") · \(state) · \(status(page))",
-                           symbol: page.offlineCopy == nil ? "eyeglasses" : "arrow.down.circle.fill", action: action)
+                LibraryRow(title: Text(page.title), detail: page.url.host ?? page.url.absoluteString,
+                           symbol: page.offlineCopy == nil ? "eyeglasses" : "arrow.down.circle.fill",
+                           url: page.url, status: "\(state) · \(status(page))", action: action)
             }
             .swipeActions { delete { browser.removeReading(page) } }
         }
@@ -329,71 +333,25 @@ struct LibraryList: View {
     }
 
     var body: some View {
-        List {
-            switch kind {
-            case .recentlyClosed:
-                let entries = browser.recentlyClosed
-                ForEach(entries) { entry in
-                    let row = LibraryRow(title: Text(entry.title), detail: entry.url?.host ?? entry.url?.absoluteString,
-                               symbol: "arrow.uturn.backward") {
-                        browser.reopen(entry)
-                        recovered()
-                    }
-                    if let url = entry.url, let tab {
-                        row.pageActions(entry.title, url, tab: tab, finish: finish)
-                    } else { row }
+        GeometryReader { space in
+            // On a sideways cover the keyboard may leave room for just the field and a result.
+            // Keep the same field mounted when rotating so it doesn't lose the insertion point.
+            let compact = space.size.height < 180
+            VStack(spacing: 0) {
+                if let selection, kind != .recentlyClosed, !filtering || !compact {
+                    libraryPicker(selection)
                 }
-                .onDelete { offsets in browser.removeClosed(Set(offsets.map { entries[$0].id })) }
-                if entries.isEmpty { ContentUnavailableView("No recently closed tabs", systemImage: "arrow.uturn.backward") }
-            case .history: historyRows
-            case .reading: readingRows
-            case .favorites:
-                let favorites = browser.shortcuts.filter { matches($0.title, $0.address) }
-                ForEach(favorites) { item in
-                    if let url = AddressResolver.resolve(item.address) {
-                        LibraryRow(title: item.title, url: url, symbol: "star", open: open)
-                            .favoriteActions(item, tab: tab, finish: finish)
-                            .swipeActions { delete { browser.removeShortcut(item) } }
-                            .moveDisabled(!sorting)
-                    }
+                pages
+                    .safeAreaInset(edge: .bottom) { LibraryNotice() }
+                if filtering {
+                    filterEditor(compact: compact)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 6)
+                        .layoutPriority(1)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                .onMove { [favorites] offsets, destination in
-                    guard let source = offsets.first else { return }
-                    let target = destination > source ? destination - 1 : destination
-                    guard favorites.indices.contains(target),
-                          let index = browser.shortcuts.firstIndex(where: { $0.id == favorites[target].id }) else { return }
-                    browser.moveFavorite(favorites[source].id, to: index)
-                }
-                if favorites.isEmpty { empty("No favorites", "star") }
-            default:
-                folderRows
-                let pages = browser.bookmarks.filter {
-                    (query.isEmpty ? $0.path == folder : $0.path.starts(with: folder)) &&
-                        matches($0.title, $0.url.absoluteString)
-                }
-                ForEach(pages) { page in
-                    LibraryRow(title: page.title, url: page.url, open: open)
-                        .pageActions(page.title, page.url, tab: tab, bookmark: page, finish: finish)
-                        .swipeActions { delete { browser.removeBookmark(page) } }
-                }
-                if pages.isEmpty, !query.isEmpty || children.isEmpty { empty("No bookmarks", "bookmark") }
             }
-        }
-        .environment(\.editMode, .constant(sorting ? .active : .inactive))
-        .onChange(of: kind) { sorting = false }
-        .onReceive(browser.profile.folderRenamed) { renamed in
-            folder = renamed(folder)
-            renaming = renaming.map(renamed)
-        }
-        .safeAreaInset(edge: .bottom) { LibraryNotice() }
-        .safeAreaInset(edge: .top) {
-            if !query.isEmpty || (read != nil && kind == .reading) {
-                HStack {
-                    if !query.isEmpty { chip(query) { query = "" } }
-                    if let read, kind == .reading { chip(read ? "Read" : "Unread") { self.read = nil } }
-                    Spacer()
-                }.padding(.horizontal)
-            }
+            .animation(motion, value: filtering)
         }
         .sheet(isPresented: $clearing) {
             let latest = browser.history.first?.lastVisitedAt ?? Date()
@@ -405,54 +363,216 @@ struct LibraryList: View {
             Button("Save") { browser.saveFolder(trimmed, under: folder, replacing: renaming) }
                 .disabled(trimmed.isEmpty || children.contains(folder + [Bookmark.Folder(trimmed)]))
         }
-        .toolbar {
-            if kind == .favorites && (sorting || browser.shortcuts.count > 1) {
-                ToolbarItem(placement: .primaryAction) {
-                    BrowserControl(title: sorting ? "Done Reordering" : "Reorder Favorites",
-                                   symbol: sorting ? "checkmark" : "arrow.up.arrow.down") { sorting.toggle() }
+        .confirmationDialog("Clear all recently closed tabs?",
+                            isPresented: $confirmsClear, titleVisibility: .visible) {
+            Button("Clear All", role: .destructive, action: browser.clearClosed)
+        }
+        .toolbar { actions.libraryRail(embedded) }
+    }
+
+    private func libraryPicker(_ selection: Binding<BrowserSheet>) -> some View {
+        Picker("Library", selection: selection) {
+            Image(systemName: "star").accessibilityLabel("Favorites").tag(BrowserSheet.favorites)
+            Image(systemName: "book").accessibilityLabel("Bookmarks").tag(BrowserSheet.bookmarks)
+            Image(systemName: "eyeglasses").accessibilityLabel("Reading List").tag(BrowserSheet.reading)
+            Image(systemName: "clock").accessibilityLabel("History").tag(BrowserSheet.history)
+        }
+        .pickerStyle(.segmented)
+        .padding(4)
+        .background {
+            Capsule().fill(theme.panel)
+        }
+        // The rail already contributes its safe area. Match the list on both sides.
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+    }
+
+    private var pages: some View {
+        List {
+            Group {
+                rows
+            }
+            .listRowBackground(theme.panel)
+        }
+        .environment(\.libraryTint, kind.libraryTint)
+        .scrollContentBackground(.hidden)
+        .environment(\.editMode, .constant(sorting ? .active : .inactive))
+        .onChange(of: kind) { sorting = false }
+        .onReceive(browser.profile.folderRenamed) { renamed in
+            folder = renamed(folder)
+            renaming = renaming.map(renamed)
+        }
+        .safeAreaInset(edge: .top) {
+            if !filtering && (!query.isEmpty || (read != nil && kind == .reading)) {
+                HStack {
+                    if !query.isEmpty { chip(query) { query = "" } }
+                    if let read, kind == .reading { chip(read ? "Read" : "Unread") { self.read = nil } }
+                    Spacer()
+                }.padding(.horizontal)
+            }
+        }
+    }
+
+    @ViewBuilder private var rows: some View {
+        switch kind {
+        case .recentlyClosed:
+            let entries = browser.recentlyClosed
+            ForEach(entries) { entry in
+                let row = LibraryRow(title: Text(entry.title), detail: entry.url?.host ?? entry.url?.absoluteString,
+                                     symbol: "arrow.uturn.backward", url: entry.url) {
+                    browser.reopen(entry)
+                    recovered()
+                }
+                if let url = entry.url, let tab {
+                    row.pageActions(entry.title, url, tab: tab, finish: finish)
+                } else { row }
+            }
+            .onDelete { offsets in browser.removeClosed(Set(offsets.map { entries[$0].id })) }
+            if entries.isEmpty { ContentUnavailableView("No recently closed tabs", systemImage: "arrow.uturn.backward") }
+        case .history: historyRows
+        case .reading: readingRows
+        case .favorites:
+            let favorites = browser.shortcuts.filter { matches($0.title, $0.address) }
+            ForEach(favorites) { item in
+                if let url = AddressResolver.resolve(item.address) {
+                    LibraryRow(title: item.title, url: url, symbol: "star", favorite: item, open: open)
+                        .favoriteActions(item, tab: tab, finish: finish)
+                        .swipeActions { delete { browser.removeShortcut(item) } }
+                        .moveDisabled(!sorting)
                 }
             }
-            if kind == .history && !browser.history.isEmpty {
-                ToolbarItem(placement: .primaryAction) {
-                    BrowserControl(title: "Clear history", symbol: "trash") { clearing = true }
-                }
+            .onMove { [favorites] offsets, destination in
+                guard let source = offsets.first else { return }
+                let target = destination > source ? destination - 1 : destination
+                guard favorites.indices.contains(target),
+                      let index = browser.shortcuts.firstIndex(where: { $0.id == favorites[target].id }) else { return }
+                browser.moveFavorite(favorites[source].id, to: index)
             }
-            if kind == .bookmarks && folder.count < 64 {
-                ToolbarItem(placement: .primaryAction) {
-                    BrowserControl(title: "New Folder", symbol: "folder.badge.plus") {
-                        folderName = ""
-                        renaming = nil
-                        naming = true
-                    }
-                }
+            if favorites.isEmpty { empty("No favorites", "star") }
+        default:
+            folderRows
+            let pages = browser.bookmarks.filter {
+                (query.isEmpty ? $0.path == folder : $0.path.starts(with: folder)) &&
+                    matches($0.title, $0.url.absoluteString)
             }
-            if kind != .recentlyClosed {
-                ToolbarItem(placement: .primaryAction) {
-                    BrowserControl(title: "Filter", symbol: "line.3.horizontal.decrease.circle") { filtering = true }
-                        .popover(isPresented: $filtering) {
-                            VStack {
-                                HStack {
-                                    TextField("Title or address", text: $query)
-                                        .textFieldStyle(.roundedBorder)
-                                        .textInputAutocapitalization(.never)
-                                        .autocorrectionDisabled()
-                                        .onSubmit { filtering = false }
-                                    BrowserControl(title: "Clear", symbol: "xmark.circle") { query = ""; read = nil }
-                                }
-                                if kind == .reading {
-                                    Picker("Reading status", selection: $read) {
-                                        Text("All").tag(nil as Bool?)
-                                        Text("Unread").tag(false as Bool?)
-                                        Text("Read").tag(true as Bool?)
-                                    }.pickerStyle(.segmented)
-                                }
-                            }
-                            .padding().frame(idealWidth: 310)
-                            .presentationCompactAdaptation(.popover)
-                        }
+            ForEach(pages) { page in
+                LibraryRow(title: page.title, url: page.url, open: open)
+                    .pageActions(page.title, page.url, tab: tab, bookmark: page, finish: finish)
+                    .swipeActions { delete { browser.removeBookmark(page) } }
+            }
+            if pages.isEmpty, !query.isEmpty || children.isEmpty { empty("No bookmarks", "bookmark") }
+        }
+    }
+
+    @ToolbarContentBuilder private var actions: some ToolbarContent {
+        let placement: ToolbarItemPlacement = embedded && bottomRail ? .bottomBar : .primaryAction
+        if kind == .favorites && (sorting || browser.shortcuts.count > 1) {
+            ToolbarItem(placement: placement) {
+                BrowserControl(title: sorting ? "Done Reordering" : "Reorder Favorites",
+                               symbol: sorting ? "checkmark" : "arrow.up.arrow.down") { sorting.toggle() }
+            }
+        }
+        if kind == .history && !browser.history.isEmpty {
+            ToolbarItem(placement: placement) {
+                BrowserControl(title: "Clear history", symbol: "trash") { clearing = true }
+            }
+        }
+        if kind == .bookmarks && folder.count < 64 {
+            ToolbarItem(placement: placement) {
+                BrowserControl(title: "New Folder", symbol: "folder.badge.plus") {
+                    folderName = ""
+                    renaming = nil
+                    naming = true
                 }
             }
         }
+        if kind == .recentlyClosed {
+            if !browser.recentlyClosed.isEmpty {
+                ToolbarItem(placement: placement) {
+                    BrowserControl(title: "Clear All", symbol: "trash") { confirmsClear = true }
+                }
+            }
+        } else {
+            ToolbarItem(placement: placement) {
+                BrowserControl(title: "Filter", symbol: "line.3.horizontal.decrease.circle") {
+                    filtering.toggle()
+                }
+            }
+        }
+        if embedded {
+            ToolbarItem(placement: bottomRail ? .bottomBar : .confirmationAction) {
+                BrowserControl(title: "Close", symbol: "xmark", action: finish)
+            }
+        }
+    }
+
+    private var readingStatus: some View {
+        Picker("Reading status", selection: $read) {
+            Text("All").tag(nil as Bool?)
+            Text("Unread").tag(false as Bool?)
+            Text("Read").tag(true as Bool?)
+        }
+    }
+
+    private func filterEditor(compact: Bool) -> some View {
+        let ink = theme.ink
+        return VStack(spacing: 8) {
+            if kind == .reading && !compact {
+                readingStatus.pickerStyle(.segmented)
+            }
+            HStack(spacing: 6) {
+                if kind == .reading && compact {
+                    readingStatus.pickerStyle(.menu).labelsHidden().tint(ink)
+                }
+                HStack(spacing: 9) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(ink.opacity(0.72))
+                        .accessibilityHidden(true)
+                    TextField("Title or address", text: $query, selection: $filterSelection,
+                              prompt: Text("Title or address").foregroundColor(ink.opacity(0.70)))
+                        .textFieldStyle(.plain)
+                        .focused($filterFocused)
+                        .task {
+                            // Let the toolbar finish its tap and the field join the sheet before
+                            // requesting the keyboard. Focus during insertion can leave it offscreen.
+                            await Task.yield()
+                            guard !Task.isCancelled else { return }
+                            filterFocused = true
+                        }
+                        .task(id: filterFocused) {
+                            // Becoming first responder places the caret at the end. Select only
+                            // once that has happened, and never overwrite an edit made meanwhile.
+                            guard filterFocused, !query.isEmpty else { return }
+                            let original = query
+                            await Task.yield()
+                            guard !Task.isCancelled, filterFocused, query == original else { return }
+                            filterSelection = TextSelection(range: query.startIndex..<query.endIndex)
+                        }
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.search)
+                        .onSubmit { filtering = false }
+                    if !query.isEmpty {
+                        BrowserControl(title: "Clear search", symbol: "xmark.circle.fill") { query = "" }
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.leading, 14)
+                .padding(.trailing, query.isEmpty ? 14 : 0)
+                .frame(minHeight: 46)
+                .foregroundStyle(ink)
+                .background(theme.panel,
+                            in: Capsule())
+                .overlay(Capsule().stroke(ink.opacity(0.12), lineWidth: 0.5))
+
+                BrowserControl(title: "Close filter", symbol: "xmark.circle") { filtering = false }
+                    .imageScale(.large)
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: 500)
+        .foregroundStyle(.primary)
+        .floatingBrowserControl(in: RoundedRectangle(cornerRadius: kind == .reading && !compact ? 26 : 32))
     }
 
     private func delete(_ action: @escaping () -> Void) -> some View {
@@ -471,7 +591,21 @@ struct LibraryList: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var libraryTint: Color? = nil
+}
+
 extension BrowserSheet {
+    var libraryTint: Color {
+        switch self {
+        case .recentlyClosed: StartSection.recentlyClosed.tint
+        case .favorites: StartSection.favorites.tint
+        case .reading: StartSection.readingList.tint
+        case .history: StartSection.recent.tint
+        default: StartSection.bookmarks.tint
+        }
+    }
+
     var libraryTitle: String {
         switch self {
         case .recentlyClosed: "Recently Closed"
@@ -574,7 +708,7 @@ struct DownloadsList: View {
         @Binding var previewed: URL?
 
         var body: some View {
-            List {
+            Form {
                 ForEach(downloads.transfers) { item in
                     TransferRow(downloads: downloads, item: item).listRowSeparator(.hidden)
                 }
@@ -604,40 +738,85 @@ struct DownloadsList: View {
 /// A row that opens something: a symbol, a title and a quieter line under it. The library's lists, the start page
 /// and the address suggestions all show it.
 struct LibraryRow: View {
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.libraryTint) private var tint
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 58
+    private var site: String?
+    private var favorite: QuickLink?
+    private var status: String?
     let title: Text
     var detail: String?
     var symbol = "globe"
     let action: () -> Void
 
-    init(title: Text, detail: String? = nil, symbol: String, action: @escaping () -> Void) {
+    init(title: Text, detail: String? = nil, symbol: String, url: URL? = nil, status: String? = nil,
+         action: @escaping () -> Void) {
         self.title = title
         self.detail = detail
         self.symbol = symbol
+        self.site = url.flatMap(AddressSuggestions.site)
+        self.status = status
         self.action = action
     }
 
     /// A page, with its host under the title unless another line is given.
-    init(title: String, url: URL, detail: String? = nil, symbol: String = "globe", open: @escaping (URL) -> Void) {
-        self.init(title: Text(title), detail: detail ?? url.host ?? url.absoluteString, symbol: symbol) { open(url) }
+    init(title: String, url: URL, detail: String? = nil, symbol: String = "globe",
+         favorite: QuickLink? = nil, open: @escaping (URL) -> Void) {
+        self.init(title: Text(title), detail: detail ?? url.host ?? url.absoluteString, symbol: symbol, url: url) { open(url) }
+        self.favorite = favorite
     }
 
     var body: some View {
         Button(action: action) {
-            Label {
-                VStack(alignment: .leading, spacing: 3) {
-                    title.lineLimit(1)
-                    if let detail {
-                        Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Group {
+                if let tint {
+                    HStack(spacing: 14) {
+                        artwork(tint)
+                        VStack(alignment: .leading, spacing: 3) {
+                            title.font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                            if let detail {
+                                Text(detail).font(.subheadline).foregroundStyle(tintForDetail)
+                                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2).truncationMode(.middle)
+                            }
+                            if let status {
+                                Text(status).font(.footnote.weight(.medium)).foregroundStyle(tintForDetail)
+                            }
+                        }
                     }
+                } else {
+                    Label {
+                        VStack(alignment: .leading, spacing: 3) {
+                            title.lineLimit(1)
+                            if let detail {
+                                Text([detail, status].compactMap { $0 }.joined(separator: " · "))
+                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                    } icon: { Image(systemName: symbol) }
+                    .labelStyle(.titleAndIcon)
                 }
-            } icon: { Image(systemName: symbol) }
-            // The browser's controls are icons alone; a row among them still shows its words.
-            .labelStyle(.titleAndIcon)
+            }
             // The whole row opens the page, not only its words.
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .foregroundStyle(.primary)
-        .listRowSeparator(.hidden)
+        .foregroundStyle(tint == nil ? Color.primary : theme.ink)
+        .listRowInsets(tint == nil ? nil : EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 16))
+        .listRowSeparator(tint == nil ? .hidden : .automatic)
+    }
+
+    private var tintForDetail: Color { theme.ink.opacity(0.72) }
+
+    /// Opening a library never contacts a site. Favorites also keep their custom marks.
+    @ViewBuilder private func artwork(_ tint: Color) -> some View {
+        let size = min(iconSize, 64)
+        if let favorite {
+            FavoriteIcon(favorite: favorite, fetches: false, size: size)
+        } else if let site {
+            IconTile(url: nil, site: site, initial: site.prefix(1).uppercased(), size: size)
+        } else {
+            XenonTheme.glyph(symbol, color: tint, styled: true)
+        }
     }
 }

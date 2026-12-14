@@ -64,7 +64,7 @@ public enum PageMenuItem: String, CaseIterable, Identifiable, Sendable {
 /// A page of Settings, and the controls on it, as Settings lists them and as its search finds them.
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     case search, privacy, privateBrowsing, bookmarks, readingList, history, downloads, tabGroups, importExport,
-         appIcon, startPage, toolbars, websiteSettings, openLinks, features, support, about
+         browserTheme, appIcon, startPage, toolbars, websiteSettings, openLinks, features, support, about
 
     public var id: Self { self }
 
@@ -79,6 +79,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .downloads: "Downloads"
         case .tabGroups: "Tab Groups"
         case .importExport: "Import & Export"
+        case .browserTheme: "Browser Theme"
         case .appIcon: "App Icon"
         case .startPage: "Start Page"
         case .toolbars: "Toolbars"
@@ -101,6 +102,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .downloads: "arrow.down.circle"
         case .tabGroups: "square.on.square"
         case .importExport: "arrow.up.arrow.down"
+        case .browserTheme: "paintpalette"
         case .appIcon: "app"
         case .startPage: "house"
         case .toolbars: "dock.rectangle"
@@ -123,7 +125,8 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
                         ("Global Privacy Control", []), ("Answer Cookie Popups", ["cookies"]),
                         ("Filter Lists", ["protection", "fingerprint", "https", "scripts", "do not track"]),
                         ("Website Data", ["cookies", "storage"]), ("Clear History and Website Data", [])]
-        case .privateBrowsing: [("Block Ads and Trackers", ["private"]), ("Dark Pages", ["private"]),
+        case .privateBrowsing: [("Private Theme", ["appearance", "private colors"]),
+                                ("Block Ads and Trackers", ["private"]), ("Dark Pages", ["private"]),
                                 ("Lock Private Tabs", ["private", "face id", "touch id", "passcode"])]
         case .bookmarks: [("Bookmarks", ["folders"])]
         case .readingList: [("Reading List", ["offline", "read later"])]
@@ -131,8 +134,9 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .downloads: [("Downloads", ["files"])]
         case .tabGroups: [("Tab Groups", ["rename", "reorder"])]
         case .importExport: [("Import Bookmarks", []), ("Export Bookmarks", [])]
+        case .browserTheme: [("Browser Theme", ["appearance", "colors", "colours"])]
         case .appIcon: [("App Icon", [])]
-        case .startPage: [("Start Page Sections", ["favorites", "recently closed"]), ("Glow", [])]
+        case .startPage: [("Start Page Sections", ["favorites", "recently closed"]), ("Background", ["wallpaper"]), ("Artwork", ["glow"])]
         case .toolbars: [("Toolbar Buttons", ["pill", "toolbar"]), ("Toolbar Position", ["toolbar", "left", "right"]),
                          ("Page Menu", ["toolbar"]), ("Address", ["toolbar", "top", "bottom"]),
                          ("Hide Toolbars", ["toolbar", "scrolling"]), ("Move Buttons Clear of Camera", ["toolbar"]),

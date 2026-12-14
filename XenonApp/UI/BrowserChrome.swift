@@ -192,6 +192,25 @@ extension PageMenuItem {
     }
 }
 
+/// The address bar and Tabs share the same menu trigger, action order and shortcut row.
+func browserMenu<Content: View>(_ title: LocalizedStringKey, isPrivate: Bool,
+                                @ViewBuilder content: () -> Content) -> some View {
+    Menu(title, systemImage: isPrivate ? ToolbarButton.newPrivateTab.symbol : ToolbarButton.pageMenu.symbol,
+         content: content)
+        .menuOrder(.fixed)
+        .foregroundStyle(.tint)
+        .help(title)
+}
+
+func browserShortcuts<Actions: View>(openSettings: @escaping () -> Void,
+                                     @ViewBuilder actions: () -> Actions) -> some View {
+    ControlGroup {
+        actions()
+        Button(ToolbarButton.settings.title, systemImage: ToolbarButton.settings.symbol, action: openSettings)
+            .keyboardShortcut(",")
+    }
+}
+
 /// A pane's two floating controls: the address pill and the movable button pill.
 struct BrowserChrome: View {
     @EnvironmentObject private var browser: BrowserStore
@@ -251,6 +270,9 @@ struct BrowserChrome: View {
         return (controls, shown)
     }
 
+    @Environment(\.browserTheme) private var theme
+    private var onStartPage: Bool { tab.url == nil }
+
     var body: some View {
         let (controls, buttons) = placement
         let buttonSlots = slots(buttons)
@@ -267,14 +289,14 @@ struct BrowserChrome: View {
         let controlsHeight = alone.minY < 0 ? 0 : BrowserLayout.addressHeight + 12
         ZStack {
             // A start page behind the field is left as it is, to be used or to show what is typed.
-            let onStartPage = tab.url == nil || startPageWhenTapped
-            if isEditing, onStartPage, tab.url != nil {
+            let showStartPage = onStartPage || startPageWhenTapped
+            if isEditing, showStartPage, tab.url != nil {
                 // The start page stands in for the page while the address is typed in.
                 NewTabView(tab: tab, controlsEdge: controlsEdge, controlsHeight: controlsHeight)
                     .frame(width: size.width, height: size.height)
                     .offset(y: band / 2)
                     .transition(.opacity)
-            } else if isEditing, !onStartPage, typed.isEmpty {
+            } else if isEditing, !showStartPage, typed.isEmpty {
                 Color.black.opacity(0.4)
                     .ignoresSafeArea()
                     .onTapGesture { isEditing = false }
@@ -282,7 +304,7 @@ struct BrowserChrome: View {
                     .transition(.opacity)
             }
             if isEditing, !typed.isEmpty {
-                AddressSuggestionsPage(tab: tab, typed: typed, onStartPage: onStartPage, controlsEdge: controlsEdge,
+                AddressSuggestionsPage(tab: tab, typed: typed, onStartPage: showStartPage, controlsEdge: controlsEdge,
                                        controlsHeight: controlsHeight, fill: { refill = $0 }) { isEditing = false }
                     .frame(width: size.width, height: size.height)
                     .offset(y: band / 2)
@@ -320,21 +342,45 @@ struct BrowserChrome: View {
             }
             // With no buttons, the pill goes away.
             if !hidden && !isEditing && buttonSlots > 0 {
-                if controls.bar {
-                    buttonBar(buttons)
-                        .frame(width: pill.width, height: pill.height)
-                        .floatingBrowserControl()
-                        .position(x: pill.midX, y: pill.midY + band)
-                        .transition(.offset(y: 90).combined(with: .opacity))
-                } else {
-                    buttonPill(buttons, resting: pill, address: rest, onRight: controls.onRight, slots: buttonSlots)
-                        .offset(drag)
-                        .position(x: pill.midX, y: pill.midY + band)
-                        .transition(.offset(x: controls.onRight ? 90 : -90).combined(with: .opacity))
+                Group {
+                    if controls.bar {
+                        buttonBar(buttons)
+                    } else {
+                        buttonPill(buttons, resting: pill, address: rest, onRight: controls.onRight, slots: buttonSlots)
+                    }
                 }
+                .foregroundStyle(onStartPage ? theme.tint : Color.primary)
+                .buttonStyle(BrowserIconButtonStyle(symbolSize: 20))
+                .frame(width: pill.width, height: pill.height)
+                .clipShape(Capsule())
+                .floatingBrowserControl()
+                // Slots can return mid-transition as the keyboard releases space. Give them
+                // the moving pill's coordinate space, including buttons added on that frame.
+                .geometryGroup()
+                .offset(controls.bar ? .zero : drag)
+                .position(x: pill.midX, y: pill.midY + band)
+                .transition((controls.bar ? AnyTransition.offset(y: 90) : .offset(x: controls.onRight ? 90 : -90))
+                    .combined(with: .opacity))
             }
         }
+        // The rail leaves while editing. Keep its resting gutter so the start page
+        // doesn't reflow under the keyboard or during the rail's return.
+        .preference(key: StartPills.self, value: onStartPage && !controls.bar && buttonSlots > 0 ? [tab.id: pill] : [:])
+        .foregroundStyle(.primary)
+        .labelStyle(.iconOnly)
         .frame(width: size.width, height: size.height + band)
+        .overlay {
+            let obstacle = hidden || buttonSlots == 0 ? nil : pill.offsetBy(dx: 0, dy: band)
+            PagePromptLayout(atBottom: atTop, toolbar: obstacle, bar: controls.bar) {
+                if !isEditing && (tab.linkPrompt != nil || tab.offeredTheme != nil) {
+                    PagePromptCard(tab: tab)
+                        .id(tab.linkPrompt?.id)
+                        .transition(.move(edge: atTop ? .bottom : .top).combined(with: .opacity))
+                }
+            }
+            .animation(motion, value: tab.linkPrompt)
+            .animation(motion, value: tab.offeredTheme)
+        }
         .offset(y: -band)
         .animation(motion, value: hidden)
         .animation(motion, value: isEditing)
@@ -349,20 +395,22 @@ struct BrowserChrome: View {
         .onChange(of: tab.url) { tab.controlsAside = false }
         // A page opened from the start page under the keyboard ends the typing.
         .onChange(of: tab.isLoading) { _, loading in if loading { isEditing = false } }
-        .foregroundStyle(.primary)
-        .labelStyle(.iconOnly)
         .statusBarHidden(hidden)
         .modifier(PageTranslation(tab: tab, into: translateInto))
     }
 
     private var addressPill: some View {
-        AddressField(tab: tab, isEditing: $isEditing, typed: $typed, refill: $refill) { pageMenu }
-            .id(tab.id)
-            // Pulling the address toward the middle of the screen spreads the tabs out.
-            .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { drag in
-                let pull = addressAtTop ? drag.translation.height : -drag.translation.height
-                if pull > 40, pull > 2 * abs(drag.translation.width) { showTabs() }
-            })
+        AddressField(tab: tab, isEditing: $isEditing, typed: $typed, refill: $refill) {
+            pageMenu.background {
+                if onStartPage { Circle().fill(theme.tint.opacity(0.12)).padding(2) }
+            }
+        }
+        .id(tab.id)
+        // Pulling the address toward the middle of the screen spreads the tabs out.
+        .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { drag in
+            let pull = addressAtTop ? drag.translation.height : -drag.translation.height
+            if pull > 40, pull > 2 * abs(drag.translation.width) { showTabs() }
+        })
     }
 
     private func buttonPill(_ buttons: [ToolbarButton], resting pill: CGRect, address: CGRect, onRight: Bool,
@@ -381,9 +429,6 @@ struct BrowserChrome: View {
                     }
                 }
         }
-        .buttonStyle(BrowserIconButtonStyle(symbolSize: 20))
-        .frame(width: pill.width, height: pill.height)
-        .floatingBrowserControl()
         // The pill follows the finger, so the drag is measured against the screen.
         .highPriorityGesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
             .updating($drag) { value, state, _ in state = value.translation }
@@ -412,7 +457,6 @@ struct BrowserChrome: View {
         HStack(spacing: 0) {
             ForEach(buttons.filter { $0 != .handle }) { pillButton($0) }
         }
-        .buttonStyle(BrowserIconButtonStyle(symbolSize: 20))
         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { drag in
             if drag.translation.height > 30, drag.translation.height > abs(drag.translation.width) {
                 tab.controls = .away
@@ -544,16 +588,15 @@ struct BrowserChrome: View {
 
     private var pageMenu: some View {
         let hidden = PageMenuItem.hidden(hiddenMenuItems)
-        return Menu("Xenon menu", systemImage: tab.isPrivate ? "hand.raised" : ToolbarButton.pageMenu.symbol) {
+        return browserMenu("Xenon menu", isPrivate: tab.isPrivate) {
             // Everyday items stand at the top level; the rest of a section waits in its submenu.
             ForEach(PageMenuItem.sections, id: \.self) { section in
                 let shown = section.shown(hiding: hidden)
                 Section {
                     if section.inOneRow {
                         // The browser's own items share one row with Settings, so a phone shows them all.
-                        ControlGroup {
+                        browserShortcuts(openSettings: openSettings) {
                             ForEach(shown.items) { menuItem($0) }
-                            Button("Settings", systemImage: "gearshape", action: openSettings).keyboardShortcut(",")
                         }
                     } else {
                         ForEach(shown.items) { menuItem($0) }
@@ -566,10 +609,6 @@ struct BrowserChrome: View {
                 }
             }
         }
-        // The page's own actions stay at the top, wherever the address pill sits.
-        .menuOrder(.fixed)
-        .foregroundStyle(.tint)
-        .help("Xenon menu")
     }
 
     /// Whether the menu has an entry for the item in this tab: one about the page waits for a page.
@@ -791,6 +830,9 @@ struct AddressField<Leading: View>: View {
             }
             .padding(.horizontal, 2)
             .frame(maxHeight: .infinity)
+            .background {
+                if onStartPage { Capsule().fill(theme.panel.opacity(0.72)) }
+            }
             .floatingBrowserControl()
             .geometryGroup()
             if isEditing {
@@ -864,8 +906,12 @@ struct AddressField<Leading: View>: View {
         return typedForward && fillIn && new.count >= 2
     }
 
+    @Environment(\.browserTheme) private var theme
+
+    private var onStartPage: Bool { tab.url == nil }
+
     private var editor: some View {
-        FillingField(text: $text, filled: $filled, edited: edited) { prefix in
+        FillingField(text: $text, filled: $filled, startPrompt: onStartPage, edited: edited) { prefix in
             guard isFocused, isEditing, typed == prefix, fillIn else { return nil }
             let work = browser.suggestions(for: prefix, in: tab)
             let result = await work.value
@@ -913,6 +959,7 @@ struct AddressField<Leading: View>: View {
     private var connectionControl: some View {
         let connection = tab.connection
         return BrowserControl(title: connection.title, symbol: connection.symbol) { showsConnection = true }
+            .foregroundStyle(onStartPage ? theme.tint : Color.primary)
             .popover(isPresented: $showsConnection) {
                 Label(connection.title, systemImage: connection.symbol)
                     .labelStyle(.titleAndIcon)
@@ -928,15 +975,18 @@ struct AddressField<Leading: View>: View {
 
 /// The address text field with a filled-in ending kept selected, so typing on replaces it.
 private struct FillingField: View {
+    @Environment(\.browserTheme) private var theme
     @Binding var text: String
     @Binding var filled: String?
+    let startPrompt: Bool
     let edited: (String) -> Bool
     let completion: (String) async -> String?
     @State private var selection: TextSelection?
     @State private var prefix: String?
 
     var body: some View {
-        TextField("Search or enter website", text: $text, selection: $selection)
+        TextField("Search or enter website", text: $text, selection: $selection,
+                  prompt: startPrompt ? Text("Search or enter website").foregroundColor(theme.ink.opacity(0.72)) : nil)
             .onChange(of: text) { _, new in
                 guard text == new else { return }
                 prefix = edited(new) ? new : nil

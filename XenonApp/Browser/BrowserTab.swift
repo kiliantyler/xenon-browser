@@ -85,6 +85,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var translationCleanup: Task<Void, Never>?
     nonisolated static let previewSettingKey = "xenon.appearance.showTabPreviews"
     @Published private var pagePreview: UIImage?
+    /// A native start page has no WebKit snapshot. Keep its position in memory only, without
+    /// publishing a browser update for every scroll frame.
+    var startPageOffset: CGFloat = 0
     /// Whether the web view has drawn a page. Until it has it is blank white, whatever the page or the
     /// appearance, so its pane shows `launchPicture` or the window's colour over it.
     @Published private(set) var hasDrawn = false
@@ -116,6 +119,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var onAppFound: ((URL) -> Void)?
     /// The question shown over the page: whether a link opens in another app.
     @Published var linkPrompt: LinkPrompt?
+    /// The unlock persists across windows. Only the page that earned it offers to switch.
+    @Published var offeredTheme: XenonTheme.Collection?
+
+    func acceptThemeOffer() {
+        offeredTheme?.apply(in: defaults)
+        offeredTheme = nil
+    }
+
     /// A tapped link is still on its way, through redirects, to the page it ends on.
     private var followsTap = false
     /// The link this tab loaded again as its own, which iOS hands to no app.
@@ -1465,6 +1476,7 @@ extension BrowserTab: WKNavigationDelegate {
         }
         followsTap = false
         if linkPrompt?.concerns(webView.url.map(Self.publicURL)) == false { linkPrompt = nil }
+        if offeredTheme != nil { offeredTheme = nil }
         controls = .shown
         isReader = false
         readerUnavailable = false

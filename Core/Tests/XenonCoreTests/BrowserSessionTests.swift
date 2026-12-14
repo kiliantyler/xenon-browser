@@ -320,6 +320,45 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(left.selectedTab?.url, legacy)
     }
 
+    func testT3VisitOffersTheThemeOnceWithoutChangingTheIcon() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let url = URL(string: "https://t3.codes/")!
+        let other = browser.newTab(isPrivate: true, select: false)
+        other.onNavigation?(other, url, "T3 Code", true)
+        tab.onNavigation?(tab, url, "Reconstructed", false)
+        for link in ["https://t3.codes.example/", "https://example.test/t3.codes", "http://t3.codes/"] {
+            tab.onNavigation?(tab, URL(string: link)!, "Other site", true)
+        }
+        XCTAssertNil(browser.notice)
+        XCTAssertFalse(browser.profile.support.offers(.t3))
+        XCTAssertFalse(browser.profile.support.availableIcons(in: .bundled).icons.contains { $0.id == "XeIcon" })
+        let icon = UIApplication.shared.alternateIconName
+        fixture.defaults.set("Gold", forKey: XenonTheme.Collection.groundKey)
+        browser.toggleBookmark("Example", URL(string: "https://example.test/")!)
+        let undo = try XCTUnwrap(browser.notice)
+        tab.onNavigation?(tab, url, "T3 Code", true)
+        XCTAssertEqual(browser.notice?.id, undo.id, "The page prompt must leave the bookmark undo in place")
+        XCTAssertEqual(tab.offeredTheme, .t3, "A first visit should offer the T3 Code theme")
+        XCTAssertNil(other.offeredTheme)
+        let restored = SupportStore(defaults: fixture.defaults)
+        XCTAssertTrue(restored.offers(.t3))
+        XCTAssertTrue(restored.availableIcons(in: .bundled).icons.contains { $0.id == "XeIcon" })
+        XCTAssertFalse(restored.active)
+        XCTAssertFalse(restored.unlockAppearance(for: url), "The unlock persists across launches")
+        XCTAssertNil(fixture.defaults.string(forKey: XenonTheme.Collection.themeKey))
+        XCTAssertEqual(fixture.defaults.string(forKey: XenonTheme.Collection.groundKey), "Gold")
+        tab.acceptThemeOffer()
+        XCTAssertNil(tab.offeredTheme)
+        tab.onNavigation?(tab, url, "T3 Code", true)
+        XCTAssertNil(tab.offeredTheme, "A return visit must not prompt again")
+        XCTAssertEqual(fixture.defaults.string(forKey: XenonTheme.Collection.themeKey), "T3 Code")
+        XCTAssertNil(fixture.defaults.string(forKey: XenonTheme.Collection.groundKey))
+        XCTAssertEqual(UIApplication.shared.alternateIconName, icon)
+    }
+
     func testWindowsShareLiveLibraryEditsAndPreferences() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -2553,6 +2592,19 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertTrue(browser.recentlyClosed.isEmpty)
     }
 
+    func testSwipeCloseUsesStrongerFeedbackThanTappingClose() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let start = try XCTUnwrap(browser.selectedTab)
+        let card = browser.newTab()
+        browser.close(card, swiped: true)
+        XCTAssertEqual(browser.tabCloseFeedback, .medium)
+        browser.close(start)
+        XCTAssertEqual(browser.tabCloseFeedback, .soft)
+        await browser.noteLeaving().value
+    }
+
     func testBulkCloseWritesOnlyTheFinalSessionAndTenMostRecentTabs() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -2572,6 +2624,7 @@ final class BrowserSessionTests: XCTestCase {
         let batch = Set(browser.tabs[1...20].map(\.id))
         browser.close(batch)
         XCTAssertEqual(browser.tabCloseEvents, 1)
+        XCTAssertEqual(browser.tabCloseFeedback, .medium)
         browser.close(batch)
         XCTAssertEqual(browser.tabCloseEvents, 1)
         await browser.noteLeaving().value
@@ -2737,6 +2790,7 @@ struct BrowserFixture {
             defaults: defaults, cachesDirectory: directory, supportsMultipleScenes: supportsMultipleScenes,
             kagiSession: kagi, websiteDataStore: data,
             siteIcons: icons ?? SiteIcons(directory: directory.appending(path: "Icons"), fetch: { _ in nil }),
+            support: SupportStore(defaults: defaults),
             filterLists: filterLists ?? FilterLists(defaults: defaults, directory: directory.appending(path: "Fetched"),
                                                      bundled: [:], store: ruleStore),
             handLink: handLink, authenticateOwner: authenticateOwner

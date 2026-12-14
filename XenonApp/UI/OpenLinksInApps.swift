@@ -1,58 +1,111 @@
 import SwiftUI
 import XenonCore
 
-/// Asks whether a link, and the links like it, open in another app.
-struct LinkPromptCard: View {
+/// Center the question opposite the address. Only narrow it if its measured height
+/// reaches the movable rail, and leave room above a horizontal bottom bar.
+struct PagePromptLayout: Layout {
+    let atBottom: Bool
+    let toolbar: CGRect?
+    let bar: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let card = subviews.first else { return }
+        var area = bounds
+        if let toolbar {
+            let obstacle = toolbar.offsetBy(dx: bounds.minX, dy: bounds.minY)
+            let size = card.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            let frame = CGRect(x: bounds.midX - size.width / 2, y: atBottom ? bounds.maxY - size.height : bounds.minY,
+                               width: size.width, height: size.height)
+            if frame.intersects(obstacle) {
+                if bar {
+                    area.size.height = max(0, obstacle.minY - bounds.minY)
+                } else if obstacle.midX < bounds.midX {
+                    area.origin.x = obstacle.maxX
+                    area.size.width = max(0, bounds.maxX - obstacle.maxX)
+                } else {
+                    area.size.width = max(0, obstacle.minX - bounds.minX)
+                }
+            }
+        }
+        card.place(at: CGPoint(x: area.midX, y: atBottom ? area.maxY : area.minY),
+                   anchor: atBottom ? .bottom : .top, proposal: ProposedViewSize(width: area.width, height: nil))
+    }
+}
+
+/// A question belonging to the current page, at the opposite edge from the address.
+struct PagePromptCard: View {
     @ObservedObject var tab: BrowserTab
-    let prompt: LinkPrompt
     @EnvironmentObject private var browser: BrowserStore
     @State private var chosen: String?
     @State private var failed = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var app: LinkApp? { prompt.apps.first { $0.name == chosen } ?? prompt.apps.first }
-
     var body: some View {
+        if let prompt = tab.linkPrompt {
+            let app = prompt.apps.first { $0.name == chosen } ?? prompt.apps.first
+            card(close: { tab.linkPrompt = nil }) {
+                IconTile(url: app?.icon, initial: app?.name.prefix(1).uppercased() ?? "↗", size: 48)
+            } message: {
+                question(prompt, app: app).fixedSize(horizontal: false, vertical: true)
+                if prompt.apps.count > 1, !failed {
+                    Picker("App", selection: Binding { app?.name ?? "" } set: { chosen = $0 }) {
+                        ForEach(prompt.apps) { Text($0.name).tag($0.name) }
+                    }
+                    .labelsHidden()
+                    .padding(.leading, -12)
+                }
+            } answers: {
+                Button("Open Once") { open(prompt, in: app, always: false) }.buttonStyle(.borderedProminent)
+                    .accessibilityHint("Opens this link in \(app?.name ?? "the app") this time only")
+                // A private tab's answer is not kept, so it has only the one.
+                if !tab.isPrivate {
+                    Button("Always Open") { open(prompt, in: app, always: true) }
+                        .accessibilityHint("Opens these links in \(app?.name ?? "the app") from now on")
+                    Button("Never") {
+                        if browser.linkRules.canAnswer(prompt) {
+                            browser.linkRules.remember(opens: false, in: app, for: prompt)
+                        }
+                        tab.linkPrompt = nil
+                    }
+                    .accessibilityHint("Keeps these links in Xenon from now on")
+                }
+            }
+        } else if let theme = tab.offeredTheme {
+            card(close: { tab.offeredTheme = nil }) {
+                Image("XeIconPreview").resizable().frame(width: 48, height: 48).accessibilityHidden(true)
+            } message: {
+                Text("\(theme.rawValue) unlocked").font(.headline)
+                Text("Switch themes now? The Xe icon is available in Settings under App Icon.")
+                    .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } answers: {
+                Button("Use Theme", action: tab.acceptThemeOffer).buttonStyle(.borderedProminent)
+                Button("Not Now") { tab.offeredTheme = nil }
+            }
+        }
+    }
+
+    private func card(close: @escaping () -> Void, @ViewBuilder icon: () -> some View,
+                      @ViewBuilder message: () -> some View, @ViewBuilder answers: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
-                IconTile(url: app?.icon, initial: app?.name.prefix(1).uppercased() ?? "↗", size: 48)
-                VStack(alignment: .leading, spacing: 2) {
-                    question.fixedSize(horizontal: false, vertical: true)
-                    if prompt.apps.count > 1, !failed {
-                        Picker("App", selection: Binding { app?.name ?? "" } set: { chosen = $0 }) {
-                            ForEach(prompt.apps) { Text($0.name).tag($0.name) }
-                        }
-                        .labelsHidden()
-                        .padding(.leading, -12)
-                    }
-                }
+                icon()
+                VStack(alignment: .leading, spacing: 2, content: message)
                 Spacer(minLength: 0)
-                BrowserControl(title: "Close", symbol: "xmark") { tab.linkPrompt = nil }
+                BrowserControl(title: "Close", symbol: "xmark", action: close)
                     .padding(-10)
             }
             if !failed {
-                // The three answers are words: no icon tells Once from Always. Large text stacks them, each whole.
+                // Keep the answers legible at accessibility sizes.
                 let large = typeSize.isAccessibilitySize
-                let answers = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-                answers {
-                    Button("Open Once") { open(always: false) }.buttonStyle(.borderedProminent)
-                        .accessibilityHint("Opens this link in \(app?.name ?? "the app") this time only")
-                    // A private tab's answer is not kept, so it has only the one.
-                    if !tab.isPrivate {
-                        Button("Always Open") { open(always: true) }
-                            .accessibilityHint("Opens these links in \(app?.name ?? "the app") from now on")
-                        Button("Never") {
-                            if browser.linkRules.canAnswer(prompt) {
-                                browser.linkRules.remember(opens: false, in: app, for: prompt)
-                            }
-                            tab.linkPrompt = nil
-                        }
-                        .accessibilityHint("Keeps these links in Xenon from now on")
-                    }
-                }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .lineLimit(large ? nil : 1)
+                let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+                layout { answers() }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .lineLimit(large ? nil : 1)
             }
         }
         .padding(16)
@@ -62,7 +115,7 @@ struct LinkPromptCard: View {
         .padding(12)
     }
 
-    private var question: Text {
+    private func question(_ prompt: LinkPrompt, app: LinkApp?) -> Text {
         let name = app?.name ?? "another app"
         if failed { return Text(app == nil ? "No app opened this link." : "\(name) did not open this link.") }
         return prompt.isScheme
@@ -70,7 +123,7 @@ struct LinkPromptCard: View {
             : Text("Open links to \(Text(prompt.key).bold()) in \(name)?")
     }
 
-    private func open(always: Bool) {
+    private func open(_ prompt: LinkPrompt, in app: LinkApp?, always: Bool) {
         Task {
             guard tab.linkPrompt == prompt, browser.linkRules.canAnswer(prompt) else { return }
             if await !browser.open(prompt, in: app, always: always) {
@@ -171,7 +224,7 @@ private struct AppsToOffer: View {
     @State private var search = ""
 
     var body: some View {
-        List {
+        Form {
             Section {
                 // An app that only names a scheme, like Mail, has no site to be offered for.
                 ForEach(LinkApp.catalog.filter { !$0.sites.isEmpty && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)) }) { app in

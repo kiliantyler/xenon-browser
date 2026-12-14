@@ -1,3 +1,4 @@
+import Combine
 import FeedbackIntakeClient
 import SwiftUI
 import XenonCore
@@ -9,7 +10,6 @@ struct XenonApp: App {
 
     @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
 
-    @AppStorage(XenonTheme.Collection.themeKey) private var theme = XenonTheme.Collection.standard
     @Environment(\.scenePhase) private var phase
     // Hosted tests own their StoreKit session, including its listener and catalog.
     private static let testing = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
@@ -22,7 +22,6 @@ struct XenonApp: App {
     var body: some Scene {
         WindowGroup(id: Self.windowID) {
             BrowserSceneRoot()
-                .tint(theme.available.accent)
                 .task(id: phase) {
                     if phase == .active, !Self.testing { await SupportStore.shared.refresh() }
                 }
@@ -112,13 +111,49 @@ private final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObj
 
 private struct BrowserSceneRoot: View {
     @EnvironmentObject private var scene: BrowserScene
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.browserAnimation) private var motion
+    @AppStorage(XenonTheme.Collection.themeKey) private var theme = XenonTheme.Collection.standard
+    @AppStorage(XenonTheme.Collection.privateKey) private var privateTheme: XenonTheme.Collection?
+    @AppStorage(XenonTheme.Collection.groundKey) private var background: XenonTheme.Collection?
+    @State private var previousAppearance: UIView?
 
     var body: some View {
         if let browser = scene.browser {
             BrowserRootView(windowScene: scene.windowScene)
                 .environmentObject(browser)
                 .focusedSceneObject(browser)
+                .browserPalette(theme.available.palette)
+                .environment(\.privateBrowserTheme, SupportStore.shared.privatePalette(matching: theme, selection: privateTheme))
+                .onChange(of: [theme, privateTheme, background]) { blendAppearance() }
+                .onChange(of: phase) { if phase != .active { endBlend() } }
+                .onReceive(browser.$selectedTabID.combineLatest(browser.$splitTabID, browser.$privateUnlocked)
+                    .dropFirst()) { _ in endBlend() }
+                .onDisappear { endBlend() }
         }
+    }
+
+    /// A single rendered view keeps glass controls, presented sheets and the page in sync.
+    /// Never wait for a redraw or block touches while the live window takes over.
+    private func blendAppearance() {
+        guard phase == .active, motion != nil, let window = scene.windowScene?.keyWindow,
+              let previous = window.snapshotView(afterScreenUpdates: false) else { return }
+        endBlend()
+        previous.isUserInteractionEnabled = false
+        previous.accessibilityElementsHidden = true
+        window.addSubview(previous)
+        previousAppearance = previous
+        UIView.animate(withDuration: 0.35, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
+            previous.alpha = 0
+        } completion: { _ in
+            if previousAppearance === previous { endBlend() }
+        }
+    }
+
+    private func endBlend() {
+        guard let previousAppearance else { return }
+        previousAppearance.removeFromSuperview()
+        self.previousAppearance = nil
     }
 }
 
