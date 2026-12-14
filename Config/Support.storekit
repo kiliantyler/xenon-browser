@@ -8,7 +8,7 @@
       "internalID": "100000",
       "localizations": [
         {
-          "description": "A one-time tip for Xenon. No benefits or renewal.",
+          "description": "One-time tip. No icon or renewal.",
           "displayName": "Tip Xenon",
           "locale": "en_US"
         }
@@ -23,7 +23,7 @@
       "internalID": "100001",
       "localizations": [
         {
-          "description": "A one-time tip for Xenon. No benefits or renewal.",
+          "description": "Opal icon, theme and background.",
           "displayName": "Tip Xenon",
           "locale": "en_US"
         }
@@ -38,7 +38,7 @@
       "internalID": "100002",
       "localizations": [
         {
-          "description": "A one-time tip for Xenon. No benefits or renewal.",
+          "description": "Opal and Alloy icons, themes and backgrounds.",
           "displayName": "Tip Xenon",
           "locale": "en_US"
         }
@@ -53,7 +53,7 @@
       "internalID": "100003",
       "localizations": [
         {
-          "description": "A one-time tip for Xenon. No benefits or renewal.",
+          "description": "Opal, Alloy and Gold icons, themes and backgrounds.",
           "displayName": "Tip Xenon",
           "locale": "en_US"
         }
@@ -68,7 +68,7 @@
       "internalID": "100004",
       "localizations": [
         {
-          "description": "A one-time tip for Xenon. No benefits or renewal.",
+          "description": "All four icons, themes and backgrounds, including Diamond.",
           "displayName": "Tip Xenon",
           "locale": "en_US"
         }

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs><radialGradient id="pool" cx="52%" cy="39%" r="55%"><stop stop-color="#355DCE" stop-opacity="0.42"/><stop offset="1" stop-color="#355DCE" stop-opacity="0"/></radialGradient>
+<radialGradient id="glow" cx="4%" cy="95%" r="53%"><stop stop-color="#0ABEFF" stop-opacity="0.25"/><stop offset="1" stop-color="#0ABEFF" stop-opacity="0"/></radialGradient>
+<radialGradient id="iris" cx="93%" cy="10%" r="49%"><stop stop-color="#B461FC" stop-opacity="0.25"/><stop offset="1" stop-color="#B461FC" stop-opacity="0"/></radialGradient>
+</defs>
+<path fill="url(#pool)" d="M0 0H1024V1024H0Z"/>
+<path fill="url(#iris)" d="M0 0H1024V1024H0Z"/>
+<path fill="url(#glow)" d="M0 0H1024V1024H0Z"/>
+
+</svg>

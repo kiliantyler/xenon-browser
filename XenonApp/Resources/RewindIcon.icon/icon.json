@@ -1,0 +1,97 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:1.0000,0.9451,0.8235,1",
+          "extended-srgb:1.0000,0.9098,0.7490,1"
+        ]
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:0.0667,0.0784,0.1490,1",
+          "extended-srgb:0.0431,0.0431,0.0902,1"
+        ]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "layers": [
+        {
+          "name": "Symbol",
+          "glass": true,
+          "position": {
+            "scale": 1.5,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          },
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "extended-srgb:0.070588,0.086275,0.160784,1"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "extended-srgb:1.000000,0.972549,0.901961,1"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-srgb:1.000000,0.972549,0.901961,1"
+              }
+            }
+          ],
+          "image-name": "Symbol.svg"
+        }
+      ],
+      "specular": true,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.52
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.14
+      }
+    },
+    {
+      "layers": [
+        {
+          "name": "Field",
+          "image-name": "Field.svg",
+          "glass": false,
+          "opacity-specializations": [
+            {
+              "value": 1
+            },
+            {
+              "appearance": "tinted",
+              "value": 0.28
+            }
+          ]
+        }
+      ],
+      "specular": false,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

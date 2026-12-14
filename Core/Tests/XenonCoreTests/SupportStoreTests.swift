@@ -1,11 +1,17 @@
 #if !SWIFT_PACKAGE && os(iOS)
 import StoreKit
 import StoreKitTest
+import UIKit
 import XCTest
+import XenonCore
 @testable import Xenon
 
 @MainActor
 final class SupportStoreTests: XCTestCase {
+    private func choices(_ store: SupportStore) -> Set<String> {
+        Set(store.availableIcons(in: .bundled).icons.map(\.id))
+    }
+
     private let monthly = "dev.kil.xenon.supporter.monthly"
     private let annual = "dev.kil.xenon.supporter.annual"
     private let tip = "dev.kil.xenon.tip.199"
@@ -29,6 +35,34 @@ final class SupportStoreTests: XCTestCase {
         return .success(.verified(transaction))
     }
 
+    func testPrideIsAvailableWithoutAnyPurchases() {
+        XCTAssertTrue(choices(SupportStore()).contains("PrideIcon"), "Pride must be available before any purchase")
+    }
+
+    func testFailedIconChangeStillRetiresAnUnavailableIcon() async throws {
+        final class App: IconApplication {
+            var alternateIconName: String? = "AuroraIcon"
+            let applicationState = UIApplication.State.active
+            func setAlternateIconName(_ name: String?) async throws {
+                if name == "PrideIcon" { throw CocoaError(.userCancelled) }
+                alternateIconName = name
+            }
+        }
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let app = App()
+        let store = SupportStore(defaults: fixture.defaults, application: { app })
+        let catalog = AppIconCatalog.bundled
+        let pride = try XCTUnwrap(catalog.icons.first { $0.id == "PrideIcon" })
+        do {
+            try await store.choose(pride, from: catalog)
+            XCTFail("The failed selection must still be reported")
+        } catch let error as CocoaError {
+            XCTAssertEqual(error.code, .userCancelled)
+        }
+        XCTAssertNil(app.alternateIconName, "The unavailable icon must fall back to the primary icon")
+    }
+
     func testSubscriptionRestoresAndFallsBackAfterExpiration() async throws {
         let session = try session()
         let store = SupportStore()
@@ -44,6 +78,39 @@ final class SupportStoreTests: XCTestCase {
         try await AppStore.sync()
         await restored.refresh()
         XCTAssertFalse(restored.active)
+    }
+
+    func testVerifiedPurchaseSurvivesCancellationOfThePresentingScene() async throws {
+        let session = try session()
+        let store = SupportStore()
+        await store.load()
+        let plan = try XCTUnwrap(store.plans.first { $0.id == monthly })
+        let result = try await buy(plan, in: session)
+        let delivery = Task {
+            await store.purchase(plan) { _ in
+                withUnsafeCurrentTask { $0?.cancel() }
+                return result
+            }
+        }
+        await delivery.value
+        XCTAssertTrue(store.active, "A verified purchase must grant access before delivery returns")
+    }
+
+    func testBillingGraceKeepsSupporterAccess() async throws {
+        let session = try session()
+        let receipt = try await session.buyProduct(identifier: monthly)
+        session.shouldEnterBillingRetryOnRenewal = true
+        session.billingGracePeriodIsEnabled = true
+        try session.forceRenewalOfSubscription(productIdentifier: monthly)
+        try await AppStore.sync()
+        let status = await receipt.subscriptionStatus
+        let grace = try XCTUnwrap(status)
+        XCTAssertEqual(grace.state, .inGracePeriod)
+        let renewal = try grace.renewalInfo.payloadValue
+        let deadline = try XCTUnwrap(renewal.gracePeriodExpirationDate)
+        let store = SupportStore()
+        await store.refresh()
+        XCTAssertEqual(store.accessUntil, deadline, "Access must follow the verified grace deadline")
     }
 
     func testAnnualRefundRemovesAccess() async throws {

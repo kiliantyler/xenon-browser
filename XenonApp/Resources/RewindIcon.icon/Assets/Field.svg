@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="print" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFE1A4" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#AD6030" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <path d="M-280 672 H-17 C235 672 260 553 409 337 S613 10 835 10 H1320" fill="none" stroke="#DE404C" stroke-width="101" opacity="1" stroke-linecap="round"/>
+  <path d="M-280 756 H39 C291 756 316 637 465 421 S669 94 891 94 H1320" fill="none" stroke="#FF7530" stroke-width="101" opacity="1" stroke-linecap="round"/>
+  <path d="M-280 840 H95 C347 840 372 721 521 505 S725 178 947 178 H1320" fill="none" stroke="#FFC23A" stroke-width="101" opacity="1" stroke-linecap="round"/>
+  <path d="M-280 924 H151 C403 924 428 805 577 589 S781 262 1003 262 H1320" fill="none" stroke="#0D9485" stroke-width="101" opacity="1" stroke-linecap="round"/>
+  <path d="M-280 1008 H207 C459 1008 484 889 633 673 S837 346 1059 346 H1320" fill="none" stroke="#203D68" stroke-width="101" opacity="1" stroke-linecap="round"/>
+  <path d="M0 0H1024V1024H0Z" fill="url(#print)"/>
+</svg>

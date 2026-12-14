@@ -18,8 +18,22 @@ public struct AppIconCatalog: Codable, Equatable, Sendable {
         categories.filter { !$0.icons.isEmpty }
     }
 
-    public func available(toSupporter active: Bool) -> Self {
-        Self(categories: categories.filter { active || $0.supporterOnly != true })
+    public func available(supporter: Bool = false, highestTipTier: Int = 0, unlockedT3: Bool = false) -> Self {
+        Self(categories: categories.compactMap { category in
+            switch category.requirement {
+            case nil: return category
+            case .t3Visit: return unlockedT3 ? category : nil
+            case .supporter: return supporter ? category : nil
+            case .qualifyingTip:
+                var unlocked = category
+                unlocked.icons = category.icons.filter { $0.isUnlocked(byTipTier: highestTipTier) }
+                return unlocked.icons.isEmpty ? nil : unlocked
+            }
+        })
+    }
+
+    public var tipIcons: [AppIconEntry] {
+        categories.filter { $0.requirement == .qualifyingTip }.flatMap(\.icons)
     }
 
     /// The primary icon selected when `UIApplication.alternateIconName` is `nil`.
@@ -46,7 +60,11 @@ public struct AppIconCategory: Codable, Equatable, Identifiable, Sendable {
     public var id: String
     public var title: String
     public var icons: [AppIconEntry]
-    public var supporterOnly: Bool?
+    public enum Requirement: String, Codable, Sendable {
+        case supporter, qualifyingTip, t3Visit
+    }
+
+    public var requirement: Requirement?
 
     public init(id: String, title: String, icons: [AppIconEntry]) {
         self.id = id
@@ -61,6 +79,13 @@ public struct AppIconEntry: Codable, Equatable, Identifiable, Sendable {
     public var title: String
     public var subtitle: String?
     public var primary: Bool?
+    /// The tier in the product identifier, independent of the storefront's displayed price.
+    public var minimumTipTier: Int?
+
+    public func isUnlocked(byTipTier tier: Int) -> Bool {
+        guard let minimumTipTier, minimumTipTier > 0 else { return false }
+        return tier >= minimumTipTier
+    }
 
     public init(id: String, title: String, subtitle: String? = nil, primary: Bool? = nil) {
         self.id = id

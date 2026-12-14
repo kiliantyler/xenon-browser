@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs><linearGradient id="shade"  x1="0" y1="0" x2="0.9" y2="1">
+  <stop offset="0%" stop-color="#FFEBB4" stop-opacity="0.1"/>
+  <stop offset="46%" stop-color="#FFF6F6" stop-opacity="0"/>
+  <stop offset="100%" stop-color="#16174D" stop-opacity="0.11"/>
+</linearGradient>
+</defs>
+<path fill="#E70D41" d="M0 0H1024V1024H0Z"/>
+<path fill="#E70D41" d="M-8 0 C333 -105 621 105 1032 52.5 V1100 H-8Z"/>
+<path fill="#FF791A" d="M-8 171 C333 66 621 276 1032 223.5 V1100 H-8Z"/>
+<path fill="#FFDA26" d="M-8 342 C333 237 621 447 1032 394.5 V1100 H-8Z"/>
+<path fill="#00A965" d="M-8 513 C333 408 621 618 1032 565.5 V1100 H-8Z"/>
+<path fill="#2263DF" d="M-8 684 C333 579 621 789 1032 736.5 V1100 H-8Z"/>
+<path fill="#7333B4" d="M-8 855 C333 750 621 960 1032 907.5 V1100 H-8Z"/>
+<path fill="#181522" d="M-142 0 L370 512 L-142 1024 H-550 V0Z"/>
+<path fill="#814428" d="M-217 0 L295 512 L-217 1024 H-550 V0Z"/>
+<path fill="#65CEFA" d="M-292 0 L220 512 L-292 1024 H-550 V0Z"/>
+<path fill="#FFAFCB" d="M-367 0 L145 512 L-367 1024 H-550 V0Z"/>
+<path fill="#FFFFFF" d="M-442 0 L70 512 L-442 1024 H-550 V0Z"/>
+<path fill="url(#shade)" d="M0 0H1024V1024H0Z"/>
+
+</svg>

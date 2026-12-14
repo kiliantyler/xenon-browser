@@ -912,7 +912,7 @@ private struct AppIconSettings: View {
 
     var body: some View {
         Form {
-            ForEach(catalog.available(toSupporter: SupportStore.shared.active).nonEmptyCategories) { category in
+            ForEach(SupportStore.shared.availableIcons(in: catalog).nonEmptyCategories) { category in
                 Section(category.title) {
                     ForEach(category.icons) { icon in
                         let isSelected = selectedID == icon.id

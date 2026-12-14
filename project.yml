@@ -57,6 +57,7 @@ targets:
       - path: Config/Integrations/Controls.swift
       - path: XenonApp
         excludes:
+          - AGENTS.md
           - Resources/Changelog
       # Offline changelog pages generated during release archives (`site/build.mjs --app-bundle`).
       # Kept as a folder reference so populating generated files leaves Xenon.xcodeproj unchanged.
@@ -94,7 +95,7 @@ targets:
         PROVISIONING_PROFILE_SPECIFIER: $(APP_PROFILE_SPECIFIER)
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: $(APP_ICON_NAME)
-        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: NebulaIcon AuroraIcon EmberIcon
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: NebulaIcon PrideIcon AuroraIcon EmberIcon EclipseIcon AlpineIcon RewindIcon SpectrumIcon PopIcon RippleIcon OrbitIcon EchoIcon FlipIcon VoltIcon ArcadeIcon OpalIcon AlloyIcon GoldIcon DiamondIcon XeIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         SUPPORTS_MACCATALYST: NO
       configs:
