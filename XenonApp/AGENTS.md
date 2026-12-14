@@ -1,0 +1,65 @@
+# Native UI rules for every agent
+
+Read the [repository instructions](../AGENTS.md) first.
+
+Apply these rules to **every** new screen, feature, control and edit, even when the ticket says nothing about design.
+Start by finding its closest existing surface and reading the shared components below. Extend the existing component
+when the same interaction appears twice. A feature is unfinished until its normal, empty, loading, error and
+restricted states that can occur in use all fit the design. Treat the old Helium captures in `design-qa.md` and
+`Docs/References` as historical evidence. The current Xenon app is the visual reference.
+
+### Use the shared components
+
+| Building | Start here | Keep consistent |
+| --- | --- | --- |
+| New pane, sheet or cover | `BrowserRootView`, `browserPalette(_:)`, `XenonTheme` | Carry the originating tab's regular or private palette through presentation and navigation, including standalone entry points. |
+| Settings, an editor or a picker | `SettingsView`, `settingsPage(_:)`, `SettingsSurface`, `SettingsFormStyle` | Use a `Form` with native sections. Apply `settingsPage` to each destination inside its navigation stack. It supplies the compact canvas, panels, separators and navigation title. Keep the large `skySheet` header for top-level destinations. |
+| Library and site rows | `LibraryView`, `LibraryRow`, `IconTile`, `FavoriteIcon` | Give the whole row a tap target. Use a prominent rounded site icon, semibold title and quieter, legible host or detail. Preserve custom favorite artwork. |
+| Start page and suggestions | `NewTabView`, `StartHeading`, `StartTile`, `StartCard`, `AddressSuggestionsPage` | Share the landscape and gutters. Keep suggestions on the start page, with inline site tiles, a clear Switch to Tab action, search suggestions and saved results. Over a website preserve the material background. |
+| Empty collection | `EmptyScene` in `XenonTheme.swift`, inside `ContentUnavailableView` | Use one themed illustration, a short title and only useful recovery actions. Keep art decorative. Distinguish an empty collection from no filter matches, loading, errors and a private lock. |
+| Tabs and tab search | `TabOverview`, `TabRows`, `TabSearch`, `TabDialogs` | Keep the Tabs overview actions and shortcuts together in the anchored TabOptions popover. Let it dismiss before presenting search, settings or a dialog. Keep Stack and Tiles previews at rest. Use rows for search. In a short window keep the field, controls and first result usable above the keyboard. Preserve the current group, selection and private boundary. |
+| Temporary feedback and Undo | `BrowserNotices`, `NoticePill`, `LibraryNotice` | Add the state and actions to the shared presenter. Let the pill supply the current pane’s palette, badge, typography, motion and hit targets. Center page notices on their pane. Use `PagePromptLayout` to avoid the rail only when it would overlap. Tie expiry to the event identity. Preserve tab ownership and keep private activity out of regular panes. Use `PagePromptCard` for a decision. |
+| Native pages under floating controls | `PageControls`, `PageErrorView` | Use the resolved placement for that pane. Keep the scroll viewport, text, actions and expanded details clear of both the rail and horizontal rows. Let decorative backgrounds fill the pane. |
+| Toolbar, menu or prompt | `BrowserControl`, `BrowserIconButtonStyle`, `browserMenu`, `browserShortcuts`, `PagePromptCard`, `PagePromptLayout` | Use SF Symbols, accessible names, help and 44 pt minimum tap targets. Use text for choices whose meaning depends on it. Put page questions opposite the address field, clear of the movable toolbar. Keep Undo separate. |
+
+A compact page should need only the standard surface. For example, inside a navigation stack use
+`Form { Section { … } }.settingsPage("Page title")`. If a new entry point looks different, fix the presentation
+or shared style at its owner. Do not paste a theme into every row. Keep native system pickers, keyboards, permission
+prompts and purchase dialogs under system control.
+
+### Theme, appearance and artwork
+
+- Read `@Environment(\.browserTheme)` in the view. Use the palette's `ink`, `paper`, `mist`, `panel`, `tint`,
+  `primary`, `secondary` and `tertiary` roles. Use semantic system colors for destructive actions, warnings and
+  success. Avoid fixed screen colors, new per-view palettes, forced appearances and one-off copies of shared controls.
+- Resolve changes through `XenonTheme.Collection`, `SupportStore` and `BrowserSceneRoot`. Default is purple in
+  private browsing. Selecting a regular theme explicitly uses `apply(in:)` to restore matching artwork. Honor a
+  separately chosen background, the Artwork switch and the private override thereafter. Changes blend across visible
+  controls, menus and the page together. Never carry the previous screen across a privacy or scene boundary.
+- Use `startCanvas`, `horizon` and `headerMark` for coordinated artwork. Supply day and night assets and verify the
+  thumbnail, full header, wide layouts and tab preview. Anchor rings and decorations to the mark. Preserve its aspect
+  ratio, keep the entire silhouette visible and extend the background through safe areas and overscroll.
+- Keep visual choices and access rules together. Use `AppearanceChoice` and the icon manifest. Paid choices stay
+  visible and open Support Xenon while locked. Discoveries stay hidden until unlocked. Respect independent subscription
+  and tip access, refunds, restoration and fallback. Use StoreKit's localized prices. Keep previews out of production.
+
+### Interaction and verification
+
+- Use `@Environment(\.browserAnimation)` for transitions, including changes of mode, selection, toolbar preview,
+  filters and moving between sections. Animate the changed value at its owner. Keep text entry, live results, startup,
+  WebKit paints and private locking immediate. Respect Reduce Motion with a static or immediate equivalent.
+- Keep glass, buttons, badges and hit areas moving together. Use `geometryGroup()` before moving a composite control.
+  Drags follow the finger. A cancelled gesture returns smoothly. A committed dismissal continues offscreen before
+  its preview is removed. Preserve the page's position across tab transitions. Use one medium pulse for a swipe or
+  bulk close and keep ordinary taps light. Never block an action for a snapshot or animation.
+- Use `BrowserLayout`, actual pane geometry, keyboard insets and reserved regions. Do not guess the device from
+  a fixed screen size. Keep a resting gutter while the rail hides for editing. Keep primary library actions at
+  the bottom of the available Duo rail. Preserve live fields across rotation, focus on entry and make Close work.
+- Use Dynamic Type, legible contrast, accessible labels, selected traits and stable action identities. Decorative art
+  must not steal touches or VoiceOver focus. Keep sensitive content out of previews. Use existing suggestion ranking
+  and icon caches. Typing an unvisited address must not trigger a site-icon lookup over the network. Never leak
+  regular activity into private suggestions.
+- Before handoff, exercise the changed feature from each route. Check light and dark, Default and a contrasting
+  theme, private mode, large text and Reduce Motion. Check phone, Duo cover and unfolded, and iPad, including both
+  orientations, keyboard, split panes and toolbar positions where relevant. Inspect real screenshots and frame-by-frame
+  recordings for motion. Report the states tested and any gaps. Attach evidence to the PR, never to the app bundle.
