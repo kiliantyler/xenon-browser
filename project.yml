@@ -70,14 +70,16 @@ targets:
       # Bundle only the installed runtime and license. Keep the two LICENSE files distinct.
       - path: node_modules/darkreader/darkreader.js
         buildPhase: resources
+      # Every licence text goes in one Licenses folder: XcodeGen orders several Copy Files phases differently
+      # from run to run, which CI's check that the committed project matches would catch at random.
+      # Acknowledgements.json names each copy in a component's licenseFile.
       - path: node_modules/darkreader/LICENSE
         name: DarkReader-LICENSE
         buildPhase:
           copyFiles:
             destination: resources
-            subpath: DarkReader
+            subpath: Licenses
       # Standard licence texts for the credited components that are not packages, from the pinned SPDX list.
-      # Acknowledgements.json names each copy in a component's licenseFile.
       - path: node_modules/spdx-license-list/licenses/CC0-1.0.json
         buildPhase:
           copyFiles:

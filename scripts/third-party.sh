@@ -13,7 +13,7 @@ if [ "$#" != 2 ] || [ "$1" != --check ]; then
     exit 2
 fi
 cmp node_modules/darkreader/darkreader.js "$2/darkreader.js"
-cmp node_modules/darkreader/LICENSE "$2/DarkReader/LICENSE"
+cmp node_modules/darkreader/LICENSE "$2/Licenses/LICENSE"
 cmp LICENSE "$2/LICENSE"
 for license in "$2"/Licenses/*.json; do
     cmp "node_modules/spdx-license-list/licenses/${license##*/}" "$license"
