@@ -465,7 +465,7 @@ final class XenonUITests: XCTestCase {
         let empty = app.staticTexts["No Tabs"]
         XCTAssertTrue(empty.waitForExistence(timeout: 5))
         openSettings(from: "Tab options")
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Settings"].waitForExistence(timeout: 5))
     }
 
     @MainActor func testPageNoticesStayCenteredAboveTheAddressWithASideRail() {
