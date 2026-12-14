@@ -2,17 +2,7 @@ import PhotosUI
 import SwiftUI
 import XenonCore
 
-/// The chrome already knows where each pane's movable buttons rest. Pass those frames to the
-/// corresponding start pages without observing a drag or writing scroll offsets into the browser model.
-struct StartPills: PreferenceKey {
-    static let defaultValue: [UUID: CGRect] = [:]
-    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) {
-        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
-    }
-}
-
 extension EnvironmentValues {
-    @Entry var startPills: [UUID: CGRect] = [:]
     @Entry var groupedStartCards = false
 }
 
@@ -107,7 +97,7 @@ struct NewTabView: View {
     let controlsHeight: CGFloat
     let topInset: CGFloat
     let sideInset: CGFloat
-    @Environment(\.startPills) private var pills
+    @Environment(\.pageControls) private var controls
     @Environment(\.layoutDirection) private var direction
     /// The parent already sized this pane. Measuring it from inside the scroll view can feed
     /// intermediate widths back into layout during an unfolded rotation.
@@ -130,7 +120,7 @@ struct NewTabView: View {
 
     /// When only the front tab has chrome, its neighbours share that placement in the overview.
     private var pillFrame: CGRect? {
-        pills[tab.id] ?? (previewInsets != nil && pills.count == 1 ? pills.values.first : nil)
+        (controls[tab.id] ?? (previewInsets != nil && controls.count == 1 ? controls.values.first : nil))?.rail
     }
 
     /// The whole column uses the same gutter, regardless of scroll position.

@@ -248,6 +248,11 @@ struct XenonTheme {
 
     static let window = Color(uiColor: .systemGroupedBackground)
     static let accent = Color.accentColor
+    func badgeGradient(isPrivate: Bool) -> LinearGradient {
+        LinearGradient(colors: isPrivate ? [tertiary, secondary] : [primary, secondary],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
     /// Controls and notices rise from their resting edge and settle as one piece.
     @MainActor static let rise = AnyTransition.scale(scale: 0.9, anchor: .bottom)
         .combined(with: .offset(y: 16)).combined(with: .opacity)

@@ -450,6 +450,28 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
     }
 
+    @MainActor func testPageNoticesStayCenteredAboveTheAddressWithASideRail() {
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments += ["-xenon.pill.bottom", "NO", "-xenon.pill.onRight", "YES",
+                                "-xenon.pill.buttons", "newTab,closeTab,handle,tabs,search,darkPage",
+                                "-xenon.pill.fraction", "1", "-xenon.defaultBrowser.offerDone", "YES",
+                                "-xenon.address.folded", "Bottom", "-xenon.address.open", "Bottom"]
+        app.launch()
+        app.buttons["New Tab"].firstMatch.tap()
+        waitForAddressKeyboard()
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        app.buttons["Close Tab"].firstMatch.tap()
+        // Undo Close exposes the full shared notification pill as a single accessible button.
+        let notice = app.buttons["Undo close tab"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        let frame = notice.frame
+        XCTAssertEqual(frame.midX, app.frame.midX, accuracy: 1, "The rail must not shift a notice that fits")
+        XCTAssertLessThan(frame.maxX, app.buttons["Dark Page"].firstMatch.frame.minX)
+        XCTAssertLessThan(frame.maxY, app.textFields.firstMatch.frame.minY)
+    }
+
     func testUndoReopensTheClosedPageAlongsideItsNeighbor() throws {
         let url = try readingFixture(title: "Closed article")
         openTab(named: "New Tab")
@@ -653,6 +675,27 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["PageErrorTitle"].waitForExistence(timeout: 5))
 
         return url
+    }
+
+    @MainActor func testErrorMessageStaysClearOfTheSideToolbar() {
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments += ["-xenon.pill.buttons", "backForward,share,handle,tabs,search,darkPage",
+                                "-xenon.pill.onRight", "YES", "-xenon.pill.bottom", "NO", "-xenon.pill.fraction", "1",
+                                "-xenon.address.folded", "Bottom", "-xenon.address.open", "Bottom",
+                                "-xenon.defaultBrowser.offerDone", "YES"]
+        app.launch()
+        openPrivateTab()
+        // A cleartext destination fails locally with a long, multi-line explanation.
+        let address = "http://ipv4.download.example.invalid/file"
+        app.textFields.firstMatch.typeText(address)
+        app.buttons[address + ", Open Address"].tap()
+        let reason = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'App Transport Security'")).firstMatch
+        XCTAssertTrue(reason.waitForExistence(timeout: 5))
+        let rail = app.buttons["Share"].firstMatch
+        XCTAssertLessThan(reason.frame.maxX, rail.frame.minX, "The error reason must clear the floating toolbar")
+        app.buttons["PageErrorDetailsToggle"].tap()
+        XCTAssertLessThan(app.staticTexts["NSURLErrorDomain"].frame.maxX, rail.frame.minX)
     }
 
     func testEditingAFailedDestinationKeepsTheAttemptedAddress() throws {

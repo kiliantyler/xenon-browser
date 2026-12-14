@@ -12,8 +12,8 @@ struct PageErrorView: View {
     @Environment(\.tabOverviewPresented) private var overview
     @ObservedObject var tab: BrowserTab
     let error: PageError
-    let controlsEdge: VerticalEdge
-    let controlsHeight: CGFloat
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.pageControls) private var controls
 
     @State private var drift = IonDriftSession()
     @State private var stageWidth: CGFloat = 320
@@ -50,47 +50,25 @@ struct PageErrorView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                stageView
-
-                VStack(spacing: 5) {
-                    Text(error.title)
-                        .font(.title2.weight(.semibold))
-                        .multilineTextAlignment(.center)
-                        .accessibilityIdentifier("PageErrorTitle")
-
-                    VStack(spacing: 2) {
-                        if let host = error.host, !host.isEmpty {
-                            Text(host)
-                                .font(.footnote.monospaced())
-                                .foregroundStyle(.primary.opacity(0.84))
-                                .multilineTextAlignment(.center)
-                                .accessibilityIdentifier("PageErrorHost")
-                        }
-                        Text(error.reason)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
+        // In a short pane the illustration can otherwise push every recovery action below the fold.
+        GeometryReader { space in
+            let wide = space.size.width >= 510 && space.size.height < 460 && !typeSize.isAccessibilitySize
+            let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 14))
+            ScrollView {
+                layout {
+                    stageView
+                        .frame(width: wide ? max(240, min(300, space.size.width * 0.4)) : nil)
+                    recovery(sideBySide: wide)
                 }
-                .padding(.horizontal, 24)
-
-                actionRow
-                    .padding(.top, 2)
-
-                detailsDisclosure
-                    .padding(.horizontal, 24)
+                .padding(.vertical, wide ? 10 : 20)
+                .frame(maxWidth: wide ? 820 : 520)
+                .frame(maxWidth: .infinity, minHeight: wide ? space.size.height : nil)
             }
-            .padding(.vertical, 20)
-            .frame(maxWidth: 520)
-            .frame(maxWidth: .infinity)
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.immediately)
+            .clipped()
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollDismissesKeyboard(.immediately)
-        .safeAreaInset(edge: controlsEdge, spacing: 0) {
-            Color.clear.frame(height: controlsHeight)
-        }
+        .padding(controls[tab.id]?.insets ?? EdgeInsets())
         .background { StartGround(tint: accentColor) }
         .background {
             if spaceShortcutEnabled {
@@ -124,6 +102,39 @@ struct PageErrorView: View {
         .onDisappear {
             drift.reset(bestScore: tab.ionDriftBestScore)
         }
+    }
+
+    private func recovery(sideBySide: Bool) -> some View {
+        VStack(spacing: 14) {
+            VStack(spacing: 5) {
+                Text(error.title)
+                    .font(.title2.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("PageErrorTitle")
+
+                VStack(spacing: 2) {
+                    if let host = error.host, !host.isEmpty {
+                        Text(host)
+                            .font(.footnote.monospaced())
+                            .foregroundStyle(.primary.opacity(0.84))
+                            .multilineTextAlignment(.center)
+                            .accessibilityIdentifier("PageErrorHost")
+                    }
+                    Text(error.reason)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+            }
+            .padding(.horizontal, sideBySide ? 12 : 24)
+
+            actionRow
+                .padding(.top, 2)
+
+            detailsDisclosure
+                .padding(.horizontal, sideBySide ? 12 : 24)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private var stageView: some View {
@@ -328,9 +339,10 @@ struct PageErrorView: View {
                         HStack(alignment: .top, spacing: 12) {
                             Text(row.label)
                                 .foregroundStyle(.secondary)
-                            Spacer(minLength: 8)
+                            Spacer(minLength: 0)
                             Text(row.value)
                                 .multilineTextAlignment(.trailing)
+                                .fixedSize(horizontal: false, vertical: true)
                                 .textSelection(.enabled)
                         }
                         .font(.caption2.monospaced())

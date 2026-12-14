@@ -15,6 +15,7 @@
 		08EAC0A3B5624F757DBA1FD2 /* LinkApps.json in Resources */ = {isa = PBXBuildFile; fileRef = 94EA557B997C2BD9022181AB /* LinkApps.json */; };
 		08F3245A620A354F7960E264 /* DarkReader-LICENSE in CopyFiles */ = {isa = PBXBuildFile; fileRef = 236962FEEC82A60A3AE4B420 /* DarkReader-LICENSE */; };
 		09B75293E2A069486AF9E8AD /* WidgetArt.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 86651B32DBB6E0A62251DB78 /* WidgetArt.xcassets */; };
+		09D6B23C3B76F7856A89288D /* BrowserNotices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 517D5EF6E1156AA8BBA976FD /* BrowserNotices.swift */; };
 		0F755B0CD5A8708C34D76F9B /* DarkPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1163F92B47320B957A5AD24F /* DarkPages.swift */; };
 		11745F43EACC0BA85781751C /* OpenLink.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5D00118FF7CB0ECACB5BD52A /* OpenLink.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		120AA9F3AFE53E5DFAF0EB0B /* DefaultBrowserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E609CE533210797FF5BF9C1 /* DefaultBrowserTests.swift */; };
@@ -283,6 +284,7 @@
 		4B13A4F5D64526FFE9305AB1 /* GoldIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = GoldIcon.icon; sourceTree = "<group>"; };
 		4F12997A92C599430AB3BF46 /* PageToolsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageToolsTests.swift; sourceTree = "<group>"; };
 		507A9D92BD18343986A06A85 /* WellKnownSites.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WellKnownSites.swift; sourceTree = "<group>"; };
+		517D5EF6E1156AA8BBA976FD /* BrowserNotices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserNotices.swift; sourceTree = "<group>"; };
 		548B2A33D76CBF5E6BE59182 /* Privacy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Privacy.swift; sourceTree = "<group>"; };
 		5D00118FF7CB0ECACB5BD52A /* OpenLink.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = OpenLink.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		5F8A44ECCAB6CE1F102011EB /* SystemLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemLibrary.swift; sourceTree = "<group>"; };
@@ -484,6 +486,7 @@
 			children = (
 				85FA082F813731383653A0BD /* AddressSuggestionsPage.swift */,
 				CD83C8B006DA242DB8F87650 /* BrowserChrome.swift */,
+				517D5EF6E1156AA8BBA976FD /* BrowserNotices.swift */,
 				25FCD085985EA18B3A45C380 /* BrowserRootView.swift */,
 				A0D03FB61CE8A03AB5DF6A87 /* FeedbackSheet.swift */,
 				F008B07C800BDC1088D6D4C2 /* LibraryView.swift */,
@@ -943,6 +946,7 @@
 				331D197E37592474DA76FC52 /* AppLinks.swift in Sources */,
 				20430B7CFF449D17CC585E8B /* BrowserChrome.swift in Sources */,
 				B6995CE86DF334CA8AC3B52C /* BrowserEntry.swift in Sources */,
+				09D6B23C3B76F7856A89288D /* BrowserNotices.swift in Sources */,
 				EF0CF296A9BCB23848123BAD /* BrowserRootView.swift in Sources */,
 				696C5E7FC9A99F98D1306523 /* BrowserStore.swift in Sources */,
 				279EAF69811E7A31F723442C /* BrowserTab.swift in Sources */,

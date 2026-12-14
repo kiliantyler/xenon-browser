@@ -345,7 +345,10 @@ struct LibraryList: View {
                 pages
                     .id(kind)
                     .transition(.opacity)
-                    .safeAreaInset(edge: .bottom) { LibraryNotice() }
+                    .safeAreaInset(edge: .bottom) {
+                        if browser.notice != nil { LibraryNotice().padding(12).transition(XenonTheme.rise) }
+                    }
+                    .animation(motion, value: browser.notice?.id)
                 if filtering {
                     filterEditor(compact: compact)
                         .padding(.horizontal, 12)
@@ -628,7 +631,7 @@ extension BrowserSheet {
 }
 
 /// One transfer has the same name, progress and controls over the page and in Downloads.
-private struct TransferRow: View {
+struct TransferRow: View {
     @ObservedObject var downloads: DownloadStore
     let item: DownloadStore.Transfer
 
@@ -665,40 +668,6 @@ private struct TransferProgress: ProgressViewStyle {
         VStack(alignment: .leading, spacing: 3) {
             ProgressView(value: configuration.fractionCompleted).progressViewStyle(.linear)
             configuration.currentValueLabel?.font(.caption).foregroundStyle(.secondary)
-        }
-    }
-}
-
-struct DownloadNotice: View {
-    @ObservedObject var downloads: DownloadStore
-    @Environment(\.browserAnimation) private var motion
-    let show: () -> Void
-
-    var body: some View {
-        ZStack { notice }
-            .animation(motion, value: downloads.completed)
-            .animation(motion, value: downloads.transfers.last?.id)
-    }
-
-    @ViewBuilder private var notice: some View {
-        if let completed = downloads.completed {
-            toolNotice {
-                Text(completed.lastPathComponent).lineLimit(1).truncationMode(.middle)
-                BrowserControl(title: "Show Downloads", symbol: "checkmark.circle.fill") {
-                    downloads.completed = nil
-                    show()
-                }
-                BrowserControl(title: "Dismiss", symbol: "xmark") { downloads.completed = nil }
-            }
-            .task(id: completed) {
-                do { try await Task.sleep(for: .seconds(8)) } catch { return }
-                if downloads.completed == completed { downloads.completed = nil }
-            }
-        } else if let item = downloads.transfers.last {
-            toolNotice {
-                BrowserControl(title: "Show Downloads", symbol: "arrow.down.circle") { show() }
-                TransferRow(downloads: downloads, item: item)
-            }
         }
     }
 }

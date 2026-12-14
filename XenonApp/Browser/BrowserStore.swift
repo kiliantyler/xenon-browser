@@ -896,7 +896,8 @@ final class BrowserStore: ObservableObject {
     }
 
     struct Notice: Identifiable {
-        var id = UUID()
+        let id: UUID
+        let section: StartSection
         let message: String
         let action: String
         let perform: (BrowserStore) -> Void
@@ -916,7 +917,13 @@ final class BrowserStore: ObservableObject {
                            perform: @escaping (BrowserStore) -> Void) {
         let id = UUID()
         undo = (key, id)
-        notice = Notice(id: id, message: message, action: action) { store in
+        let section: StartSection = switch key {
+        case Keys.shortcuts: .favorites
+        case Keys.readingList: .readingList
+        case Keys.history: .recent
+        default: .bookmarks
+        }
+        notice = Notice(id: id, section: section, message: message, action: action) { store in
             guard store.undo?.id == id else { return }
             store.undo = nil
             perform(store)

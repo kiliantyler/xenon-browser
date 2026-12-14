@@ -381,7 +381,7 @@ struct TabOverview: View {
             .frame(width: side, height: side)
             .foregroundStyle(Color.white)
             .background {
-                Circle().fill(theme.tabAccent(isPrivate: showsPrivate))
+                Circle().fill(theme.badgeGradient(isPrivate: showsPrivate))
             }
             .accessibilityActions {
                 if menuAction != nil { Button(closeAll) { tools.asksToCloseAll = true } }
@@ -408,11 +408,6 @@ struct TabOverview: View {
 }
 
 private extension XenonTheme {
-    func tabAccent(isPrivate: Bool) -> LinearGradient {
-        LinearGradient(colors: isPrivate ? [tertiary, secondary] : [primary, secondary],
-                       startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
-
     /// A single continuous background behind the deck. The previews remain the only pages.
     func tabBackdrop(isPrivate: Bool) -> some View {
         canvas
@@ -1087,59 +1082,6 @@ private struct TabActions: ViewModifier {
                 Button("Move Later", systemImage: "arrow.down") { browser.reorder(tab.id, onto: peers[index + 1].id) }
             }
         }
-    }
-}
-
-struct UndoCloseButton: View {
-    @EnvironmentObject private var browser: BrowserStore
-    @Environment(\.browserAnimation) private var motion
-    @Environment(\.browserTheme) private var theme
-    var includeRecent = false
-    /// The overview must capture the source and freeze its cards before restoring the tab.
-    var perform: ((() -> Void) -> Void)?
-
-    var body: some View {
-        let count = browser.undoTabs.count
-        let last = includeRecent && count == 0 ? browser.recentlyClosed.first : nil
-        let title = last != nil ? "Reopen last closed tab" : count == 1 ? "Undo close tab" : "Undo close \(count) tabs"
-        let trigger = browser.undoTabs.first?.id ?? last?.id
-        ZStack {
-            if trigger != nil {
-                Button {
-                    let restore = {
-                        if let last { browser.reopen(last) } else { browser.undoClose() }
-                    }
-                    if let perform { perform(restore) } else { withAnimation(motion) { restore() } }
-                } label: {
-                    HStack(spacing: 9) {
-                        Image(systemName: "arrow.uturn.backward")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 34, height: 34)
-                            .background(theme.tabAccent(isPrivate: false), in: Circle())
-                            .symbolEffect(.bounce, value: motion == nil ? nil : trigger)
-                        Text(last != nil ? "Reopen Tab" : count > 1 ? "Undo Close \(count) Tabs" : "Undo Close")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(theme.ink)
-                            .contentTransition(.numericText())
-                    }
-                    .padding(.leading, 5)
-                    .padding(.trailing, 16)
-                    .frame(minHeight: 44)
-                    .background(theme.panel.opacity(0.78), in: Capsule())
-                    .floatingBrowserControl()
-                    .overlay(Capsule().strokeBorder(.white.opacity(0.28), lineWidth: 0.75))
-                    .shadow(color: theme.secondary.opacity(0.18), radius: 9, y: 4)
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(title)
-                .help(title)
-                .transition(motion == nil ? .opacity : .scale(scale: 0.82, anchor: .bottom)
-                    .combined(with: .offset(y: 12)).combined(with: .opacity))
-            }
-        }
-        .animation(motion == nil ? nil : .spring(duration: 0.34, bounce: 0.14), value: trigger)
     }
 }
 

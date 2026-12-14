@@ -1,0 +1,226 @@
+import SwiftUI
+
+/// Transient feedback belongs to the pane that owns its controls and palette.
+/// Page actions stay local to their tab. Window actions appear only once in a split.
+struct BrowserNotices: View {
+    @Environment(\.noticeMotion) private var noticeMotion
+    @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.showSheet) private var showSheet
+    @ObservedObject var tab: BrowserTab
+    @ObservedObject var downloads: DownloadStore
+
+    var body: some View {
+        let primary = browser.selectedTabID == tab.id
+        let undo = primary ? browser.undoTabs.first?.id : nil
+        VStack(spacing: 8) {
+            if primary, browser.notice != nil {
+                LibraryNotice()
+            } else {
+                pageNotice
+                if primary {
+                    downloadNotice
+                    if !tab.isPrivate { UndoCloseButton() }
+                }
+            }
+        }
+        .frame(maxWidth: 420)
+        .padding(12)
+        .animation(noticeMotion, value: browser.notice?.id)
+        .animation(noticeMotion, value: tab.readerUnavailable)
+        .animation(noticeMotion, value: tab.translation)
+        .animation(noticeMotion, value: downloads.completed)
+        .animation(noticeMotion, value: downloads.transfers.last?.id)
+        .noticeExpiry(undo) {
+            if browser.undoTabs.first?.id == undo { browser.dismissUndo() }
+        }
+    }
+
+    @ViewBuilder private var pageNotice: some View {
+        if tab.readerUnavailable {
+            NoticePill(symbol: "doc.plaintext") {
+                Text("Reader isn’t available for this page.")
+                BrowserControl(title: "Dismiss Reader notice", symbol: "xmark") { tab.readerUnavailable = false }
+            }
+        } else {
+            switch tab.translation {
+            case .translating:
+                NoticePill(symbol: nil) {
+                    Text("Translating page")
+                    BrowserControl(title: "Cancel Translation", symbol: "xmark", action: tab.toggleTranslation)
+                }
+            case .translated(_, showsNotice: true):
+                NoticePill(symbol: "checkmark") {
+                    Text("Page translated")
+                    BrowserControl(title: "Show Original", symbol: "arrow.uturn.backward", action: tab.toggleTranslation)
+                    BrowserControl(title: "Dismiss Translation notice", symbol: "xmark", action: tab.dismissTranslationNotice)
+                }
+            case .failed:
+                NoticePill(symbol: "exclamationmark") {
+                    Text("Couldn’t translate page")
+                    BrowserControl(title: "Retry Translation", symbol: "arrow.clockwise", action: tab.toggleTranslation)
+                    BrowserControl(title: "Dismiss Translation notice", symbol: "xmark", action: tab.dismissTranslationNotice)
+                }
+            default:
+                EmptyView()
+            }
+        }
+    }
+
+    @ViewBuilder private var downloadNotice: some View {
+        if let completed = downloads.completed {
+            NoticePill(symbol: "checkmark", badgeAction: ("Show Downloads", {
+                guard downloads.completed == completed else { return }
+                downloads.completed = nil
+                showSheet(.downloads, tab)
+            })) {
+                Text(completed.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                BrowserControl(title: "Dismiss", symbol: "xmark") {
+                    if downloads.completed == completed { downloads.completed = nil }
+                }
+            }
+            .noticeExpiry(completed) {
+                if downloads.completed == completed { downloads.completed = nil }
+            }
+        } else if let item = downloads.transfers.last {
+            NoticePill(symbol: "arrow.down", badgeAction: ("Show Downloads", { showSheet(.downloads, tab) })) {
+                TransferRow(downloads: downloads, item: item)
+            }
+        }
+    }
+}
+
+/// A save or removal can be undone over a page or inside the library.
+struct LibraryNotice: View {
+    @Environment(\.noticeMotion) private var noticeMotion
+    @EnvironmentObject private var browser: BrowserStore
+
+    var body: some View {
+        ZStack {
+            if let notice = browser.notice {
+                NoticePill(symbol: notice.section.symbol, trigger: notice.id) {
+                    Text(notice.message)
+                    BrowserControl(title: notice.action, symbol: "arrow.uturn.backward") {
+                        guard browser.notice?.id == notice.id else { return }
+                        browser.notice = nil
+                        notice.perform(browser)
+                    }
+                    BrowserControl(title: "Dismiss", symbol: "xmark") {
+                        if browser.notice?.id == notice.id { browser.notice = nil }
+                    }
+                }
+                .id(notice.id)
+                .noticeExpiry(notice.id) {
+                    if browser.notice?.id == notice.id { browser.notice = nil }
+                }
+            }
+        }
+        .animation(noticeMotion, value: browser.notice?.id)
+    }
+}
+
+private extension View {
+    func noticeExpiry<ID: Equatable>(_ id: ID?, dismiss: @escaping @MainActor () -> Void) -> some View {
+        task(id: id) {
+            guard id != nil else { return }
+            do { try await Task.sleep(for: .seconds(8)) } catch { return }
+            guard !Task.isCancelled else { return }
+            dismiss()
+        }
+    }
+}
+
+private extension EnvironmentValues {
+    var noticeMotion: Animation? {
+        browserAnimation == nil ? nil : .spring(duration: 0.34, bounce: 0.14)
+    }
+}
+
+/// The same glass, accent, type and transition for every notice, including Undo Close in Tabs.
+private struct NoticePill<Content: View>: View {
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.browserAnimation) private var motion
+    let symbol: String?
+    var trigger: UUID?
+    var badgeAction: (title: String, perform: () -> Void)?
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        HStack(spacing: 4) {
+            if let badgeAction {
+                Button(action: badgeAction.perform) {
+                    badge.frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(badgeAction.title)
+                .help(badgeAction.title)
+            } else {
+                badge.padding(.horizontal, 5).accessibilityHidden(true)
+            }
+            content()
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(theme.ink)
+        .padding(.trailing, 4)
+        .frame(minHeight: 44)
+        .background(theme.panel.opacity(0.84), in: shape)
+        .floatingBrowserControl(in: shape)
+        .overlay(shape.strokeBorder(.white.opacity(0.28), lineWidth: 0.75).allowsHitTesting(false))
+        .shadow(color: theme.secondary.opacity(0.18), radius: 9, y: 4)
+        .contentShape(shape)
+        .geometryGroup()
+        .transition(XenonTheme.rise)
+    }
+
+    private var badge: some View {
+        ZStack {
+            Circle().fill(theme.badgeGradient(isPrivate: false))
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.white)
+                    .symbolEffect(.bounce, value: motion == nil ? nil : trigger)
+            } else {
+                ProgressView().tint(.white)
+            }
+        }
+        .frame(width: 34, height: 34)
+    }
+}
+
+struct UndoCloseButton: View {
+    @Environment(\.noticeMotion) private var noticeMotion
+    @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.browserAnimation) private var motion
+    var includeRecent = false
+    /// The overview must capture the source and freeze its cards before restoring the tab.
+    var perform: ((() -> Void) -> Void)?
+
+    var body: some View {
+        let count = browser.undoTabs.count
+        let last = includeRecent && count == 0 ? browser.recentlyClosed.first : nil
+        let title = last != nil ? "Reopen last closed tab" : count == 1 ? "Undo close tab" : "Undo close \(count) tabs"
+        let trigger = browser.undoTabs.first?.id ?? last?.id
+        ZStack {
+            if trigger != nil {
+                Button {
+                    let restore = {
+                        if let last { browser.reopen(last) } else { browser.undoClose() }
+                    }
+                    if let perform { perform(restore) } else { withAnimation(motion) { restore() } }
+                } label: {
+                    NoticePill(symbol: "arrow.uturn.backward", trigger: trigger) {
+                        Text(last != nil ? "Reopen Tab" : count > 1 ? "Undo Close \(count) Tabs" : "Undo Close")
+                            .contentTransition(.numericText())
+                            .padding(.trailing, 12)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(title)
+                .help(title)
+                .transition(XenonTheme.rise)
+            }
+        }
+        .animation(noticeMotion, value: trigger)
+    }
+}

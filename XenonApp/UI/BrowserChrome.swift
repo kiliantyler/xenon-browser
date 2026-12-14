@@ -211,8 +211,37 @@ func browserShortcuts<Actions: View>(openSettings: @escaping () -> Void,
     }
 }
 
+extension EnvironmentValues {
+    @Entry var pageControls: [UUID: PageControls] = [:]
+}
+
+/// Resting frames in each pane's safe coordinates. The start page keeps its rail gutter
+/// during address editing. Native errors and notifications also avoid both horizontal rows.
+struct PageControls: PreferenceKey, Equatable {
+    static let defaultValue: [UUID: PageControls] = [:]
+    static func reduce(value: inout [UUID: PageControls], nextValue: () -> [UUID: PageControls]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+
+    let rail: CGRect?
+    let insets: EdgeInsets
+
+    init(_ controls: BrowserLayout.Controls, in size: CGSize, hasButtons: Bool, direction: LayoutDirection) {
+        let address = controls.address
+        let top = controls.addressAtTop ? max(0, address.maxY) : 0
+        let bottom = controls.addressAtTop ? 0 : size.height - address.minY
+        let bar = hasButtons && controls.bar ? size.height - controls.buttons.minY : 0
+        rail = hasButtons && !controls.bar ? controls.buttons : nil
+        let side = rail.map { controls.onRight ? size.width - $0.minX : $0.maxX } ?? 0
+        let leading = controls.onRight == (direction == .rightToLeft)
+        insets = EdgeInsets(top: top, leading: leading ? side : 0, bottom: max(bottom, bar),
+                            trailing: leading ? 0 : side)
+    }
+}
+
 /// A pane's two floating controls: the address pill and the movable button pill.
 struct BrowserChrome: View {
+    @Environment(\.layoutDirection) private var direction
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
     @Environment(\.openWindow) private var openWindow
@@ -228,6 +257,7 @@ struct BrowserChrome: View {
     let supportsSplit: Bool
     /// A pane beside another keeps its buttons on its outer edge.
     var pinnedRight: Bool?
+    let showsNotices: Bool
     let showTabs: () -> Void
     let openPageFeedback: () -> Void
     let openSettings: () -> Void
@@ -276,6 +306,7 @@ struct BrowserChrome: View {
     var body: some View {
         let (controls, buttons) = placement
         let buttonSlots = slots(buttons)
+        let pageControls = PageControls(controls, in: size, hasButtons: buttonSlots > 0, direction: direction)
         let atTop = controls.addressAtTop
         let rest = controls.address, alone = controls.alone
         let address = isEditing ? BrowserLayout.addressFrame(pane: size, lane: atTop == addressAtTop ? lane : nil,
@@ -365,7 +396,7 @@ struct BrowserChrome: View {
         }
         // The rail leaves while editing. Keep its resting gutter so the start page
         // doesn't reflow under the keyboard or during the rail's return.
-        .preference(key: StartPills.self, value: onStartPage && !controls.bar && buttonSlots > 0 ? [tab.id: pill] : [:])
+        .preference(key: PageControls.self, value: onStartPage || tab.pageError != nil ? [tab.id: pageControls] : [:])
         .foregroundStyle(.primary)
         .labelStyle(.iconOnly)
         .frame(width: size.width, height: size.height + band)
@@ -380,6 +411,15 @@ struct BrowserChrome: View {
             }
             .animation(motion, value: tab.linkPrompt)
             .animation(motion, value: tab.offeredTheme)
+        }
+        .overlay {
+            if showsNotices, !isEditing, tab.linkPrompt == nil, tab.offeredTheme == nil {
+                let rail = hidden ? nil : pageControls.rail?.offsetBy(dx: 0, dy: band)
+                PagePromptLayout(atBottom: true, toolbar: rail, bar: false, centersNotice: true) {
+                    BrowserNotices(tab: tab, downloads: browser.downloads)
+                }
+                .padding(.bottom, pageControls.insets.bottom)
+            }
         }
         .offset(y: -band)
         .animation(motion, value: hidden)

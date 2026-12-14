@@ -1,12 +1,12 @@
 import SwiftUI
 import XenonCore
 
-/// Center the question opposite the address. Only narrow it if its measured height
-/// reaches the movable rail, and leave room above a horizontal bottom bar.
+/// Place a page prompt or notice at its chosen edge, clear of the floating controls.
 struct PagePromptLayout: Layout {
     let atBottom: Bool
     let toolbar: CGRect?
     let bar: Bool
+    var centersNotice = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
@@ -28,6 +28,16 @@ struct PagePromptLayout: Layout {
                     area.size.width = max(0, bounds.maxX - obstacle.maxX)
                 } else {
                     area.size.width = max(0, obstacle.minX - bounds.minX)
+                }
+                // A notice can be much smaller than its container. Offer it equal margins
+                // before giving it the wider, off-center space beside the rail.
+                if centersNotice, !bar {
+                    let margin = bounds.width - area.width
+                    let centered = bounds.insetBy(dx: margin, dy: 0)
+                    let fit = card.sizeThatFits(ProposedViewSize(width: centered.width, height: nil))
+                    if fit.width <= centered.width && fit.height <= size.height {
+                        area = centered
+                    }
                 }
             }
         }

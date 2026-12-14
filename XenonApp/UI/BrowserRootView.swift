@@ -150,7 +150,7 @@ struct BrowserRootView: View {
         browser.open(url)
     }
 
-    @State private var startPills: [UUID: CGRect] = [:]
+    @State private var pageControls: [UUID: PageControls] = [:]
 
     private var workspace: some View {
         GeometryReader { proxy in
@@ -209,38 +209,15 @@ struct BrowserRootView: View {
                 }
             }
             // Both the live start page and its preview reserve the same space for the toolbar.
-            .environment(\.startPills, startPills)
+            .environment(\.pageControls, pageControls)
             // The controls stand over the tab overview, so they fade while a page shrinks into its card under
             // them and come back while it grows, and nothing is covered or uncovered in a single frame.
             .overlay {
                 panes(true)
-                    .onPreferenceChange(StartPills.self) { startPills = $0 }
+                    .onPreferenceChange(PageControls.self) { pageControls = $0 }
                     .opacity(showsTabOverview && overviewCovers ? 0 : 1)
                     .allowsHitTesting(!showsTabOverview)
                     .accessibilityHidden(showsTabOverview)
-            }
-            .overlay(alignment: .bottom) {
-                if !showsTabOverview, !showsSettings, sheet == nil, let current = browser.selectedTab {
-                    VStack {
-                        if browser.notice != nil {
-                            LibraryNotice()
-                                .id(browser.notice?.id)
-                                .transition(XenonTheme.rise)
-                        } else {
-                            DownloadNotice(downloads: browser.downloads) {
-                                sheet = .init(destination: .downloads, tab: current)
-                            }.frame(maxWidth: 420)
-                            if !current.isPrivate { UndoCloseButton() }
-                        }
-                    }
-                    .padding(.bottom, 90)
-                    .animation(motion, value: browser.notice?.id)
-                    .task(id: browser.undoTabs.first?.id) {
-                        guard !browser.undoTabs.isEmpty else { return }
-                        do { try await Task.sleep(for: .seconds(8)) } catch { return }
-                        browser.dismissUndo()
-                    }
-                }
             }
             // The overview that came up for want of a tab leaves like one that was asked for.
             .onChange(of: browser.selectedTabID == nil) { _, none in
@@ -514,6 +491,7 @@ struct BrowserRootView: View {
                 // The controls name the page and can share it, so a locked private tab goes without them.
                 BrowserChrome(tab: tab, size: chrome.size, lane: lane ?? addressLane(above: chrome, in: proxy), addressAtTop: atTop,
                               safeBottom: bleed.bottom, supportsSplit: supportsSplit, pinnedRight: pinnedRight,
+                              showsNotices: !showsTabOverview && !showsSettings && sheet == nil,
                               showTabs: showTabs, openPageFeedback: {
                                   presentPageFeedback(for: tab)
                               }, openSettings: { openSettings(isPrivate: tab.isPrivate) })
@@ -594,7 +572,7 @@ private struct BrowserPage: View {
                     .padding(.bottom, -bleed.bottom)
             }
             if let error = tab.pageError {
-                PageErrorView(tab: tab, error: error, controlsEdge: addressEdge, controlsHeight: addressInset)
+                PageErrorView(tab: tab, error: error)
                     .id(tab.id)
                     .safeAreaPadding(.top, supportsMultipleWindows && atWindowTop && addressEdge == .bottom
                                      ? max(0, 36 - bleed.top) : 0)
@@ -602,82 +580,11 @@ private struct BrowserPage: View {
                     .simultaneousGesture(MagnifyGesture().onEnded { if $0.magnification < 0.8 { showTabs() } })
             }
         }
-        .overlay(alignment: addressEdge == .top ? .bottom : .top) {
-            if tab.linkPrompt == nil && tab.offeredTheme == nil {
-                ZStack { pageToolNotice }
-                    .animation(motion, value: tab.readerUnavailable)
-                    .animation(motion, value: tab.translation)
-            }
-        }
         .overlay(alignment: .topLeading) {
             if tab.isLoading {
                 ProgressView(value: tab.estimatedProgress)
                     .progressViewStyle(.linear)
                     .accessibilityLabel("Loading page")
-            }
-        }
-    }
-
-    @ViewBuilder private var pageToolNotice: some View {
-        if tab.readerUnavailable {
-            toolNotice {
-                Label("Reader isn’t available for this page.", systemImage: "doc.plaintext")
-                BrowserControl(title: "Dismiss Reader notice", symbol: "xmark") { tab.readerUnavailable = false }
-            }
-        } else {
-            switch tab.translation {
-            case .translating:
-                toolNotice {
-                    ProgressView().accessibilityHidden(true)
-                    Text("Translating page")
-                    BrowserControl(title: "Cancel Translation", symbol: "xmark", action: tab.toggleTranslation)
-                }
-            case .translated(_, showsNotice: true):
-                toolNotice {
-                    Label("Page translated", systemImage: "checkmark")
-                    BrowserControl(title: "Show Original", symbol: "arrow.uturn.backward", action: tab.toggleTranslation)
-                    BrowserControl(title: "Dismiss Translation notice", symbol: "xmark", action: tab.dismissTranslationNotice)
-                }
-            case .failed:
-                toolNotice {
-                    Label("Couldn’t translate page", systemImage: "exclamationmark.circle")
-                    BrowserControl(title: "Retry Translation", symbol: "arrow.clockwise", action: tab.toggleTranslation)
-                    BrowserControl(title: "Dismiss Translation notice", symbol: "xmark", action: tab.dismissTranslationNotice)
-                }
-            default:
-                EmptyView()
-            }
-        }
-    }
-}
-
-@MainActor func toolNotice<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-    HStack(spacing: 4, content: content)
-        .font(.subheadline)
-        .labelStyle(.titleAndIcon)
-        .padding(.leading, 14)
-        .padding(.trailing, 4)
-        .floatingBrowserControl()
-        .padding(12)
-        .transition(XenonTheme.rise)
-}
-
-struct LibraryNotice: View {
-    @EnvironmentObject private var browser: BrowserStore
-
-    var body: some View {
-        if let notice = browser.notice {
-            toolNotice {
-                Text(notice.message)
-                BrowserControl(title: notice.action, symbol: "arrow.uturn.backward") {
-                    browser.notice = nil
-                    notice.perform(browser)
-                }
-                BrowserControl(title: "Dismiss", symbol: "xmark") { browser.notice = nil }
-            }
-            .task(id: notice.id) {
-                do { try await Task.sleep(for: .seconds(8)) } catch { return }
-                if browser.notice?.id == notice.id { browser.notice = nil }
             }
         }
     }
