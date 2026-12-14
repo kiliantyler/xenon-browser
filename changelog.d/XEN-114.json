@@ -1,5 +1,5 @@
 {"entries": [
   {"category": "Fixed", "summary": "A site’s bottom tab bar now sits above the address bar instead of under it, so every tab can be tapped."},
   {"category": "Fixed", "summary": "Toolbars brought back while a page is still gliding now stay until you scroll down again."},
-  {"category": "Changed", "summary": "Hidden toolbars now leave a slim tab on the side edge instead of a pill at the bottom. Tap it or pull it inward to bring them back, or drag it to move where the buttons come out."}
+  {"category": "Changed", "summary": "Hidden toolbars now leave a slim tab on the side edge instead of a pill at the bottom. It shows the site’s name for a moment first. Tap it or pull it inward to bring the toolbars back, or drag it to move where the buttons come out."}
 ]}

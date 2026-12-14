@@ -1193,23 +1193,26 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// A bottom bar is looked for only where the web view keeps it clear by its frame.
     private func pinnedBars() async -> (top: Bool, bottom: Bool)? {
-        let framed = (loadedWebView?.superview as? BrowserWebView.PageHost)?.usesObscuredInsets == false
-        guard let pins = await run("(\(Self.pinnedBarsScript))(\(framed))") as? [Bool], pins.count == 2 else { return nil }
+        let host = loadedWebView?.superview as? BrowserWebView.PageHost
+        let framed = host?.usesObscuredInsets == false
+        guard let pins = await run("(\(Self.pinnedBarsScript))(\(framed), \(host?.bounds.height ?? 0))") as? [Bool],
+              pins.count == 2 else { return nil }
         return (pins[0], pins[1])
     }
 
     /// Whether a bar is fixed or sticky under the top edge of the page's window, and with `bottom` whether one
-    /// is over its bottom edge. Something pinned that fills the window, such as a backdrop, is no bar. WebKit
+    /// is over its bottom edge. Something pinned that fills the window, such as a backdrop, is no bar: one as
+    /// tall as half the `pane`, whose height does not change as the page is ended above the controls. WebKit
     /// answers for no point outside what shows, and a page resting below the status band shows none of its
     /// bottom edge (`innerHeight` leaves the band out), so there the page's elements are measured instead.
     // ponytail: the first 3,000 elements are measured, so a bar deeper in a large page goes unseen until the
     // page scrolls and shows its bottom edge. A script that reports its pinned bars is the upgrade.
     private static let pinnedBarsScript = """
-    bottom => {
+    (bottom, pane) => {
       const pins = hits => hits.some(hit => {
         for (let element = hit; element && element !== document.documentElement; element = element.parentElement) {
           if (['fixed', 'sticky'].includes(getComputedStyle(element).position)) {
-            return element.getBoundingClientRect().height < innerHeight / 2;
+            return element.getBoundingClientRect().height < (pane || innerHeight) / 2;
           }
         }
         return false;

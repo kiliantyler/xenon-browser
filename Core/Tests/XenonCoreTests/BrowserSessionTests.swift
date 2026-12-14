@@ -1173,11 +1173,15 @@ final class BrowserSessionTests: XCTestCase {
         defer { fixture.remove() }
         let pane = try await framedPane(showing: try tallPage(pinned: true), in: fixture)
         defer { pane.window.isHidden = true; pane.window.rootViewController = nil }
+        // The page is ended above the controls once its bar is found, a look at the page after it has loaded.
+        let ended = CGRect(x: 0, y: 82, width: pane.host.bounds.width, height: pane.host.bounds.height - 82 - 76)
+        let found = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { pane.view.frame == ended }
+        }, object: nil)
+        await fulfillment(of: [found], timeout: 5)
+        XCTAssertEqual(pane.view.frame, ended, "The page runs from the status band to the controls")
         let top = try await overhang(in: pane.view, atTop: true)
         XCTAssertEqual(top, 0, "At the top of the page")
-        XCTAssertEqual(pane.view.frame, CGRect(x: 0, y: 82, width: pane.host.bounds.width,
-                                               height: pane.host.bounds.height - 82 - 76),
-                       "The page runs from the status band to the controls")
         pane.view.scrollView.contentOffset.y = 300
         let scrolled = try await overhang(in: pane.view, atTop: false)
         XCTAssertEqual(scrolled, 0, "Scrolled down the page")
