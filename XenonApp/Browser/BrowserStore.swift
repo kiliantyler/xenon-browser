@@ -64,6 +64,7 @@ final class BrowserStore: ObservableObject {
         let defaults: UserDefaults
         let cachesDirectory: URL
         var started = false
+        let needsWalkthrough: Bool
         private var sceneIDs: Set<String>
 
         @Published var preferences: BrowserPreferences {
@@ -159,6 +160,11 @@ final class BrowserStore: ObservableObject {
             // Nothing is kept before the first launch ends, so anything kept at all means Xenon ran before.
             let last = defaults.string(forKey: Keys.version)
             let legacyInstall = last == nil && defaults.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")?.isEmpty == false
+            // An upgrade has already used Xenon, even if it predates version tracking.
+            if defaults.object(forKey: Keys.walkthroughSeen) == nil {
+                defaults.set(last != nil || legacyInstall, forKey: Keys.walkthroughSeen)
+            }
+            needsWalkthrough = !defaults.bool(forKey: Keys.walkthroughSeen)
             if ReleaseNotes.owed(running: BrowserStore.version, last: last, usedBefore: legacyInstall) {
                 defaults.set(true, forKey: Keys.owesNotes)
             }
@@ -254,6 +260,11 @@ final class BrowserStore: ObservableObject {
         }
     }
 
+    @Published var showsWalkthrough = false {
+        didSet {
+            if oldValue && !showsWalkthrough { defaults.set(true, forKey: Keys.walkthroughSeen) }
+        }
+    }
     let profile: Profile
     private var profileChanges: AnyCancellable?
     private var snapshots: BrowserSnapshots { profile.snapshots }
@@ -418,6 +429,7 @@ final class BrowserStore: ObservableObject {
         }
         guard !profile.started else { return }
         profile.started = true
+        showsWalkthrough = profile.needsWalkthrough
         profile.hydrateLibrary = Task {
             let library = await Task.detached { source.library() }.value
             await hydrate(library)
@@ -1960,6 +1972,7 @@ final class BrowserStore: ObservableObject {
         static let sites = "browser.sites.v1"
         static let links = "browser.links.v1"
         static let version = "xenon.version"
+        static let walkthroughSeen = "xenon.walkthrough.seen"
         static let owesNotes = "xenon.notes.owed"
     }
 }

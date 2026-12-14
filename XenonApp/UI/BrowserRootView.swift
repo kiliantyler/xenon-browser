@@ -64,7 +64,7 @@ struct BrowserRootView: View {
             window.removeInteraction(impact)
         }
         // A hardware keyboard's commands act on the tab in front, while no sheet or overview covers it.
-        .focusedSceneValue(\.browserTab, showsTabOverview || showsSettings || sheet != nil ? nil : browser.selectedTab)
+        .focusedSceneValue(\.browserTab, browser.showsWalkthrough || showsTabOverview || showsSettings || sheet != nil ? nil : browser.selectedTab)
         // The system hands a default browser its links here, and a page handed over from another device.
         .onChange(of: browser.selectedTabID) { _, _ in activePane = nil }
         .background {
@@ -72,6 +72,9 @@ struct BrowserRootView: View {
                let tab = browser.splitTab?.id == activePane ? (browser.splitTab ?? browser.selectedTab) : browser.selectedTab {
                 PageActivity(tab: tab)
             }
+        }
+        .fullScreenCover(isPresented: $browser.showsWalkthrough) {
+            BrowserWalkthrough()
         }
         .onOpenURL(perform: open)
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
@@ -139,6 +142,7 @@ struct BrowserRootView: View {
 
     /// Page-opening actions leave the overview. Simply dismissing Settings keeps it in place.
     private func revealPage() {
+        browser.showsWalkthrough = false
         showsTabOverview = false
         overviewCovers = false
         showsSettings = false

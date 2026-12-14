@@ -18,6 +18,7 @@ final class XenonUITests: XCTestCase {
                                 "-xenon.tabs.layout", "Stack", "-xenon.search.suggestions", "NO"]
         // The UI suite uses only bundled rules and its loopback fixtures.
         app.launchArguments += ["-xenon.filters.checked", String(Date.distantFuture.timeIntervalSince1970)]
+        app.launchArguments += ["-xenon.walkthrough.seen", "YES"]
         // No test meets an offer of what changed that an earlier build left owed. This pair stays last.
         app.launchArguments += ["-xenon.notes.owed", "NO"]
         app.launch()
@@ -876,6 +877,40 @@ final class XenonUITests: XCTestCase {
         openPrivateTab()
         app.buttons["Add favorite"].firstMatch.tap()
         XCTAssertTrue(app.textFields["URL"].waitForExistence(timeout: 5))
+    }
+
+    func testWalkthroughCanBeSkippedAndReplayedFromAbout() throws {
+        XCUIDevice.shared.orientation = .portrait
+        try relaunch(overriding: "-xenon.walkthrough.seen", with: "NO")
+        let welcome = app.staticTexts["Welcome to Xenon"]
+        XCTAssertTrue(welcome.waitForExistence(timeout: 5), "The first window should welcome a new user")
+        app.buttons["Skip walkthrough"].tap()
+        XCTAssertTrue(app.buttons["Xenon menu"].waitForExistence(timeout: 3))
+        app.terminate()
+        let flag = try XCTUnwrap(app.launchArguments.firstIndex(of: "-xenon.walkthrough.seen"))
+        app.launchArguments.removeSubrange(flag...flag + 1)
+        app.launch()
+        openSettings()
+        openSettingsPage("About")
+        openSettingsPage("Replay Walkthrough")
+        XCTAssertTrue(welcome.waitForExistence(timeout: 3))
+        let next = app.buttons["Next"]
+        next.tap()
+        XCTAssertTrue(app.buttons["Search Engine"].waitForExistence(timeout: 3))
+        next.tap()
+        let blocker = app.switches["Block Ads and Trackers"].firstMatch
+        XCTAssertTrue(blocker.waitForExistence(timeout: 3))
+        let initial = try XCTUnwrap(blocker.value as? String)
+        blocker.tap()
+        XCTAssertNotEqual(blocker.value as? String, initial)
+        app.buttons["Back"].firstMatch.tap()
+        next.tap()
+        XCTAssertNotEqual(blocker.value as? String, initial)
+        blocker.tap()
+        next.tap()
+        XCTAssertTrue(app.staticTexts["Find your tabs"].waitForExistence(timeout: 3))
+        app.buttons["Finish walkthrough"].tap()
+        XCTAssertTrue(app.buttons["Replay Walkthrough"].waitForExistence(timeout: 3))
     }
 
     func testSettingsSurface() {

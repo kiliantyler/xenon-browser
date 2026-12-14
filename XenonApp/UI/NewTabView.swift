@@ -7,7 +7,7 @@ extension EnvironmentValues {
 }
 
 /// Keep the tap animation local to the start page. Settings uses the same mark as a static swatch.
-private struct StartPageMark: View {
+struct StartPageMark: View {
     static let side: CGFloat = 80
     @Environment(\.browserTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

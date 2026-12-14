@@ -123,6 +123,7 @@
 		E7BAC61673ED4B7492BCA9A0 /* PopIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 73D9628D792BA59B24F82077 /* PopIcon.icon */; };
 		E90931DBB1502715F15CA9D9 /* SupportStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BA3478936030A35E2C9D686 /* SupportStore.swift */; };
 		EB1A1FBEF11FAC87D15D3BD8 /* XenonTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CF3BDFE200B156D2CD0E0D6 /* XenonTheme.swift */; };
+		EB4F3B736C5D728C21E6D003 /* BrowserWalkthrough.swift in Sources */ = {isa = PBXBuildFile; fileRef = A23B19EB374A91E9AA0EBF41 /* BrowserWalkthrough.swift */; };
 		EB6FAB245E16D4A3CAE0AC34 /* GoldIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 4B13A4F5D64526FFE9305AB1 /* GoldIcon.icon */; };
 		EF0CF296A9BCB23848123BAD /* BrowserRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25FCD085985EA18B3A45C380 /* BrowserRootView.swift */; };
 		F199A5774F6FA0F3F62A6B6B /* FlipIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 27AE1FE178235B2EB4C4DA92 /* FlipIcon.icon */; };
@@ -323,6 +324,7 @@
 		9D9448BF5F95E9ED85F94134 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		A0D03FB61CE8A03AB5DF6A87 /* FeedbackSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackSheet.swift; sourceTree = "<group>"; };
 		A0E0A5BA4BAA292F9476C109 /* FeedbackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackTests.swift; sourceTree = "<group>"; };
+		A23B19EB374A91E9AA0EBF41 /* BrowserWalkthrough.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserWalkthrough.swift; sourceTree = "<group>"; };
 		A434515710D109E0C6DC6809 /* OpenLinksInApps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenLinksInApps.swift; sourceTree = "<group>"; };
 		A4CB1F76C64B9C9EC0302F0B /* VoltIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = VoltIcon.icon; sourceTree = "<group>"; };
 		AB0FD4D0818E35B51B006455 /* SiteIconsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiteIconsTests.swift; sourceTree = "<group>"; };
@@ -488,6 +490,7 @@
 				CD83C8B006DA242DB8F87650 /* BrowserChrome.swift */,
 				517D5EF6E1156AA8BBA976FD /* BrowserNotices.swift */,
 				25FCD085985EA18B3A45C380 /* BrowserRootView.swift */,
+				A23B19EB374A91E9AA0EBF41 /* BrowserWalkthrough.swift */,
 				A0D03FB61CE8A03AB5DF6A87 /* FeedbackSheet.swift */,
 				F008B07C800BDC1088D6D4C2 /* LibraryView.swift */,
 				B749976BBD49F14F2E3BB26B /* NewTabView.swift */,
@@ -950,6 +953,7 @@
 				EF0CF296A9BCB23848123BAD /* BrowserRootView.swift in Sources */,
 				696C5E7FC9A99F98D1306523 /* BrowserStore.swift in Sources */,
 				279EAF69811E7A31F723442C /* BrowserTab.swift in Sources */,
+				EB4F3B736C5D728C21E6D003 /* BrowserWalkthrough.swift in Sources */,
 				01542CB47AC84A0C16A72B23 /* BrowserWebView.swift in Sources */,
 				82FE78D755375D5009DCCD4B /* Controls.swift in Sources */,
 				0F755B0CD5A8708C34D76F9B /* DarkPages.swift in Sources */,

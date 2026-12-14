@@ -328,6 +328,15 @@ func choice(_ title: String, _ selection: Binding<String>, _ options: [String]) 
     }
 }
 
+func enginePicker(_ selection: Binding<SearchEngine>) -> some View {
+    Picker("Search Engine", selection: selection) {
+        // A badge keeps each row the button it is for VoiceOver.
+        ForEach(SearchEngine.allCases) { engine in
+            Text(engine.displayName).badge(engine == .recommended ? Text("Recommended") : nil).tag(engine)
+        }
+    }
+}
+
 private struct SearchSettings: View {
     @EnvironmentObject private var browser: BrowserStore
     @AppStorage(ToolbarOptions.suggestionsKey) private var suggestions = true
@@ -343,13 +352,8 @@ private struct SearchSettings: View {
 
     var body: some View {
         Form {
-            Picker("Search Engine", selection: $browser.preferences.searchEngine) {
-                // A badge keeps each row the button it is for VoiceOver.
-                ForEach(SearchEngine.allCases) { engine in
-                    Text(engine.displayName).badge(engine == .recommended ? Text("Recommended") : nil).tag(engine)
-                }
-            }
-            .pickerStyle(.inline)
+            enginePicker($browser.preferences.searchEngine)
+                .pickerStyle(.inline)
             if browser.preferences.searchEngine == .kagi { kagi }
             Section {
                 Toggle("Search Suggestions", isOn: $suggestions)
@@ -417,6 +421,12 @@ private extension SearchSettings {
     }
 }
 
+func blockerToggle(_ level: Binding<ShieldLevel>) -> some View {
+    Toggle("Block Ads and Trackers", isOn: Binding {
+        level.wrappedValue != .off
+    } set: { level.wrappedValue = $0 ? .standard : .off })
+}
+
 private struct PrivacySettings: View {
     @EnvironmentObject private var browser: BrowserStore
     @State private var confirmsClear = false
@@ -426,9 +436,7 @@ private struct PrivacySettings: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Block Ads and Trackers", isOn: Binding {
-                    browser.preferences.privacy.shieldLevel != .off
-                } set: { browser.preferences.privacy.shieldLevel = $0 ? .standard : .off })
+                blockerToggle($browser.preferences.privacy.shieldLevel)
                 Toggle("Global Privacy Control", isOn: $browser.preferences.privacy.sendGlobalPrivacyControl)
                 Toggle("Answer Cookie Popups", isOn: $cookiePopups)
                 NavigationLink("Filter Lists") {
@@ -1357,6 +1365,7 @@ private struct AppIconSettings: View {
 }
 
 private struct AboutSettings: View {
+    @State private var replaysWalkthrough = false
     /// Opens what changed in this version, in a tab behind Settings.
     let showNotes: () -> Void
     /// Dismisses Settings and opens the full-screen feedback composer.
@@ -1372,6 +1381,10 @@ private struct AboutSettings: View {
                 LabeledContent("Engine", value: "Apple WebKit")
                 LabeledContent("Version", value: BrowserStore.version)
                 Button(action: showNotes) { Label("What’s New", systemImage: "sparkles") }
+                Button { replaysWalkthrough = true } label: {
+                    Label("Replay Walkthrough", systemImage: "play.circle")
+                }
+                .fullScreenCover(isPresented: $replaysWalkthrough) { BrowserWalkthrough() }
                 if let sendFeedback {
                     Button(action: sendFeedback) { Label("Send Feedback", systemImage: "exclamationmark.bubble") }
                 }
