@@ -80,8 +80,33 @@ test("the header and footer offer the same support and GitHub icons on every pag
   }
 });
 
+test("the app FAQ is reachable with and without website tips and has unique link targets", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "xenon-faq-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  build(dir, { env: {} });
+  for (const root of [dir, output]) {
+    const load = (name) => readFileSync(join(root, name + ".html"), "utf8");
+    assert.ok(existsSync(join(root, "faq.html")), "The static build must serve /faq");
+    assert.match(load("faq"), /href="\/faq" aria-current="page"/u);
+    for (const page of ["index", "support"]) {
+      for (const region of ["header", "footer"]) {
+        const html = load(page).split(`<${region}`)[1].split(`</${region}>`)[0];
+        assert.match(html, /href="\/faq"/u);
+      }
+    }
+    const faq = load("faq");
+    const targets = Array.from(faq.matchAll(/\bid="([^"]+)"/gu), ([, id]) => id);
+    assert.equal(new Set(targets).size, targets.length, "Every answer needs a unique destination");
+    for (const [, id] of faq.matchAll(/href="#([^"]+)"/gu)) assert.ok(targets.includes(id), id);
+    assert.match(faq, /href="\/support#purchases"/u);
+  }
+});
+
 test("the contribution page offers a one-time tip first, then explicitly renewing USD choices", () => {
   const html = read("contribute.html");
+  assert.ok(html.includes('href="/support#purchases"'), "Website contributors need a route to in-app purchase help");
+  assert.match(read("support.html"), /id="purchases"/u);
+  assert.match(read("support.html").split("<main>")[1].split("</main>")[0], /href="\/contribute"/u);
   assert.match(html, /renews automatically/iu);
   assert.deepEqual(checkouts(html), [
     ["Choose a one-time amount", stripeLinks.XENON_STRIPE_ONCE],
@@ -121,6 +146,9 @@ test("partial Stripe configuration omits invalid or missing choices and hides an
     build(dir, { env });
     assert.ok(!collectHtml(dir).includes("contribute.html"));
     assert.doesNotMatch(readFileSync(join(dir, "index.html"), "utf8"), /\/contribute/u);
+    const support = readFileSync(join(dir, "support.html"), "utf8");
+    assert.match(support, /id="purchases"/u);
+    assert.doesNotMatch(support, /href="\/contribute"/u);
   }
 });
 
@@ -284,6 +312,7 @@ test("buildAppBundle caps at 4 releases, prepends the current release, copies ra
   assert.doesNotMatch(currentHtml, /<script src="\/site\.js"/u);
   assert.doesNotMatch(currentHtml, /<a\b[^>]*\bhref="\/(?!\/)/u);
   assert.match(currentHtml, /href="https:\/\/xenonbrowser\.com\/privacy"/u);
+  assert.match(currentHtml, /href="https:\/\/xenonbrowser\.com\/faq"/u);
 
   // The oldest bundled page keeps a link to the 5th (unbundled) release on xenonbrowser.com.
   const oldestBundledHtml = readFileSync(join(dir, "1.1.0.html"), "utf8");
