@@ -98,11 +98,11 @@ replaces it. Add the xcconfig to an archive to build it. Without `MARKETING_VERS
 builds use:
 
 ```sh
+version="$(node scripts/testflight-internal.mjs next-version)" &&
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
   xcodebuild -project Xenon.xcodeproj -scheme Xenon -configuration Release \
   -destination 'generic/platform=iOS' -archivePath build/XenonDev.xcarchive \
-  -xcconfig Config/Dev.xcconfig MARKETING_VERSION="$(node scripts/testflight-internal.mjs next-version)" \
-  CURRENT_PROJECT_VERSION=<build-number> archive
+  -xcconfig Config/Dev.xcconfig MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION=<build-number> archive
 ```
 
 A build without the xcconfig is Xenon Browser, `dev.kil.xenon`. The release workflow uses that identity.

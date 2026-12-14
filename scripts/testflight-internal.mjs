@@ -253,7 +253,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       })
     );
   } else if (command === "next-version") {
-    process.stdout.write(`${selectInternalBuild().version}\n`);
+    // A shallow clone reaches no release tag; refuse rather than stamp the 0.1.0 placeholder.
+    const { latestTag, version } = selectInternalBuild();
+    if (!latestTag) {
+      console.error("No release tag is reachable from HEAD. Fetch full history and tags: git fetch --unshallow --tags");
+      process.exit(1);
+    }
+    process.stdout.write(`${version}\n`);
   } else if (command === "whats-new") {
     const notesFile = get("--notes-file");
     const notesText = notesFile ? readFileSync(notesFile, "utf8") : "";
