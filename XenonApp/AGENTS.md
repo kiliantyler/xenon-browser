@@ -63,3 +63,22 @@ prompts and purchase dialogs under system control.
   theme, private mode, large text and Reduce Motion. Check phone, Duo cover and unfolded, and iPad, including both
   orientations, keyboard, split panes and toolbar positions where relevant. Inspect real screenshots and frame-by-frame
   recordings for motion. Report the states tested and any gaps. Attach evidence to the PR, never to the app bundle.
+
+### Keep the walkthrough current
+
+When a change touches any item below, review the corresponding step in
+[BrowserWalkthrough.swift](UI/BrowserWalkthrough.swift) against the running app, even when the change lives in
+Core, configuration, a shared control or artwork. Update the tour, its tests and this map in the same PR when a
+gesture, label, icon, location, default, eligibility rule or behavior changes.
+
+| Step or route | Check against the current feature |
+| --- | --- |
+| Welcome | Start page mark and artwork, address field, page menu and reload symbols, search and swipe across the address bar to switch tabs |
+| Search | Search providers, default engine, Kagi account requirements, suggestion defaults, data sent while typing and private tab behavior |
+| Privacy | Ad and tracker blocking, site exceptions in the page menu and private browsing history |
+| Tabs | Tab count, overview menu, Search Tabs matching, eligibility for Default Browser and the system settings shortcut |
+| Entry and replay | First window of a new install, upgrades and incoming links, Skip, Back, Finish, Settings → About → Replay Walkthrough and Settings search |
+
+Use the real Settings bindings. Verify replay preserves choices, a change survives dismissal, and an ordinary relaunch
+leaves the browser available. Run `testWalkthroughCanBeSkippedAndReplayedFromAbout` and the affected feature tests.
+Record the steps checked and any needed corrections in the PR. Keep this list in sync when adding or removing steps.
