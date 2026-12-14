@@ -592,6 +592,19 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Wikipedia, wikipedia.org"].waitForExistence(timeout: 5))
     }
 
+    func testAddressSuggestionIdentifiesAndSwitchesToTheOpenSite() throws {
+        _ = try openReadingFixture()
+        openPrivateTab()
+        app.textFields.firstMatch.typeText("reading")
+        let match = app.buttons.matching(NSPredicate(
+            format: "label CONTAINS 'Reading fixture' AND label CONTAINS 'Switch to Tab'"
+        )).firstMatch
+        XCTAssertTrue(match.waitForExistence(timeout: 5))
+        XCTAssertTrue(match.label.contains("127.0.0.1"), "A tab suggestion must identify its site alongside the title")
+        match.tap()
+        XCTAssertTrue(app.webViews.staticTexts["Long article"].waitForExistence(timeout: 5))
+    }
+
     func testPrivateAddressSuggestionsOmitRegularVisits() throws {
         let title = "Regular suggestion fixture"
         let url = try readingFixture(title: title)

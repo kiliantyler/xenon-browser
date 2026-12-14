@@ -305,7 +305,7 @@ struct BrowserChrome: View {
             }
             if isEditing, !typed.isEmpty {
                 AddressSuggestionsPage(tab: tab, typed: typed, onStartPage: showStartPage, controlsEdge: controlsEdge,
-                                       controlsHeight: controlsHeight, fill: { refill = $0 }) { isEditing = false }
+                                       controlsHeight: controlsHeight, statusLane: lane, fill: { refill = $0 }) { isEditing = false }
                     .frame(width: size.width, height: size.height)
                     .offset(y: band / 2)
                     .transition(.opacity)
@@ -804,14 +804,14 @@ struct AddressField<Leading: View>: View {
                         .labelStyle(.iconOnly)
                         .buttonStyle(BrowserIconButtonStyle())
                         .frame(width: 44)
-                } else if tab.isPrivate {
-                    Image(systemName: "hand.raised.fill")
+                } else {
+                    Image(systemName: tab.isPrivate ? "hand.raised.fill" : "magnifyingglass")
                         .font(.subheadline)
-                        .foregroundStyle(.tint)
-                        .frame(width: 34)
+                        .foregroundStyle(tab.isPrivate ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        .frame(width: tab.isPrivate ? 34 : 40)
                         .accessibilityHidden(true)
                 }
-                editor.padding(.leading, isEditing && !tab.isPrivate ? 16 : 0)
+                editor
                 if !isEditing {
                     if let url = tab.continuationURL {
                         connectionControl.draggable(url)

@@ -292,6 +292,52 @@ extension EnvironmentValues {
     }
 }
 
+/// A decorative scene inside the native empty state. Keep the title, explanation and
+/// actions outside the artwork so they reflow independently with Dynamic Type.
+struct EmptyScene: View {
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.browserAnimation) private var motion
+    @State private var appeared = false
+    let symbol: String?
+    private static let stars: [CGPoint] = [
+        .init(x: -64, y: -29), .init(x: 50, y: -34), .init(x: 82, y: 7),
+        .init(x: -46, y: 34), .init(x: 62, y: 29), .init(x: -87, y: -8)
+    ]
+
+    var body: some View {
+        let gradient = LinearGradient(colors: [theme.primary, theme.secondary, theme.tertiary],
+                                      startPoint: .topLeading, endPoint: .bottomTrailing)
+        ZStack {
+            Ellipse().fill(gradient).opacity(0.2).blur(radius: 18)
+                .frame(width: 120, height: 58)
+            ForEach([-14.0, 12.0], id: \.self) { tilt in
+                Ellipse().stroke(gradient.opacity(0.45), lineWidth: 1)
+                    .frame(width: 158, height: 44).rotationEffect(.degrees(tilt))
+            }
+            ForEach(Self.stars.indices, id: \.self) { index in
+                Image(systemName: "sparkle").font(.system(size: index.isMultiple(of: 2) ? 13 : 7))
+                    .foregroundStyle(index.isMultiple(of: 2) ? theme.primary : theme.tertiary)
+                    .offset(x: Self.stars[index].x, y: Self.stars[index].y)
+            }
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 56, weight: .semibold))
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(gradient, theme.tint)
+                    .rotationEffect(.degrees(symbol == "bookmark.fill" ? 12 : 0))
+                    .shadow(color: theme.secondary.opacity(0.24), radius: 7, y: 5)
+            } else {
+                theme.headerMark(size: 66)
+            }
+        }
+        .frame(width: 190, height: 90)
+        .scaleEffect(appeared || motion == nil ? 1 : 0.85)
+        .onAppear { withAnimation(motion) { appeared = true } }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+}
+
 struct BrowserControl: View {
     @Environment(\.browserAnimation) private var motion
     let title: String
@@ -354,6 +400,14 @@ private struct BrowserControlMenu: UIViewRepresentable {
 
 /// A site's or an app's icon from the web, or an initial while there is none.
 struct IconTile: View {
+    /// Use exact hosts and local artwork when the cache has no icon. A logo never adds
+    /// a suggestion or gives a typed address permission to contact that site.
+    static let bundled: [String: (name: String, asset: String)] = [
+        "github.com": ("GitHub", "GitHubMark"), "docs.github.com": ("GitHub Docs", "GitHubMark"),
+        "gitlab.com": ("GitLab", "GitLabMark"), "git-scm.com": ("Git", "GitMark"),
+        "gitbook.com": ("GitBook", "GitBookMark"), "gitkraken.com": ("GitKraken", "GitKrakenMark")
+    ]
+
     let url: URL?
     /// The site whose kept icon this shows. `url` is then where to ask for one while none is kept.
     var site: String?
@@ -373,6 +427,10 @@ struct IconTile: View {
             let shown = fetched?.site == site && fetched?.generation == icons.generation ? fetched?.icon : nil
             if let icon = icons.kept(for: site) ?? shown {
                 Image(uiImage: icon).resizable().scaledToFill()
+            } else if let site, let mark = Self.bundled[site] {
+                Image(mark.asset).resizable().scaledToFit().foregroundStyle(.white)
+                    .padding(mark.asset == "GitHubMark" ? size * 0.14 : 0)
+                    .background(Color(white: 0.10))
             } else {
                 AsyncImage(url: site == nil ? url : nil) { image in
                     image.resizable().scaledToFill()

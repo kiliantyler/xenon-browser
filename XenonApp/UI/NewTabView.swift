@@ -235,15 +235,7 @@ struct NewTabView: View {
         }
         .background {
             if glow {
-                backgroundTheme.canvas
-                    .overlay(alignment: .bottom) {
-                        Color.clear.overlay {
-                            Image(decorative: backgroundTheme.collection.rawValue + "Waves")
-                                .resizable().scaledToFill().hueRotation(backgroundTheme.artworkHue)
-                        }
-                            .frame(height: sparse ? 442 : 267).clipped().opacity(sparse ? 0.78 : 0.53)
-                            .mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom))
-                    }
+                backgroundTheme.startCanvas(sparse: sparse)
                     .ignoresSafeArea(edges: isPreview ? [] : .all)
                     .allowsHitTesting(false)
             } else {
@@ -620,8 +612,21 @@ extension StartSection {
     }
 }
 
-/// The start page's ground, and that of the address suggestions and error pages shown on it: the window's colour
-/// under a glow in the given tint (the accent colour by default), unless the glow is turned off.
+/// The start page and its address suggestions share the same full-width landscape.
+extension XenonTheme {
+    func startCanvas(sparse: Bool = false) -> some View {
+        canvas
+            .overlay(alignment: .bottom) {
+                Color.clear.overlay {
+                    Image(decorative: collection.rawValue + "Waves")
+                        .resizable().scaledToFill().hueRotation(artworkHue)
+                }
+                    .frame(height: sparse ? 442 : 267).clipped().opacity(sparse ? 0.78 : 0.53)
+                    .mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom))
+            }
+    }
+}
+
 struct StartGround: View {
     var tint: Color?
     @AppStorage(XenonTheme.Collection.groundKey) private var ground: XenonTheme.Collection?
@@ -669,8 +674,8 @@ struct StartHeading: View {
     }
 
     var body: some View {
-        let text = Text(title).font(styled ? .title2.bold() : .footnote.weight(.semibold))
-            .kerning(styled ? -0.4 : 0.6).textCase(styled ? nil : .uppercase)
+        let text = Text(title).font(styled ? .title2.bold() : .headline)
+            .kerning(-0.35)
         Group {
             if let all {
                 Button(action: all) {
@@ -689,8 +694,8 @@ struct StartHeading: View {
                 text.frame(minHeight: 30).accessibilityAddTraits(.isHeader)
             }
         }
-        .foregroundStyle(styled ? theme.ink : Color.secondary)
-        .padding(.top, styled ? 12 : 8)
+        .foregroundStyle(theme.ink)
+        .padding(.top, styled ? 12 : 6)
     }
 }
 

@@ -512,7 +512,7 @@ struct BrowserRootView: View {
                             folded: compactWindow, showTabs: showOverview)
             } else if !browser.isLocked(tab) {
                 // The controls name the page and can share it, so a locked private tab goes without them.
-                BrowserChrome(tab: tab, size: chrome.size, lane: lane, addressAtTop: atTop,
+                BrowserChrome(tab: tab, size: chrome.size, lane: lane ?? addressLane(above: chrome, in: proxy), addressAtTop: atTop,
                               safeBottom: bleed.bottom, supportsSplit: supportsSplit, pinnedRight: pinnedRight,
                               showTabs: showTabs, openPageFeedback: {
                                   presentPageFeedback(for: tab)

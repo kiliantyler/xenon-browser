@@ -20,6 +20,13 @@ struct AddressSuggestionsPage: View {
     let onStartPage: Bool
     let controlsEdge: VerticalEdge
     let controlsHeight: CGFloat
+    let statusLane: CGRect?
+    @Environment(\.browserTheme) private var theme
+    @Environment(\.browserAnimation) private var motion
+    @State private var scrolled = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @AppStorage(XenonTheme.Collection.groundKey) private var ground: XenonTheme.Collection?
+    @AppStorage(StartSection.glowKey) private var artwork = true
     /// Puts a search in the address field to be typed on to.
     let fill: (String) -> Void
     /// Ends the typing; called before a chosen row opens.
@@ -54,37 +61,58 @@ struct AddressSuggestionsPage: View {
         let tabs = matchingTabs
         let pages = local?.pages(besides: Set(sites.map(\.url) + tabs.compactMap(\.url) + [address].compactMap { $0 })) ?? []
         let searches = searches(leadingWithTyped: address == nil, provider: remote.rows(for: requestURL))
+        let sky = onStartPage && artwork && address == nil && !sites.isEmpty
+        // The Duo leaves space for the heading beside the clock. Keep the tappable tiles below it.
+        let inBand = sky && controlsEdge == .bottom && !typeSize.isAccessibilitySize
+            && statusLane.map { $0.minX == 0 && $0.height >= 44 } == true
+        let heading = Text("Sites").font(.title2.bold()).kerning(-0.4)
+            .foregroundStyle(sky && !scrolled ? .white : theme.ink)
+            .shadow(color: .black.opacity(sky && !scrolled ? 0.4 : 0), radius: 4)
+            .accessibilityAddTraits(.isHeader)
         ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                // An address typed in full stands first: it is where Return goes.
+            VStack(alignment: .leading, spacing: 0) {
                 if let address {
                     LibraryRow(title: Text(start), detail: "Open Address", symbol: "arrow.up.forward") {
                         choose { tab.load(address) }
                     }
-                    .padding(.top, 12)
+                    .frame(minHeight: 50)
                 }
                 if !sites.isEmpty {
-                    StartHeading("Sites")
-                    // As many as stand side by side on a folded Duo, so that none is off the edge.
-                    HStack(alignment: .top, spacing: 0) {
-                        ForEach(sites.prefix(5)) { siteTile($0).frame(maxWidth: 104) }
+                    if !inBand { heading.padding(.bottom, 11) }
+                    let columns = BrowserLayout.cardColumns(5, accessibilityText: typeSize.isAccessibilitySize)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: columns), spacing: 10) {
+                        ForEach(sites.prefix(5)) { siteTile($0) }
                     }
+                    .frame(maxWidth: 456)
                 }
                 if !tabs.isEmpty {
-                    StartHeading("Tabs")
+                    StartHeading("Open Tabs")
                     ForEach(tabs) { other in
-                        LibraryRow(title: Text(other.title), detail: "Switch to Tab", symbol: "square.on.square") {
-                            choose { browser.select(other) }
+                        if let url = other.url {
+                            let host = other.displayHost ?? url.host ?? url.absoluteString
+                            LibraryRow(title: other.title, url: url, detail: host, accessory: "square.on.square",
+                                       accessoryTitle: "Switch to Tab", suggestion: true) { _ in
+                                choose { browser.select(other) }
+                            }
+                            .frame(minHeight: 56)
+                            .accessibilityLabel(other.title + ", " + host + ", Switch to Tab")
                         }
                     }
                 }
                 if !searches.isEmpty {
-                    StartHeading(engine.displayName + " Search")
+                    StartHeading("Search").accessibilityLabel(engine.displayName + " Search")
                     ForEach(searches, id: \.query) { search in
                         HStack(spacing: 0) {
-                            LibraryRow(title: emphasised(search.query),
-                                       symbol: search.past ? "clock.arrow.circlepath" : "magnifyingglass") {
+                            Button {
                                 choose { browser.navigate(search.query, in: tab) }
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: search.past ? "clock.arrow.circlepath" : "magnifyingglass")
+                                        .frame(width: 30).foregroundStyle(theme.tint)
+                                    emphasised(search.query).multilineTextAlignment(.leading)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
                             }
                             .accessibilityLabel(search.query + ", Search")
                             if search.past {
@@ -92,41 +120,81 @@ struct AddressSuggestionsPage: View {
                                     browser.removePastSearch(search.query)
                                 }
                                 .foregroundStyle(.secondary)
-                                .padding(.vertical, -5)
                             }
                             if search.query != start {
                                 BrowserControl(title: "Fill in " + search.query, symbol: "arrow.up.left") {
                                     fill(search.query)
                                 }
-                                .foregroundStyle(.secondary)
-                                // The control takes a tap over 44 points and stands in a row of 34.
-                                .padding(.vertical, -5)
+                                .foregroundStyle(theme.tint)
                             }
                         }
-                        // A search without the control keeps the step of one with it, and both grow with the text.
-                        .frame(minHeight: 34)
+                        if search.query != searches.last?.query { Divider().padding(.leading, 42) }
                     }
                 }
                 if !pages.isEmpty {
                     StartHeading("Bookmarks and History")
                     ForEach(pages, id: \.url) { page in
-                        LibraryRow(title: page.title, url: page.url, symbol: page.symbol) { url in
+                        LibraryRow(title: page.title, url: page.url, accessory: page.symbol, suggestion: true) { url in
                             choose { tab.load(url) }
                         }
+                        .frame(minHeight: 62)
+                        if page.url != pages.last?.url { Divider().padding(.leading, 56) }
                     }
                 }
             }
+            .foregroundStyle(theme.ink)
             .buttonStyle(.plain)
             .padding(.horizontal, 20)
+            .padding(.top, inBand ? 0 : 8)
             .padding(.bottom, 16)
             .frame(maxWidth: 700, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        // The keyboard belongs to the address field, which closes this page when it lets go of it.
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentOffset.y + geometry.contentInsets.top > 12
+        } action: { _, pastTop in scrolled = pastTop }
+        // The scroll view normally bleeds under glass and into the keyboard. Only the
+        // landscape should extend there, never an interactive result or its text.
+        .mask {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                    .frame(height: scrolled ? 8 : 0)
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 10)
+            }
+        }
+        .padding(controlsEdge == .top ? .top : .bottom, controlsHeight)
+        .overlay(alignment: .topLeading) {
+            if inBand, let statusLane {
+                heading.padding(.leading, 20)
+                    .frame(width: statusLane.width, height: statusLane.height, alignment: .leading)
+                    .offset(x: statusLane.minX, y: statusLane.minY)
+                    .opacity(scrolled ? 0 : 1)
+                    .allowsHitTesting(false)
+                    .animation(motion, value: scrolled)
+            }
+        }
         .scrollDismissesKeyboard(.never)
-        .safeAreaInset(edge: controlsEdge, spacing: 0) { Color.clear.frame(height: controlsHeight) }
         .background {
-            if onStartPage { StartGround() } else { Rectangle().fill(.regularMaterial).ignoresSafeArea() }
+            if onStartPage {
+                let palette = theme.background(ground)
+                if artwork {
+                    palette.startCanvas()
+                        .overlay(alignment: .top) {
+                            if sky {
+                                palette.horizon().frame(height: 170)
+                                    .opacity(scrolled ? 0 : 1)
+                                    .animation(motion, value: scrolled)
+                            }
+                        }
+                        .ignoresSafeArea()
+                } else {
+                    theme.paper.ignoresSafeArea()
+                }
+            } else {
+                Rectangle().fill(.regularMaterial).ignoresSafeArea()
+            }
         }
         .task(id: edit) {
             guard !Task.isCancelled else { return }
@@ -160,10 +228,11 @@ struct AddressSuggestionsPage: View {
 
     /// A site as Favorites shows one.
     private func siteTile(_ site: SiteSuggestion) -> some View {
-        Button { choose { tab.load(site.url) } } label: {
-            StartTile(title: site.name) { icon(for: site, size: 60) }.frame(maxWidth: .infinity)
+        let name = IconTile.bundled[site.host]?.name ?? site.name
+        return Button { choose { tab.load(site.url) } } label: {
+            StartTile(title: name) { icon(for: site, size: 56) }.frame(maxWidth: .infinity)
         }
-        .accessibilityLabel(site.name + ", " + site.host)
+        .accessibilityLabel(name + ", " + site.host)
         .help(site.host)
     }
 

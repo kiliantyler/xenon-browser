@@ -259,8 +259,8 @@ struct TabOverview: View {
                 } else if tabs.isEmpty {
                     // A page with no tabs says so; the private one says what it is for.
                     ContentUnavailableView {
-                        Label(set.isPrivate ? "Private Browsing" : "No Tabs",
-                              systemImage: set.isPrivate ? "hand.raised.fill" : "square.on.square")
+                        EmptyScene(symbol: set.isPrivate ? "hand.raised.fill" : nil)
+                        Text(set.isPrivate ? "Private Browsing" : "No Tabs").font(.title2.bold())
                     } description: {
                         if set.isPrivate {
                             Text("Private tabs stay out of your history, and their cookies go when you close them.")

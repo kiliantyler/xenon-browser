@@ -504,8 +504,12 @@ private struct WebsiteDataSettings: View {
         }
         .overlay {
             if loaded, records.isEmpty {
-                ContentUnavailableView("No website data", systemImage: "externaldrive",
-                                       description: Text("Sites have stored nothing on this device."))
+                ContentUnavailableView {
+                    EmptyScene(symbol: "externaldrive.fill")
+                    Text("No website data")
+                } description: {
+                    Text("Sites have stored nothing on this device.")
+                }
             }
         }
         .task {
@@ -619,8 +623,12 @@ private struct TabGroupSettings: View {
         .modifier(GroupDialogs(edit: $edit))
         .overlay {
             if browser.groups.isEmpty {
-                ContentUnavailableView("No tab groups", systemImage: "square.on.square",
-                                       description: Text("Make one from the menu in the tab overview."))
+                ContentUnavailableView {
+                    EmptyScene(symbol: "square.on.square.fill")
+                    Text("No tab groups")
+                } description: {
+                    Text("Make one from the menu in the tab overview.")
+                }
             }
         }
     }

@@ -308,7 +308,7 @@ struct LibraryList: View {
                 }
             }
         }
-        if visits.isEmpty { empty("No history", "clock") }
+        if visits.isEmpty { empty("No history", "clock.fill") }
     }
 
     private func status(_ page: Bookmark) -> String {
@@ -433,7 +433,7 @@ struct LibraryList: View {
                 } else { row }
             }
             .onDelete { offsets in browser.removeClosed(Set(offsets.map { entries[$0].id })) }
-            if entries.isEmpty { ContentUnavailableView("No recently closed tabs", systemImage: "arrow.uturn.backward") }
+            if entries.isEmpty { empty("No recently closed tabs", "arrow.uturn.backward.circle.fill") }
         case .history: historyRows
         case .reading: readingRows
         case .favorites:
@@ -453,7 +453,7 @@ struct LibraryList: View {
                       let index = browser.shortcuts.firstIndex(where: { $0.id == favorites[target].id }) else { return }
                 browser.moveFavorite(favorites[source].id, to: index)
             }
-            if favorites.isEmpty { empty("No favorites", "star") }
+            if favorites.isEmpty { empty("No favorites", "star.fill") }
         default:
             folderRows
             let pages = browser.bookmarks.filter {
@@ -465,7 +465,7 @@ struct LibraryList: View {
                     .pageActions(page.title, page.url, tab: tab, bookmark: page, finish: finish)
                     .swipeActions { delete { browser.removeBookmark(page) } }
             }
-            if pages.isEmpty, !query.isEmpty || children.isEmpty { empty("No bookmarks", "bookmark") }
+            if pages.isEmpty, !query.isEmpty || children.isEmpty { empty("No bookmarks", "bookmark.fill") }
         }
     }
 
@@ -591,8 +591,13 @@ struct LibraryList: View {
     }
 
     @ViewBuilder private func empty(_ title: String, _ symbol: String) -> some View {
-        if query.isEmpty { ContentUnavailableView(title, systemImage: symbol) }
-        else { ContentUnavailableView.search(text: query) }
+        if query.isEmpty {
+            ContentUnavailableView {
+                EmptyScene(symbol: symbol)
+                Text(title).font(.title2.bold()).foregroundStyle(theme.ink)
+            }
+            .listRowBackground(Color.clear)
+        } else { ContentUnavailableView.search(text: query) }
     }
 }
 
@@ -731,8 +736,12 @@ struct DownloadsList: View {
             }
             .overlay {
                 if downloads.transfers.isEmpty, downloads.files.isEmpty {
-                    ContentUnavailableView("No downloads", systemImage: "arrow.down.circle",
-                                           description: Text("Files you download are kept here and in Files."))
+                    ContentUnavailableView {
+                        EmptyScene(symbol: "tray.and.arrow.down.fill")
+                        Text("No downloads").font(.title2.bold())
+                    } description: {
+                        Text("Files you download are kept here and in Files.")
+                    }
                 }
             }
             .task { await downloads.refresh() }
@@ -751,6 +760,8 @@ struct LibraryRow: View {
     private var favorite: QuickLink?
     private var status: String?
     private var accessory: String?
+    private var accessoryTitle: String?
+    private var suggestion = false
     let title: Text
     var detail: String?
     var symbol = "globe"
@@ -768,20 +779,25 @@ struct LibraryRow: View {
 
     /// A page, with its host under the title unless another line is given.
     init(title: String, url: URL, detail: String? = nil, symbol: String = "globe",
-         favorite: QuickLink? = nil, accessory: String? = nil, open: @escaping (URL) -> Void) {
+         favorite: QuickLink? = nil, accessory: String? = nil, accessoryTitle: String? = nil,
+         suggestion: Bool = false, open: @escaping (URL) -> Void) {
         self.init(title: Text(title), detail: detail ?? url.host ?? url.absoluteString, symbol: symbol, url: url) { open(url) }
         self.favorite = favorite
         self.accessory = accessory
+        self.accessoryTitle = accessoryTitle
+        self.suggestion = suggestion
     }
 
     var body: some View {
         Button(action: action) {
             Group {
-                if let tint {
-                    HStack(spacing: 14) {
-                        artwork(tint)
+                if tint != nil || suggestion {
+                    HStack(spacing: suggestion ? 12 : 14) {
+                        artwork(tint ?? theme.tint)
                         VStack(alignment: .leading, spacing: 3) {
-                            title.font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                            title.font((suggestion ? Font.callout : .body).weight(.semibold))
+                                .kerning(suggestion ? -0.3 : 0)
+                                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                             if let detail {
                                 Text(detail).font(.subheadline).foregroundStyle(tintForDetail)
                                     .lineLimit(typeSize.isAccessibilitySize ? nil : 2).truncationMode(.middle)
@@ -790,12 +806,26 @@ struct LibraryRow: View {
                                 Text(status).font(.footnote.weight(.medium)).foregroundStyle(tintForDetail)
                             }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         if let accessory {
-                            Spacer(minLength: 0)
-                            Image(systemName: accessory)
-                                .foregroundStyle(.tint)
-                                .contentTransition(.opacity)
-                                .accessibilityHidden(true)
+                            Group {
+                                if let accessoryTitle {
+                                    ViewThatFits(in: .horizontal) {
+                                        Label(accessoryTitle, systemImage: accessory)
+                                            .labelStyle(.titleAndIcon).fixedSize()
+                                        Image(systemName: accessory)
+                                    }
+                                    .font(.footnote.weight(.semibold))
+                                    .padding(.horizontal, 11).padding(.vertical, 8)
+                                    .background(theme.tint.opacity(0.14), in: Capsule())
+                                } else {
+                                    Image(systemName: accessory)
+                                }
+                            }
+                            .layoutPriority(typeSize.isAccessibilitySize ? 0 : 1)
+                            .foregroundStyle(theme.tint)
+                            .contentTransition(.opacity)
+                            .accessibilityHidden(true)
                         }
                     }
                 } else {
@@ -815,7 +845,7 @@ struct LibraryRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .foregroundStyle(tint == nil ? Color.primary : theme.ink)
+        .foregroundStyle(tint == nil && !suggestion ? Color.primary : theme.ink)
         .listRowInsets(tint == nil ? nil : EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 16))
         .listRowSeparator(tint == nil ? .hidden : .automatic)
     }
@@ -824,7 +854,7 @@ struct LibraryRow: View {
 
     /// Opening a library never contacts a site. Favorites also keep their custom marks.
     @ViewBuilder private func artwork(_ tint: Color) -> some View {
-        let size = min(iconSize, 64)
+        let size = suggestion ? 44 : min(iconSize, 64)
         if let favorite {
             FavoriteIcon(favorite: favorite, fetches: false, size: size)
         } else if let site {

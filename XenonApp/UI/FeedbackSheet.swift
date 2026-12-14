@@ -351,7 +351,7 @@ struct FeedbackComposerView: View {
                                 Text("Add Photo")
                                     .font(.caption2.weight(.medium))
                             }
-                            .foregroundStyle(theme.tint)
+                            .foregroundStyle(.tint)
                             .frame(width: 80, height: 80)
                             .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
                         }
