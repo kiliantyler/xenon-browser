@@ -59,9 +59,25 @@ final class BrowserApplication: NSObject, UIApplicationDelegate {
     }
 
     func application(_ application: UIApplication, didDiscardSceneSessions sessions: Set<UISceneSession>) {
-        for session in sessions where session.role == .windowApplication {
-            BrowserScene.disconnected.removeValue(forKey: session.persistentIdentifier)
-            Self.profile.discard(sceneID: session.persistentIdentifier)
+        let discarded = sessions.compactMap { $0.role == .windowApplication ? $0.persistentIdentifier : nil }
+        Self.discard(sceneIDs: discarded, connected: Self.connectedSceneIDs(in: application))
+    }
+
+    private static func connectedSceneIDs(in application: UIApplication) -> Set<String> {
+        var ids = Set(BrowserScene.activeScenes.allObjects.compactMap(\.sessionID))
+        for scene in application.connectedScenes where scene.session.role == .windowApplication {
+            if let delegate = scene.delegate as? BrowserScene, delegate.didDisconnect { continue }
+            if scene.activationState == .unattached, !(scene.delegate is BrowserScene) { continue }
+            ids.insert(scene.session.persistentIdentifier)
+        }
+        return ids
+    }
+
+    static func discard(sceneIDs: some Sequence<String>, connected: Set<String>,
+                        in profile: BrowserStore.Profile = BrowserApplication.profile) {
+        for sceneID in sceneIDs where !connected.contains(sceneID) {
+            if profile === Self.profile { BrowserScene.disconnected.removeValue(forKey: sceneID) }
+            profile.discard(sceneID: sceneID)
         }
     }
 
@@ -77,10 +93,17 @@ private final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObj
     private(set) weak var windowScene: UIWindowScene?
     /// Keep the workspace, including private panes, in memory only while UIKit has no scene for it.
     static var disconnected: [String: BrowserStore] = [:]
+    /// Live scene delegates that connected in this launch and have not disconnected.
+    static let activeScenes = NSHashTable<BrowserScene>.weakObjects()
     @Published private(set) var browser: BrowserStore?
+    private(set) var sessionID: String?
+    private(set) var didDisconnect = false
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         windowScene = scene as? UIWindowScene
+        sessionID = session.persistentIdentifier
+        didDisconnect = false
+        Self.activeScenes.add(self)
         let connected = BrowserApplication.profile.connect(session.persistentIdentifier)
         if scene.activationState == .background { connected.noteBackgrounding() }
         if let item = options.shortcutItem { connected.pendingEntry = BrowserEntry.link(item.type) }
@@ -102,6 +125,9 @@ private final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObj
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
+        didDisconnect = true
+        sessionID = nil
+        Self.activeScenes.remove(self)
         guard let browser, browser.profile.windows.contains(browser) else { return }
         browser.noteBackgrounding()
         Self.disconnected[scene.session.persistentIdentifier] = browser
