@@ -1,0 +1,11 @@
+{
+  "images": [
+    { "filename": "OrbitWaves.jpg", "idiom": "universal" },
+    {
+      "appearances": [{ "appearance": "luminosity", "value": "dark" }],
+      "filename": "OrbitWaves-dark.jpg",
+      "idiom": "universal"
+    }
+  ],
+  "info": { "author": "xcode", "version": 1 }
+}

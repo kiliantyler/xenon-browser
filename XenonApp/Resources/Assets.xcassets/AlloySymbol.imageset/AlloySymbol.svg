@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="494" height="494" viewBox="265 265 494 494">
+  <defs>
+<linearGradient id="topFacetL" gradientUnits="userSpaceOnUse" x1="24" y1="-344" x2="-60" y2="0">
+  <stop offset="0%" stop-color="#768499" stop-opacity="1"/>
+  <stop offset="18%" stop-color="#F1FAFF" stop-opacity="1"/>
+  <stop offset="35%" stop-color="#FFFFFF" stop-opacity="1"/>
+  <stop offset="56%" stop-color="#8896AB" stop-opacity="1"/>
+  <stop offset="67%" stop-color="#4B5261" stop-opacity="1"/>
+  <stop offset="85%" stop-color="#DFE7EC" stop-opacity="1"/>
+  <stop offset="100%" stop-color="#FFFFFF" stop-opacity="1"/>
+</linearGradient>
+<linearGradient id="topFacetR" gradientUnits="userSpaceOnUse" x1="310" y1="16" x2="0" y2="-140">
+  <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1"/>
+  <stop offset="18%" stop-color="#D5DCE6" stop-opacity="1"/>
+  <stop offset="35%" stop-color="#FBFCFF" stop-opacity="1"/>
+  <stop offset="54%" stop-color="#A3A9B5" stop-opacity="1"/>
+  <stop offset="82%" stop-color="#6D7785" stop-opacity="1"/>
+  <stop offset="100%" stop-color="#F9F9FF" stop-opacity="1"/>
+</linearGradient>
+<linearGradient id="sideUpperL" gradientUnits="userSpaceOnUse" x1="-70" y1="-321" x2="36" y2="-8">
+  <stop offset="0%" stop-color="#1D222C" stop-opacity="1"/>
+  <stop offset="17%" stop-color="#919FAF" stop-opacity="1"/>
+  <stop offset="38%" stop-color="#E6E8EF" stop-opacity="1"/>
+  <stop offset="55%" stop-color="#5B6573" stop-opacity="1"/>
+  <stop offset="68%" stop-color="#292D37" stop-opacity="1"/>
+  <stop offset="81%" stop-color="#697681" stop-opacity="1"/>
+  <stop offset="100%" stop-color="#CDD6D9" stop-opacity="1"/>
+</linearGradient>
+<linearGradient id="sideLowerL" gradientUnits="userSpaceOnUse" x1="-315" y1="0" x2="-12" y2="-111">
+  <stop offset="0%" stop-color="#606A79" stop-opacity="1"/>
+  <stop offset="16%" stop-color="#DEE8F2" stop-opacity="1"/>
+  <stop offset="35%" stop-color="#FFFFFF" stop-opacity="1"/>
+  <stop offset="54%" stop-color="#C0CDD9" stop-opacity="1"/>
+  <stop offset="81%" stop-color="#71808F" stop-opacity="1"/>
+  <stop offset="98%" stop-color="#FCFCFF" stop-opacity="1"/>
+</linearGradient>
+<linearGradient id="sideUpperR" gradientUnits="userSpaceOnUse" x1="344" y1="45" x2="0" y2="-11">
+  <stop offset="0%" stop-color="#606A79" stop-opacity="1"/>
+  <stop offset="16%" stop-color="#DEE8F2" stop-opacity="1"/>
+  <stop offset="35%" stop-color="#FFFFFF" stop-opacity="1"/>
+  <stop offset="54%" stop-color="#C0CDD9" stop-opacity="1"/>
+  <stop offset="81%" stop-color="#71808F" stop-opacity="1"/>
+  <stop offset="98%" stop-color="#FCFCFF" stop-opacity="1"/>
+</linearGradient>
+<linearGradient id="sideLowerR" gradientUnits="userSpaceOnUse" x1="32" y1="344" x2="55" y2="0">
+  <stop offset="0%" stop-color="#1D222C" stop-opacity="1"/>
+  <stop offset="17%" stop-color="#919FAF" stop-opacity="1"/>
+  <stop offset="38%" stop-color="#E6E8EF" stop-opacity="1"/>
+  <stop offset="55%" stop-color="#5B6573" stop-opacity="1"/>
+  <stop offset="68%" stop-color="#292D37" stop-opacity="1"/>
+  <stop offset="81%" stop-color="#697681" stop-opacity="1"/>
+  <stop offset="100%" stop-color="#CDD6D9" stop-opacity="1"/>
+</linearGradient>
+<linearGradient id="botFacetL" gradientUnits="userSpaceOnUse" x1="-344" y1="-29" x2="-10" y2="83">
+  <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1"/>
+  <stop offset="18%" stop-color="#D5DCE6" stop-opacity="1"/>
+  <stop offset="35%" stop-color="#FBFCFF" stop-opacity="1"/>
+  <stop offset="54%" stop-color="#A3A9B5" stop-opacity="1"/>
+  <stop offset="82%" stop-color="#6D7785" stop-opacity="1"/>
+  <stop offset="100%" stop-color="#F9F9FF" stop-opacity="1"/>
+</linearGradient>
+<linearGradient id="botFacetR" gradientUnits="userSpaceOnUse" x1="50" y1="344" x2="-100" y2="0">
+  <stop offset="0%" stop-color="#768499" stop-opacity="1"/>
+  <stop offset="18%" stop-color="#F1FAFF" stop-opacity="1"/>
+  <stop offset="35%" stop-color="#FFFFFF" stop-opacity="1"/>
+  <stop offset="56%" stop-color="#8896AB" stop-opacity="1"/>
+  <stop offset="67%" stop-color="#4B5261" stop-opacity="1"/>
+  <stop offset="85%" stop-color="#DFE7EC" stop-opacity="1"/>
+  <stop offset="100%" stop-color="#FFFFFF" stop-opacity="1"/>
+</linearGradient>
+</defs>
+
+  <g transform="translate(512,512) rotate(-45)">
+    <path d="M 0 0 L 0.0 -344.0 C 16.7 -209.4 29.3 -122.7 76.0 -76.0 Z" fill="url(#topFacetL)"/>
+    <path d="M 0 0 L 344.0 0.0 C 209.4 -16.7 122.7 -29.3 76.0 -76.0 Z" fill="url(#topFacetR)"/>
+    <path d="M 0 0 L 0.0 -344.0 C -16.7 -209.4 -29.3 -122.7 -76.0 -76.0 Z" fill="url(#sideUpperL)"/>
+    <path d="M 0 0 L -344.0 0.0 C -209.4 -16.7 -122.7 -29.3 -76.0 -76.0 Z" fill="url(#sideLowerL)"/>
+    <path d="M 0 0 L 344.0 0.0 C 209.4 16.7 122.7 29.3 76.0 76.0 Z" fill="url(#sideUpperR)"/>
+    <path d="M 0 0 L 0.0 344.0 C 16.7 209.4 29.3 122.7 76.0 76.0 Z" fill="url(#sideLowerR)"/>
+    <path d="M 0 0 L -344.0 0.0 C -209.4 16.7 -122.7 29.3 -76.0 76.0 Z" fill="url(#botFacetL)"/>
+    <path d="M 0 0 L 0.0 344.0 C -16.7 209.4 -29.3 122.7 -76.0 76.0 Z" fill="url(#botFacetR)"/>
+  </g>
+</svg>

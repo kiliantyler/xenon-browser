@@ -1,0 +1,11 @@
+{
+  "images": [
+    { "filename": "T3 CodeSky.jpg", "idiom": "universal" },
+    {
+      "appearances": [{ "appearance": "luminosity", "value": "dark" }],
+      "filename": "T3 CodeSky-dark.jpg",
+      "idiom": "universal"
+    }
+  ],
+  "info": { "author": "xcode", "version": 1 }
+}
