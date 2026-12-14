@@ -188,6 +188,7 @@ h2 { font-weight: 500; font-size: 1.2rem; line-height: 1.28; letter-spacing: -0.
 }
 .hero h1 { max-width: 17ch; margin-inline: auto; }
 .hero .lead {
+  text-wrap: balance;
   margin: 1.35rem auto 0;
   font-size: clamp(1.0625rem, 1.8vw, 1.225rem);
   line-height: 1.58;
@@ -265,6 +266,8 @@ h2 { font-weight: 500; font-size: 1.2rem; line-height: 1.28; letter-spacing: -0.
   pointer-events: none;
 }
 .device .screen img { width: 100%; }
+/* Fill the device frame with the expanded sheet, excluding its 8 pt inset on the 466 pt Duo cover. */
+.device .settings-capture { transform: scale(1.04); }
 
 /* iPhone 18 Pro */
 .device.phone {
@@ -778,6 +781,8 @@ main p { color: var(--haze); }
   display: grid;
   justify-items: end;
 }
+.search-demo .device.duo { --w: min(21rem, 100%); }
+.show .copy strong { color: var(--ice); font-weight: 600; }
 .show .media::before {
   content: "";
   position: absolute;

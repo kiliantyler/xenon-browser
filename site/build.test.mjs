@@ -1,6 +1,6 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -37,6 +37,7 @@ for (const page of pages) {
   test(`${page} loads every script, style and image from this site`, () => {
     const loads = [
       ...read(page).matchAll(/<(?:script|img|iframe|video|audio|source)\b[^>]*\bsrc="([^"]*)"/gu),
+      ...read(page).matchAll(/<(?:source|img|video)\b[^>]*\b(?:srcset|poster)="([^"]*)"/gu),
       ...read(page).matchAll(/<link\b[^>]*\bhref="([^"]*)"/gu),
       ...read("style.css").matchAll(/url\(\s*["']?([^"')]*)/gu),
       ...read("style.css").matchAll(/@import\s+["']([^"']*)/gu),
@@ -44,7 +45,10 @@ for (const page of pages) {
       .filter((match) => !/\brel="canonical"/u.test(match[0]))
       .map((match) => match[1]);
     assert.ok(loads.length > 0);
-    for (const url of loads) assert.match(url, /^\/(?!\/)/u, url);
+    for (const url of loads) {
+      assert.match(url, /^\/(?!\/)/u, url);
+      if (url.startsWith("/shots/")) assert.ok(existsSync(join(output, url)), `Missing ${url} on ${page}`);
+    }
   });
 
   test(`${page} fills every placeholder in the layout`, () => {
