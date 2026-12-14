@@ -188,8 +188,9 @@ public struct BrowserLayout {
 
     /// A pane's controls at rest. `slots` takes the button slots there is room for and gives the slots the
     /// buttons that fit take. Moved `aside` for a moment, the controls stand clear of every place they rest in:
-    /// the address at the other end, and the buttons on the other side, or a bar as a pill between the two
-    /// addresses. The stored places are left as they are, for the controls to return to.
+    /// the address at the other end, in the free status band where the top has one, and the buttons on the other
+    /// side, or a bar as a pill between the two addresses. The stored places are left as they are, for the
+    /// controls to return to.
     public static func controls(pane: CGSize, lane: CGRect?, addressAtTop storedTop: Bool, safeBottom: CGFloat = 0,
                                 atBottom: Bool, beside: Bool, onRight storedRight: Bool, fraction: CGFloat,
                                 handle: Bool, aside: Bool = false, slots: (_ room: Int) -> Int) -> Controls {
@@ -208,8 +209,7 @@ public struct BrowserLayout {
                             addressAtTop: storedTop, onRight: storedRight)
         }
         let atTop = addressAtTop(storedTop, aside: true)
-        // The status band belongs to the address's own edge.
-        var alone = addressFrame(pane: pane, lane: nil, atTop: atTop, safeBottom: safeBottom)
+        var alone = addressFrame(pane: pane, lane: lane, atTop: atTop, safeBottom: safeBottom)
         if let bar {
             // A bar keeps the bottom edge it rests on, so the address moved down stops above it.
             if alone.intersects(bar.bar) { alone = alone.offsetBy(dx: 0, dy: bar.bar.minY - 8 - alone.maxY) }

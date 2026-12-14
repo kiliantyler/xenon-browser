@@ -753,7 +753,7 @@ final class XenonUITests: XCTestCase {
         let pill = app.buttons["Tabs"].firstMatch
         let tabs = pill.frame, address = app.textFields.firstMatch.frame
         app.buttons["Xenon menu"].tap()
-        chooseMenuItem("Move Controls Aside")
+        chooseMenuItem("Move Aside")
         // The page does not scroll, and every target takes a tap once the controls stand aside.
         let aside = NSPredicate { _, _ in pill.frame != tabs }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: aside, object: nil)], timeout: 5),
@@ -768,7 +768,7 @@ final class XenonUITests: XCTestCase {
             XCTAssertTrue(page.staticTexts["Tapped " + name].waitForExistence(timeout: 5))
         }
         app.buttons["Xenon menu"].tap()
-        chooseMenuItem("Return Controls")
+        chooseMenuItem("Put Back")
         let returned = NSPredicate { _, _ in pill.frame == tabs }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: returned, object: nil)], timeout: 5),
                        .completed, "The buttons go back to the place they had")

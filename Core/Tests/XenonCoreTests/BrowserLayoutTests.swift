@@ -176,33 +176,53 @@ struct BrowserLayoutTests {
     @Test(arguments: [CGSize(width: 390, height: 763), CGSize(width: 466, height: 562),
                       CGSize(width: 951, height: 600), CGSize(width: 1180, height: 776)])
     func controlsMovedAsideUncoverEveryPlaceTheyRestedOn(pane: CGSize) {
-        for atTop in [true, false] {
-            for atBottom in [true, false] {
-                for onRight in [true, false] {
-                    func controls(aside: Bool) -> BrowserLayout.Controls {
-                        BrowserLayout.controls(pane: pane, lane: nil, addressAtTop: atTop, safeBottom: 34,
-                                               atBottom: atBottom, beside: true, onRight: onRight, fraction: 1,
-                                               handle: !atBottom, aside: aside) { min($0, 4) }
-                    }
-                    let rest = controls(aside: false), aside = controls(aside: true)
-                    for covered in [rest.address, rest.buttons] {
-                        #expect(aside.address.intersection(covered).isEmpty)
-                        #expect(aside.buttons.intersection(covered).isEmpty)
-                    }
-                    // The non-scrolling edge fixture also has targets on the opposite side.
-                    for x in [CGFloat(4), pane.width - 124] {
-                        for y in [CGFloat(60), pane.height - 92] {
-                            let corner = CGRect(x: x, y: y, width: 120, height: 44)
-                            #expect(aside.buttons.intersection(corner).isEmpty)
+        // With no status band to stand in, and with one free beside a corner status cluster.
+        for lane in [nil, CGRect(x: 0, y: -68, width: pane.width - 134, height: 68)] {
+            for atTop in [true, false] {
+                for atBottom in [true, false] {
+                    for onRight in [true, false] {
+                        func controls(aside: Bool) -> BrowserLayout.Controls {
+                            BrowserLayout.controls(pane: pane, lane: lane, addressAtTop: atTop, safeBottom: 34,
+                                                   atBottom: atBottom, beside: true, onRight: onRight, fraction: 1,
+                                                   handle: !atBottom, aside: aside) { min($0, 4) }
                         }
+                        let rest = controls(aside: false), aside = controls(aside: true)
+                        for covered in [rest.address, rest.buttons] {
+                            #expect(aside.address.intersection(covered).isEmpty)
+                            #expect(aside.buttons.intersection(covered).isEmpty)
+                        }
+                        // The non-scrolling edge fixture also has targets on the opposite side.
+                        for x in [CGFloat(4), pane.width - 124] {
+                            for y in [CGFloat(60), pane.height - 92] {
+                                let corner = CGRect(x: x, y: y, width: 120, height: 44)
+                                #expect(aside.buttons.intersection(corner).isEmpty)
+                            }
+                        }
+                        // Aside, the controls still stand inside the pane, clear of each other, with a button or more.
+                        #expect(CGRect(origin: .zero, size: pane).contains(aside.buttons))
+                        #expect(aside.room > 0)
+                        #expect(aside.address.intersection(aside.buttons).isEmpty)
                     }
-                    // Aside, the controls still stand inside the pane, clear of each other, with a button or more.
-                    #expect(CGRect(origin: .zero, size: pane).contains(aside.buttons))
-                    #expect(aside.room > 0)
-                    #expect(aside.address.intersection(aside.buttons).isEmpty)
                 }
             }
         }
+    }
+
+    /// A bottom address moved aside rests where a top address does: in the free status band beside the clock,
+    /// and inside the pane only where the window has no such band.
+    @Test(arguments: [true, false])
+    func anAddressMovedAsideFromTheBottomTakesTheStatusBand(atBottom: Bool) {
+        let cover = CGSize(width: 466, height: 562)
+        let lane = CGRect(x: 0, y: -68, width: 276, height: 68)
+        func address(lane: CGRect?, aside: Bool) -> CGRect {
+            BrowserLayout.controls(pane: cover, lane: lane, addressAtTop: false, safeBottom: 34, atBottom: atBottom,
+                                   beside: true, onRight: true, fraction: 1, handle: !atBottom, aside: aside) { min($0, 4) }
+                .address
+        }
+        #expect(address(lane: lane, aside: true) == CGRect(x: 16, y: -57, width: 244, height: 46))
+        #expect(address(lane: nil, aside: true).minY == 8)
+        // At rest at the bottom, the band above changes nothing.
+        #expect(address(lane: lane, aside: false) == address(lane: nil, aside: false))
     }
 
     @Test func controlsAtRestStandWhereTheirStoredEdgesPutThem() {

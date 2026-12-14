@@ -455,14 +455,14 @@ struct BrowserRootView: View {
             .offsetBy(dx: -chrome.minX, dy: 0)
     }
 
-    /// Where the address stands over a pane: its edge, the free status band it sits in, and the room Xenon's
-    /// own pages leave for it where there is no such band.
+    /// Where the address stands over a pane: its edge, the free status band above the pane, and the room Xenon's
+    /// own pages leave for an address that rests outside that band.
     private func address(over chrome: CGRect, in proxy: GeometryProxy) -> (atTop: Bool, lane: CGRect?, room: CGFloat) {
         let atTop = (compactWindow ? foldedAddress : openAddress) == AddressPosition.choices[0]
-        let lane = atTop ? addressLane(above: chrome, in: proxy) : nil
+        let lane = addressLane(above: chrome, in: proxy)
         // An address above a bottom button bar stands one row higher.
         let stacked = buttonsAtBottom && !atTop ? BrowserLayout.addressHeight + 8 : 0
-        return (atTop, lane, lane == nil ? BrowserLayout.addressHeight + 12 + stacked : 0)
+        return (atTop, lane, atTop && lane != nil ? 0 : BrowserLayout.addressHeight + 12 + stacked)
     }
 
     /// A pane's page, or with `controls` the controls that stand over it.
@@ -493,7 +493,7 @@ struct BrowserRootView: View {
                             folded: compactWindow, showTabs: showOverview)
             } else if !browser.isLocked(tab) {
                 // The controls name the page and can share it, so a locked private tab goes without them.
-                BrowserChrome(tab: tab, size: chrome.size, lane: lane ?? addressLane(above: chrome, in: proxy), addressAtTop: atTop,
+                BrowserChrome(tab: tab, size: chrome.size, lane: lane, addressAtTop: atTop,
                               safeBottom: bleed.bottom, supportsSplit: supportsSplit, pinnedRight: pinnedRight,
                               showsNotices: !showsTabOverview && !showsSettings && sheet == nil,
                               showTabs: showTabs, openPageFeedback: {

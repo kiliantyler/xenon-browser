@@ -63,7 +63,7 @@ extension ToolbarButton {
         case .favorites: "Favorites"
         case .downloads: "Downloads"
         case .siteSettings: "Website Settings"
-        case .moveAside: "Move Aside"
+        case .moveAside: PageMenuItem.moveAside.title
         }
     }
 
@@ -155,7 +155,7 @@ extension PageMenuItem {
         case .hideToolbar: "Hide Toolbar"
         case .history: "History"
         case .readingListOpen: "Reading List"
-        case .moveAside: "Move Controls Aside"
+        case .moveAside: "Move Aside"
         }
     }
 
@@ -193,13 +193,23 @@ extension PageMenuItem {
 }
 
 /// Keep the same trigger and action order for the page menu and the tab list.
+///
+/// The system holds a menu's own label while the menu closes, so a label inside a bar that moves on the
+/// chosen action arrives after the bar. The icon is therefore drawn beside the menu, as any other button of
+/// the bar is, and the menu lies over it with nothing to show.
 func browserMenu<Content: View>(_ title: LocalizedStringKey, isPrivate: Bool,
                                 @ViewBuilder content: () -> Content) -> some View {
-    Menu(title, systemImage: isPrivate ? ToolbarButton.newPrivateTab.symbol : ToolbarButton.pageMenu.symbol,
-         content: content)
-        .menuOrder(.fixed)
+    let symbol = isPrivate ? ToolbarButton.newPrivateTab.symbol : ToolbarButton.pageMenu.symbol
+    return Button(title, systemImage: symbol) {}
         .foregroundStyle(.tint)
-        .help(title)
+        .allowsHitTesting(false)
+        .accessibilityRepresentation { EmptyView() }
+        .overlay {
+            Menu(title, systemImage: symbol, content: content)
+                .menuOrder(.fixed)
+                .foregroundStyle(.clear)
+                .help(title)
+        }
 }
 
 @ViewBuilder
@@ -301,6 +311,9 @@ struct BrowserChrome: View {
 
     @Environment(\.browserTheme) private var theme
     private var onStartPage: Bool { tab.url == nil }
+    /// What moving the controls aside is called, in the page menu and to VoiceOver: its undoing while they are.
+    /// Each name is short enough for one line of the menu's row of three.
+    private var asideTitle: String { tab.controlsAside ? "Put Back" : PageMenuItem.moveAside.title }
 
     var body: some View {
         let (controls, buttons) = placement
@@ -308,8 +321,8 @@ struct BrowserChrome: View {
         let pageControls = PageControls(controls, in: size, hasButtons: buttonSlots > 0, direction: direction)
         let atTop = controls.addressAtTop
         let rest = controls.address, alone = controls.alone
-        let address = isEditing ? BrowserLayout.addressFrame(pane: size, lane: atTop == addressAtTop ? lane : nil,
-                                                             atTop: atTop, editing: true, safeBottom: safeBottom) : rest
+        let address = isEditing ? BrowserLayout.addressFrame(pane: size, lane: lane, atTop: atTop, editing: true,
+                                                             safeBottom: safeBottom) : rest
         let pill = controls.buttons
         // Frames are in pane coordinates. An address in the status band sits above the pane.
         let band = max(0, -rest.minY)
@@ -356,7 +369,7 @@ struct BrowserChrome: View {
                 .frame(maxWidth: rest.width)
                 .accessibilityLabel(tab.isPrivate ? "Show toolbars, Private Browsing" : "Show toolbars")
                 .accessibilityIdentifier("Show toolbars")
-                .accessibilityAction(named: tab.controlsAside ? "Return controls" : "Move controls aside") {
+                .accessibilityAction(named: asideTitle) {
                     tab.controlsAside.toggle()
                 }
                 .help("Show toolbars")
@@ -462,7 +475,7 @@ struct BrowserChrome: View {
                         Button("Move to the other edge") { if pinnedRight == nil { storedRight.toggle() } }
                         Button("Move up") { fraction = max(fraction - 0.1, 0) }
                         Button("Move down") { fraction = min(fraction + 0.1, 1) }
-                        Button(tab.controlsAside ? "Return controls" : "Move controls aside") {
+                        Button(asideTitle) {
                             tab.controlsAside.toggle()
                         }
                     }
@@ -520,7 +533,7 @@ struct BrowserChrome: View {
                 fraction = min(max(fraction + (direction == .increment ? -0.1 : 0.1), 0), 1)
             }
             .accessibilityAction(named: "Move to the other edge") { if pinnedRight == nil { storedRight.toggle() } }
-            .accessibilityAction(named: tab.controlsAside ? "Return controls" : "Move controls aside") {
+            .accessibilityAction(named: asideTitle) {
                 tab.controlsAside.toggle()
             }
     }
@@ -682,7 +695,7 @@ struct BrowserChrome: View {
         case (.hideToolbar, _):
             Button(item.title, systemImage: item.symbol) { tab.controls = .away }
         case (.moveAside, _):
-            Button(tab.controlsAside ? "Return Controls" : item.title, systemImage: item.symbol) {
+            Button(asideTitle, systemImage: item.symbol) {
                 tab.controlsAside.toggle()
             }
         case (.tabActions, _):
