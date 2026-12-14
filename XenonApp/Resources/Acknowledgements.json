@@ -24,7 +24,7 @@
     "copyright": "© 2026 Dark Reader Ltd.",
     "url": "https://github.com/darkreader/darkreader",
     "license": "MIT License",
-    "licenseFile": "DarkReader/LICENSE"
+    "licenseFile": "Licenses/LICENSE"
   },
   {
     "id": "octicons",

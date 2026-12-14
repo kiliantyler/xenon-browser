@@ -209,6 +209,7 @@
 			files = (
 				6964FE7F0835BA9AB45D843E /* CC0-1.0.json in CopyFiles */,
 				091B5E969782836C47F83F89 /* GPL-3.0-or-later.json in CopyFiles */,
+				08F3245A620A354F7960E264 /* DarkReader-LICENSE in CopyFiles */,
 				15A84E57AB769C34A9CE6DF8 /* MIT.json in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -222,16 +223,6 @@
 				AC876BC82C6FD022F922AD13 /* XenonCore.framework in Embed Frameworks */,
 			);
 			name = "Embed Frameworks";
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		5CDB7D022B93084EE974857A /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = DarkReader;
-			dstSubfolderSpec = 7;
-			files = (
-				08F3245A620A354F7960E264 /* DarkReader-LICENSE in CopyFiles */,
-			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		636EE5A72B715B54C1FD49CC /* Embed Frameworks */ = {
@@ -701,7 +692,6 @@
 				50B56B965D405744DC4CFF55 /* Sources */,
 				70EE03E084BB32D6370D819F /* Resources */,
 				0BA2B2C87D0B6DD21B28031B /* CopyFiles */,
-				5CDB7D022B93084EE974857A /* CopyFiles */,
 				E9E4C3C512629738B349CAEC /* Frameworks */,
 				78517F18255F30AA959C4E08 /* Embed Foundation Extensions */,
 				40F4105FE9873942D554270D /* Embed Frameworks */,

@@ -1,0 +1,1 @@
+{"skip": "Moves the Dark Reader licence text to the app's Licenses folder so the generated Xcode project is the same on every run; Acknowledgements shows the same text."}
