@@ -327,6 +327,100 @@ struct BrowserLayoutTests {
         #expect(StartSection.store([.readingList, .recent]) == "readingList,recent")
     }
 
+    @Test func aPagesBottomBarsStandClearOfWhatTheControlsTakeOfTheBottomEdge() {
+        let cover = CGSize(width: 466, height: 562), open = CGSize(width: 951, height: 600)
+        func bottom(_ pane: CGSize = cover, addressAtTop: Bool = false, atBottom: Bool = false, aside: Bool = false,
+                    slots: Int = 4, safeBottom: CGFloat = 34, previous: CGFloat = 0,
+                    controls: ControlsVisibility = .shown, editing: Bool = false) -> BrowserLayout.PageBottom {
+            let placement = BrowserLayout.controls(pane: pane, lane: nil, addressAtTop: addressAtTop,
+                                                   safeBottom: safeBottom, atBottom: atBottom, beside: true,
+                                                   onRight: true, fraction: 1, handle: !atBottom,
+                                                   aside: aside) { min($0, slots) }
+            return BrowserLayout.pageBottom(pane: pane, placement: placement, hasButtons: slots > 0,
+                                            safeBottom: safeBottom, previousExpanded: previous, controls: controls,
+                                            editing: editing)
+        }
+        // The address dips 10pt into the home indicator's 34pt, and a page's bar stops 8pt above it.
+        #expect(bottom() == BrowserLayout.PageBottom(expanded: 80, obscured: 80))
+        // On a pane too narrow for one row the address stands a row above the button bar, and a page's bar
+        // above both. Where they share a row, the page gives up no more than for the address alone.
+        #expect(bottom(atBottom: true).obscured == 134)
+        #expect(bottom(open, atBottom: true).obscured == 80)
+        // A bar alone on the bottom edge is cleared too, while it has a button to show.
+        #expect(bottom(addressAtTop: true, atBottom: true).obscured == 80)
+        #expect(bottom(addressAtTop: true, atBottom: true, slots: 0) == .none)
+        // An address at the top, or moved aside to it, leaves the bottom edge to the page.
+        #expect(bottom(addressAtTop: true) == .none)
+        #expect(bottom(aside: true) == .none)
+        // Hidden controls take nothing now. The small viewport still ends where they return to.
+        for hidden in [ControlsVisibility.tucked, .away] {
+            #expect(bottom(controls: hidden) == BrowserLayout.PageBottom(expanded: 80, obscured: 0))
+        }
+        // The keyboard's 336pt are WebKit's to clear, as is the address while it is typed into: the page gives
+        // up nothing on top of that, and its small viewport stays what it was before the keyboard came up.
+        #expect(bottom(safeBottom: 336, previous: 80) == BrowserLayout.PageBottom(expanded: 80, obscured: 0))
+        #expect(bottom(editing: true) == BrowserLayout.PageBottom(expanded: 80, obscured: 0))
+        // Before WebKit took obscured insets, a page with a bar of its own ends that far above the edge, and
+        // any other runs to the edge and scrolls that far clear of it.
+        #expect(BrowserLayout.legacyBottom(obscured: 80, pinsItsBottom: true) == (band: 80, inset: 0))
+        #expect(BrowserLayout.legacyBottom(obscured: 80, pinsItsBottom: false) == (band: 0, inset: 80))
+    }
+
+    @Test func aPageInsetBelowTheStatusBandIsToldHowMuchOfTheBandCoversIt() {
+        func top(band: CGFloat = 0, offset: CGFloat, previous: CGFloat = 0, shown: Bool = true, clipped: Bool = false,
+                 keeps: Bool) -> CGFloat {
+            BrowserLayout.obscuredTop(band: band, inset: 59, offset: offset, previous: previous, shown: shown,
+                                      clipped: clipped, keepsBarsBelowTop: keeps)
+        }
+        // A page whose bars keep below the band is told of all of it, at its top and scrolled.
+        #expect(top(offset: -59, keeps: true) == 59)
+        #expect(top(offset: 400, keeps: true) == 59)
+        // A page that scrolls up under the status icons is told of what still shows above it, and no more
+        // while it is pulled down past its top.
+        #expect(top(offset: -59, keeps: false) == 59)
+        #expect(top(offset: -20, keeps: false) == 20)
+        #expect(top(offset: 400, keeps: false) == 0)
+        #expect(top(offset: -90, keeps: false) == 59)
+        // Hidden controls take the band with them.
+        #expect(top(offset: -59, shown: false, keeps: true) == 0)
+        // A page held below the band by its own bar is told of the band as it slides back in with the controls.
+        #expect(top(band: 20, offset: 400, clipped: true, keeps: true) == 20)
+        // One whose bar is only now found was told of the whole band already, and stays told of it.
+        #expect(top(band: 20, offset: 400, previous: 59, clipped: true, keeps: true) == 59)
+    }
+
+    @Test(arguments: [CGSize(width: 390, height: 763), CGSize(width: 466, height: 562),
+                      CGSize(width: 951, height: 600), CGSize(width: 1180, height: 776)])
+    func theNubThatRecallsHiddenControlsKeepsTheirEdgeClearOfAPagesOwnBars(pane: CGSize) {
+        func nub(_ pane: CGSize, onRight: Bool, atBottom: Bool, fraction: CGFloat,
+                 aside: Bool = false) -> (frame: CGRect, pill: CGRect) {
+            let placement = BrowserLayout.controls(pane: pane, lane: nil, addressAtTop: false, safeBottom: 34,
+                                                   atBottom: atBottom, beside: true, onRight: onRight,
+                                                   fraction: fraction, handle: !atBottom, aside: aside) { min($0, 4) }
+            return (BrowserLayout.recallNubFrame(pane: pane, placement: placement), placement.buttons)
+        }
+        for onRight in [true, false] {
+            // A pill at either end of its travel, and a bar along the bottom edge.
+            for (atBottom, fraction) in [(false, CGFloat(0)), (false, 1), (true, 1)] {
+                let frame = nub(pane, onRight: onRight, atBottom: atBottom, fraction: fraction).frame
+                #expect(frame.size == CGSize(width: 22, height: 52))
+                #expect(onRight ? frame.maxX == pane.width - 6 : frame.minX == 6)
+                // Its 44 by 60pt touch target leaves a site's header and bottom tab bar their rows.
+                #expect(frame.midY - 30 >= 120)
+                #expect(frame.midY + 30 <= pane.height - 120)
+            }
+            // A pill resting between those rows leaves its nub at its own height.
+            let resting = nub(pane, onRight: onRight, atBottom: false, fraction: 0.5)
+            #expect(resting.frame.midY == resting.pill.midY)
+            // Buttons moved aside to the other edge leave their nub there, at the height they stand at.
+            let aside = nub(pane, onRight: onRight, atBottom: false, fraction: 1, aside: true)
+            #expect(onRight ? aside.frame.minX == 6 : aside.frame.maxX == pane.width - 6)
+            #expect(aside.frame.midY == aside.pill.midY)
+        }
+        // A pane with no height to spare keeps the nub halfway down its edge.
+        #expect(nub(CGSize(width: 951, height: 190), onRight: true, atBottom: false, fraction: 1).frame.midY == 95)
+    }
+
     @Test func pageTopFillsWindowUnlessAPinnedBarClearsTheBand() {
         // A page with no pinned bar fills the window and starts inset, even with clear-camera on.
         let unpinned = BrowserLayout.pageTop(

@@ -181,6 +181,12 @@ public struct BrowserLayout {
         public let bar: Bool
         public let addressAtTop: Bool
         public let onRight: Bool
+
+        /// How much of the pane's bottom edge the controls take: up to the top of an address that rests there,
+        /// or of a button bar.
+        public func bottomReach(in pane: CGSize, hasButtons: Bool) -> CGFloat {
+            max(addressAtTop ? 0 : pane.height - address.minY, hasButtons && bar ? pane.height - buttons.minY : 0)
+        }
     }
 
     /// The edge the address takes: its own, or the other end while the controls are moved aside.
@@ -292,6 +298,75 @@ public struct BrowserLayout {
         return PageTop(band: band, inset: inset, shownTop: shownTop, clipsToBounds: clearsTop, offset: nextOffset)
     }
 
+    /// How a page's own bottom bars keep clear of the controls on the bottom edge.
+    ///
+    /// The web view runs under the controls and the home indicator. Where WebKit takes obscured insets (iOS 26)
+    /// it holds the page's fixed and sticky bars above `obscured` while the page itself still scrolls behind the
+    /// controls. `100vh` keeps the window's height, and `100svh` ends above `expanded`. Before that,
+    /// `legacyBottom` has the page keep as clear with its frame or its scroll inset.
+    public struct PageBottom: Equatable, Sendable {
+        /// The most of the web view's bottom edge the controls take, whether or not they are on screen.
+        public let expanded: CGFloat
+        public let obscured: CGFloat
+
+        public static let none = PageBottom(expanded: 0, obscured: 0)
+
+        public init(expanded: CGFloat, obscured: CGFloat) {
+            self.expanded = expanded
+            self.obscured = obscured
+        }
+    }
+
+    /// `placement` is where the pane's controls rest, and `safeBottom` the inset under the pane, which the web
+    /// view runs into. A larger inset is the keyboard, which WebKit keeps the page clear of by itself, as it
+    /// does while the address is typed into (`editing`): the page then gives up nothing more, and the run the
+    /// controls take stays `previousExpanded`, what it was before the keyboard came up.
+    public static func pageBottom(pane: CGSize, placement: Controls, hasButtons: Bool, safeBottom: CGFloat,
+                                  previousExpanded: CGFloat, controls: ControlsVisibility,
+                                  editing: Bool) -> PageBottom {
+        let keyboard = safeBottom > 40
+        let reach = placement.bottomReach(in: pane, hasButtons: hasButtons)
+        // A page's bar stands as far above the controls as one row of them stands above another.
+        let expanded = keyboard ? previousExpanded : reach > 0 ? reach + 8 + safeBottom : 0
+        return PageBottom(expanded: expanded, obscured: controls == .shown && !editing && !keyboard ? expanded : 0)
+    }
+
+    /// How a page keeps clear of `obscured` where WebKit takes no obscured insets (before iOS 26). One that pins
+    /// a bar of its own to its bottom ends `band` above the edge, and its bar with it. Any other runs to the
+    /// edge behind the controls, and scrolls `inset` clear of them at its end.
+    public static func legacyBottom(obscured: CGFloat, pinsItsBottom: Bool) -> (band: CGFloat, inset: CGFloat) {
+        pinsItsBottom ? (obscured, 0) : (0, obscured)
+    }
+
+    /// How much of the web view's top edge the page is told is covered, where WebKit takes obscured insets.
+    ///
+    /// A page that rests inset below the status band hangs its own bottom bar that far below the window's
+    /// bottom edge, or the controls on it, unless WebKit is told of the band. Told of anything, WebKit stops
+    /// counting the scroll view's own top inset and seats a new page at what it is told. So while the controls
+    /// and the band are `shown`, or sliding to or from their places, the band is declared: all of it over a page whose bars keep below the band,
+    /// and otherwise as much of it as still shows above the page, which then scrolls up under the status icons.
+    /// A page `clipped` below the band by a bar of its own is told of the band as it slides in, and of no less
+    /// than it was told (`previous`) when that bar is first found. Hidden controls leave only the band.
+    public static func obscuredTop(band: CGFloat, inset: CGFloat, offset: CGFloat, previous: CGFloat, shown: Bool,
+                                   clipped: Bool, keepsBarsBelowTop: Bool) -> CGFloat {
+        guard shown else { return band }
+        if clipped { return max(band, min(previous, inset)) }
+        return keepsBarsBelowTop ? inset : min(max(-offset, 0), inset)
+    }
+
+    /// The nub hidden controls leave behind, which recalls them: a slim capsule on the side edge the buttons
+    /// keep, at the height they rest at. Its 44 by 60pt touch target stays out of the rows a site's own header
+    /// and bottom bar take, while the pane has the height for that.
+    public static func recallNubFrame(pane: CGSize, placement: Controls) -> CGRect {
+        let size = CGSize(width: 22, height: 52)
+        // A bar rests along the bottom edge, so its nub takes the lowest place its side has.
+        let rest = placement.bar ? pane.height : placement.buttons.midY
+        let clear = min(150, pane.height / 2)
+        let midY = min(max(rest, clear), pane.height - clear)
+        return CGRect(x: placement.onRight ? pane.width - size.width - 6 : 6, y: midY - size.height / 2,
+                      width: size.width, height: size.height)
+    }
+
     public let primary: CGRect
     public let companion: CGRect?
     public let supportsSplit: Bool
@@ -358,12 +433,12 @@ public enum ToolbarLayout: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Whether a pane's floating controls are on screen. Hidden, the address is a small domain pill.
+/// Whether a pane's floating controls are on screen. Hidden, they leave a nub on a side edge.
 public enum ControlsVisibility: Equatable, Sendable {
     case shown
     /// Hidden until the page scrolls back up.
     case tucked
-    /// Hidden until the domain pill is tapped.
+    /// Hidden until the nub is tapped.
     case away
 
     public var scrolledUp: ControlsVisibility { self == .tucked ? .shown : self }
