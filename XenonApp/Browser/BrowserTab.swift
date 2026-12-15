@@ -193,7 +193,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var attemptedBackgroundRecovery = false
     private var recovering = false
     /// Whether the main frame has committed the page being loaded; until then WebKit still holds the last page's trust.
-    private(set) var committed = false
+    @Published private(set) var committed = false
     private var finished = false
     private var hasRenderedDocument = false
     private var loadedFromForm = false

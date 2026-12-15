@@ -101,10 +101,13 @@ public struct ServerCertificates: Sendable, Equatable {
     public let trustError: String?
 
     /// Evaluates a copy of a page's trust, so WebKit's own object is never changed. It is synchronous and may
-    /// take a while, so run it off the main actor. Nil when the trust holds no certificate Xenon can read.
+    /// take a while, so run it off the main actor. Nil when the trust holds a certificate Xenon cannot read.
     public static func evaluate(_ served: SecTrust) -> ServerCertificates? {
         guard let certificates = SecTrustCopyCertificateChain(served) as? [SecCertificate], !certificates.isEmpty
         else { return nil }
+        // A certificate left out would shift the chain and name another as the site's, so all of it reads or none.
+        let chain = certificates.compactMap { CertificateSummary(der: SecCertificateCopyData($0) as Data) }
+        guard chain.count == certificates.count else { return nil }
         var policies: CFArray?
         SecTrustCopyPolicies(served, &policies)
         var copy: SecTrust?
@@ -116,7 +119,6 @@ public struct ServerCertificates: Sendable, Equatable {
             trustError = SecTrustEvaluateWithError(copy, &error) ? nil
                 : error.map { CFErrorCopyDescription($0) as String } ?? "The certificate is not trusted."
         }
-        let chain = certificates.compactMap { CertificateSummary(der: SecCertificateCopyData($0) as Data) }
-        return chain.isEmpty ? nil : ServerCertificates(chain: chain, trustError: trustError)
+        return ServerCertificates(chain: chain, trustError: trustError)
     }
 }

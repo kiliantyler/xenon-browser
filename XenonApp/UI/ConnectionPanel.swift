@@ -82,13 +82,15 @@ struct ConnectionPanel: View {
                 }
             }
         }
-        // A page still loading has no trust yet, so look again once it finishes or its security changes.
-        .task(id: PageState(url: tab.url, isLoading: tab.isLoading, connection: connection)) {
+        // A page has no trust of its own until it commits, so look again at commit, at the end of loading and when its
+        // security changes.
+        .task(id: PageState(url: tab.url, committed: tab.committed, isLoading: tab.isLoading, connection: connection)) {
             async let certificateCheck = tab.serverCertificates()
             if let records = await tab.siteDataRecords() { siteData = records }
             let checked = await certificateCheck
             guard !Task.isCancelled else { return }
-            if checked != nil || !tab.isLoading { certificates = checked }
+            // Until the new page commits, the last page is still on screen and its certificate still describes it.
+            if checked != nil || tab.committed || !tab.isLoading { certificates = checked }
             checkedCertificates = !tab.isLoading
         }
         .onDisappear {
@@ -100,6 +102,7 @@ struct ConnectionPanel: View {
 
     private struct PageState: Hashable {
         let url: URL?
+        let committed: Bool
         let isLoading: Bool
         let connection: BrowserTab.Connection
     }
