@@ -523,11 +523,14 @@ struct IconTile: View {
 @MainActor final class SiteIcons: ObservableObject {
     static let shared = SiteIcons(directory: URL.cachesDirectory.appending(path: "SiteIcons"))
     // Reads, writes and clears stay ordered, even across instances using the same directory.
-    private static let files = DispatchQueue(label: "Xenon.SiteIcons", qos: .utility)
+    static let files = DispatchQueue(label: "Xenon.SiteIcons", qos: .utility)
     private var diskReads: [String: Task<UIImage?, Never>] = [:]
     private var downloads: [String: Task<UIImage?, Never>] = [:]
     private let store: SiteIconStore
     private let shown = NSCache<NSString, UIImage>()
+    // ponytail: a picture stays for the life of the process, a tile-sized image a favorite. Drop the ones
+    // no favorite shows if favorites come to hold many.
+    private var pictures: [Data: UIImage] = [:]
     private let fetch: (URL) async -> Data?
     /// An answer that arrives after its history was cleared is discarded.
     @Published private(set) var generation = 0
@@ -542,9 +545,50 @@ struct IconTile: View {
         return shown.object(forKey: site as NSString)
     }
 
-    private func onDisk<T: Sendable>(_ work: @escaping @Sendable (SiteIconStore) -> T) async -> T {
+    /// How many icons one read of the device brings in.
+    static let batch = 40
+
+    /// Brings the icons kept for `sites` into memory, first to last, so that a tile drawn afterwards shows its
+    /// icon on its first frame. It reads the device alone: no site is asked.
+    func warm(_ sites: [String]) async {
+        let started = generation
+        var queued = Set<String>()
+        var missing = sites.filter { kept(for: $0) == nil && queued.insert($0).inserted }[...]
+        while !missing.isEmpty, !Task.isCancelled, generation == started {
+            let batch = Array(missing.prefix(Self.batch))
+            missing = missing.dropFirst(Self.batch)
+            // What is on screen waits for this read, so it runs ahead of the tiles' own.
+            let found = await onDisk(qos: .userInitiated) { store in
+                batch.compactMap { site in store.data(for: site).flatMap { UIImage(data: $0) }.map { (site, $0) } }
+            }
+            guard generation == started, !Task.isCancelled else { return }
+            // A tile already on screen drew its placeholder before this read; it draws again for the icon.
+            if !found.isEmpty { objectWillChange.send() }
+            for (site, icon) in found { shown.setObject(icon, forKey: site as NSString) }
+        }
+    }
+
+    /// A favorite's chosen picture, decoded once for every tile that shows it.
+    func picture(for source: Data) -> UIImage? { pictures[source] }
+
+    /// Decodes chosen pictures off the main actor, after which `picture(for:)` answers at once.
+    func prepare(_ sources: [Data]) async {
+        let missing = Array(Set(sources.filter { pictures[$0] == nil }))
+        guard !missing.isEmpty else { return }
+        let decoded = await Task.detached(priority: .userInitiated) {
+            missing.compactMap { source in UIImage(data: source).map { (source, $0.preparingForDisplay() ?? $0) } }
+        }.value
+        guard !decoded.isEmpty else { return }
+        objectWillChange.send()
+        for (source, picture) in decoded { pictures[source] = picture }
+    }
+
+    private func onDisk<T: Sendable>(qos: DispatchQoS = .unspecified,
+                                     _ work: @escaping @Sendable (SiteIconStore) -> T) async -> T {
         await withCheckedContinuation { continuation in
-            Self.files.async { [store] in continuation.resume(returning: work(store)) }
+            Self.files.async(qos: qos, flags: qos == .unspecified ? [] : .enforceQoS) { [store] in
+                continuation.resume(returning: work(store))
+            }
         }
     }
 

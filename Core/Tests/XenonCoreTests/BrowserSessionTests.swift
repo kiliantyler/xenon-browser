@@ -541,6 +541,7 @@ final class BrowserSessionTests: XCTestCase {
         }
         let browser = fixture.launch()
         await fulfillment(of: [started], timeout: 15)
+        XCTAssertFalse(browser.startPageReady, "The start page must not draw before its favorites and history are read")
         let front = try XCTUnwrap(browser.selectedTab)
         let other = browser.newTab(isPrivate: true, select: false, url: first)
         browser.openInSplitView(other)
@@ -559,6 +560,106 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertEqual(pages.map(\.url), [second, first])
         XCTAssertTrue(try fixture.read([HistoryEntry].self, key: "browser.history.v1").isEmpty)
         XCTAssertEqual(try fixture.read([BrowserFixture.Tab].self, key: "browser.session.v1").map(\.url), [second])
+    }
+
+    func testAWindowsStartPageWaitsForItsOwnSavedTabs() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let page = try XCTUnwrap(URL(string: "https://front.example/"))
+        try fixture.write([BrowserFixture.Tab(title: "Front", url: page, group: nil, selected: true)],
+                          key: "browser.session.v1")
+        let reading = expectation(description: "The saved tabs are being read")
+        reading.assertForOverFulfill = false
+        let held = DispatchGroup()
+        held.enter()
+        fixture.defaults.beforeSessionRead = {
+            reading.fulfill()
+            if held.wait(timeout: .now() + 15) != .success { XCTFail("The saved tabs were never released") }
+        }
+        let browser = fixture.launch()
+        await fulfillment(of: [reading], timeout: 15)
+        // Another window of the profile is ready, so this one still owes only its own saved tabs.
+        let other = fixture.launch(sceneID: "other", sharing: browser)
+        await other.finishRestoration()
+        XCTAssertTrue(other.startPageReady)
+        XCTAssertNil(browser.selectedTab?.url)
+        XCTAssertFalse(browser.startPageReady, "The placeholder must not draw a start page a website is about to replace")
+        var readyAtSwap: Bool?
+        let swap = browser.$tabs.dropFirst().first().sink { _ in readyAtSwap = browser.startPageReady }
+        defer { swap.cancel() }
+        held.leave()
+        await browser.finishRestoration()
+        XCTAssertEqual(readyAtSwap, false)
+        XCTAssertEqual(browser.tabs.map(\.url), [page])
+        XCTAssertEqual(browser.selectedTab?.url, page)
+        XCTAssertTrue(browser.startPageReady)
+    }
+
+    func testTheStartPageIsReadyOnceItsKeptIconsAndPicturesAreInMemory() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let directory = fixture.directory.appending(path: "Icons")
+        let kept = SiteIconStore(directory: directory)
+        kept.keep(LocalPageFixture.pixel, for: "favorite.example")
+        kept.keep(LocalPageFixture.pixel, for: "visited.example")
+        let photo = LocalPageFixture.pixel
+        try fixture.write([QuickLink(title: "Favorite", address: "https://favorite.example"),
+                           QuickLink(title: "Photo", address: "https://photo.example", icon: .picture(photo))],
+                          key: "browser.shortcuts.v1")
+        try fixture.write(["https://visited.example/", "https://unkept.example/"].map {
+            HistoryEntry(title: $0, url: try XCTUnwrap(URL(string: $0)))
+        }, key: "browser.history.v1")
+        let icons = SiteIcons(directory: directory) { url in
+            XCTFail("The start page waited on \(url)")
+            return nil
+        }
+        let browser = fixture.launch(icons: icons)
+        let ready = expectation(description: "The start page is ready")
+        var shown: (favorite: UIImage?, visited: UIImage?, unkept: UIImage?, photo: UIImage?)?
+        let observer = browser.$startPageReady.first { $0 }.sink { _ in
+            shown = (icons.kept(for: "favorite.example"), icons.kept(for: "visited.example"),
+                     icons.kept(for: "unkept.example"), icons.picture(for: photo))
+            ready.fulfill()
+        }
+        defer { observer.cancel() }
+        await fulfillment(of: [ready], timeout: 15)
+        await browser.finishRestoration()
+        XCTAssertNotNil(shown?.favorite, "A favorite's kept icon must be in memory when the page is drawn")
+        XCTAssertNotNil(shown?.visited, "A card's kept icon must be in memory when the page is drawn")
+        XCTAssertNotNil(shown?.photo, "A favorite's chosen picture must be decoded when the page is drawn")
+        XCTAssertNil(shown?.unkept)
+    }
+
+    /// One more visit than a single read of the device brings in, each with a kept icon.
+    private func keptVisits(in fixture: BrowserFixture) throws -> (icons: SiteIcons, sites: [String]) {
+        let directory = fixture.directory.appending(path: "Icons")
+        let kept = SiteIconStore(directory: directory)
+        let sites = (0...SiteIcons.batch).map { "visit\($0).example" }
+        for site in sites { kept.keep(LocalPageFixture.pixel, for: site) }
+        try fixture.write(sites.map { HistoryEntry(title: $0, url: try XCTUnwrap(URL(string: "https://\($0)/"))) },
+                          key: "browser.history.v1")
+        return (SiteIcons(directory: directory) { url in
+            XCTFail("A library list asked \(url) for an icon")
+            return nil
+        }, sites)
+    }
+
+    func testLaunchBringsInTheKeptIconsOfALibraryListsFirstRows() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let (icons, sites) = try keptVisits(in: fixture)
+        _ = await fixture.browser(icons: icons)
+        XCTAssertNotNil(icons.kept(for: sites[SiteIcons.batch - 1]))
+        XCTAssertNil(icons.kept(for: sites[SiteIcons.batch]), "Rows further down wait until their list is opened")
+    }
+
+    func testOpeningALibraryListBringsInTheKeptIconsOfItsLaterRows() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let (icons, sites) = try keptVisits(in: fixture)
+        let browser = await fixture.browser(icons: icons)
+        await browser.warmIcons(in: .history)
+        XCTAssertNotNil(icons.kept(for: sites[SiteIcons.batch]))
     }
 
     func testKeychainDoesNotGateOrdinaryNavigationOrPrivateLocking() async throws {
@@ -3186,6 +3287,8 @@ private final class CoverClock: Clock, @unchecked Sendable {
 final class RecordingDefaults: UserDefaults, @unchecked Sendable {
     private let lock = NSLock()
     var beforeLibraryRead: (@Sendable () -> Void)?
+    /// Runs before the first window's saved tabs are read off the main thread.
+    var beforeSessionRead: (@Sendable () -> Void)?
     private(set) var readLibraryOnMain = false
 
     override func data(forKey key: String) -> Data? {
@@ -3193,6 +3296,7 @@ final class RecordingDefaults: UserDefaults, @unchecked Sendable {
             if Thread.isMainThread { readLibraryOnMain = true }
             else { beforeLibraryRead?() }
         }
+        if key == "browser.session.v1", !Thread.isMainThread { beforeSessionRead?() }
         return super.data(forKey: key)
     }
 

@@ -32,6 +32,19 @@ for (const scope of [/^    final class Profile\b[\s\S]*?^    \}/m, /^    (?:priv
       "Defer image work and library decoding until controls are usable."],
   ], scope);
 }
+// The start page is drawn once, from memory: its tiles never decode a picture and warming never asks a site.
+check("UI/NewTabView", [
+  [/UIImage\s*\(|preparingForDisplay|Task\.detached/, "Read a favorite's picture from the shared prepared cache."],
+], /^struct FavoriteIcon\b[\s\S]*?^\}/m);
+check("UI/XenonTheme", [
+  [/\bfetch\s*\(|\bdownloads\b|URLSession/, "Warm icons from the device alone."],
+], /^    func warm\b[\s\S]*?^    \}/m);
+check("Browser/BrowserStore", [
+  [/finishRestoration|startPageReveal|warmIcons/, "Take the next foreground refresh without waiting for icons."],
+], /^    func activate\b[\s\S]*?^    \}/m);
+check("UI/NewTabView", [
+  [/\bcontent\(\)(?!\s*:\s*nil)/, "Draw the start page's content only once the store reports it ready."],
+], /^    private func viewport\b[\s\S]*?^    \}/m);
 check("UI/BrowserRootView", [
   [/capturePagePreview\s*(?:\(\s*shown:|\{)/, "Open Tabs independently of snapshots."],
   [/await\s+\w+\.captureFeedbackSnapshot/, "Present Report a Problem independently of snapshots."],

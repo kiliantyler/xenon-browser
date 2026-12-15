@@ -338,6 +338,11 @@ final class BrowserStore: ObservableObject {
         var selected: Bool?
     }
 
+    /// Whether the start page can draw its final layout: this window's saved tabs are back, the library is read
+    /// and the icons its tiles and cards show are in memory. Until then it draws its canvas alone, so a launch
+    /// never shows it half-built or ahead of the website that was in front.
+    @Published private(set) var startPageReady = false
+    private var startPageReveal: Task<Void, Never>?
     @Published private(set) var recentlyClosed: [ClosedTab]
     /// One operation, including blank start pages. Only visited pages enter the persistent list.
     @Published private(set) var undoTabs: [ClosedTab] = []
@@ -427,6 +432,7 @@ final class BrowserStore: ObservableObject {
             let saved = await Task.detached { pending ?? source.tabs(key: session.tabs) }.value
             await restore(saved, replacing: start)
         }
+        startPageReveal = Task { await revealStartPage() }
         guard !profile.started else { return }
         profile.started = true
         showsWalkthrough = profile.needsWalkthrough
@@ -558,6 +564,51 @@ final class BrowserStore: ObservableObject {
         profile.pendingLibraryWrites.removeAll()
     }
 
+    /// Controls never wait for this. Only the start page's content does, and only on the device: a site that
+    /// keeps no icon here is asked for one after the page is drawn.
+    private func revealStartPage() async {
+        await restoreSession?.value
+        await profile.hydrateLibrary?.value
+        let cards = BrowserLayout.mostStartCards
+        // Every favorite, and each section's cards up to the most a window holds.
+        await warmIcons(for: pages(in: .favorites) + history.prefix(cards).map(\.url)
+            + recentlyClosed.prefix(cards).map(\.url) + readingList.prefix(cards).map(\.url)
+            + bookmarks.prefix(cards).map(\.url))
+        startPageReady = true
+        // The library's lists open onto their first rows, which then show kept icons on their first frame.
+        for list in [BrowserSheet.history, .bookmarks, .reading, .recentlyClosed] {
+            await warmIcons(for: Array(pages(in: list).prefix(SiteIcons.batch)))
+        }
+    }
+
+    /// A library list's pages, first row to last. A favorite with an icon of its own shows no site's.
+    private func pages(in list: BrowserSheet) -> [URL?] {
+        switch list {
+        case .favorites: shortcuts.map { $0.icon == nil ? AddressResolver.resolve($0.address) : nil }
+        case .history: history.map(\.url)
+        case .reading: readingList.map(\.url)
+        case .recentlyClosed: recentlyClosed.map(\.url)
+        // The list opens on the bookmarks outside any folder.
+        case .bookmarks: (bookmarks.filter { $0.path.isEmpty } + bookmarks.filter { !$0.path.isEmpty }).map(\.url)
+        default: []
+        }
+    }
+
+    /// Brings into memory what rows and tiles for `pages` show: their sites' kept icons and the favorites'
+    /// chosen pictures. Nothing here asks a site.
+    private func warmIcons(for pages: [URL?]) async {
+        async let pictures: Void = siteIcons.prepare(shortcuts.compactMap {
+            if case .picture(let source) = $0.icon { source } else { nil }
+        })
+        await siteIcons.warm(pages.compactMap { $0.flatMap(AddressSuggestions.site(of:)) })
+        await pictures
+    }
+
+    /// A library list on screen brings in the icons of all its rows, a batch at a time, until it closes.
+    func warmIcons(in list: BrowserSheet) async {
+        await warmIcons(for: pages(in: list))
+    }
+
     func prepareDefaultBrowserOffer(in tab: BrowserTab, isVisible: () -> Bool) async {
         // The temporary start tab may be replaced by a restored website.
         await restoreSession?.value
@@ -575,6 +626,12 @@ final class BrowserStore: ObservableObject {
     }
 
     func finishRestoration() async {
+        await readSavedState()
+        await startPageReveal?.value
+    }
+
+    /// The saved tabs, the library and the sync token, without the icons the start page then waits for.
+    private func readSavedState() async {
         await restoreSession?.value
         await profile.hydrateLibrary?.value
         await profile.loadToken?.value
@@ -1357,7 +1414,7 @@ final class BrowserStore: ObservableObject {
         guard activation == nil else { return }
         activation = Task {
             await refreshFilters()
-            await finishRestoration()
+            await readSavedState()
             activation = nil
         }
     }
