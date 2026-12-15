@@ -63,6 +63,9 @@ check("Browser/BrowserWebView", [
 check("Browser/BrowserTab", [
   [/\b(?:String|Data)\(contentsOf:|URLSession\.shared/, "Keep script loading and network access off the tab's main actor."],
 ]);
+check("Browser/CookieAnswers", [
+  [/^(?!static let consentSource\s*=\s*Task\.detached\b)/, "Prepare the bundled consent engine in a detached task."],
+], /static let consentSource\b[^\n]*/);
 check("Browser/DarkPages", [
   [/\b(?:String|Data)\(contentsOf:/, "Read the theme engine in the detached source task."],
 ], /private let session\b[\s\S]*$/);

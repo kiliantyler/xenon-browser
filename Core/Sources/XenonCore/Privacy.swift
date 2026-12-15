@@ -110,9 +110,10 @@ public enum ContentBlockerRuleError: Error, Equatable, Sendable {
 public enum ContentBlockerRuleGenerator {
     public static func makeJSON(
         settings: PrivacySettings,
-        exceptions: [String] = []
+        exceptions: [String] = [],
+        hideCookieBanners: Bool = true
     ) throws -> String {
-        let object = rules(settings: settings, exceptions: exceptions)
+        let object = rules(settings: settings, exceptions: exceptions, hideCookieBanners: hideCookieBanners)
         guard JSONSerialization.isValidJSONObject(object) else {
             throw ContentBlockerRuleError.invalidJSONObject
         }
@@ -139,7 +140,8 @@ public enum ContentBlockerRuleGenerator {
 
     private static func rules(
         settings: PrivacySettings,
-        exceptions: [String]
+        exceptions: [String],
+        hideCookieBanners: Bool
     ) -> [[String: Any]] {
         guard settings.shieldLevel != .off else { return [] }
         var result: [[String: Any]] = []
@@ -157,9 +159,12 @@ public enum ContentBlockerRuleGenerator {
                 ],
                 resourceTypes: ["image", "style-sheet", "script", "font", "media", "raw", "popup", "svg-document"]
             ))
-            result.append(cssHidingRule(
-                selector: "#onetrust-banner-sdk, #onetrust-consent-sdk, .qc-cmp2-container, .fc-consent-root, .didomi-popup-container, .truste_overlay, .cookie-consent-banner"
-            ))
+            // Consent-O-Matic checks visibility before it opens a banner and saves the choices.
+            if hideCookieBanners {
+                result.append(cssHidingRule(
+                    selector: "#onetrust-banner-sdk, #onetrust-consent-sdk, .qc-cmp2-container, .fc-consent-root, .didomi-popup-container, .truste_overlay, .cookie-consent-banner"
+                ))
+            }
             // A blocked ad leaves the room its page kept for it, which reads as a page that loaded scrolled down.
             // ponytail: the common slot names only; a maintained filter list is the upgrade.
             result.append(cssHidingRule(

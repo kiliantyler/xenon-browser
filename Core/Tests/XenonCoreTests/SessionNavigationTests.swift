@@ -10,6 +10,86 @@ import os
 import XenonCore
 
 extension BrowserSessionTests {
+    func testOneTrustSavesOnlyRequiredCookies() async throws {
+        try await checkOneTrust(inPrivateFrame: false)
+    }
+
+    func testOneTrustInCrossOriginFrameOfPrivateTab() async throws {
+        try await checkOneTrust(inPrivateFrame: true)
+    }
+
+    private func checkOneTrust(inPrivateFrame: Bool) async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(true, forKey: BrowserTab.cookiePopupsKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let banner = try LocalPageFixture { path in
+            if path == "/saved" { return ("text/plain", Data()) }
+            return ("text/html", Data("""
+                <!doctype html><div id="onetrust-banner-sdk">
+                <button id="onetrust-pc-btn-handler">Choices</button>
+                <section hidden><input type="checkbox" checked disabled>Required
+                <button class="save-preference-btn-handler">Save</button></section></div>
+                <script>
+                const banner = document.querySelector('#onetrust-banner-sdk');
+                const panel = banner.querySelector('section');
+                banner.querySelector('button').onclick = () => {
+                  panel.hidden = false;
+                  for (const name of ['Performance Cookies', 'Functional Cookies', 'Targeting Cookies']) {
+                    panel.insertAdjacentHTML('beforeend', `<div class="category-item">
+                      <span class="category-header">${name}</span>
+                      <label><input class="category-switch-handler" type="checkbox" checked></label></div>`);
+                  }
+                };
+                panel.querySelector('button').onclick = () => {
+                  if (panel.hidden) return;
+                  const choices = Array.from(panel.querySelectorAll('input'), input => input.checked);
+                  banner.remove();
+                  fetch('/saved', {method:'POST', body:JSON.stringify([...choices, banner.isConnected])});
+                };
+                </script>
+                """.utf8))
+        }
+        let origin = try banner.url()
+        let parent = try LocalPageFixture { _ in
+            ("text/html", Data("<iframe src='\(origin.absoluteString)'></iframe>".utf8))
+        }
+        defer { withExtendedLifetime(parent) {} }
+        let page = try inPrivateFrame ? parent.url() : origin
+        let saved = banner.nextResponse(for: "/saved")
+        let tab = browser.newTab(isPrivate: inPrivateFrame)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        await completedNavigation(of: tab) { tab.load(page) }
+        let scripts = view.configuration.userContentController.userScripts
+        guard scripts.contains(where: { $0.injectionTime == .atDocumentEnd && !$0.isForMainFrameOnly }) else {
+            return XCTFail("No document-end script for all frames. Saved choices: \(banner.submissions("/saved"))")
+        }
+        await fulfillment(of: [saved], timeout: 15)
+        XCTAssertEqual(banner.submissions("/saved"), ["POST [true,false,false,false,false]"])
+    }
+
+    func testDisablingCookieAnswersRemovesTheScriptOnNextNavigation() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(true, forKey: BrowserTab.cookiePopupsKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Privacy</title>".utf8)) }
+        let page = try local.url()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let controller = view.configuration.userContentController
+        await completedNavigation(of: tab) { tab.load(page) }
+        let script = try XCTUnwrap(controller.userScripts.first { $0.injectionTime == .atDocumentEnd })
+        fixture.defaults.set(false, forKey: BrowserTab.cookiePopupsKey)
+        await completedNavigation(of: tab) { tab.load(page.appendingPathComponent("next")) }
+        XCTAssertFalse(controller.userScripts.contains { $0.source == script.source })
+        withExtendedLifetime(local) {}
+    }
+
     func testNextTabInTheSecondPaneChangesOnlyThatPane() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
