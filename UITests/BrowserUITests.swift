@@ -9,6 +9,14 @@ extension XCUIElement {
     func appears(within ceiling: TimeInterval = uiTimeout) -> Bool {
         exists || waitForExistence(timeout: ceiling)
     }
+
+    /// Accessibility can expose an animated element with its transition frame.
+    func waitForFrame(_ matches: @escaping (CGRect) -> Bool, file: StaticString = #filePath, line: UInt = #line) {
+        let reached = NSPredicate { _, _ in self.exists && matches(self.frame) }
+        let ready = XCTNSPredicateExpectation(predicate: reached, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: uiTimeout), .completed,
+                       "Layout did not settle for \(self)", file: file, line: line)
+    }
 }
 
 /// Each XCTest instance owns its launch configuration and its loopback server.
@@ -191,6 +199,8 @@ class BrowserUITests: XCTestCase {
             let count = origin.count(path.isEmpty ? "/" : path)
             XCTFail("Fixture response \(result), requests received: \(count), app state: \(app.state.rawValue)")
         }
+        // The page can answer while the address field and the controls are still moving.
+        waitForKeyboardDismissal()
     }
 
     /// A page that does not scroll, with a target in each corner and one in the middle of its footer. The page
@@ -215,6 +225,10 @@ class BrowserUITests: XCTestCase {
 
     func waitForAddressKeyboard() {
         XCTAssertTrue(app.keyboards.firstMatch.appears())
+    }
+
+    func waitForKeyboardDismissal(file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: uiTimeout), file: file, line: line)
     }
 
     func readingFixture(title: String = "Reading fixture", onlyAForm: Bool = false) throws -> URL {

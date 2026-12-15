@@ -55,6 +55,24 @@
       "patterns": ["\\b(close\\w*)\\.tap\\(\\)\\s*(?://[^\\n]*\\n\\s*)?(?:XCTAssertTrue\\(app\\.staticTexts[^\\n]+\\s*)?\\1\\.tap\\("],
       "message": "test-audit ready: wait for the dialog's confirmation button in closeTabsFromShortcut instead of tapping the shortcut twice."
     },
+    "ready-keyboard-dismissal": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": [
+        "func openAddress\\([^\\n]+\\{(?:(?!\\n    \\}|waitForKeyboardDismissal\\()[\\s\\S])*\\n    \\}",
+        "close\\.tap\\(\\)\\s+XCTAssertTrue\\(app\\.buttons\\[\"Search Settings\"\\]\\.appears\\(\\)\\)\\s+app\\.buttons\\[\"Done\"\\]\\.tap\\("
+      ],
+      "message": "test-audit ready: wait for keyboard dismissal after submitting a fixture or closing Settings search before tapping moving content."
+    },
+    "ready-animated-frame": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": [
+        "XCTAssertTrue\\(nub\\.appears\\(\\)\\)\\s+return nub",
+        "XCTAssertTrue\\(notice\\.appears\\(\\)\\)\\s+let frame = notice\\.frame"
+      ],
+      "message": "test-audit ready: use waitForFrame to observe the gesture target or notice at its destination before dragging or measuring."
+    },
     "ready-address-completion": {
       "paths": ["UITests"],
       "multiline": true,

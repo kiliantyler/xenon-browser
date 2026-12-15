@@ -92,7 +92,9 @@ final class EdgeToolbarUITests: BrowserUITests {
         let stood = nub.frame
         nub.coordinate(withNormalizedOffset: middle).tap()
         let back = app.buttons["Back"].firstMatch, tabs = app.buttons["Tabs"].firstMatch
-        XCTAssertTrue(tabs.appears())
+        tabs.waitForFrame { frame in
+            back.exists && abs((back.frame.minY + frame.maxY) / 2 - stood.midY) <= 30
+        }
         XCTAssertEqual(tabs.frame.midX > app.frame.midX, stood.midX > app.frame.midX,
                        "The buttons came out on the edge the nub left")
         XCTAssertEqual((back.frame.minY + tabs.frame.maxY) / 2, stood.midY, accuracy: 30,
@@ -183,7 +185,8 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(handle.appears())
         handle.tap()
         let nub = app.buttons["Show toolbars"]
-        XCTAssertTrue(nub.appears())
+        // During the transition the accessibility frame can still span most of the window.
+        nub.waitForFrame { abs($0.width - 44) <= 1 && abs($0.height - 60) <= 1 }
         return nub
     }
 }

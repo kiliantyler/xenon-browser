@@ -60,7 +60,7 @@ final class TabOverviewUITests: BrowserUITests {
         let cancel = app.buttons["Cancel"]
         cancel.tap()
         XCTAssertTrue(cancel.waitForNonExistence(timeout: uiTimeout))
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: uiTimeout))
+        waitForKeyboardDismissal()
         app.buttons["Tabs"].firstMatch.tap()
         let start = app.buttons["Private tab, Start Page"].firstMatch
         let article = app.buttons["Private tab, Reading fixture"].firstMatch
@@ -196,11 +196,12 @@ final class TabOverviewUITests: BrowserUITests {
         app.buttons["New Tab"].firstMatch.tap()
         waitForAddressKeyboard()
         app.buttons["Cancel"].firstMatch.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: uiTimeout))
+        waitForKeyboardDismissal()
         app.buttons["Close Tab"].firstMatch.tap()
         // Undo Close exposes the full shared notification pill as a single accessible button.
         let notice = app.buttons["Undo close tab"]
-        XCTAssertTrue(notice.appears())
+        let center = app.frame.midX
+        notice.waitForFrame { abs($0.midX - center) <= 1 }
         let frame = notice.frame
         XCTAssertEqual(frame.midX, app.frame.midX, accuracy: 1, "The rail must not shift a notice that fits")
         XCTAssertLessThan(frame.maxX, app.buttons["Dark Page"].firstMatch.frame.minX)

@@ -132,6 +132,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(close.appears())
         close.tap()
         XCTAssertTrue(app.buttons["Search Settings"].appears())
+        waitForKeyboardDismissal()
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["Done"].waitForNonExistence(timeout: uiTimeout))
     }
