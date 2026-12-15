@@ -1,0 +1,189 @@
+import XCTest
+
+final class EdgeToolbarUITests: BrowserUITests {
+    func testASitesBottomTabBarStandsAboveTheAddressAndTakesTaps() throws {
+        // The pill stands as low on its edge as it goes, where it is nearest the site's tab bar.
+        let page = try openTabBarFixture(["-xenon.pill.bottom": "NO", "-xenon.pill.onRight": "NO", "-xenon.pill.fraction": "1"])
+        let address = app.textFields.firstMatch
+        let deals = page.buttons["Deals"]
+        XCTAssertTrue(deals.frame.minX < address.frame.midX && address.frame.midX < deals.frame.maxX,
+                      "The fixture's middle tab must share the address's column")
+        let clear = NSPredicate { _, _ in deals.frame.maxY <= address.frame.minY }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: clear, object: nil)], timeout: uiTimeout),
+                       .completed, "The site's tab bar lies under the address")
+        assertTheSitesTabsTakeTaps(in: page)
+        // Where WebKit takes obscured insets the page keeps the window's height while its bar stands clear.
+        // Earlier systems end the page above the controls instead.
+        if #available(iOS 26, *) { assertVHMatchesWindow(in: page, zoom: 100) }
+    }
+
+    func testASitesBottomTabBarStandsAboveAButtonBarAlongTheBottomEdge() throws {
+        // The address stands a row above the button bar, and the site's tab bar above both.
+        let page = try openTabBarFixture(["-xenon.pill.bottom": "YES", "-xenon.address.beside": "NO"])
+        let address = app.textFields.firstMatch, buttons = app.buttons["Tabs"].firstMatch
+        let deals = page.buttons["Deals"]
+        XCTAssertLessThan(address.frame.maxY, buttons.frame.minY, "The fixture must stack the address on the button bar")
+        let clear = NSPredicate { _, _ in deals.frame.maxY <= min(address.frame.minY, buttons.frame.minY) }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: clear, object: nil)], timeout: uiTimeout),
+                       .completed, "The site's tab bar lies under the address or the button bar")
+        assertTheSitesTabsTakeTaps(in: page)
+    }
+
+    func testASitesBottomTabBarTakesTheBottomEdgeWhileTheControlsAreMovedAside() throws {
+        let page = try openTabBarFixture(["-xenon.pill.bottom": "NO", "-xenon.pill.onRight": "YES", "-xenon.pill.fraction": "1"])
+        let address = app.textFields.firstMatch, deals = page.buttons["Deals"]
+        let lifted = NSPredicate { _, _ in deals.frame.maxY <= address.frame.minY }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: lifted, object: nil)], timeout: uiTimeout),
+                       .completed, "The fixture must start with the site's tab bar held above the address")
+        app.buttons["Xenon menu"].tap()
+        chooseMenuItem("Move Aside")
+        // With the address at the top, nothing of Xenon's is left for the site's bar to stand clear of.
+        let lowered = NSPredicate { _, _ in
+            address.frame.midY < self.app.frame.midY && abs(deals.frame.maxY - self.app.frame.maxY) < 1
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: lowered, object: nil)], timeout: uiTimeout),
+                       .completed, "The site's tab bar stays lifted at \(deals.frame) with the address at \(address.frame)")
+        assertTheSitesTabsTakeTaps(in: page)
+    }
+
+    func testHiddenToolbarsLeaveAnEdgeNubClearOfASitesBarsWithTheButtonsLowOnTheLeftEdge() throws {
+        try assertHiddenToolbarsLeaveAnEdgeNub(["-xenon.pill.onRight": "NO", "-xenon.pill.fraction": "1"])
+    }
+
+    func testHiddenToolbarsLeaveAnEdgeNubClearOfASitesBarsWithTheButtonsHighOnTheRightEdge() throws {
+        try assertHiddenToolbarsLeaveAnEdgeNub(["-xenon.pill.onRight": "YES", "-xenon.pill.fraction": "0"])
+    }
+
+    func testHiddenToolbarsLeaveAnEdgeNubClearOfASitesBarsWithTheControlsMovedAside() throws {
+        try assertHiddenToolbarsLeaveAnEdgeNub(["-xenon.pill.onRight": "YES", "-xenon.pill.fraction": "1"], aside: true)
+    }
+
+    func testPullingTheEdgeNubInwardBringsTheToolbarsBack() throws {
+        _ = try openTabBarFixture(["-xenon.pill.bottom": "NO", "-xenon.pill.onRight": "YES", "-xenon.pill.fraction": "1"])
+        let nub = try hideToolbarsWithTheHandle()
+        let start = nub.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        // Lifting this far from the nub is no tap on it.
+        let inward: CGFloat = nub.frame.midX > app.frame.midX ? -160 : 160
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: inward, dy: 0)))
+        XCTAssertTrue(app.buttons["Tabs"].firstMatch.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.textFields.firstMatch.isHittable)
+    }
+
+    func testTheEdgeNubMovesAndTheButtonsComeOutWhereItIsPutDown() throws {
+        // The buttons keep their place between launches, and a launch argument would pin it, so the nub is
+        // moved from wherever it stands.
+        _ = try openTabBarFixture(["-xenon.pill.bottom": "NO"])
+        let nub = try hideToolbarsWithTheHandle()
+        let middle = CGVector(dx: 0.5, dy: 0.5)
+        assertTheNubStaysWhereItIsPutDownAlongItsEdge(nub)
+        // Put down across the page, it takes the other edge at the height it had.
+        let second = nub.frame
+        let startedOnRight = second.midX > app.frame.midX
+        let lift = nub.coordinate(withNormalizedOffset: middle)
+        let far = app.frame.width * (startedOnRight ? 0.2 : 0.8) - second.midX
+        lift.press(forDuration: 0.05, thenDragTo: lift.withOffset(CGVector(dx: far, dy: 0)))
+        let crossed = NSPredicate { _, _ in
+            nub.exists && (nub.frame.midX > self.app.frame.midX) != startedOnRight
+                && abs(nub.frame.midY - second.midY) < 30
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: crossed, object: nil)], timeout: uiTimeout),
+                       .completed, "The nub rests at \(nub.frame), put down across the page from \(second)")
+        // The buttons come out where the nub stands.
+        let stood = nub.frame
+        nub.coordinate(withNormalizedOffset: middle).tap()
+        let back = app.buttons["Back"].firstMatch, tabs = app.buttons["Tabs"].firstMatch
+        XCTAssertTrue(tabs.waitForExistence(timeout: uiTimeout))
+        XCTAssertEqual(tabs.frame.midX > app.frame.midX, stood.midX > app.frame.midX,
+                       "The buttons came out on the edge the nub left")
+        XCTAssertEqual((back.frame.minY + tabs.frame.maxY) / 2, stood.midY, accuracy: 30,
+                       "The buttons came out away from where the nub stood")
+    }
+
+    func testTheEdgeNubOfControlsMovedAsideStaysWhereItIsPutDown() throws {
+        // Put down, the controls go back to their own place, where the address takes other room than it did
+        // moved aside.
+        _ = try openTabBarFixture(["-xenon.pill.bottom": "NO"])
+        let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
+        XCTAssertTrue(handle.waitForExistence(timeout: uiTimeout))
+        let rested = handle.frame
+        app.buttons["Xenon menu"].tap()
+        chooseMenuItem("Move Aside")
+        let aside = NSPredicate { _, _ in handle.exists && handle.frame != rested }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: aside, object: nil)], timeout: uiTimeout),
+                       .completed, "The buttons stay where they rested")
+        assertTheNubStaysWhereItIsPutDownAlongItsEdge(try hideToolbarsWithTheHandle())
+    }
+
+    private func assertTheNubStaysWhereItIsPutDownAlongItsEdge(_ nub: XCUIElement, file: StaticString = #filePath,
+                                                               line: UInt = #line) {
+        let first = nub.frame
+        let along: CGFloat = first.midY > app.frame.midY ? -200 : 200
+        let grip = nub.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        grip.press(forDuration: 0.05, thenDragTo: grip.withOffset(CGVector(dx: 0, dy: along)))
+        let moved = NSPredicate { _, _ in nub.exists && abs(nub.frame.midY - (first.midY + along)) < 30 }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: moved, object: nil)], timeout: uiTimeout),
+                       .completed, "The nub rests at \(nub.frame), put down \(along)pt along its edge from \(first)",
+                       file: file, line: line)
+    }
+
+    /// Opens a page that does not scroll and pins a header and a tab bar of its own, with Xenon's buttons
+    /// where `layout` puts them, whatever an earlier session chose.
+    private func openTabBarFixture(_ layout: [String: String]) throws -> XCUIElement {
+        configure(layout)
+        return try openReadingFixture(path: "tabbar")
+    }
+
+    private func assertTheSitesTabsTakeTaps(in page: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        for name in ["Shop", "Deals", "Account"] {
+            page.buttons[name].tap()
+            XCTAssertTrue(page.staticTexts["Chose " + name].waitForExistence(timeout: uiTimeout),
+                          "The site's \(name) tab takes no tap", file: file, line: line)
+        }
+    }
+
+    /// Hidden with the buttons where `layout` rests them, or moved `aside` from there, the toolbars leave the
+    /// site's bars alone: the tab bar takes the bottom edge, and the nub stands between the site's rows on the
+    /// edge the buttons stood on, where a tap on it brings the toolbars back to a page that cannot scroll.
+    private func assertHiddenToolbarsLeaveAnEdgeNub(_ layout: [String: String], aside: Bool = false,
+                                                    file: StaticString = #filePath, line: UInt = #line) throws {
+        configure(["-xenon.pill.bottom": "NO"])
+        let page = try openTabBarFixture(layout)
+        let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
+        XCTAssertTrue(handle.waitForExistence(timeout: uiTimeout), file: file, line: line)
+        if aside {
+            let rested = handle.frame
+            app.buttons["Xenon menu"].tap()
+            chooseMenuItem("Move Aside")
+            let moved = NSPredicate { _, _ in handle.exists && handle.frame != rested }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: moved, object: nil)], timeout: uiTimeout),
+                           .completed, "The buttons stay where they rested", file: file, line: line)
+        }
+        let onRight = handle.frame.midX > app.frame.midX
+        let nub = try hideToolbarsWithTheHandle()
+        let deals = page.buttons["Deals"], header = page.staticTexts["Site bar"]
+        let returned = NSPredicate { _, _ in abs(deals.frame.maxY - page.frame.maxY) < 1 }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: returned, object: nil)], timeout: uiTimeout),
+                       .completed, "The site's tab bar stays lifted with no toolbar under it", file: file, line: line)
+        XCTAssertTrue(nub.frame.minY >= header.frame.maxY && nub.frame.maxY <= deals.frame.minY,
+                      "The nub \(nub.frame) covers the site's header or tab bar", file: file, line: line)
+        XCTAssertTrue(onRight ? nub.frame.maxX > app.frame.maxX - 6 : nub.frame.minX < app.frame.minX + 6,
+                      "The nub \(nub.frame) left the edge the buttons stood on", file: file, line: line)
+        assertTheSitesTabsTakeTaps(in: page, file: file, line: line)
+        // The page does not scroll, so the nub is the way back. An element tap this close to an iPad's left
+        // edge is sent to the system's edge grabber and lands elsewhere; a point on the nub reaches the app.
+        nub.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["Tabs"].firstMatch.waitForExistence(timeout: uiTimeout),
+                      "A tap on the nub brings no toolbars back", file: file, line: line)
+        XCTAssertTrue(app.textFields.firstMatch.isHittable, file: file, line: line)
+    }
+
+    /// Sends the toolbars away with the pill's handle, as on a page that does not scroll, and returns what recalls them.
+    private func hideToolbarsWithTheHandle() throws -> XCUIElement {
+        let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
+        XCTAssertTrue(handle.waitForExistence(timeout: uiTimeout))
+        handle.tap()
+        let nub = app.buttons["Show toolbars"]
+        XCTAssertTrue(nub.waitForExistence(timeout: uiTimeout))
+        return nub
+    }
+}

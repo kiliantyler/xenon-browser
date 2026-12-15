@@ -1,0 +1,510 @@
+#if !SWIFT_PACKAGE && os(iOS)
+import Combine
+import Foundation
+import SwiftUI
+import UIKit
+import WebKit
+import XCTest
+import os
+@testable import Xenon
+import XenonCore
+
+extension BrowserSessionTests {
+    func testOneTrustSavesOnlyRequiredCookies() async throws {
+        try await checkOneTrust(inPrivateFrame: false)
+    }
+
+    func testOneTrustInCrossOriginFrameOfPrivateTab() async throws {
+        try await checkOneTrust(inPrivateFrame: true)
+    }
+
+    private func checkOneTrust(inPrivateFrame: Bool) async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(true, forKey: BrowserTab.cookiePopupsKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let banner = try LocalPageFixture { path in
+            if path == "/saved" { return ("text/plain", Data()) }
+            return ("text/html", Data("""
+                <!doctype html><div id="onetrust-banner-sdk">
+                <button id="onetrust-pc-btn-handler">Choices</button>
+                <section hidden><input type="checkbox" checked disabled>Required
+                <button class="save-preference-btn-handler">Save</button></section></div>
+                <script>
+                const banner = document.querySelector('#onetrust-banner-sdk');
+                const panel = banner.querySelector('section');
+                banner.querySelector('button').onclick = () => {
+                  panel.hidden = false;
+                  for (const name of ['Performance Cookies', 'Functional Cookies', 'Targeting Cookies']) {
+                    panel.insertAdjacentHTML('beforeend', `<div class="category-item">
+                      <span class="category-header">${name}</span>
+                      <label><input class="category-switch-handler" type="checkbox" checked></label></div>`);
+                  }
+                };
+                panel.querySelector('button').onclick = () => {
+                  if (panel.hidden) return;
+                  const choices = Array.from(panel.querySelectorAll('input'), input => input.checked);
+                  banner.remove();
+                  fetch('/saved', {method:'POST', body:JSON.stringify([...choices, banner.isConnected])});
+                };
+                </script>
+                """.utf8))
+        }
+        let origin = try banner.url()
+        let parent = try LocalPageFixture { _ in
+            ("text/html", Data("<iframe src='\(origin.absoluteString)'></iframe>".utf8))
+        }
+        defer { withExtendedLifetime(parent) {} }
+        let page = try inPrivateFrame ? parent.url() : origin
+        let saved = banner.nextResponse(for: "/saved")
+        let tab = browser.newTab(isPrivate: inPrivateFrame)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        await completedNavigation(of: tab) { tab.load(page) }
+        let scripts = view.configuration.userContentController.userScripts
+        guard scripts.contains(where: { $0.injectionTime == .atDocumentEnd && !$0.isForMainFrameOnly }) else {
+            return XCTFail("No document-end script for all frames. Saved choices: \(banner.submissions("/saved"))")
+        }
+        await fulfillment(of: [saved], timeout: 15)
+        XCTAssertEqual(banner.submissions("/saved"), ["POST [true,false,false,false,false]"])
+    }
+
+    func testDisablingCookieAnswersRemovesTheScriptOnNextNavigation() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(true, forKey: BrowserTab.cookiePopupsKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Privacy</title>".utf8)) }
+        let page = try local.url()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let controller = view.configuration.userContentController
+        await completedNavigation(of: tab) { tab.load(page) }
+        let script = try XCTUnwrap(controller.userScripts.first { $0.injectionTime == .atDocumentEnd })
+        fixture.defaults.set(false, forKey: BrowserTab.cookiePopupsKey)
+        await completedNavigation(of: tab) { tab.load(page.appendingPathComponent("next")) }
+        XCTAssertFalse(controller.userScripts.contains { $0.source == script.source })
+        withExtendedLifetime(local) {}
+    }
+
+    func testNextTabInTheSecondPaneChangesOnlyThatPane() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        defer { browser.noteLeaving() }
+        let first = try XCTUnwrap(browser.selectedTab)
+        let second = browser.newTab(select: false), third = browser.newTab(select: false)
+        browser.openInSplitView(second)
+        browser.perform(.nextTab, in: second)
+        XCTAssertEqual(browser.selectedTabID, first.id)
+        XCTAssertEqual(browser.splitTabID, third.id)
+        // The tab the other pane shows is passed over, so the next press keeps going round.
+        browser.perform(.nextTab, in: third)
+        XCTAssertEqual(browser.splitTabID, second.id)
+        XCTAssertEqual(browser.selectedTabID, first.id)
+    }
+
+    func testResettingOneSiteLeavesAnotherSitesSettings() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        defer { browser.noteLeaving() }
+        let first = try XCTUnwrap(browser.selectedTab), second = browser.newTab(select: false)
+        first.url = URL(string: "https://first.test/a")
+        second.url = URL(string: "https://second.test/b")
+        for tab in [first, second] {
+            browser.updateSite(for: tab.url) { $0.zoom = 1.25; $0.darkPage = true }
+            browser.toggleShields(for: tab)
+        }
+        XCTAssertTrue(browser.siteHasOwnSettings(first.url))
+        browser.resetSite(for: first)
+        XCTAssertFalse(browser.siteHasOwnSettings(first.url))
+        XCTAssertTrue(browser.shieldsAreEnabled(for: first.url))
+        XCTAssertEqual(browser.site(for: second.url), SiteSettings(zoom: 1.25, darkPage: true))
+        XCTAssertFalse(browser.shieldsAreEnabled(for: second.url))
+    }
+
+    func testSystemActionsPreserveThePageAndResolveOnlyCurrentFavorites() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let original = URL(string: "https://original.example/")!
+        browser.open(original)
+        browser.open(URL(string: "xenon://private")!)
+        XCTAssertTrue(browser.selectedTab?.isPrivate == true)
+        let favorite = QuickLink(title: "Saved", address: "https://saved.example/a?b=1#part")
+        browser.keepShortcut(favorite)
+        let request = URL(string: "xenon://favorite/\(favorite.id)")!
+        browser.open(request)
+        XCTAssertEqual(browser.selectedTab?.url?.absoluteString, favorite.address)
+        XCTAssertFalse(try XCTUnwrap(browser.selectedTab).isPrivate)
+        browser.removeShortcut(favorite)
+        browser.open(request)
+        XCTAssertEqual(browser.tabs.map(\.url), [original, nil, URL(string: favorite.address)])
+    }
+
+    func testWidgetUsesTheCurrentSearchEngineForSavedQueries() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let saved = QuickLink(title: "Planets", address: "nearby planets")
+        browser.keepShortcut(saved)
+        browser.preferences.searchEngine = .brave
+        browser.open(BrowserEntry.link("favorite/\(saved.id)"))
+        XCTAssertEqual(browser.selectedTab?.url, SearchEngine.brave.searchURL(for: saved.address))
+    }
+
+    func testWidgetReadingStateSurvivesReopeningAndSkipsRemovedPages() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let directory = fixture.directory.appending(path: "Incoming", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        let article = URL(string: "https://reading.example/article?source=test#paragraph")!
+        browser.toggleReadingList("Article", article)
+        let saved = try XCTUnwrap(browser.readingList.first)
+        XCTAssertThrowsError(try BrowserEntry.widgetPages(in: directory))
+        XCTAssertTrue(try SystemLibrary.publishWidget(in: directory, bookmarks: [], reading: [saved], favorites: []))
+        let snapshot = try Data(contentsOf: BrowserEntry.widgetFile(in: directory))
+        XCTAssertFalse(String(decoding: snapshot, as: UTF8.self).contains("reading.example"))
+        try BrowserEntry.ReadingChange(id: saved.id, read: true).save(in: directory)
+        let shown = try BrowserEntry.widgetPages(in: directory)
+        XCTAssertEqual(shown["reading"]?.first?.read, true)
+        let changes = try BrowserEntry.ReadingChange.pending(in: directory).map(\.1)
+        browser.applyReadingChanges(changes)
+        XCTAssertNotNil(browser.readingList.first?.readAt)
+        browser.removeReading(saved)
+        browser.toggleReadingList("Saved again", article)
+        browser.applyReadingChanges(changes)
+        XCTAssertNil(try XCTUnwrap(browser.readingList.first).readAt)
+    }
+
+    func testRejectMalformedIncomingLink() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        browser.open(URL(string: "https:missing-host")!)
+        XCTAssertNil(browser.selectedTab?.url)
+    }
+
+    func testMovingBetweenWindowsTransfersTheLiveTabWithoutClosingIt() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let source = await fixture.browser()
+        let destination = fixture.launch(sceneID: "second", sharing: source)
+        await destination.finishRestoration()
+        let target = try XCTUnwrap(destination.selectedTab)
+        let moving = source.newTab(url: URL(string: "https://moving.example/"))
+        let view = moving.displayWebView()
+        let secret = source.newTab(isPrivate: true, select: false)
+        XCTAssertFalse(destination.reorder(secret.id, onto: target.id))
+        XCTAssertTrue(destination.reorder(moving.id, onto: target.id))
+        XCTAssertTrue(destination.selectedTab === moving)
+        XCTAssertTrue(destination.selectedTab?.loadedWebView === view)
+        XCTAssertFalse(source.tabs.contains { $0 === moving })
+        XCTAssertTrue(source.recentlyClosed.isEmpty)
+        XCTAssertEqual(source.tabCloseEvents, 0)
+        XCTAssertFalse(destination.reorder(moving.id, onto: moving.id))
+        XCTAssertEqual(destination.tabs.count, 2)
+    }
+
+    func testIncomingAddressStaysPublicAndPreservesItsScheme() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let incoming = try XCTUnwrap(URL(string: "http://example.test:8080/path"))
+        browser.open(incoming)
+        XCTAssertEqual(browser.selectedTab?.url, incoming)
+        XCTAssertFalse(browser.preferences.privacy.upgradeConnections)
+        let marker = UUID().uuidString
+        let page = try XCTUnwrap(SearchEngine.kagi.searchURL(for: "ordinary"))
+        let signed = Kagi.signedIn(page, token: marker)
+        browser.open(signed)
+        let tab = try XCTUnwrap(browser.selectedTab)
+        XCTAssertTrue(tab.url == page && tab.editableAddress == page.absoluteString)
+        if DiagnosticLog.isEnabled {
+            let line = DiagnosticLog.redacted(signed, isPrivate: false)
+            XCTAssertTrue(line.contains("ordinary") && !line.contains(marker))
+            XCTAssertEqual(DiagnosticLog.redacted(signed, isPrivate: true), "<private>")
+        }
+        await browser.noteLeaving().value
+    }
+
+    func testSessionSettingStaysOutOfPublicAndSavedAddresses() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let name = "KagiTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(RecordingDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let isolated = KagiSession(read: { defaults.string(forKey: "synthetic-session") },
+                                   write: { defaults.set($0, forKey: "synthetic-session") })
+        let browser = await fixture.browser(kagi: isolated)
+        let first = UUID().uuidString
+        let marker = UUID().uuidString
+        let accepted = await browser.setKagiSession(first)
+        XCTAssertTrue(accepted)
+        let firstToken = await fixture.browser(kagi: isolated).kagiToken == first
+        XCTAssertTrue(firstToken)
+        let rejected = await browser.setKagiSession("not a link")
+        XCTAssertFalse(rejected)
+        XCTAssertEqual(defaults.string(forKey: "synthetic-session"), first)
+        let updated = await browser.setKagiSession(marker)
+        XCTAssertTrue(updated)
+        let latestToken = await fixture.browser(kagi: isolated).kagiToken == marker
+        XCTAssertTrue(latestToken)
+        let publicPage = try XCTUnwrap(SearchEngine.kagi.searchURL(for: "ordinary"))
+        let signed = Kagi.signedIn(publicPage, token: marker)
+        XCTAssertTrue(signed.absoluteString.contains(marker))
+        let tab = try XCTUnwrap(browser.selectedTab)
+        tab.load(signed)
+        tab.onNavigation?(tab, signed, "Ordinary page", true)
+        await browser.noteLeaving().value
+        let page = try XCTUnwrap(tab.url)
+        XCTAssertTrue(page == publicPage && tab.editableAddress == publicPage.absoluteString)
+        XCTAssertTrue(browser.history.first?.url == publicPage)
+        XCTAssertEqual(browser.history.first?.title, "Ordinary page")
+        let session = try fixture.read([BrowserFixture.Tab].self, key: "browser.session.v1")
+        XCTAssertTrue(session.first?.url == publicPage)
+        let data = try PropertyListSerialization.data(fromPropertyList: fixture.defaults.dictionaryRepresentation(),
+                                                       format: .binary, options: 0)
+        XCTAssertNil(data.range(of: Data(marker.utf8)))
+        var draft = XenonFeedbackDraft()
+        draft.open(mode: .pageProblem, pageContext: XenonPageContext(url: page, isPrivate: false))
+        draft.siteSharing = .fullURL
+        XCTAssertTrue(draft.reportBody.contains("ordinary") && !draft.reportBody.contains(marker))
+        XCTAssertFalse(DiagnosticLog.redacted(signed, isPrivate: false).contains(marker))
+        let removed = await browser.setKagiSession(nil)
+        XCTAssertTrue(removed)
+        let cleared = await fixture.browser(kagi: isolated).kagiToken
+        XCTAssertNil(cleared)
+    }
+
+    func testSavedSectionsReopenIndependentlyWhileVisitsAggregate() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let sections = try ["one", "two"].map { try XCTUnwrap(URL(string: "https://example.test/page#\($0)")) }
+        let imported = BookmarkFile.bookmarks(fromHTML: BookmarkFile.html(for:
+            sections.map { Bookmark(title: "Section", url: $0) }))
+        let added = try await browser.importBookmarks(imported)
+        let duplicates = try await browser.importBookmarks(imported)
+        XCTAssertEqual(added, 2)
+        XCTAssertEqual(duplicates, 0)
+        let exported = BookmarkFile.bookmarks(fromHTML: BookmarkFile.html(for: browser.bookmarks))
+        XCTAssertEqual(exported.map(\.url), sections)
+        for page in exported {
+            browser.navigate(page.url.absoluteString, in: tab)
+            XCTAssertEqual(tab.url, page.url)
+            browser.toggleReadingList(for: tab)
+            tab.onNavigation?(tab, page.url, page.title, true)
+        }
+        XCTAssertEqual(browser.history.map(\.visitCount), [2])
+        XCTAssertEqual(browser.readingList.map(\.url), Array(sections.reversed()))
+        browser.toggleReadingList(for: tab)
+        browser.toggleBookmark(for: tab)
+        XCTAssertEqual(browser.readingList.map(\.url), [sections[0]])
+        XCTAssertEqual(browser.bookmarks.map(\.url), [sections[0]])
+        await browser.noteLeaving().value
+    }
+
+    func testNewWindowSubmitsTheOriginalFormOnce() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { path in
+            let form = """
+            <form method="post" action="/receipt" target="_blank">
+            <input name="note" value="one+two"></form>
+            """
+            return ("text/html", Data((path == "/receipt" ? "<!doctype html><title>Receipt</title><p>Saved</p>" : form).utf8))
+        }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        browser.newGroup(named: "Source")
+        let source = try XCTUnwrap(browser.selectedTab)
+        let url = try local.url()
+        await completedNavigation(of: source) { source.load(url); _ = source.displayWebView() }
+        let view = try XCTUnwrap(source.loadedWebView)
+        view.uiDelegate?.webViewDidClose?(view)
+        XCTAssertTrue(browser.selectedTab === source)
+        let previous = browser.newTab(select: false, url: try local.url("/previous"))
+        browser.close(previous)
+        // The ordinary close successor is deliberately not the opener.
+        browser.newTab(select: false, url: try local.url("/other"))
+        view.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        let opened = expectation(description: "The new tab finished loading")
+        let titled = expectation(description: "WebKit published the receipt title")
+        var titleObserver: AnyCancellable?
+        let observer = browser.$tabs.dropFirst().first().sink { tabs in
+            guard let child = tabs.last else { return }
+            titleObserver = child.$title.first { $0 == "Receipt" }.sink { _ in titled.fulfill() }
+            let record = child.onNavigation
+            child.onNavigation = { tab, url, title, counts in
+                record?(tab, url, title, counts)
+                opened.fulfill()
+            }
+            _ = child.displayWebView()
+        }
+        defer { observer.cancel(); titleObserver?.cancel() }
+        _ = try await view.evaluateJavaScript("document.forms[0].submit()")
+        await fulfillment(of: [opened, titled], timeout: 15)
+        XCTAssertEqual(local.submissions("/receipt"), ["POST note=one%2Btwo"])
+        XCTAssertEqual(browser.selectedTab?.title, "Receipt")
+        XCTAssertEqual(browser.selectedTab?.group, source.group)
+        XCTAssertTrue(source.loadedWebView === view)
+        let receipt = try XCTUnwrap(browser.selectedTab)
+        await browser.noteLeaving().value
+        let restored = await fixture.browser()
+        XCTAssertEqual(restored.history.first?.url, receipt.url)
+        XCTAssertEqual(restored.selectedTab?.url, receipt.url)
+        let restoredView = try XCTUnwrap(restored.selectedTab?.displayWebView())
+        restoredView.uiDelegate?.webViewDidClose?(restoredView)
+        XCTAssertEqual(restored.selectedTab?.url, receipt.url)
+
+        let closed = expectation(description: "WebKit closed the receipt")
+        let removal = browser.$tabs.first { !$0.contains { $0 === receipt } }.sink { _ in closed.fulfill() }
+        defer { removal.cancel() }
+        _ = try await receipt.displayWebView().evaluateJavaScript("window.close()")
+        await fulfillment(of: [closed], timeout: 15)
+        XCTAssertTrue(browser.selectedTab === source)
+        XCTAssertEqual(browser.undoTabs.map(\.id), [previous.id])
+        XCTAssertEqual(browser.recentlyClosed.map(\.id), [previous.id])
+    }
+
+    func testPrivateCompanionWindowKeepsItsStoreAndLeavesTheFrontPageAlone() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let primary = try XCTUnwrap(browser.selectedTab)
+        let source = browser.newTab(isPrivate: true, select: false)
+        browser.openInSplitView(source)
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Companion</title>".utf8)) }
+        let page = try local.url()
+        await completedNavigation(of: source) { source.load(page); _ = source.displayWebView() }
+        let configuration = try XCTUnwrap(source.loadedWebView?.configuration)
+        let child = try XCTUnwrap(source.onOpenWindow?(configuration, try local.url("/link"), nil))
+        let window = try XCTUnwrap(browser.splitTab)
+        XCTAssertTrue(window.isPrivate)
+        XCTAssertTrue(window.displayWebView() === child)
+        XCTAssertTrue(child.configuration.websiteDataStore === configuration.websiteDataStore)
+        XCTAssertFalse(child.configuration.userContentController === source.loadedWebView?.configuration.userContentController)
+        XCTAssertTrue(browser.selectedTab === primary)
+        child.uiDelegate?.webViewDidClose?(child)
+        XCTAssertTrue(browser.splitTab === source)
+        XCTAssertTrue(browser.selectedTab === primary)
+        let orphan = try XCTUnwrap(source.onOpenWindow?(configuration, page, nil))
+        browser.close(source)
+        XCTAssertNil(source.onOpenWindow?(configuration, page, nil))
+        XCTAssertTrue(browser.splitTab?.loadedWebView === orphan)
+        orphan.uiDelegate?.webViewDidClose?(orphan)
+        XCTAssertNil(browser.splitTab)
+        XCTAssertTrue(browser.history.isEmpty)
+    }
+
+    func testWindowCloseRequiresTheLiveChildAndKeepsBackgroundFocus() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let source = try XCTUnwrap(browser.selectedTab)
+        let view = source.displayWebView()
+        let url = try XCTUnwrap(URL(string: "about:blank#child"))
+        let child = try XCTUnwrap(source.onOpenWindow?(view.configuration, url, nil))
+        let window = try XCTUnwrap(browser.selectedTab)
+        child.uiDelegate?.webViewDidClose?(view)
+        XCTAssertTrue(browser.selectedTab === window)
+        let front = browser.newTab()
+        child.uiDelegate?.webViewDidClose?(child)
+        XCTAssertEqual(browser.tabCloseEvents, 0)
+        XCTAssertEqual(browser.tabs.map(\.id), [source.id, front.id])
+        XCTAssertTrue(browser.selectedTab === front)
+
+        browser.select(source)
+        let orphan = try XCTUnwrap(source.onOpenWindow?(view.configuration, url, nil))
+        browser.close(source)
+        child.uiDelegate?.webViewDidClose?(child)
+        XCTAssertTrue(browser.selectedTab?.loadedWebView === orphan)
+        orphan.uiDelegate?.webViewDidClose?(orphan)
+        XCTAssertTrue(browser.selectedTab === front)
+        XCTAssertEqual(browser.tabs.map(\.id), [front.id])
+    }
+
+    func testChildCallbackStaysLiveButOutOfSavedBrowsingData() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { path in
+            ("text/html", Data("<title>\(path)</title><p>Finished</p>".utf8))
+        }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let source = try XCTUnwrap(browser.selectedTab)
+        let page = try local.url("/article?code=ordinary")
+        await completedNavigation(of: source) { source.load(page); _ = source.displayWebView() }
+        let callback = try local.url("/return?state=local&code=fixture-result")
+        let view = try XCTUnwrap(source.onOpenWindow?(source.displayWebView().configuration, callback, nil))
+        let child = try XCTUnwrap(browser.selectedTab)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIViewController()
+        window.rootViewController?.view = view
+        window.isHidden = false
+        defer { window.isHidden = true; window.rootViewController = nil }
+        await completedNavigation(of: child) { child.load(callback) }
+        let location = try await view.evaluateJavaScript("location.href")
+        XCTAssertEqual(location as? String, callback.absoluteString)
+        let preview: UIImage? = await withCheckedContinuation { continuation in
+            child.capturePagePreview { continuation.resume(returning: $0) }
+        }
+        XCTAssertNil(preview)
+        func checkSavedPages() async throws {
+            await browser.noteLeaving().value
+            XCTAssertEqual(browser.history.map(\.url), [page])
+            let saved = try fixture.read([BrowserFixture.Tab].self, key: "browser.session.v1")
+            XCTAssertEqual(saved.map(\.url), [page])
+            let restored = await fixture.browser()
+            XCTAssertEqual(restored.tabs.map(\.url), [page])
+            XCTAssertEqual(restored.history.map(\.url), [page])
+            XCTAssertTrue(restored.recentlyClosed.isEmpty)
+            XCTAssertTrue(browser.undoTabs.isEmpty)
+            XCTAssertNil(fixture.defaults.data(forKey: "browser.launchPicture.v1"))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.directory.appending(path: "LaunchPicture.jpg").path))
+        }
+        try await checkSavedPages()
+        // Removing the result from the address does not replace the callback document or its title.
+        let clean = try local.url("/return")
+        let rewritten = expectation(description: "The callback replaced its history entry")
+        let address = child.$url.first { $0 == clean }.sink { _ in rewritten.fulfill() }
+        defer { address.cancel() }
+        _ = try await view.evaluateJavaScript("history.replaceState(null, '', '/return')")
+        await fulfillment(of: [rewritten], timeout: 15)
+        try await checkSavedPages()
+        view.uiDelegate?.webViewDidClose?(view)
+        XCTAssertTrue(browser.selectedTab === source)
+        try await checkSavedPages()
+    }
+
+    func testManualCloseOmitsOnlyTheCallbackChild() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let source = try XCTUnwrap(browser.selectedTab)
+        let page = try XCTUnwrap(URL(string: "https://example.test/receipt"))
+        let configuration = source.displayWebView().configuration
+        _ = try XCTUnwrap(source.onOpenWindow?(configuration, page, nil))
+        let receipt = try XCTUnwrap(browser.selectedTab)
+        let callback = try XCTUnwrap(URL(string: "https://example.test/return#access_token=fixture-result"))
+        _ = try XCTUnwrap(receipt.onOpenWindow?(receipt.displayWebView().configuration, callback, nil))
+        let child = try XCTUnwrap(browser.selectedTab)
+        XCTAssertEqual(child.url, callback)
+        await browser.noteLeaving().value
+        let restoredPages = await fixture.browser().tabs.compactMap(\.url)
+        XCTAssertEqual(restoredPages, [page])
+        browser.close([receipt.id, child.id])
+        XCTAssertEqual(browser.undoTabs.map(\.url), [page])
+        XCTAssertEqual(browser.recentlyClosed.map(\.url), [page])
+    }
+}
+#endif

@@ -95,6 +95,69 @@ The hook runs the fast checks of the suites a push reaches. Never push with `--n
 
 CI (`.github/workflows/ci.yml`) runs on every pull request, every push to `main` and on manual dispatch. It routes each change through `.github/ci-suites.json`, following the shared [CI contract](https://github.com/MaudeCode/.github/blob/main/CI.md): documentation runs nothing, app changes run the `ios` suite (Swift package tests on macOS and a simulator build that boots no simulator), routing changes run the `tooling` suite, and workflow, toolchain and unknown paths run every suite. A manual run runs every suite. `CI Gate` reports whether the selected suites passed and is the check `main` requires. UI tests stay local, as the command above shows.
 
+### Native test workflow
+
+Run these from the repository root. Use an existing simulator. The defaults are the iPad Pro 11-inch (M5)
+and iPhone 18 Pro on the latest installed runtime. Set `XENON_IPAD` and `XENON_IPHONE` to simulator UDIDs to
+pin the destinations. The runner limits builds to three jobs and runs one simulator suite at a time.
+
+| Need | Command |
+| --- | --- |
+| One package behavior | `xcrun swift test --filter BrowserMenusTests/settingsSearchFinds` |
+| Responsiveness checks and package tests | `pnpm test:fast` |
+| Preview the native selection for this branch and working tree | `pnpm test:affected --dry-run` |
+| Run that selection | `pnpm test:affected` |
+| One hosted method | `pnpm test:focus XenonTests/BrowserSessionTests/testLaunchDoesNotReadTheLibraryOnMain` |
+| One UI feature | `pnpm test:focus XenonUITests/EdgeToolbarUITests` |
+| All hosted tests or all UI tests on iPad | `pnpm test:integration` or `pnpm test:ui` |
+| iPhone responsiveness selection | `pnpm test:phone` |
+| App PR validation | `pnpm test:full` |
+| Inspect outcomes, skips, failures and slowest cases without launching anything | `pnpm test:health path/to/tests.xcresult` |
+| Rebuild and rerun failed methods on the original simulator | `pnpm test:failed path/to/tests.xcresult` |
+
+`test:focus` takes one or more Xcode identifiers. Quote Swift Testing signatures containing parentheses.
+For a package failure use `xcrun swift test --filter` with the failed test name. Verify it actually ran.
+Keep the first failure and the focused rerun as separate evidence. If the runner failed before identifying a
+test, diagnose the build, simulator or crash log first. The rerun command refuses an empty selection.
+
+`test:affected` uses the merge base with `origin/main`, including staged, unstaged and untracked changes.
+It uses the CI path rules to exclude non-native work, then chooses feature suites for known views and UI
+test files. Shared app code, the loopback origin and unknown inputs select both iPad targets. Package
+source and manifest edits also run the fast checks. This selection is for development. For an app PR,
+`test:full` runs the fast checks and builds once for the complete iPad suite and the iPhone selection.
+Both destinations use the same explicit Xcode test run specification in an isolated build directory.
+The runner removes that directory afterward. Standalone runs reuse the checkout's incremental build cache
+and ask Xcode to check inputs again.
+
+Each simulator run prints a fresh directory under `.build/xenon-results/` containing the Xcode result bundle,
+`run.json` (build commit, working tree state, destination and selection) and `results.json` (devices and cases).
+For a full run, `xctestrun` identifies the temporary build used by both destinations and `checkout` records
+the source state at each invocation. Use a clean, stable checkout for evidence tied to a commit.
+Use the bundle's activity log to distinguish launch, input, fixture response and rendering failures. A reported
+fixture timeout with zero requests means the server never recorded a complete request. Check the app and
+navigation before changing the fixture. Pass multiple single-device bundles to `test:health` to see
+repeated cases with failures or skips grouped by model and runtime. They may span different commits, so
+check the run metadata before drawing conclusions. Keep result bundles local.
+
+#### Adding a test
+
+Find the test that would catch the regression and extend it first. Give each additional layer a distinct risk.
+
+- For logic, add a Swift Testing case or argument to the existing suite in `Core/Tests/XenonCoreTests`.
+  See `BrowserMenusTests` for a query matrix.
+- For app state, use `BrowserFixture` with `defer { fixture.remove() }`. The `Session*Tests.swift` extensions
+  share the `BrowserSessionTests` selector. See `SessionLaunchTests` for storage gates and controlled deadlines.
+  For WebKit, use `LocalPageFixture` and register for the event before the action that produces it.
+- For a gesture, real keyboard or accessibility interaction, extend the matching `UITests/*UITests.swift`
+  class. Use `BrowserUITests` actions. Call `configure(["-xenon.tabs.layout": "Tiles"])` or `seedLibrary`
+  before first touching `app`. The first access launches once. Only use `relaunchUsingSavedValue` when
+  persistence across a restart is the behavior under test. Wait for the field or rendered element the next
+  action uses, with the shared ceilings. Avoid sleeps and retries.
+- When adding a file run `pnpm xcodegen generate`. Keep the UI class and filename identical for focused
+  selection. Update the feature mapping in `scripts/xenon-tests.mjs` when a new view has a narrow owner.
+  Check the harness with `node --test scripts/xenon-tests.test.mjs` and
+  `pnpm exec maudecode-ci rules --config .github/test-rules.json`.
+
 ## Xenon Dev
 
 Development builds for a phone use the side-by-side Xenon Dev identity in `Config/Dev.xcconfig`: bundle ID
@@ -167,17 +230,10 @@ Keep file access, image work, Keychain, bulk parsing, merging and ranking off th
 delivery on main. Never make a scene callback wait for a queue or let a late reply restore a cleared preview.
 Use immutable inputs, reject stale results and preserve edits made during restore or import.
 
-Run `node scripts/check-responsiveness.mjs` and `xcrun swift test` from the root. The iOS job in CI Gate and the
-release verification job run these checks and compile the simulator tests without booting a simulator. Locally run
-the full iPad command under [Build](#build) and the following check with an installed iPhone simulator.
-
-```sh
-xcodebuild -project Xenon.xcodeproj -scheme Xenon -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
-  CODE_SIGNING_ALLOWED=NO test -only-testing:XenonTests/BrowserSessionTests \
-  -only-testing:XenonUITests/XenonUITests/testTabsCanCloseAPageWhileItsRendererIsWaiting \
-  -only-testing:XenonUITests/XenonUITests/testTypingAnAddressSuggestsASiteToOpen \
-  -only-testing:XenonUITests/XenonUITests/testReturnOpensTheCompletedLocalService
-```
+Use `pnpm test:full` from the [native test workflow](#native-test-workflow). The iOS job in CI Gate and
+the release verification job run the responsiveness script and package tests and compile the simulator
+tests without booting a simulator. Locally the full command also exercises both iPad targets, then runs
+`BrowserSessionTests` and the stalled renderer, typing and Return interactions on iPhone.
 
 ### App PR and release checklist
 

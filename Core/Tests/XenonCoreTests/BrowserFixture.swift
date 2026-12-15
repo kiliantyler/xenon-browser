@@ -1,0 +1,157 @@
+#if !SWIFT_PACKAGE && os(iOS)
+import Combine
+import Foundation
+import SwiftUI
+import UIKit
+import WebKit
+import XCTest
+import os
+@testable import Xenon
+import XenonCore
+
+@MainActor
+struct BrowserFixture {
+    struct Tab: Codable, Equatable {
+        let title: String
+        let url: URL?
+        let group: UUID?
+        let selected: Bool?
+        var pinned: Bool?
+    }
+
+    private let name = "XenonTests.\(UUID().uuidString)"
+    let defaults: RecordingDefaults
+    let directory: URL
+    let ruleStore: WKContentRuleListStore
+
+    init() throws {
+        defaults = try XCTUnwrap(RecordingDefaults(suiteName: name))
+        directory = FileManager.default.temporaryDirectory.appending(path: name)
+        let rules = directory.appending(path: "Compiled")
+        try FileManager.default.createDirectory(at: rules, withIntermediateDirectories: true)
+        ruleStore = try XCTUnwrap(WKContentRuleListStore(url: rules))
+        defaults.set(Date.distantFuture.timeIntervalSince1970, forKey: "xenon.filters.checked")
+    }
+
+    func browser(
+        data: WKWebsiteDataStore = .nonPersistent(),
+        filterLists: FilterLists? = nil,
+        icons: SiteIcons? = nil,
+        kagi: KagiSession = KagiSession(read: { nil }, write: { _ in }),
+        authenticateOwner: @escaping @MainActor (String) async -> Bool = { _ in false },
+        handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = { _, _ in false }
+    ) async -> BrowserStore {
+        let browser = launch(data: data, filterLists: filterLists, icons: icons, kagi: kagi,
+                             authenticateOwner: authenticateOwner, handLink: handLink)
+        await browser.finishRestoration()
+        return browser
+    }
+
+    func launch(
+        sceneID: String = "single",
+        supportsMultipleScenes: Bool = true,
+        sharing: BrowserStore? = nil,
+        data: WKWebsiteDataStore = .nonPersistent(),
+        filterLists: FilterLists? = nil,
+        icons: SiteIcons? = nil,
+        kagi: KagiSession = KagiSession(read: { nil }, write: { _ in }),
+        authenticateOwner: @escaping @MainActor (String) async -> Bool = { _ in false },
+        handLink: @escaping @MainActor (URL, LinkApp?) async -> Bool = { _, _ in false }
+    ) -> BrowserStore {
+        let profile = sharing?.profile ?? BrowserStore.Profile(
+            defaults: defaults, cachesDirectory: directory, supportsMultipleScenes: supportsMultipleScenes,
+            kagiSession: kagi, websiteDataStore: data,
+            siteIcons: icons ?? SiteIcons(directory: directory.appending(path: "Icons"), fetch: { _ in nil }),
+            support: SupportStore(defaults: defaults),
+            filterLists: filterLists ?? FilterLists(defaults: defaults, directory: directory.appending(path: "Fetched"),
+                                                     bundled: [:], store: ruleStore),
+            handLink: handLink, authenticateOwner: authenticateOwner
+        )
+        return profile.connect(sceneID)
+    }
+
+    func write(_ value: some Encodable, key: String) throws {
+        defaults.set(try JSONEncoder().encode(value), forKey: key)
+    }
+
+    func read<T: Decodable>(_ type: T.Type, key: String) throws -> T {
+        try JSONDecoder().decode(type, from: XCTUnwrap(defaults.data(forKey: key)))
+    }
+
+    func remove() {
+        defaults.removePersistentDomain(forName: name)
+        try? FileManager.default.removeItem(at: directory)
+    }
+}
+
+extension XCTestCase {
+    /// The file can finish before WebKit restores the address of the document that stayed open.
+    @MainActor func observeDownload(_ downloads: DownloadStore, in view: WKWebView, returningTo page: URL,
+                                    fulfilling expectation: XCTestExpectation) -> AnyCancellable {
+        downloads.$completed.combineLatest(view.publisher(for: \.url))
+            .first { file, address in file != nil && address == page }
+            .sink { _ in expectation.fulfill() }
+    }
+
+    /// Waits off the main actor, so a fixture can hold a response until the test has looked at the page.
+    nonisolated static func signalled(_ semaphore: DispatchSemaphore) -> Bool {
+        semaphore.wait(timeout: .now() + 15) == .success
+    }
+
+    @MainActor func completedNavigation(of tab: BrowserTab, action: @escaping @MainActor () -> Void) async {
+        await completedNavigation(of: tab, action: action, during: {})
+    }
+
+    /// `during` runs after the navigation starts and before it finishes.
+    @MainActor func completedNavigation(of tab: BrowserTab, action: @escaping @MainActor () -> Void,
+                                        during: @MainActor () async throws -> Void) async rethrows {
+        let finished = expectation(description: "The browser processed the page's navigation")
+        let record = tab.onNavigation
+        tab.onNavigation = { tab, url, title, countsAsVisit in
+            record?(tab, url, title, countsAsVisit)
+            finished.fulfill()
+        }
+        defer { tab.onNavigation = record }
+        action()
+        try await during()
+        await fulfillment(of: [finished], timeout: 15)
+    }
+}
+
+final class RecordingDefaults: UserDefaults, @unchecked Sendable {
+    private let lock = NSLock()
+    var beforeLibraryRead: (@Sendable () -> Void)?
+    /// Runs before the first window's saved tabs are read off the main thread.
+    var beforeSessionRead: (@Sendable () -> Void)?
+    private(set) var readLibraryOnMain = false
+
+    override func data(forKey key: String) -> Data? {
+        if key == "browser.bookmarks.v1" {
+            if Thread.isMainThread { readLibraryOnMain = true }
+            else { beforeLibraryRead?() }
+        }
+        if key == "browser.session.v1", !Thread.isMainThread { beforeSessionRead?() }
+        return super.data(forKey: key)
+    }
+
+    private var writes: [String: Int] = [:]
+    private let fixtureName: String
+
+    init?(suiteName: String) {
+        fixtureName = suiteName
+        super.init(suiteName: suiteName)
+    }
+
+    override func double(forKey key: String) -> Double {
+        // The scheme's argument domain applies to the hosted app only.
+        (persistentDomain(forName: fixtureName)?[key] as? NSNumber)?.doubleValue ?? 0
+    }
+
+    override func set(_ value: Any?, forKey defaultName: String) {
+        super.set(value, forKey: defaultName)
+        lock.withLock { writes[defaultName, default: 0] += 1 }
+    }
+
+    func writeCount(_ key: String) -> Int { lock.withLock { writes[key, default: 0] } }
+}
+#endif
