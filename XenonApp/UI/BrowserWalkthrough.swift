@@ -9,14 +9,27 @@ struct BrowserWalkthrough: View {
     @Environment(\.browserAnimation) private var motion
     @Environment(\.dismiss) private var dismiss
     @AppStorage(ToolbarOptions.suggestionsKey) private var suggestions = true
-    @State private var step = Step.welcome
+    @AppStorage(ToolbarButton.key) private var storedButtons = ToolbarButton.standard
+    @AppStorage(ToolbarOptions.rightKey) private var onRight = true
+    let feedbackOnly: Bool
+    @State private var step: Step
+
+    init(feedbackOnly: Bool = false) {
+        self.feedbackOnly = feedbackOnly
+        _step = State(initialValue: feedbackOnly ? .feedback : .welcome)
+    }
+
+    private var steps: [Step] {
+        Step.allCases.filter { $0 != .feedback || browser.profile.isTestFlight }
+    }
 
     private enum Step: Int, CaseIterable {
-        case welcome, search, privacy, tabs
+        case welcome, feedback, search, privacy, tabs
 
         var title: String {
             switch self {
             case .welcome: "Welcome to Xenon"
+            case .feedback: "Send feedback"
             case .search: "Search your way"
             case .privacy: "Fewer distractions"
             case .tabs: "Find your tabs"
@@ -26,6 +39,7 @@ struct BrowserWalkthrough: View {
         var detail: String {
             switch self {
             case .welcome: "Search or open a site from the address bar. Swipe across it to switch tabs without leaving the page."
+            case .feedback: "Tap the speech bubble in the side toolbar to report a problem with a page or share an idea for Xenon."
             case .search: "Choose where your searches go. You can change this anytime in Settings."
             case .privacy: "Xenon can block ads and trackers. If a site needs an exception, tap the sliders in the address bar."
             case .tabs: "Tap the tab count to see your pages. Open the Tabs menu and choose Search Tabs to find one by title or address."
@@ -36,7 +50,7 @@ struct BrowserWalkthrough: View {
     var body: some View {
         GeometryReader { space in
             let compact = space.size.height < 470 && space.size.width > 540
-            let height = compact ? space.size.height : min(360, max(148, space.size.height * 0.37))
+            let height = compact ? space.size.height : min(360, max(148, space.size.height * (feedbackOnly ? 0.5 : 0.37)))
             let layout = compact ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
             layout {
                 illustration
@@ -52,7 +66,7 @@ struct BrowserWalkthrough: View {
                     }
                     .scrollBounceBehavior(.basedOnSize)
                     .id(step)
-                    navigation
+                    if !feedbackOnly { navigation }
                 }
                 .padding(.top, compact ? 48 : 0)
             }
@@ -65,19 +79,37 @@ struct BrowserWalkthrough: View {
                     .ignoresSafeArea()
             }
             .overlay(alignment: .topTrailing) {
-                BrowserControl(title: "Skip walkthrough", symbol: "xmark") { dismiss() }
+                BrowserControl(title: feedbackOnly ? "Dismiss feedback tip" : "Skip walkthrough", symbol: "xmark") {
+                    browser.profile.acknowledgeFeedbackTip()
+                    dismiss()
+                }
                     .floatingBrowserControl(in: Circle())
                     .padding(12)
             }
         }
         .foregroundStyle(theme.ink)
-        .background(theme.startCanvas(sparse: true).ignoresSafeArea())
+        .background {
+            if feedbackOnly { theme.canvas.ignoresSafeArea() }
+            else { theme.startCanvas(sparse: true).ignoresSafeArea() }
+        }
         .statusClusterInCorner()
     }
 
     @ViewBuilder private var illustration: some View {
         if step == .welcome {
             StartPageMark()
+        } else if step == .feedback {
+            let shown = ToolbarButton.fitting(storedButtons, room: ToolbarButton.limit + 1, testFlight: true).shown
+            ZStack {
+                theme.headerMark(size: 86)
+                ToolbarButton.preview(Array(shown.suffix(3)), bar: false, scale: 1, highlight: theme)
+                    .padding(5)
+                    .foregroundStyle(theme.ink)
+                    .floatingBrowserControl()
+                    .offset(x: onRight ? 92 : -92)
+            }
+            .accessibilityHidden(true)
+            .onAppear { browser.profile.acknowledgeFeedbackTip() }
         } else {
             Image(systemName: step == .search ? "magnifyingglass" : step == .privacy ? "shield.lefthalf.filled" : ToolbarButton.tabs.symbol)
                 .font(.system(size: 46, weight: .semibold, design: .rounded))
@@ -109,11 +141,8 @@ struct BrowserWalkthrough: View {
                 .floatingBrowserControl()
                 .accessibilityHidden(true)
                 .padding(.top, 8)
-                if browser.profile.isTestFlight {
-                    Label(ToolbarButton.feedbackTip, systemImage: ToolbarButton.feedback.symbol)
-                        .font(.subheadline.weight(.medium))
-                        .onAppear { browser.profile.acknowledgeFeedbackTip() }
-                }
+            case .feedback:
+                EmptyView()
             case .search:
                 VStack(spacing: 12) {
                     LabeledContent {
@@ -155,9 +184,10 @@ struct BrowserWalkthrough: View {
     }
 
     private var navigation: some View {
-        HStack {
+        let index = steps.firstIndex(of: step) ?? 0
+        return HStack {
             BrowserControl(title: "Back", symbol: "chevron.backward") {
-                step = Step(rawValue: step.rawValue - 1) ?? .welcome
+                step = steps[max(0, index - 1)]
             }
             .floatingBrowserControl(in: Circle())
             .padding(6)
@@ -166,17 +196,17 @@ struct BrowserWalkthrough: View {
             .accessibilityHidden(step == .welcome)
             Spacer()
             HStack(spacing: 7) {
-                ForEach(Step.allCases, id: \.self) { item in
+                ForEach(steps, id: \.self) { item in
                     Capsule().fill(item == step ? theme.tint : theme.ink.opacity(0.25))
                         .frame(width: item == step ? 22 : 7, height: 7)
                 }
             }
             .accessibilityElement()
-            .accessibilityLabel("Step \(step.rawValue + 1) of \(Step.allCases.count)")
+            .accessibilityLabel("Step \(index + 1) of \(steps.count)")
             Spacer()
             BrowserControl(title: step == .tabs ? "Finish walkthrough" : "Next",
                            symbol: step == .tabs ? "checkmark" : "arrow.forward") {
-                if let next = Step(rawValue: step.rawValue + 1) { step = next } else { dismiss() }
+                if index + 1 < steps.count { step = steps[index + 1] } else { dismiss() }
             }
             .foregroundStyle(.white)
             .padding(6)

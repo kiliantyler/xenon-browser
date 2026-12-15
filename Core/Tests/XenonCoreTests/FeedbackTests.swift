@@ -177,6 +177,10 @@ final class FeedbackTests: XCTestCase {
             $0.notes = "Add keyboard shortcut for split view."
         }
         XCTAssertTrue(store.canSend)
+        store.edit { $0.title = "Split view" }
+        let restored = XenonFeedbackStore(endpoint: nil, defaults: defaults, directory: tempDir, diagnosticStore: diagStore)
+        XCTAssertEqual(restored.draft.notes, "Split view\nAdd keyboard shortcut for split view.")
+        XCTAssertEqual(restored.draft.reportTitle, "Split view")
 
         let snapshot = XenonDiagnosticsSnapshot(
             appVersion: "1.0.0",

@@ -267,8 +267,7 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
         let headerOverhead = headerLines.isEmpty ? 0 : headerLines.joined(separator: "\n").utf16.count + 2
         let available = max(0, Self.bodyLimit - headerOverhead)
         if notes.utf16.count > available {
-            let label = mode == .pageProblem ? "Notes" : "Details"
-            return "\(label) must be \(available.formatted()) characters or fewer."
+            return "Message must be \(available.formatted()) characters or fewer."
         }
         return nil
     }
@@ -500,6 +499,11 @@ public final class XenonFeedbackStore {
         let stored = defaults.data(forKey: Self.storageKey).flatMap { try? JSONDecoder().decode(StoredState.self, from: $0) }
         var loadedDraft = stored?.draft ?? XenonFeedbackDraft()
         if stored?.pendingBody == nil {
+            // Keep a previous build’s unsent title visible and editable in the single message field.
+            if !loadedDraft.title.isEmpty {
+                loadedDraft.notes = [loadedDraft.title, loadedDraft.notes].filter { !$0.isEmpty }.joined(separator: "\n")
+                loadedDraft.title = ""
+            }
             loadedDraft.images.removeAll { !FileManager.default.fileExists(atPath: directory.appending(path: $0.fileName).path) }
         }
         self.draft = loadedDraft

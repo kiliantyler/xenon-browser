@@ -12,7 +12,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(feedback.appears())
         XCTAssertFalse(dismiss.exists)
         feedback.tap()
-        XCTAssertTrue(app.navigationBars["What’s your feedback about?"].appears())
+        XCTAssertTrue(app.buttons["This Page"].appears())
         app.buttons["Xenon in General"].tap()
         XCTAssertTrue(app.navigationBars["Send Feedback"].appears())
         XCTAssertTrue(app.staticTexts["Area"].appears())

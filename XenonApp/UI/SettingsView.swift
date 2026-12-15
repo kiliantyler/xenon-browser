@@ -789,7 +789,7 @@ private struct ToolbarPreview: View {
                         .overlay { Text("example.com").font(.caption2).lineLimit(1).padding(.horizontal, 4) }
                         .frame(width: controls.address.width * scale, height: controls.address.height * scale)
                         .offset(x: controls.address.minX * scale, y: controls.address.minY * scale)
-                    buttons(shown, bar: controls.bar, scale: scale)
+                    ToolbarButton.preview(shown, bar: controls.bar, scale: scale)
                         .frame(width: controls.buttons.width * scale, height: controls.buttons.height * scale)
                         .foregroundStyle(theme.tint)
                         .background(theme.panel, in: Capsule())
@@ -810,7 +810,16 @@ private struct ToolbarPreview: View {
         }
     }
 
-    @ViewBuilder private func buttons(_ shown: [ToolbarButton], bar: Bool, scale: CGFloat) -> some View {
+    private func summary(_ shown: [ToolbarButton], bar: Bool) -> String {
+        let place = bar ? "Bottom bar" : (onRight ? "Right edge" : "Left edge")
+        return [place, "Address at the " + (addressAtTop ? "top" : "bottom"),
+                shown.map(\.title).formatted()].joined(separator: ", ")
+    }
+}
+
+extension ToolbarButton {
+    @MainActor @ViewBuilder static func preview(_ shown: [ToolbarButton], bar: Bool, scale: CGFloat,
+                                                highlight: XenonTheme? = nil) -> some View {
         let layout = bar ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
         layout {
             ForEach(shown) { button in
@@ -823,14 +832,16 @@ private struct ToolbarPreview: View {
                     }
                 }
                 .frame(width: 44 * scale, height: 44 * scale)
+                .background {
+                    if button == .feedback, let highlight {
+                        Circle().fill(highlight.badgeGradient(isPrivate: false))
+                            .shadow(color: highlight.tint.opacity(0.4), radius: 9)
+                            .overlay { Circle().stroke(highlight.tint.opacity(0.35), lineWidth: 2).padding(-6) }
+                    }
+                }
+                .foregroundStyle(button == .feedback && highlight != nil ? AnyShapeStyle(.white) : AnyShapeStyle(.foreground))
             }
         }
-    }
-
-    private func summary(_ shown: [ToolbarButton], bar: Bool) -> String {
-        let place = bar ? "Bottom bar" : (onRight ? "Right edge" : "Left edge")
-        return [place, "Address at the " + (addressAtTop ? "top" : "bottom"),
-                shown.map(\.title).formatted()].joined(separator: ", ")
     }
 }
 

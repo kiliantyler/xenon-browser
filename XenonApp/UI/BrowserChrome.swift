@@ -35,8 +35,6 @@ enum ToolbarOptions {
 }
 
 extension ToolbarButton {
-    static let feedbackTip = "Tap the speech bubble in the side toolbar to report a page problem or share feedback about Xenon."
-
     var title: String {
         switch self {
         case .backForward: "Back and Forward"
@@ -457,8 +455,7 @@ struct BrowserChrome: View {
             if showsNotices, !isEditing, tab.linkPrompt == nil, tab.offeredTheme == nil {
                 let rail = hidden ? nil : pageControls.rail?.offsetBy(dx: 0, dy: band)
                 PagePromptLayout(atBottom: true, toolbar: rail, bar: false, centersNotice: true) {
-                    BrowserNotices(tab: tab, downloads: browser.downloads,
-                                   feedbackVisible: !hidden && buttons.contains(.feedback))
+                    BrowserNotices(tab: tab, downloads: browser.downloads)
                 }
                 .padding(.bottom, pageControls.insets.bottom)
             }
@@ -482,6 +479,12 @@ struct BrowserChrome: View {
         // takes this pane's place is told too, whatever the tab before it was told.
         .onChange(of: bottom, initial: true) { tab.pageBottom = bottom }
         .onChange(of: tab.id) { tab.pageBottom = bottom }
+        // Teach on a settled start page, never over a restored site, an incoming link or the keyboard.
+        .onChange(of: buttons.contains(.feedback) && !hidden && !isEditing && showsNotices
+                  && browser.startPageReady && onStartPage && !tab.isPrivate && browser.selectedTabID == tab.id
+                  && !browser.showsWalkthrough && !browser.profile.feedbackTipSeen, initial: true) { _, eligible in
+            if eligible { showSheet(.feedbackIntro, tab) }
+        }
         .modifier(PageTranslation(tab: tab, into: translateInto))
     }
 

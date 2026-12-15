@@ -16,6 +16,7 @@ final class SettingsUITests: BrowserUITests {
     func testTestFlightWelcomeExplainsFeedbackWithoutASecondTip() {
         configure(["-xenon.walkthrough.seen": "NO", "-xenon.testFlight": "YES",
                    "-xenon.feedback.tipSeen": "NO", "-xenon.pill.bottom": "NO"])
+        app.buttons["Next"].tap()
         let lesson = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "speech bubble")).firstMatch
         XCTAssertTrue(lesson.appears())
         app.buttons["Skip walkthrough"].tap()

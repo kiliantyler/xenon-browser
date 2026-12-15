@@ -10,7 +10,7 @@ struct FeedbackModalView: View {
     @Environment(\.browserAnimation) private var motion
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserTheme) private var theme
-    @ScaledMetric private var choiceHeight: CGFloat = 218
+    @ScaledMetric private var choiceHeight: CGFloat = 290
     let store: XenonFeedbackStore
     let tab: BrowserTab?
     let initialMode: XenonFeedbackMode?
@@ -38,6 +38,9 @@ struct FeedbackModalView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     BrowserControl(title: "Close", symbol: "xmark") { dismiss() }
                 }
+                ToolbarItem(placement: .principal) {
+                    theme.sheetHeading(mode == .pageProblem ? "Report a Problem" : ToolbarButton.feedback.title)
+                }
             }
         }
         .presentationDetents(mode == nil && initialMode == nil ? [.height(choiceHeight)] : [.large])
@@ -51,16 +54,18 @@ struct FeedbackModalView: View {
             Section {
                 if let tab {
                     let symbol = tab.url == nil ? XenonFeedbackArea.startPageAndLibrary.symbol : ToolbarButton.siteSettings.symbol
-                    theme.feedbackOption("This Page", symbol: symbol) {
+                    let description = tab.url == nil ? "Start Page" : tab.isPrivate ? "Private Tab" : tab.displayHost
+                    theme.feedbackOption("This Page", symbol: symbol, detail: description ?? "Report a page problem") {
                         withAnimation(motion) { open(.pageProblem) }
                     }
                 }
-                theme.feedbackOption("Xenon in General", symbol: ToolbarButton.feedback.symbol) {
+                theme.feedbackOption("Xenon in General", symbol: ToolbarButton.feedback.symbol, detail: "Share an idea or report a bug") {
                     withAnimation(motion) { open(.general) }
                 }
             }
         }
-        .settingsPage("What’s your feedback about?")
+        .skySheet(nil, theme: theme)
+        .settingsPage(ToolbarButton.feedback.title)
     }
 
     private func open(_ choice: XenonFeedbackMode) {
@@ -101,10 +106,6 @@ struct FeedbackComposerView: View {
     private var pageShotAttached: Bool {
         draft.images.contains { $0.contentType == FeedbackImageFormat.png.rawValue }
     }
-    private var pagePreviewThumbnail: UIImage? {
-        guard !isPrivateTab, let capturedPageSnapshot else { return nil }
-        return capturedPageSnapshot
-    }
     private var canAttachCurrentPage: Bool {
         isPageMode && !isPrivateTab && (capturedPageSnapshot != nil || tab?.url != nil)
             && !pageShotAttached && store.isEditable && remainingImageSlots > 0 && !isAttachingPageShot
@@ -128,23 +129,15 @@ struct FeedbackComposerView: View {
         }
         .animation(motion, value: store.confirmation != nil)
         .animation(motion, value: draft.images.map(\.id))
+        .skySheet(nil, theme: theme)
         .settingsPage(title)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                ViewThatFits(in: .horizontal) {
-                    Text(title).fixedSize()
-                    Text(isPageMode ? "Report" : "Feedback")
-                }
-                .font(.headline)
-                .accessibilityLabel(title)
-                .accessibilityAddTraits(.isHeader)
-            }
             if store.confirmation == nil {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(store.isLocked ? "Retry" : "Send") {
+                    BrowserControl(title: store.isLocked ? "Retry" : "Send",
+                                   symbol: store.isLocked ? "arrow.clockwise" : "paperplane.fill") {
                         Task { await store.send(snapshot: snapshotProvider()) }
                     }
-                    .fontWeight(.semibold)
                     .disabled(!store.canSend)
                     .accessibilityIdentifier("feedback.sendButton")
                 }
@@ -184,14 +177,9 @@ struct FeedbackComposerView: View {
                 }
             }
 
-            if isPageMode {
-                pageSection
-                pageDetailsSection
-            } else {
-                generalDetailsSection
-            }
-
-            screenshotsSection
+            messageSection
+            if isPageMode { pageSection }
+            detailsSection
             diagnosticsSection
 
             if !store.isAvailable {
@@ -262,162 +250,86 @@ struct FeedbackComposerView: View {
         }
     }
 
-    private var pageDetailsSection: some View {
+    private var messageSection: some View {
         Section {
-            NavigationLink {
-                categories
-            } label: {
-                LabeledContent("What went wrong?") {
-                    Text(selectedProblemsSummary)
-                        .foregroundStyle(draft.problems.isEmpty ? .secondary : .primary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+            VStack(alignment: .leading, spacing: 10) {
+                TextField(isPageMode ? "What happened on this page?" : "What’s on your mind?",
+                          text: Binding(get: { draft.notes }, set: { value in store.edit { $0.notes = value } }),
+                          axis: .vertical)
+                    .lineLimit(5...12)
+                    .disabled(!store.isEditable)
+                    .accessibilityIdentifier("feedback.message")
+                if !draft.images.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 12) {
+                            ForEach(draft.images) { image in attachedThumbnailTile(image) }
+                        }
+                    }
                 }
+                if let imageError = store.imageError {
+                    Text(imageError).font(.footnote).foregroundStyle(.red)
+                }
+                Divider()
+                attachments
             }
-            .disabled(!store.isEditable)
-
-            TextField(
-                draft.picks(.other) ? "Describe what went wrong" : "Notes (optional)",
-                text: Binding(
-                    get: { draft.notes },
-                    set: { value in store.edit { $0.notes = value } }
-                ),
-                axis: .vertical
-            )
-            .lineLimit(4...10)
-            .disabled(!store.isEditable)
+            .padding(.top, 6)
         } footer: {
             if let validation = draft.validationError {
                 Text(validation).foregroundStyle(.red)
+            } else if !draft.images.isEmpty {
+                Text("Xenon removes location and camera details from photos before sending.")
             }
         }
     }
 
-    private var generalDetailsSection: some View {
-        Section {
-            Picker("Kind", selection: Binding(
-                get: { draft.kind },
-                set: { kind in store.edit { $0.kind = kind } }
-            )) {
-                ForEach(FeedbackKind.allCases) { kind in
-                    Text(kind.label).tag(kind)
+    private var attachments: some View {
+        HStack(spacing: 4) {
+            if store.isEditable && remainingImageSlots > 0 {
+                PhotosPicker(selection: $pickedPhotos, maxSelectionCount: remainingImageSlots, matching: .images) {
+                    Image(systemName: "photo.badge.plus").frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Choose Photo")
+                .help("Choose Photo")
+                if canAttachCurrentPage || isAttachingPageShot {
+                    if isAttachingPageShot {
+                        ProgressView().frame(width: 44, height: 44)
+                    } else {
+                        BrowserControl(title: "Attach Current Page Screenshot", symbol: "camera.viewfinder",
+                                       action: attachCurrentPage)
+                    }
                 }
             }
-            .disabled(!store.isEditable)
+            Spacer()
+            Text("Screenshots \(draft.images.count)/\(XenonFeedbackDraft.maxImages)")
+                .font(.footnote.monospacedDigit())
+                .foregroundStyle(theme.ink.opacity(0.7))
+        }
+        .foregroundStyle(theme.tint)
+    }
 
+    private var detailsSection: some View {
+        Section {
+            if !isPageMode {
+                Picker("Feedback Type", selection: Binding(
+                    get: { draft.kind },
+                    set: { kind in store.edit { $0.kind = kind } }
+                )) {
+                    ForEach(FeedbackKind.allCases) { kind in Text(kind.label).tag(kind) }
+                }
+            }
             NavigationLink {
                 categories
             } label: {
-                LabeledContent("Area") {
-                    Text(selectedAreasSummary)
-                        .foregroundStyle(draft.areas.isEmpty ? .secondary : .primary)
+                LabeledContent(isPageMode ? "What went wrong?" : "Area") {
+                    Text(isPageMode ? selectedProblemsSummary : selectedAreasSummary)
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
             }
-            .disabled(!store.isEditable)
-
-            TextField("Title (optional)", text: Binding(
-                get: { draft.title },
-                set: { value in store.edit { $0.title = value } }
-            ))
-            .disabled(!store.isEditable)
-
-            TextField(
-                "Details",
-                text: Binding(
-                    get: { draft.notes },
-                    set: { value in store.edit { $0.notes = value } }
-                ),
-                axis: .vertical
-            )
-            .lineLimit(4...10)
-            .disabled(!store.isEditable)
-        } footer: {
-            if let validation = draft.validationError {
-                Text(validation).foregroundStyle(.red)
-            }
         }
-    }
-
-    private var screenshotsSection: some View {
-        Section {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(draft.images) { image in
-                        attachedThumbnailTile(image)
-                    }
-
-                    if canAttachCurrentPage {
-                        Button {
-                            attachCurrentPage()
-                        } label: {
-                            ZStack {
-                                if let preview = pagePreviewThumbnail {
-                                    Image(uiImage: preview)
-                                        .resizable()
-                                        .scaledToFill()
-                                        .opacity(0.45)
-                                } else {
-                                    theme.tint.opacity(0.12)
-                                }
-                                VStack(spacing: 4) {
-                                    if isAttachingPageShot {
-                                        ProgressView().controlSize(.small)
-                                    } else {
-                                        Image(systemName: "camera.viewfinder")
-                                            .font(.title3)
-                                    }
-                                    Text("This Page")
-                                        .font(.caption2.weight(.semibold))
-                                }
-                                .foregroundStyle(.primary)
-                                .padding(6)
-                                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
-                            }
-                            .frame(width: 80, height: 80)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .strokeBorder(theme.tint.opacity(0.45), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Attach Current Page Screenshot")
-                    }
-
-                    if store.isEditable && remainingImageSlots > 0 {
-                        PhotosPicker(
-                            selection: $pickedPhotos,
-                            maxSelectionCount: remainingImageSlots,
-                            matching: .images
-                        ) {
-                            VStack(spacing: 6) {
-                                Image(systemName: "photo.badge.plus")
-                                    .font(.title3)
-                                Text("Add Photo")
-                                    .font(.caption2.weight(.medium))
-                            }
-                            .foregroundStyle(.tint)
-                            .frame(width: 80, height: 80)
-                            .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
-                        }
-                        .accessibilityLabel("Choose Photo")
-                    }
-                }
-                .padding(.vertical, 4)
-            }
-
-            if let imageError = store.imageError {
-                Text(imageError)
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-            }
-        } header: {
-            Text("Screenshots (\(draft.images.count)/\(XenonFeedbackDraft.maxImages))")
-        } footer: {
-            Text("EXIF, GPS, and camera metadata are removed on your device before upload.")
-        }
+        .disabled(!store.isEditable)
     }
 
     private func attachCurrentPage() {
@@ -441,7 +353,7 @@ struct FeedbackComposerView: View {
     private func attachedThumbnailTile(_ image: PreparedFeedbackImage) -> some View {
         ZStack(alignment: .topTrailing) {
             Group {
-                if let uiImage = thumbnails[image.id] ?? UIImage(contentsOfFile: store.imageURL(for: image).path) {
+                if let uiImage = thumbnails[image.id] {
                     Image(uiImage: uiImage)
                         .resizable()
                         .scaledToFill()
@@ -547,27 +459,36 @@ struct FeedbackComposerView: View {
 }
 
 private extension XenonTheme {
-    @MainActor func feedbackOption(_ title: String, symbol: String, selected: Bool? = nil,
-                        motion: Animation? = nil, action: @escaping () -> Void) -> some View {
+    @MainActor func feedbackOption(_ title: String, symbol: String, detail: String? = nil, selected: Bool? = nil,
+                                   motion: Animation? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack {
-                Label { Text(title).foregroundStyle(ink) } icon: {
-                    if selected == nil {
-                        Image(systemName: symbol).foregroundStyle(tint)
-                    } else {
-                        XenonTheme.glyph(symbol, color: secondary, styled: true)
+                Label {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title).foregroundStyle(ink).fontWeight(detail == nil ? .regular : .semibold)
+                        if let detail {
+                            Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                        }
                     }
+                } icon: {
+                    XenonTheme.glyph(symbol, color: detail == nil ? secondary : primary, styled: true)
                 }
                 Spacer()
+                if detail != nil {
+                    Image(systemName: "chevron.forward").font(.footnote.bold()).foregroundStyle(.tertiary)
+                }
                 if selected == true {
                     Image(systemName: "checkmark").foregroundStyle(.tint).fontWeight(.semibold)
                         .transition(.scale.combined(with: .opacity))
                 }
             }
+            .padding(.vertical, detail == nil ? 0 : 6)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .animation(motion, value: selected)
+        .accessibilityLabel(title)
+        .accessibilityValue(detail ?? "")
         .accessibilityAddTraits(selected == true ? .isSelected : [])
     }
 }

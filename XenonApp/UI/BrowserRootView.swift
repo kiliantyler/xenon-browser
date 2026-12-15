@@ -237,6 +237,9 @@ struct BrowserRootView: View {
                 let tab = presentation.tab
                 Group {
                     switch presentation.destination {
+                    case .feedbackIntro:
+                        BrowserWalkthrough(feedbackOnly: true)
+                            .presentationDetents([.height(420), .large])
                     case .feedback:
                         FeedbackModalView(store: feedbackStore, tab: tab, initialMode: nil, snapshotProvider: diagnosticsSnapshot)
                     case .shields:
@@ -601,7 +604,7 @@ enum BrowserSheet: String, Identifiable {
         let tab: BrowserTab
     }
 
-    case shields, bookmarks, history, reading, recentlyClosed, favorites, downloads, tabs, startPage, feedback
+    case shields, bookmarks, history, reading, recentlyClosed, favorites, downloads, tabs, startPage, feedback, feedbackIntro
     var id: Self { self }
 }
 
