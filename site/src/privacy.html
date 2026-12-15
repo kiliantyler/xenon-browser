@@ -19,14 +19,27 @@
           <li><strong>Searches.</strong> A search goes to the search engine you chose.</li>
           <li><strong>Search suggestions.</strong> While you type in a normal tab, what you have typed goes to your search engine for suggestions. Suggestions are never requested from private tabs, carry no cookies, and can be turned off in Settings.</li>
           <li><strong>Kagi.</strong> Your Kagi Session Link is sent only to Kagi, with searches and summaries from private tabs, to keep them signed in. Summarize and Translate open the page’s address on Kagi.</li>
-          <li><strong>Feedback reports (optional).</strong> Nothing is sent until you tap Send. Reports from the app are verified with Apple App Attest so the service can block spam without accounts or personal identifiers. In regular tabs, you choose whether to include the site’s domain, the full address, or neither. In private tabs, page reports include the displayed URL by default, without login credentials, query parameters or fragments. Turn off Include Page URL to omit it. Xenon never captures a page screenshot from a private tab. Attached screenshots are downsampled on your device and re-encoded from pixels only so EXIF, GPS, and camera metadata are removed. Optional diagnostics include only app and OS version, device model, browser settings state, and recent allowlisted MetricKit crash or hang stack addresses, never your history, cookies, open tabs, or Kagi token. Submitted reports wait in a Convex queue until delivered to the private issue tracker; uploaded images and diagnostic frames are deleted on delivery, delivered text is pruned within 7 days, and undelivered entries expire within 30 days.</li>
         </ul>
         <p>If you share analytics with app developers in your device’s settings, Apple may send the developer crash reports under Apple’s privacy policy.</p>
       </section>
 
+      <section aria-labelledby="feedback">
+        <h2 id="feedback">Feedback and AI triage</h2>
+        <p>Sending feedback is optional. Review the report and remove private details, including anything visible in images. You can close the form without sending. The current forms ask for AI permission for each new report. Older versions of the app may send an installation ID and device details without showing this choice. Update before reporting.</p>
+        <p>When you send, a Convex queue delivers the report to Xenon’s private issue tracker. To categorize and prioritize feedback, we share the report text, any included address, report metadata and any diagnostic text with third-party AI providers (Anthropic, OpenAI or Google). Images and MetricKit files are tracker attachments. The AI prompt describes attachments but does not include their contents.</p>
+        <h3>Reports from the app</h3>
+        <p>A new report has a random request ID. The app uses Apple App Attest to verify submissions and limit abuse. The service keeps verification keys and counters separately from reports. The app does not send a persistent installation ID in the report.</p>
+        <p>In regular tabs, choose the domain, full address or neither. In private tabs, the displayed URL is included by default without login credentials, query parameters or fragments. Turn off Include Page URL to omit it. Xenon never captures a screenshot of a private tab. For images you attach, EXIF, GPS, and camera metadata are removed on your device.</p>
+        <p>Optional browser diagnostics include app and OS versions, device model, settings, page state and errors. Preview the text before sending. Recent MetricKit crash or hang summaries can also be attached. With diagnostics off, your message, selected address and images can still identify you.</p>
+        <h3>Website reports</h3>
+        <p>The <a href="/support#send-report">support form</a> sends your title, details, category and any site address. For abuse prevention it also uses a random browser identifier saved in local storage when available. A hash of that identifier appears in the tracker and AI triage text. Clearing site data removes the local copy.</p>
+        <h3>Retention and deletion</h3>
+        <p>Clearing delivered reports from the queue does not delete the tracker’s copies or attachments. To request deletion, send a <a href="/support#send-report">support request</a> with the reference shown after submission. You don’t need to repeat the report or include sensitive details.</p>
+      </section>
+
       <section aria-labelledby="site">
         <h2 id="site">This website</h2>
-        <p>This site sets no cookies, uses no analytics or tracking, and loads scripts, styles, and images only from xenonbrowser.com. Vercel hosts it and handles each request. If you submit the form on <a href="/support">/support</a>, your browser sends only what you typed directly to the feedback intake queue, where it follows the same retention limits above.</p>
+        <p>This site sets no cookies, uses no analytics or tracking, and loads scripts, styles, and images only from xenonbrowser.com. Vercel hosts it and handles each request. The <a href="#feedback">feedback section</a> explains what the support form sends.</p>
       </section>
 
       <section aria-labelledby="changes">

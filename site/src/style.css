@@ -1867,7 +1867,7 @@ main:has(.error-routes) { padding-top: 0; }
   font-weight: 400;
   color: var(--muted);
 }
-.report-field input,
+.report-field input:not([type="checkbox"]),
 .report-field select,
 .report-field textarea {
   width: 100%;
@@ -1904,6 +1904,24 @@ main:has(.error-routes) { padding-top: 0; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
+#report-sharing {
+  margin: 0;
+  font-size: 0.95rem;
+}
+.report-field .report-permission {
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+  min-height: 44px;
+  font-size: 1rem;
+  cursor: pointer;
+}
+.report-permission input {
+  width: 1.2rem;
+  height: 1.2rem;
+  margin: 0;
+  accent-color: var(--glint-bright);
+}
 .report-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1911,6 +1929,7 @@ main:has(.error-routes) { padding-top: 0; }
   gap: 0.75rem 1.25rem;
 }
 .report-actions button {
+  min-height: 44px;
   border: 0;
   cursor: pointer;
   font-family: inherit;
@@ -1925,6 +1944,7 @@ main:has(.error-routes) { padding-top: 0; }
   color: var(--haze);
 }
 .report-status[data-outcome="sent"] { color: var(--glint-bright); }
+.report-status[data-outcome="permission-required"],
 .report-status[data-outcome="incomplete"],
 .report-status[data-outcome="rate-limited"],
 .report-status[data-outcome="unavailable"],

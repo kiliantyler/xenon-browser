@@ -276,6 +276,10 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testSettingsAboutOpensGeneralFeedbackSheet() {
+        seedLibrary("-xenon.feedback.draft.v1", Data("""
+            {"draft":{"requestId":"\(UUID())","mode":"general","kind":"bug","title":"","notes":"General feedback",
+            "includeDiagnostics":false,"siteSharing":"omit","images":[],"problems":[],"areas":[]},"refused":false}
+            """.utf8))
         app.buttons["Xenon menu"].tap()
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.buttons["Done"].appears(within: controlTimeout))
@@ -287,6 +291,16 @@ final class SettingsUITests: BrowserUITests {
         let diagnostics = app.switches["Include Browser Diagnostics"]
         revealSettingsControl(diagnostics)
         XCTAssertTrue(diagnostics.isHittable)
+        let permission = app.switches["Allow AI triage for this report"]
+        revealSettingsControl(permission)
+        XCTAssertTrue(permission.appears())
+        XCTAssertEqual(permission.value as? String, "0")
+        let send = app.buttons["feedback.sendButton"]
+        XCTAssertFalse(send.isEnabled)
+        permission.switches.firstMatch.tap()
+        XCTAssertTrue(send.isEnabled)
+        diagnostics.switches.firstMatch.tap()
+        XCTAssertFalse(send.isEnabled)
     }
 
     func testAcknowledgementsCreditAComponentWithItsLicence() {

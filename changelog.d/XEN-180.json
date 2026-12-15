@@ -1,0 +1,1 @@
+{"entries":[{"category":"Changed","summary":"Xenon asks permission before sharing each feedback report with AI providers."},{"category":"Fixed","summary":"Feedback reports no longer include an installation ID, and turning off diagnostics leaves out app and device details."}]}

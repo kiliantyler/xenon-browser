@@ -371,8 +371,15 @@ test("support page injects HTTPS intake origin and privacy policy documents feed
   assert.match(privacyHtml, /Apple App Attest/u);
   assert.match(privacyHtml, /EXIF, GPS, and camera metadata are removed/u);
   assert.match(privacyHtml, /MetricKit/u);
-  assert.match(privacyHtml, /7 days/u);
-  assert.match(privacyHtml, /30 days/u);
+  for (const html of [supportHtml, privacyHtml]) {
+    for (const provider of ["Anthropic", "OpenAI", "Google"]) assert.ok(html.includes(provider), provider);
+  }
+  const permission = supportHtml.match(/<input [^>]*name="aiConsent"[^>]*>/u)?.[0] ?? "";
+  assert.match(permission, /type="checkbox"/u);
+  assert.match(permission, /required/u);
+  assert.doesNotMatch(permission, /checked/u);
+  assert.match(privacyHtml, /local storage/u);
+  assert.match(privacyHtml, /request deletion/iu);
 });
 
 test("support.js posts to /v1/apps/xenon/feedback and handles honeypot, validation, rate limits, and errors", async () => {
@@ -417,19 +424,22 @@ test("support.js posts to /v1/apps/xenon/feedback and handles honeypot, validati
   // Broken-site submission posts to /v1/apps/xenon/feedback and returns 8-char reference.
   let postedUrl = "";
   let postedBody = null;
-  const sent = await sendSupportReport(
-    { kind: "broken-site", site: "example.com", title: "Video blank", message: "Player stays black." },
-    {
-      origin: "https://demo-intake.convex.site",
-      fetch: async (url, init) => {
-        postedUrl = String(url);
-        postedBody = JSON.parse(init.body);
-        return new Response(JSON.stringify({ reportId: "abcdef1234567890" }), { status: 202 });
-      },
-      storage,
-      randomUUID,
-    }
-  );
+  const fields = { kind: "broken-site", site: "example.com", title: "Video blank", message: "Player stays black." };
+  const intake = {
+    origin: "https://demo-intake.convex.site",
+    fetch: async (url, init) => {
+      postedUrl = String(url);
+      postedBody = JSON.parse(init.body);
+      return new Response(JSON.stringify({ reportId: "abcdef1234567890" }), { status: 202 });
+    },
+    storage,
+    randomUUID,
+  };
+  assert.deepEqual(await sendSupportReport(fields, intake), { status: "permission-required" });
+  assert.equal(postedBody, null);
+  assert.equal(storageMap.size, 0);
+  const sent = await sendSupportReport({ ...fields, aiConsent: "on" }, intake);
+  assert.equal(postedBody.installId, storageMap.get("xenon.installId"));
   assert.equal(postedUrl, "https://demo-intake.convex.site/v1/apps/xenon/feedback");
   assert.equal(postedBody.kind, "bug");
   assert.equal(postedBody.client.platform, "web");
@@ -439,7 +449,7 @@ test("support.js posts to /v1/apps/xenon/feedback and handles honeypot, validati
 
   // Rate limit parses Retry-After cleanly.
   const limited = await sendSupportReport(
-    { kind: "feature", title: "Idea", message: "Add gesture" },
+    { aiConsent: "on", kind: "feature", title: "Idea", message: "Add gesture" },
     {
       origin: "https://demo-intake.convex.site",
       fetch: async () => new Response(null, { status: 429, headers: { "retry-after": "120" } }),

@@ -43,6 +43,31 @@ private final class StubTransport: @unchecked Sendable {
 }
 
 final class FeedbackTests: XCTestCase {
+    func testFeedbackPrivacyManifest() throws {
+        #if SWIFT_PACKAGE
+        let url = URL(filePath: #filePath).appending(path: "../../../../XenonApp/Resources/PrivacyInfo.xcprivacy").standardized
+        #else
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
+        #endif
+        let plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil)
+        let manifest = try XCTUnwrap(plist as? [String: Any])
+        XCTAssertEqual(manifest["NSPrivacyTracking"] as? Bool, false)
+        let entries = try XCTUnwrap(manifest["NSPrivacyCollectedDataTypes"] as? [[String: Any]])
+        let categories = ["PhotosorVideos", "CustomerSupport", "OtherUserContent", "BrowsingHistory",
+                          "CrashData", "PerformanceData", "OtherDiagnosticData"]
+        let names = try entries.map { try XCTUnwrap($0["NSPrivacyCollectedDataType"] as? String) }
+        XCTAssertEqual(names.sorted(), categories.map { "NSPrivacyCollectedDataType" + $0 }.sorted())
+        for entry in entries {
+            XCTAssertEqual(entry["NSPrivacyCollectedDataTypeLinked"] as? Bool, false)
+            XCTAssertEqual(entry["NSPrivacyCollectedDataTypeTracking"] as? Bool, false)
+            XCTAssertEqual(entry["NSPrivacyCollectedDataTypePurposes"] as? [String],
+                           ["NSPrivacyCollectedDataTypePurposeAppFunctionality"])
+        }
+        let access = try XCTUnwrap(manifest["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
+        let defaults = access.first { $0["NSPrivacyAccessedAPIType"] as? String == "NSPrivacyAccessedAPICategoryUserDefaults" }
+        XCTAssertEqual(defaults?["NSPrivacyAccessedAPITypeReasons"] as? [String], ["CA92.1"])
+    }
+
     func testPageContextRespectsSiteSharingAndPrivateTabPrivacy() {
         let regularURL = URL(string: "https://example.com/article?token=secret#section")!
         let regular = XenonPageContext(url: regularURL, isPrivate: false)
@@ -176,7 +201,7 @@ final class FeedbackTests: XCTestCase {
             $0.toggle(.controlsAndDuo)
             $0.notes = "Add keyboard shortcut for split view."
         }
-        XCTAssertTrue(store.canSend)
+        XCTAssertFalse(store.canSend)
         store.edit { $0.title = "Split view" }
         let restored = XenonFeedbackStore(endpoint: nil, defaults: defaults, directory: tempDir, diagnosticStore: diagStore)
         XCTAssertEqual(restored.draft.notes, "Split view\nAdd keyboard shortcut for split view.")
@@ -194,11 +219,16 @@ final class FeedbackTests: XCTestCase {
         )
 
         // First send fails with unknown outcome and locks draft for idempotent retry.
-        await store.send(snapshot: snapshot)
+        await store.prepareDiagnostics()
+        store.setPermission(true, snapshot: snapshot)
+        await store.send()
         XCTAssertTrue(store.isLocked)
         XCTAssertNotNil(store.error)
         XCTAssertNil(store.confirmation)
         let lockedBody = try XCTUnwrap(store.pendingBody)
+        let locked = try JSONDecoder().decode(FeedbackSubmissionPayload.self, from: lockedBody)
+        XCTAssertEqual(locked.client.diagnosticReports?.first?.kind, .hang)
+        XCTAssertNil(locked.installId)
 
         // Reloading the store from UserDefaults restores the locked draft cleanly.
         let reloaded = XenonFeedbackStore(
@@ -216,7 +246,7 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(reloaded.pendingBody, lockedBody)
 
         // Retrying sends the exact locked payload and confirms with the 8-char reference.
-        await reloaded.send(snapshot: snapshot)
+        await reloaded.send()
         XCTAssertFalse(reloaded.isLocked)
         XCTAssertEqual(reloaded.confirmation?.reference, "98765432")
         XCTAssertEqual(reloaded.draft.notes, "")
@@ -320,13 +350,14 @@ final class FeedbackTests: XCTestCase {
             defaults: defaults, directory: directory, diagnosticStore: FeedbackDiagnosticStore(directory: directory))
         store.open(mode: .general, pageContext: nil)
         store.edit { $0.toggle(.controlsAndDuo); $0.notes = "Keep this report" }
+        store.setPermission(true)
         for _ in 0..<2 {
-            await store.send(snapshot: nil)
+            await store.send()
             XCTAssertNotNil(store.error)
             XCTAssertEqual(store.draft.notes, "Keep this report")
             XCTAssertNil(store.confirmation)
         }
-        await store.send(snapshot: nil)
+        await store.send()
         XCTAssertNotNil(store.confirmation)
         XCTAssertEqual(transport.requests.map { $0.url?.scheme }, Array(repeating: "https", count: 5))
     }
@@ -361,7 +392,8 @@ final class FeedbackTests: XCTestCase {
         XCTAssertTrue(regular.draft.notes.isEmpty)
         regular.open(mode: .general, pageContext: nil)
         regular.edit { $0.notes = "Regular feedback" }
-        await regular.send(snapshot: nil)
+        regular.setPermission(true)
+        await regular.send()
         XCTAssertNotNil(regular.confirmation)
         let savedFile = prior.imageURL(for: image)
         let original = try Data(contentsOf: savedFile)
@@ -375,7 +407,8 @@ final class FeedbackTests: XCTestCase {
         let bytes = await report.imageData(for: image)
         XCTAssertEqual(bytes, original)
         XCTAssertFalse(report.buildPayload(snapshot: nil).body.contains("new.example"))
-        await report.send(snapshot: nil)
+        report.setPermission(true)
+        await report.send()
         XCTAssertNotNil(report.confirmation)
         XCTAssertFalse(FileManager.default.fileExists(atPath: savedFile.path))
         XCTAssertFalse(XenonFeedbackStore(privateReportFor: page, sharing: next).canResumePrivateReport)
@@ -417,14 +450,96 @@ final class FeedbackTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(report.githubFallbackURL()).absoluteString.contains("private.example"))
         report.includePrivateURL = false
         XCTAssertFalse(report.buildPayload(snapshot: nil).body.contains("private.example"))
+        report.setPermission(true)
         report.includePrivateURL = true
-        await report.send(snapshot: nil)
+        XCTAssertFalse(report.canSend)
+        report.setPermission(true)
+        await report.send()
         let body = try XCTUnwrap(report.pendingBody)
         XCTAssertEqual(defaults.data(forKey: key), saved)
-        await report.send(snapshot: nil)
+        await report.send()
         XCTAssertNotNil(report.confirmation)
         XCTAssertEqual(transport.requests.last?.httpBody, body)
         XCTAssertEqual(defaults.data(forKey: key), saved)
+    }
+
+    @MainActor
+    func testPermissionIsRequiredBeforeContactingIntake() async throws {
+        let name = "FeedbackTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = StubTransport([
+            (Data(#"{"challenge":"fixture"}"#.utf8), 200, [:]),
+            (Data(#"{"status":"registered"}"#.utf8), 200, [:]),
+            (Data(#"{"reportId":"abcdef1234567890","attachments":[]}"#.utf8), 202, [:]),
+            (Data(#"{"reportId":"abcdef1234567891","attachments":[]}"#.utf8), 202, [:])
+        ])
+        let endpoint = try XCTUnwrap(FeedbackEndpoint.parse(origin: "https://intake.example.org", appId: "xenon"))
+        let store = XenonFeedbackStore(endpoint: endpoint, transport: transport.send,
+            device: StubDeviceAttestation(), defaults: defaults)
+        store.edit { $0.notes = "Feedback"; $0.includeDiagnostics = false }
+        XCTAssertFalse(store.canSend)
+        await store.send()
+        XCTAssertTrue(transport.requests.isEmpty)
+        store.setPermission(true)
+        store.edit { $0.includeDiagnostics = true }
+        XCTAssertFalse(store.canSend)
+        store.setPermission(true)
+        store.setPermission(false)
+        XCTAssertFalse(store.canSend)
+        for message in ["First report", "Second report"] {
+            store.open(mode: .general, pageContext: nil)
+            store.edit { $0.notes = message }
+            XCTAssertFalse(store.canSend)
+            store.setPermission(true)
+            await store.send()
+            XCTAssertNotNil(store.confirmation)
+            XCTAssertFalse(store.hasPermission)
+        }
+        let reports = try transport.requests.filter { $0.url?.lastPathComponent == "feedback" }.map {
+            try JSONDecoder().decode(FeedbackSubmissionPayload.self, from: XCTUnwrap($0.httpBody))
+        }
+        XCTAssertEqual(Set(reports.map(\.requestId)).count, 2)
+        XCTAssertTrue(reports.allSatisfy { $0.installId == nil })
+        XCTAssertNil(defaults.object(forKey: "xenon.feedback.installId.v1"))
+    }
+
+    @MainActor
+    func testLegacyPendingReportRequiresReviewWithOriginalRequestID() async throws {
+        let name = "FeedbackTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let draft = XenonFeedbackDraft(notes: "Possibly sent", includeDiagnostics: false)
+        let legacy = FeedbackSubmissionPayload(requestId: draft.requestId, installId: UUID(), kind: draft.reportKind,
+            title: draft.reportTitle, body: draft.reportBody, client: FeedbackClientMetadata(deviceModel: "Old"))
+        let saved: [String: Any] = [
+            "draft": try JSONSerialization.jsonObject(with: JSONEncoder().encode(draft)),
+            "pendingBody": legacy.encoded().base64EncodedString(), "refused": false
+        ]
+        defaults.set(try JSONSerialization.data(withJSONObject: saved), forKey: XenonFeedbackStore.storageKey)
+        let endpoint = try XCTUnwrap(FeedbackEndpoint.parse(origin: "https://intake.example.org", appId: "xenon"))
+        let transport = StubTransport([
+            (Data(#"{"challenge":"fixture"}"#.utf8), 200, [:]),
+            (Data(#"{"status":"registered"}"#.utf8), 200, [:]),
+            (Data(), 409, [:])
+        ])
+        let store = XenonFeedbackStore(endpoint: endpoint, transport: transport.send,
+            device: StubDeviceAttestation(), defaults: defaults)
+        store.open(mode: .pageProblem, pageContext: nil)
+        XCTAssertEqual(store.draft.notes, draft.notes)
+        XCTAssertEqual(store.draft.requestId, draft.requestId)
+        XCTAssertNil(store.pendingBody)
+        XCTAssertFalse(store.canSend)
+        store.setPermission(true)
+        await store.send()
+        let sent = try JSONDecoder().decode(FeedbackSubmissionPayload.self, from: XCTUnwrap(transport.requests.last?.httpBody))
+        XCTAssertEqual(sent.requestId, legacy.requestId)
+        XCTAssertNil(sent.installId)
+        XCTAssertNil(sent.client.deviceModel)
+        XCTAssertFalse(store.canSend)
+        XCTAssertEqual(store.draft.requestId, draft.requestId)
+        store.discardLegacyReport()
+        XCTAssertNil(defaults.data(forKey: XenonFeedbackStore.storageKey))
     }
 
     @MainActor
@@ -478,11 +593,19 @@ final class FeedbackTests: XCTestCase {
             XCTAssertEqual(context.sharedSiteValue(for: sharing), expected)
             XCTAssertEqual(preview != nil, diagnostics)
             XCTAssertTrue(transport.requests.isEmpty)
-            await store.send(snapshot: snapshot)
+            store.setPermission(true, snapshot: snapshot)
+            await store.send()
             let requests = transport.requests
             XCTAssertTrue(requests.allSatisfy { $0.url?.scheme == "https" })
             let body = try XCTUnwrap(requests.first { $0.url?.lastPathComponent == "feedback" }?.httpBody)
             let report = try JSONDecoder().decode(FeedbackSubmissionPayload.self, from: body)
+            let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            XCTAssertNil(wire["installId"])
+            if diagnostics {
+                XCTAssertEqual(report.client.deviceModel, snapshot.deviceModel)
+            } else {
+                XCTAssertEqual(wire["client"] as? [String: String], ["platform": "ios"])
+            }
             XCTAssertEqual(report.title, reviewed.reportTitle)
             XCTAssertEqual(report.body, reviewed.reportBody)
             XCTAssertTrue(report.body.contains("Keep this note"))

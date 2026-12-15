@@ -42,7 +42,8 @@ struct FeedbackModalView: View {
             ZStack(alignment: .top) {
                 if let mode {
                     let activeStore = privateReport ?? store
-                    let page = mode == .pageProblem && activeStore.draft.pageContext?.isStartPage != true ? tab : nil
+                    let page = mode == .pageProblem && !activeStore.reviewingLegacyReport
+                        && activeStore.draft.pageContext?.isStartPage != true ? tab : nil
                     FeedbackComposerView(
                         store: activeStore,
                         tab: page,
@@ -134,6 +135,8 @@ struct FeedbackComposerView: View {
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var isAttachingPageShot = false
     @State private var showsDiagnostics = false
+    @State private var confirmDiscard = false
+    @State private var reviewedSnapshot: XenonDiagnosticsSnapshot?
     @State private var thumbnails: [UUID: UIImage] = [:]
 
     private var draft: XenonFeedbackDraft { store.draft }
@@ -166,12 +169,13 @@ struct FeedbackComposerView: View {
         }
         .animation(motion, value: store.confirmation != nil)
         .animation(motion, value: draft.images.map(\.id))
+        .animation(motion, value: draft.includeDiagnostics)
         .toolbar {
             if store.confirmation == nil {
                 ToolbarItem(placement: .confirmationAction) {
                     BrowserControl(title: store.isLocked ? "Retry" : "Send",
                                    symbol: store.isLocked ? "arrow.clockwise" : "paperplane.fill") {
-                        Task { await store.send(snapshot: snapshotProvider()) }
+                        Task { await store.send() }
                     }
                     .disabled(!store.canSend)
                     .accessibilityIdentifier("feedback.sendButton")
@@ -189,6 +193,13 @@ struct FeedbackComposerView: View {
                     }
                 }
             }
+        }
+        .task(id: draft.includeDiagnostics && !store.isLocked) {
+            guard !store.hasPermission else { return }
+            reviewedSnapshot = nil
+            guard draft.includeDiagnostics else { return }
+            await store.prepareDiagnostics()
+            if !Task.isCancelled { reviewedSnapshot = snapshotProvider() }
         }
         .task(id: draft.images) {
             var loaded: [UUID: UIImage] = [:]
@@ -212,6 +223,18 @@ struct FeedbackComposerView: View {
                 }
             }
 
+            if store.reviewingLegacyReport && store.isEditable {
+                Section {
+                    Text("Your earlier report may already have arrived. Review this copy before sending. Xenon will reuse its original request ID to prevent a duplicate.")
+                    BrowserControl(title: "Discard Saved Report", symbol: "trash") { confirmDiscard = true }
+                        .confirmationDialog("Discard this saved report?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                            Button("Discard Report", role: .destructive) {
+                                store.discardLegacyReport()
+                                dismiss()
+                            }
+                        }
+                }
+            }
             if store.canResumePrivateReport {
                 Section {
                     theme.feedbackOption("Resume Saved Private Report", symbol: "clock.arrow.circlepath",
@@ -225,10 +248,28 @@ struct FeedbackComposerView: View {
             detailsSection
             diagnosticsSection
 
-            if !store.isAvailable {
+            if store.isAvailable {
+                Section {
+                    Text("Xenon saves this report in a private tracker. Third-party AI from Anthropic, OpenAI or Google reads your report text and any shared address to categorize and prioritize feedback.")
+                    if draft.includeDiagnostics {
+                        Text("The AI also receives the text in Preview Diagnostics.")
+                    }
+                    Text("Images and crash or hang files go to the tracker. The AI sees only their descriptions. Remove sensitive details before sending.")
+                    Toggle("Allow AI triage for this report", isOn: Binding(
+                        get: { store.hasPermission },
+                        set: { allowed in
+                            store.setPermission(allowed, snapshot: reviewedSnapshot)
+                        }
+                    ))
+                    .disabled(!store.isEditable || (draft.includeDiagnostics && reviewedSnapshot == nil))
+                } header: {
+                    Text("Who receives your feedback")
+                }
+                .font(.subheadline)
+            } else {
                 Section {
                     if let fallbackURL = store.githubFallbackURL(
-                        diagnostics: store.diagnosticsPreview(snapshot: snapshotProvider())
+                        diagnostics: store.diagnosticsPreview(snapshot: reviewedSnapshot)
                     ) {
                         Link(destination: fallbackURL) {
                             Label("Open on GitHub Issues", systemImage: "arrow.up.right.square")
@@ -273,8 +314,7 @@ struct FeedbackComposerView: View {
                         Text(context.sharedSiteValue(for: draft.siteSharing) ?? "Site omitted")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(draft.siteSharing == .omit ? .secondary : .primary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
+                            .fixedSize(horizontal: false, vertical: true)
                         Text(draft.siteSharing == .fullURL ? "Full address will be shared"
                              : draft.siteSharing == .domainOnly ? "Only the domain will be shared"
                              : "No website address will be shared")
@@ -442,7 +482,7 @@ struct FeedbackComposerView: View {
 
             if draft.includeDiagnostics {
                 DisclosureGroup("Preview Diagnostics", isExpanded: $showsDiagnostics) {
-                    let preview = store.diagnosticsPreview(snapshot: snapshotProvider()) ?? ""
+                    let preview = store.diagnosticsPreview(snapshot: reviewedSnapshot) ?? ""
                     Text(preview)
                         .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
@@ -453,8 +493,8 @@ struct FeedbackComposerView: View {
         } footer: {
             let metricCount = store.metricKitReportCount
             Text(metricCount > 0
-                 ? "Includes app/OS version, Shields, layout settings, and \(metricCount) allowlisted crash or hang stack summaries. Never includes history, cookies, open tabs, or Kagi tokens."
-                 : "Includes app/OS version, Shields, and layout settings. Never includes history, cookies, open tabs, or Kagi tokens.")
+                 ? "Includes app, OS, device model, settings, page errors and \(metricCount) allowlisted crash or hang stack summaries. Never includes history, cookies, open tabs, or Kagi tokens."
+                 : "Includes app, OS, device model, settings and page errors. Never includes history, cookies, open tabs, or Kagi tokens.")
         }
     }
 

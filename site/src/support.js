@@ -41,6 +41,8 @@ export async function send(fields, { origin, fetch, storage, randomUUID }) {
   const trimmedOrigin = String(origin ?? "").trim();
   if (!trimmedOrigin) return { status: "unconfigured" };
 
+  if (fields.aiConsent !== "on") return { status: "permission-required" };
+
   const report = {
     requestId: randomUUID(),
     installId: installId(storage, randomUUID),
@@ -94,6 +96,8 @@ export function message(outcome) {
   switch (outcome.status) {
     case "sent":
       return outcome.reference ? `Report sent. Reference ${outcome.reference}.` : "Report sent.";
+    case "permission-required":
+      return "Allow AI triage for this report before sending.";
     case "incomplete":
       return "Add a title and details.";
     case "unconfigured":
@@ -111,8 +115,16 @@ const form = globalThis.document?.querySelector("form[data-intake]");
 if (form) {
   const status = form.querySelector("[role=status]");
   const button = form.querySelector("button[type=submit]");
+  const permission = form.elements.aiConsent;
+  const clearPermission = () => { permission.checked = false; };
+  clearPermission();
+  globalThis.addEventListener("pageshow", clearPermission);
+  form.addEventListener("input", (event) => {
+    if (event.target !== permission) clearPermission();
+  });
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (button.disabled) return;
     button.disabled = true;
     status.textContent = "Sending...";
     let storage;
@@ -132,4 +144,5 @@ if (form) {
     if (outcome.status === "sent") form.reset();
     button.disabled = false;
   });
+  button.disabled = false;
 }

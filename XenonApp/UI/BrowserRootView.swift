@@ -421,7 +421,6 @@ struct BrowserRootView: View {
             siteOverridesSummary: siteOverrides,
             activePageModes: activeModes,
             lastPageError: lastError,
-            metricKitReportCount: feedbackStore.metricKitReportCount,
             devDiagnosticLogTail: devTail
         )
     }
