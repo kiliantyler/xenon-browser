@@ -13,6 +13,22 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Page Zoom, in Website Settings"].appears())
     }
 
+    func testTestFlightWelcomeExplainsFeedbackWithoutASecondTip() throws {
+        configure(["-xenon.walkthrough.seen": "NO", "-xenon.testFlight": "YES",
+                   "-xenon.feedback.tipSeen": "NO", "-xenon.pill.bottom": "NO"])
+        app.buttons["Next"].tap()
+        let lesson = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "speech bubble")).firstMatch
+        XCTAssertTrue(lesson.appears())
+        // Terminate on the lesson itself, before the first-launch tour was marked complete.
+        try relaunchUsingSavedValue(for: "-xenon.feedback.tipSeen")
+        app.buttons["Next"].tap()
+        XCTAssertTrue(app.buttons["Search Engine"].appears())
+        XCTAssertFalse(lesson.exists)
+        app.buttons["Skip walkthrough"].tap()
+        XCTAssertTrue(app.buttons["Send Feedback"].appears())
+        XCTAssertFalse(app.buttons["Dismiss feedback tip"].exists)
+    }
+
     func testWalkthroughCanBeSkippedAndReplayedFromAbout() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.walkthrough.seen": "NO"])
@@ -20,6 +36,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(welcome.appears(), "The first window should welcome a new user")
         app.buttons["Skip walkthrough"].tap()
         XCTAssertTrue(app.buttons["Xenon menu"].appears(within: controlTimeout))
+        XCTAssertFalse(app.buttons["Send Feedback"].exists)
         try relaunchUsingSavedValue(for: "-xenon.walkthrough.seen")
         openSettings()
         openSettingsPage("About")
@@ -119,7 +136,7 @@ final class SettingsUITests: BrowserUITests {
         screenshot.lifetime = .keepAlways
         add(screenshot)
 
-        // Opening Page Problem feedback from a Private tab omits site sharing and page screenshot.
+        // Opening Page Problem feedback from a Private tab allows URL sharing but never a page screenshot.
         let reportButton = app.buttons["Report a Problem with This Page"]
         let sheetList = app.collectionViews.firstMatch
         for _ in 0..<2 where !reportButton.exists {
@@ -128,7 +145,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(reportButton.appears(within: controlTimeout))
         reportButton.tap()
         XCTAssertTrue(app.navigationBars["Report a Problem"].appears())
-        XCTAssertTrue(app.staticTexts["Private tab: site address and page screenshot are omitted."].appears(within: controlTimeout))
+        XCTAssertTrue(app.switches["Include Page URL"].firstMatch.appears(within: controlTimeout))
         XCTAssertTrue(app.buttons["What went wrong?, Choose"].exists || app.staticTexts["What went wrong?"].exists)
         XCTAssertFalse(app.buttons["Attach Current Page Screenshot"].exists)
     }

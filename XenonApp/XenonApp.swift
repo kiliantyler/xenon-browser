@@ -1,5 +1,6 @@
 import Combine
 import FeedbackIntakeClient
+import MarketplaceKit
 import SwiftUI
 import XenonCore
 
@@ -37,7 +38,23 @@ final class BrowserApplication: NSObject, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         Self.profile.downloads.reconnect()
+        // The same binary can move from TestFlight to the App Store. Resolve each launch without delaying it.
+        Task {
+            if await Self.showsTestFlightFeedback() { Self.profile.isTestFlight = true }
+        }
         return true
+    }
+
+    nonisolated private static func showsTestFlightFeedback() async -> Bool {
+        #if XENON_DEV && XENON_PREVIEW_FEEDBACK
+        return true
+        #else
+        #if targetEnvironment(simulator) && DEBUG
+        if UserDefaults.standard.bool(forKey: "xenon.testFlight") { return true }
+        #endif
+        if case .testFlight = try? await AppDistributor.current { return true }
+        return false
+        #endif
     }
 
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,

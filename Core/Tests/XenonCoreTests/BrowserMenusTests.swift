@@ -61,6 +61,15 @@ struct BrowserMenusTests {
         let fit = ToolbarButton.fitting("backForward,handle,share,tabs,find,reload", room: 4)
         #expect(fit.shown == [.backForward, .handle, .share, .tabs])
         #expect(fit.left == [.find, .reload])
+
+        let custom = "tabs,handle,search,feedback,share"
+        let beta = ToolbarButton.fitting(custom, room: 2, testFlight: true)
+        #expect(beta.shown == [.tabs, .handle, .feedback])
+        #expect(beta.left == [.search, .share])
+        #expect(ToolbarButton.fitting(custom, room: 3, bar: true, testFlight: true).shown == [.tabs, .handle, .search, .share])
+        #expect(ToolbarButton.fitting(custom, room: 3).shown == [.tabs, .handle, .search, .share])
+        #expect(ToolbarButton.fitting("", room: 1, testFlight: true).shown == [.feedback])
+        #expect(ToolbarButton.fitting("", room: 0, testFlight: true).shown.isEmpty)
     }
 
     @Test func eachBrowserCommandHasItsOwnShortcut() {

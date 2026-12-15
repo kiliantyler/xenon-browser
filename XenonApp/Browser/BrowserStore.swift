@@ -66,6 +66,14 @@ final class BrowserStore: ObservableObject {
         var started = false
         let needsWalkthrough: Bool
         private var sceneIDs: Set<String>
+        @Published var isTestFlight = false
+        @Published private(set) var feedbackTipSeen: Bool
+
+        func acknowledgeFeedbackTip() {
+            guard isTestFlight, !feedbackTipSeen else { return }
+            feedbackTipSeen = true
+            defaults.set(true, forKey: Keys.feedbackTipSeen)
+        }
 
         @Published var preferences: BrowserPreferences {
             didSet {
@@ -167,6 +175,7 @@ final class BrowserStore: ObservableObject {
                 defaults.set(last != nil || legacyInstall, forKey: Keys.walkthroughSeen)
             }
             needsWalkthrough = !defaults.bool(forKey: Keys.walkthroughSeen)
+            feedbackTipSeen = defaults.bool(forKey: Keys.feedbackTipSeen)
             if ReleaseNotes.owed(running: BrowserStore.version, last: last, usedBefore: legacyInstall) {
                 defaults.set(true, forKey: Keys.owesNotes)
             }
@@ -2033,6 +2042,7 @@ final class BrowserStore: ObservableObject {
         static let sites = "browser.sites.v1"
         static let links = "browser.links.v1"
         static let version = "xenon.version"
+        static let feedbackTipSeen = "xenon.feedback.tipSeen"
         static let walkthroughSeen = "xenon.walkthrough.seen"
         static let owesNotes = "xenon.notes.owed"
     }

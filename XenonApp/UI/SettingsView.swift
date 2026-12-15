@@ -757,6 +757,7 @@ private struct ToolbarSettings: View {
 /// The toolbars as a window of the layout shows them, laid out by the rule the browser uses: where the address
 /// and the buttons stand, in what order, with or without the handle, and which chosen buttons do not fit.
 private struct ToolbarPreview: View {
+    @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserTheme) private var theme
     @Environment(\.browserAnimation) private var motion
     let window: CGSize
@@ -772,8 +773,8 @@ private struct ToolbarPreview: View {
         var fit: (shown: [ToolbarButton], left: [ToolbarButton]) = ([], [])
         let controls = BrowserLayout.controls(pane: window, lane: nil, addressAtTop: addressAtTop, atBottom: atBottom,
                                               beside: beside, onRight: onRight, fraction: fraction,
-                                              handle: handle) { room in
-            fit = ToolbarButton.fitting(stored, room: room)
+                                              handle: handle) { room, bar in
+            fit = ToolbarButton.fitting(stored, room: room, bar: bar, testFlight: browser.profile.isTestFlight)
             return fit.shown.reduce(0) { $0 + $1.weight }
         }
         let shown = controls.bar ? fit.shown.filter { $0 != .handle } : fit.shown
@@ -788,7 +789,7 @@ private struct ToolbarPreview: View {
                         .overlay { Text("example.com").font(.caption2).lineLimit(1).padding(.horizontal, 4) }
                         .frame(width: controls.address.width * scale, height: controls.address.height * scale)
                         .offset(x: controls.address.minX * scale, y: controls.address.minY * scale)
-                    buttons(shown, bar: controls.bar, scale: scale)
+                    ToolbarButton.preview(shown, bar: controls.bar, scale: scale)
                         .frame(width: controls.buttons.width * scale, height: controls.buttons.height * scale)
                         .foregroundStyle(theme.tint)
                         .background(theme.panel, in: Capsule())
@@ -809,7 +810,16 @@ private struct ToolbarPreview: View {
         }
     }
 
-    @ViewBuilder private func buttons(_ shown: [ToolbarButton], bar: Bool, scale: CGFloat) -> some View {
+    private func summary(_ shown: [ToolbarButton], bar: Bool) -> String {
+        let place = bar ? "Bottom bar" : (onRight ? "Right edge" : "Left edge")
+        return [place, "Address at the " + (addressAtTop ? "top" : "bottom"),
+                shown.map(\.title).formatted()].joined(separator: ", ")
+    }
+}
+
+extension ToolbarButton {
+    @MainActor @ViewBuilder static func preview(_ shown: [ToolbarButton], bar: Bool, scale: CGFloat,
+                                                highlight: XenonTheme? = nil) -> some View {
         let layout = bar ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
         layout {
             ForEach(shown) { button in
@@ -822,14 +832,16 @@ private struct ToolbarPreview: View {
                     }
                 }
                 .frame(width: 44 * scale, height: 44 * scale)
+                .background {
+                    if button == .feedback, let highlight {
+                        Circle().fill(highlight.badgeGradient(isPrivate: false))
+                            .shadow(color: highlight.tint.opacity(0.4), radius: 9)
+                            .overlay { Circle().stroke(highlight.tint.opacity(0.35), lineWidth: 2).padding(-6) }
+                    }
+                }
+                .foregroundStyle(button == .feedback && highlight != nil ? AnyShapeStyle(.white) : AnyShapeStyle(.foreground))
             }
         }
-    }
-
-    private func summary(_ shown: [ToolbarButton], bar: Bool) -> String {
-        let place = bar ? "Bottom bar" : (onRight ? "Right edge" : "Left edge")
-        return [place, "Address at the " + (addressAtTop ? "top" : "bottom"),
-                shown.map(\.title).formatted()].joined(separator: ", ")
     }
 }
 
@@ -865,6 +877,7 @@ private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View
     /// The title over the items left to add.
     let rest: String
     var styled = false
+    var choices = Array(Item.allCases)
     var canAdd: (Item) -> Bool = { _ in true }
     let save: ([Item]) -> Void
     @ViewBuilder let footer: () -> Footer
@@ -872,7 +885,7 @@ private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View
     @ViewBuilder let more: () -> More
 
     var body: some View {
-        let hidden = Item.allCases.filter { !shown.contains($0) }
+        let hidden = choices.filter { !shown.contains($0) }
         Form {
             Section {
                 ForEach(shown) { item in
@@ -939,6 +952,7 @@ private struct ToolbarButtonSettings: View {
         let shown = ToolbarButton.stored(stored)
         let used = shown.reduce(0) { $0 + $1.weight }
         ShownItemsEditor(shown: shown, rest: "More Buttons",
+                         choices: ToolbarButton.allCases.filter { $0 != .feedback },
                          canAdd: { used + $0.weight <= ToolbarButton.limit },
                          save: { stored = ToolbarButton.store($0) }) {
             Text("\(used) of \(ToolbarButton.limit), Back and Forward counting as two. A screen too small for them all shows the first that fit.")
@@ -1430,7 +1444,7 @@ private struct AboutSettings: View {
                 }
                 .fullScreenCover(isPresented: $replaysWalkthrough) { BrowserWalkthrough() }
                 if let sendFeedback {
-                    Button(action: sendFeedback) { Label("Send Feedback", systemImage: "exclamationmark.bubble") }
+                    Button(action: sendFeedback) { Label(ToolbarButton.feedback.title, systemImage: ToolbarButton.feedback.symbol) }
                 }
                 Link(destination: XenonFeedbackStore.repositoryURL) {
                     Label {

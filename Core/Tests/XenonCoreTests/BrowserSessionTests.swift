@@ -1,5 +1,6 @@
 #if !SWIFT_PACKAGE && os(iOS)
 import Combine
+import FeedbackIntakeClient
 import Foundation
 import SwiftUI
 import UIKit
@@ -267,6 +268,25 @@ final class BrowserSessionTests: XCTestCase {
         let second = fixture.launch(sceneID: "second", sharing: first)
         await second.finishRestoration()
         let tab = second.newTab(isPrivate: true, url: URL(string: "about:blank#private"))
+        let window = try showing(tab.displayWebView())
+        let host = try XCTUnwrap(window.rootViewController)
+        defer {
+            host.dismiss(animated: false)
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        let store = XenonFeedbackStore(endpoint: nil, defaults: fixture.defaults, directory: fixture.directory,
+                                       diagnosticStore: FeedbackDiagnosticStore(directory: fixture.directory))
+        let report = FeedbackModalView(store: store, tab: tab, initialMode: .pageProblem) { _ in
+            XenonDiagnosticsSnapshot(appVersion: "1", buildNumber: "1", osVersion: "iOS", deviceModel: "Fixture",
+                                     viewportSummary: "wide", searchEngineName: "Kagi", privacy: PrivacySettings(),
+                                     layoutSummary: "Top")
+        }
+        let controller = UIHostingController(rootView: report.environmentObject(second))
+        let presented = expectation(description: "Private report visible in the second window")
+        host.present(controller, animated: false) { presented.fulfill() }
+        await fulfillment(of: [presented], timeout: 5)
+        XCTAssertTrue(host.presentedViewController === controller)
         var invalidated = false
         let changes = second.objectWillChange.sink { invalidated = true }
         defer { changes.cancel() }
@@ -274,6 +294,10 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertTrue(invalidated, "The visible private page must redraw when another window enables the lock")
         XCTAssertTrue(second.isLocked(tab))
         XCTAssertFalse(first.privateIsLocked)
+        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { host.presentedViewController == nil }
+        }, object: nil)
+        await fulfillment(of: [dismissed], timeout: 5)
         await second.noteLeaving().value
     }
 

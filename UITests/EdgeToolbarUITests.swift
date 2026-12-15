@@ -1,6 +1,70 @@
 import XCTest
 
 final class EdgeToolbarUITests: BrowserUITests {
+    func testExistingTesterCanDismissTheTipAndGiveGeneralFeedbackAfterRelaunch() throws {
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "NO",
+                   "-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "tabs,search"])
+        let dismiss = app.buttons["Dismiss feedback tip"]
+        XCTAssertTrue(dismiss.appears())
+        dismiss.tap()
+        try relaunchUsingSavedValue(for: "-xenon.feedback.tipSeen")
+        let feedback = app.buttons["Send Feedback"]
+        XCTAssertTrue(feedback.appears())
+        XCTAssertFalse(dismiss.exists)
+        feedback.tap()
+        XCTAssertTrue(app.buttons["This Page"].appears())
+        app.buttons["Xenon in General"].tap()
+        XCTAssertTrue(app.navigationBars["Send Feedback"].appears())
+        XCTAssertTrue(app.staticTexts["Area"].appears())
+    }
+
+    private func reportCurrentPage() {
+        let feedback = app.buttons["Send Feedback"]
+        XCTAssertTrue(feedback.appears())
+        feedback.tap()
+        app.buttons["This Page"].tap()
+        XCTAssertTrue(app.navigationBars["Report a Problem"].appears())
+    }
+
+    func testStartPageCanBeReportedFromTheSideToolbar() {
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
+        openTab(named: "New Tab")
+        app.buttons["Cancel"].firstMatch.tap()
+        reportCurrentPage()
+        XCTAssertTrue(app.staticTexts["Start Page"].appears())
+    }
+
+    func testPrivatePageCanResumeAnOlderReportWithoutAddingTheCurrentAddress() throws {
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
+        seedLibrary("-xenon.feedback.privateRecovery.v1", Data("""
+            {"draft":{"requestId":"\(UUID())","mode":"pageProblem","kind":"bug","title":"","notes":"Saved page issue",
+            "includeDiagnostics":false,"pageContext":{"isPrivate":true},"siteSharing":"omit","images":[],"problems":[],"areas":[]},
+            "refused":false}
+            """.utf8))
+        _ = try openReadingFixture()
+        reportCurrentPage()
+        let resume = app.buttons["Resume Saved Private Report"]
+        XCTAssertTrue(resume.appears())
+        resume.tap()
+        let message = app.descendants(matching: .any).matching(identifier: "feedback.message").firstMatch
+        waitForAddress(message, toEqual: "Saved page issue")
+        XCTAssertFalse(app.switches["Include Page URL"].exists)
+    }
+
+    func testPrivatePageReportOffersTheAddressAndCanOmitIt() throws {
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
+        _ = try openReadingFixture()
+        reportCurrentPage()
+        let share = app.switches["Include Page URL"].firstMatch
+        XCTAssertTrue(share.appears())
+        XCTAssertEqual(share.value as? String, "1")
+        let preview = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "http://127.0.0.1")).firstMatch
+        XCTAssertTrue(preview.appears())
+        share.switches.firstMatch.tap()
+        XCTAssertTrue(preview.waitForNonExistence(timeout: controlTimeout))
+        XCTAssertEqual(share.value as? String, "0")
+    }
+
     func testASitesBottomTabBarStandsAboveTheAddressAndTakesTaps() throws {
         // The pill stands as low on its edge as it goes, where it is nearest the site's tab bar.
         let page = try openTabBarFixture(["-xenon.pill.bottom": "NO", "-xenon.pill.onRight": "NO", "-xenon.pill.fraction": "1"])

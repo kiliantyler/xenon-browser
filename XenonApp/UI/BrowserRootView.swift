@@ -30,7 +30,6 @@ struct BrowserRootView: View {
     @State private var opensFeedbackAfterShields = false
     @State private var feedbackPresentation: XenonFeedbackMode?
     @State private var pageFeedbackTab: BrowserTab?
-    @State private var pageFeedbackSnapshot: UIImage?
     @State private var feedbackStore = XenonFeedbackStore.live(
         originString: Bundle.main.object(forInfoDictionaryKey: "XenonFeedbackOrigin") as? String
     )
@@ -74,7 +73,7 @@ struct BrowserRootView: View {
             }
         }
         .fullScreenCover(isPresented: $browser.showsWalkthrough) {
-            BrowserWalkthrough()
+            BrowserWalkthrough(includesFeedback: !browser.profile.feedbackTipSeen)
         }
         .onOpenURL(perform: open)
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
@@ -110,6 +109,7 @@ struct BrowserRootView: View {
             if was == .active, phase != .active { browser.noteLeaving() }
             if phase == .background {
                 browser.noteBackgrounding()
+                if let sheet, sheet.destination == .feedback, browser.isLocked(sheet.tab) { self.sheet = nil }
                 if let tab = pageFeedbackTab, browser.isLocked(tab) {
                     feedbackPresentation = nil
                     opensFeedbackAfterShields = false
@@ -155,6 +155,15 @@ struct BrowserRootView: View {
     }
 
     @State private var pageControls: [UUID: PageControls] = [:]
+
+    // Use both panes' live preferences so an introduction never interrupts address entry.
+    private var feedbackIntroTab: UUID? {
+        guard browser.profile.isTestFlight, !browser.profile.feedbackTipSeen, browser.startPageReady,
+              !browser.profile.needsWalkthrough, !showsTabOverview, !showsSettings, sheet == nil, feedbackPresentation == nil,
+              let id = browser.selectedTabID, pageControls[id]?.offersFeedbackIntro == true,
+              !pageControls.values.contains(where: \.editingAddress) else { return nil }
+        return id
+    }
 
     private var workspace: some View {
         GeometryReader { proxy in
@@ -219,6 +228,13 @@ struct BrowserRootView: View {
             .overlay {
                 panes(true)
                     .onPreferenceChange(PageControls.self) { pageControls = $0 }
+                    .onChange(of: feedbackIntroTab) { _, id in
+                        // Claim the one offer before another window can present it on the same update.
+                        if let tab = browser.selectedTab, id == tab.id, !browser.profile.feedbackTipSeen {
+                            browser.profile.acknowledgeFeedbackTip()
+                            sheet = .init(destination: .feedbackIntro, tab: tab)
+                        }
+                    }
                     .opacity(showsTabOverview && overviewCovers ? 0 : 1)
                     .allowsHitTesting(!showsTabOverview)
                     .accessibilityHidden(showsTabOverview)
@@ -237,6 +253,11 @@ struct BrowserRootView: View {
                 let tab = presentation.tab
                 Group {
                     switch presentation.destination {
+                    case .feedbackIntro:
+                        BrowserWalkthrough(feedbackOnly: true)
+                            .presentationDetents([.height(420), .large])
+                    case .feedback:
+                        FeedbackModalView(store: feedbackStore, tab: tab, initialMode: nil, snapshotProvider: diagnosticsSnapshot)
                     case .shields:
                         if browser.tabs.contains(where: { $0 === tab }) {
                             SiteSettingsPanel(tab: tab) {
@@ -285,21 +306,11 @@ struct BrowserRootView: View {
                 set: { if !$0 { feedbackPresentation = nil } }
             ), onDismiss: {
                 pageFeedbackTab = nil
-                pageFeedbackSnapshot = nil
             }) {
                 let mode = feedbackPresentation ?? .general
                 let tab = mode == .pageProblem ? pageFeedbackTab : nil
-                FeedbackModalView(
-                    store: feedbackStore,
-                    tab: tab,
-                    capturedPageSnapshot: mode == .pageProblem ? pageFeedbackSnapshot : nil,
-                    snapshotProvider: { diagnosticsSnapshot(for: tab, includePageState: mode == .pageProblem) }
-                )
-                .browserPalette((tab?.isPrivate ?? settingsFromPrivate) ? privateTheme : regularTheme)
-                .onAppear {
-                    let context = mode == .pageProblem ? tab.map { XenonPageContext(url: $0.url, isPrivate: $0.isPrivate) } : nil
-                    feedbackStore.open(mode: mode, pageContext: context)
-                }
+                FeedbackModalView(store: feedbackStore, tab: tab, initialMode: mode, snapshotProvider: diagnosticsSnapshot)
+                    .browserPalette((tab?.isPrivate ?? settingsFromPrivate) ? privateTheme : regularTheme)
             }
             .environment(\.showSheet) { destination, tab in
                 sheet = .init(destination: destination, tab: tab)
@@ -311,7 +322,6 @@ struct BrowserRootView: View {
                     pageFeedbackTab = nil
                     opensFeedbackAfterShields = false
                     feedbackPresentation = nil
-                    pageFeedbackSnapshot = nil
                 }
             }
             .sheet(isPresented: $showsSettings, onDismiss: {
@@ -357,7 +367,7 @@ struct BrowserRootView: View {
         return nil
     }
 
-    private func diagnosticsSnapshot(for tab: BrowserTab?, includePageState: Bool) -> XenonDiagnosticsSnapshot {
+    private func diagnosticsSnapshot(for tab: BrowserTab?) -> XenonDiagnosticsSnapshot {
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
         let device = UIDevice.current
         let osVersion = "\(device.systemName) \(device.systemVersion)"
@@ -374,7 +384,7 @@ struct BrowserRootView: View {
         var activeModes: [String] = []
         var lastError: String?
 
-        if includePageState, let tab {
+        if let tab {
             if !tab.isPrivate, let url = tab.url {
                 siteShields = browser.shieldsAreEnabled(for: url)
                 let site = browser.site(for: url)
@@ -419,7 +429,6 @@ struct BrowserRootView: View {
     private func presentPageFeedback(for tab: BrowserTab) {
         guard !browser.isLocked(tab), browser.tabs.contains(where: { $0 === tab }) else { return }
         pageFeedbackTab = tab
-        pageFeedbackSnapshot = tab.isPrivate ? nil : tab.cachedPreview
         feedbackPresentation = .pageProblem
     }
 
@@ -611,7 +620,7 @@ enum BrowserSheet: String, Identifiable {
         let tab: BrowserTab
     }
 
-    case shields, bookmarks, history, reading, recentlyClosed, favorites, downloads, tabs, startPage
+    case shields, bookmarks, history, reading, recentlyClosed, favorites, downloads, tabs, startPage, feedback, feedbackIntro
     var id: Self { self }
 }
 

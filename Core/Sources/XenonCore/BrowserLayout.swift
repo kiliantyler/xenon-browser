@@ -196,16 +196,16 @@ public struct BrowserLayout {
     /// The edge the address takes: its own, or the other end while the controls are moved aside.
     public static func addressAtTop(_ atTop: Bool, aside: Bool) -> Bool { atTop != aside }
 
-    /// A pane's controls at rest. `slots` takes the button slots there is room for and gives the slots the
-    /// buttons that fit take. Moved `aside` for a moment, the controls stand clear of every place they rest in:
+    /// `slots` receives the available room and whether this pass lays out a bottom bar. It returns the
+    /// number of slots occupied. Moved `aside` for a moment, the controls stand clear of every place they rest in:
     /// the address at the other end, in the free status band where the top has one, and the buttons on the other
     /// side, or a bar as a pill between the two addresses. The stored places are left as they are, for the
     /// controls to return to.
     public static func controls(pane: CGSize, lane: CGRect?, addressAtTop storedTop: Bool, safeBottom: CGFloat = 0,
                                 atBottom: Bool, beside: Bool, onRight storedRight: Bool, fraction: CGFloat,
-                                handle: Bool, aside: Bool = false, slots: (_ room: Int) -> Int) -> Controls {
+                                handle: Bool, aside: Bool = false, slots: (_ room: Int, _ bar: Bool) -> Int) -> Controls {
         let resting = addressFrame(pane: pane, lane: lane, atTop: storedTop, safeBottom: safeBottom)
-        let bar = atBottom ? bottomBar(pane: pane, slots: slots(barRoom(pane: pane)), address: resting,
+        let bar = atBottom ? bottomBar(pane: pane, slots: slots(barRoom(pane: pane), true), address: resting,
                                        beside: beside, safeBottom: safeBottom) : nil
         guard aside else {
             if let bar {
@@ -214,7 +214,7 @@ public struct BrowserLayout {
             }
             let room = pillRoom(pane: pane, rows: [resting], handle: handle)
             let pill = pillFrame(onRight: storedRight, fraction: fraction, pane: pane, rows: [resting],
-                                 buttons: slots(room), handle: handle)
+                                 buttons: slots(room, false), handle: handle)
             return Controls(address: resting, alone: resting, buttons: pill, room: room, bar: false,
                             addressAtTop: storedTop, onRight: storedRight)
         }
@@ -226,7 +226,7 @@ public struct BrowserLayout {
         } else {
             // The pill keeps its side's end of the edge the address moves to, so the address narrows between.
             let pill = pillFrame(onRight: storedRight, fraction: fraction, pane: pane, rows: [resting],
-                                 buttons: slots(pillRoom(pane: pane, rows: [resting], handle: handle)), handle: handle)
+                                 buttons: slots(pillRoom(pane: pane, rows: [resting], handle: handle), false), handle: handle)
             if alone.intersects(pill) {
                 let margin = storedRight ? pane.width - pill.minX : pill.maxX
                 alone = alone.insetBy(dx: (alone.width - (pane.width - 2 * (margin + 8))) / 2, dy: 0)
@@ -237,7 +237,7 @@ public struct BrowserLayout {
         let room = pillRoom(pane: pane, rows: rows, handle: handle)
         // Keeping the saved height here can cover the opposite corner. Center only the temporary pill.
         let pill = pillFrame(onRight: onRight, fraction: 0.5, pane: pane, rows: rows,
-                             buttons: slots(room), handle: handle)
+                             buttons: slots(room, false), handle: handle)
         return Controls(address: alone, alone: alone, buttons: pill, room: room, bar: false, addressAtTop: atTop,
                         onRight: onRight)
     }
@@ -504,7 +504,7 @@ extension StoredOrder {
 public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
     case backForward, handle, share, tabs, search, bookmarks, newTab, reload, history, reader, find,
          addBookmark, addReadingList, newPrivateTab, closeTab, copyLink, translate, darkPage, desktopSite,
-         contentBlockers, hideToolbars, settings, pageMenu, favorites, downloads, siteSettings, moveAside
+         contentBlockers, hideToolbars, settings, pageMenu, favorites, downloads, siteSettings, moveAside, feedback
 
     public static let key = "xenon.pill.buttons"
     public static let standard = "backForward,handle,share,tabs"
@@ -516,21 +516,27 @@ public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
     /// The room a button takes against `limit`. The handle is no button and takes none.
     public var weight: Int { self == .backForward ? 2 : self == .handle ? 0 : 1 }
 
-    /// The shown buttons in their stored order: each once, unknown names dropped, and nothing past the limit
-    /// or past the `room` a short or narrow pane has. The handle is shown where it was put, or not at all: any
-    /// button moves the pill.
-    /// The stored buttons that fit `room`, and the rest a person chose that it leaves out.
-    public static func fitting(_ raw: String, room: Int) -> (shown: [ToolbarButton], left: [ToolbarButton]) {
-        let shown = stored(raw, room: room)
-        return (shown, named(raw).filter { !shown.contains($0) })
+    /// Reserve a side slot for TestFlight without changing the saved order or offering it in the editor.
+    public static func fitting(_ raw: String, room: Int, bar: Bool = false, testFlight: Bool = false)
+        -> (shown: [ToolbarButton], left: [ToolbarButton]) {
+        let feedback = testFlight && !bar && room > 0
+        var remaining = min(limit, room - (feedback ? 1 : 0))
+        var shown: [ToolbarButton] = []
+        var left: [ToolbarButton] = []
+        for button in named(raw) where button != .feedback {
+            if button.weight <= remaining {
+                shown.append(button)
+                remaining -= button.weight
+            } else {
+                left.append(button)
+            }
+        }
+        if feedback { shown.append(.feedback) }
+        return (shown, left)
     }
 
     public static func stored(_ raw: String, room: Int = limit) -> [ToolbarButton] {
-        var shown: [ToolbarButton] = []
-        for button in named(raw) where shown.reduce(0, { $0 + $1.weight }) + button.weight <= min(room, limit) {
-            shown.append(button)
-        }
-        return shown
+        fitting(raw, room: room).shown
     }
 }
 

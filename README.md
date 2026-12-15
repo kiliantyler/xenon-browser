@@ -227,7 +227,7 @@ replay a form or add a history visit to recover a renderer.
 | --- | --- | --- |
 | Launch | Zero library, launch-picture or Keychain waits before the controls are usable. Restore at most 16 tabs between yields. Only the start page's content waits, for the saved tabs, the library and the icons kept on the device, and never for a site. | Hold the library read, edit the address and switch a split pane before releasing it. The start page shows its canvas alone until then. |
 | App switching and clearing history | Zero synchronous worker joins. One app probe per yield. | Repeat leave, background and return. Check the newest session and the cleared library after the writer drains. |
-| Tabs and reporting | Zero snapshot replies required to present. | Withhold the renderer, open Tabs and close the stalled page. Check a private report contains neither an address nor an image. |
+| Tabs and reporting | Zero snapshot replies required to present. | Withhold the renderer, open Tabs and close the stalled page. Check a private report shows the URL switch, omits the URL when turned off and never captures the page. |
 | Typing and Return | Zero synchronous full-library rankings. Share one ranking per tab, edit and library revision. | Type into a large imported library and submit while ranking. A stale result must never replace a newer edit. |
 | Main-thread work | Keep synchronous input, scene-change and store construction work under 16 ms each. Investigate any stall of 100 ms or more. | Measure app work separately from XCTest launch, keyboard and accessibility waits. |
 
