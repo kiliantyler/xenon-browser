@@ -73,7 +73,7 @@ struct BrowserRootView: View {
             }
         }
         .fullScreenCover(isPresented: $browser.showsWalkthrough) {
-            BrowserWalkthrough()
+            BrowserWalkthrough(includesFeedback: !browser.profile.feedbackTipSeen)
         }
         .onOpenURL(perform: open)
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
@@ -159,7 +159,7 @@ struct BrowserRootView: View {
     // Use both panes' live preferences so an introduction never interrupts address entry.
     private var feedbackIntroTab: UUID? {
         guard browser.profile.isTestFlight, !browser.profile.feedbackTipSeen, browser.startPageReady,
-              !browser.showsWalkthrough, !showsTabOverview, !showsSettings, sheet == nil, feedbackPresentation == nil,
+              !browser.profile.needsWalkthrough, !showsTabOverview, !showsSettings, sheet == nil, feedbackPresentation == nil,
               let id = browser.selectedTabID, pageControls[id]?.offersFeedbackIntro == true,
               !pageControls.values.contains(where: \.editingAddress) else { return nil }
         return id
@@ -229,7 +229,9 @@ struct BrowserRootView: View {
                 panes(true)
                     .onPreferenceChange(PageControls.self) { pageControls = $0 }
                     .onChange(of: feedbackIntroTab) { _, id in
-                        if let tab = browser.selectedTab, id == tab.id {
+                        // Claim the one offer before another window can present it on the same update.
+                        if let tab = browser.selectedTab, id == tab.id, !browser.profile.feedbackTipSeen {
+                            browser.profile.acknowledgeFeedbackTip()
                             sheet = .init(destination: .feedbackIntro, tab: tab)
                         }
                     }

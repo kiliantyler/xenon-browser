@@ -13,14 +13,17 @@ struct BrowserWalkthrough: View {
     @AppStorage(ToolbarOptions.rightKey) private var onRight = true
     let feedbackOnly: Bool
     @State private var step: Step
+    // Keep the step list stable while this presentation records that the lesson was seen.
+    @State private var includesFeedback: Bool
 
-    init(feedbackOnly: Bool = false) {
+    init(feedbackOnly: Bool = false, includesFeedback: Bool = true) {
+        _includesFeedback = State(initialValue: includesFeedback)
         self.feedbackOnly = feedbackOnly
         _step = State(initialValue: feedbackOnly ? .feedback : .welcome)
     }
 
     private var steps: [Step] {
-        Step.allCases.filter { $0 != .feedback || browser.profile.isTestFlight }
+        Step.allCases.filter { $0 != .feedback || (includesFeedback && browser.profile.isTestFlight) }
     }
 
     private enum Step: Int, CaseIterable {

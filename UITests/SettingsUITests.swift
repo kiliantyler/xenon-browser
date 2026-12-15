@@ -13,12 +13,17 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Page Zoom, in Website Settings"].appears())
     }
 
-    func testTestFlightWelcomeExplainsFeedbackWithoutASecondTip() {
+    func testTestFlightWelcomeExplainsFeedbackWithoutASecondTip() throws {
         configure(["-xenon.walkthrough.seen": "NO", "-xenon.testFlight": "YES",
                    "-xenon.feedback.tipSeen": "NO", "-xenon.pill.bottom": "NO"])
         app.buttons["Next"].tap()
         let lesson = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "speech bubble")).firstMatch
         XCTAssertTrue(lesson.appears())
+        // Terminate on the lesson itself, before the first-launch tour was marked complete.
+        try relaunchUsingSavedValue(for: "-xenon.feedback.tipSeen")
+        app.buttons["Next"].tap()
+        XCTAssertTrue(app.buttons["Search Engine"].appears())
+        XCTAssertFalse(lesson.exists)
         app.buttons["Skip walkthrough"].tap()
         XCTAssertTrue(app.buttons["Send Feedback"].appears())
         XCTAssertFalse(app.buttons["Dismiss feedback tip"].exists)

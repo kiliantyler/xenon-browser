@@ -74,7 +74,7 @@ gesture, label, icon, location, default, eligibility rule or behavior changes.
 | Step or route | Check against the current feature |
 | --- | --- |
 | Welcome | Start page mark and artwork, address field, page menu and reload symbols, search and swipe across the address bar to switch tabs |
-| TestFlight only | The second walkthrough step highlights Send Feedback on the side toolbar. Existing installs see the same lesson once on a regular start page. The side toolbar opens a short sheet that expands into a page report or general feedback, including This Page for the start page. |
+| TestFlight only | Highlight Send Feedback once per installation, in the first walkthrough or on an existing regular start page. An interrupted tour skips a lesson already seen. Settings replay includes it every time. The side toolbar opens a short sheet that expands into a page report or general feedback, including This Page for the start page. |
 | Search | Search providers, default engine, Kagi account requirements, suggestion defaults, data sent while typing and private tab behavior |
 | Privacy | Ad and tracker blocking, site exceptions in the page menu, Answer Cookie Popups (on unless turned off in the walkthrough or Settings), and private browsing history |
 | Tabs | Tab count, overview menu, Search Tabs matching, eligibility for Default Browser and the system settings shortcut |
