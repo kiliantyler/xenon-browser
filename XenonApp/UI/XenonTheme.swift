@@ -348,6 +348,16 @@ struct EmptyScene: View {
     }
 }
 
+extension Binding where Value == TextSelection? {
+    /// iOS 18 applies the selection before onChange can clear a stale range. Check
+    /// during rendering, since typing can send a new caret before the matching text.
+    @MainActor func valid(in text: String) -> Self {
+        guard case .selection(let range) = wrappedValue?.indices,
+              range.upperBound > text.endIndex else { return self }
+        return Binding(get: { nil }, set: { wrappedValue = $0 })
+    }
+}
+
 /// A sheet that expands a search field should accept typing immediately.
 struct SheetSearchField: View {
     @Environment(\.browserTheme) private var theme
@@ -363,7 +373,7 @@ struct SheetSearchField: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(ink.opacity(0.72))
                 .accessibilityHidden(true)
-            TextField(prompt, text: $query, selection: $selection,
+            TextField(prompt, text: $query, selection: $selection.valid(in: query),
                       prompt: Text(prompt).foregroundColor(ink.opacity(0.70)))
                 .textFieldStyle(.plain)
                 .focused($focused)

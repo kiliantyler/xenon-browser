@@ -15,7 +15,8 @@ final class XenonUITests: XCTestCase {
                                 "-browser.bookmarks.v1", "<5b5d>", "-browser.readingList.v1", "<5b5d>"]
         // Gestures depend on the layout and hiding mode, whatever an earlier session chose.
         app.launchArguments += ["-xenon.toolbars.hide", "When scrolling down", "-xenon.toolbars.hide.open", "When scrolling down",
-                                "-xenon.tabs.layout", "Stack", "-xenon.search.suggestions", "NO"]
+                                "-xenon.tabs.layout", "Stack", "-xenon.search.suggestions", "NO",
+                                "-xenon.address.fillIn", "YES"]
         // The UI suite uses only bundled rules and its loopback fixtures.
         app.launchArguments += ["-xenon.filters.checked", String(Date.distantFuture.timeIntervalSince1970)]
         app.launchArguments += ["-xenon.walkthrough.seen", "YES"]
@@ -819,6 +820,19 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Wikipedia, wikipedia.org"].waitForExistence(timeout: 5))
     }
 
+    func testTypingReplacesOnlyTheCompletedAddressSuffix() {
+        openPrivateTab()
+        let address = app.textFields.firstMatch
+        address.typeText("wikip")
+        func waitForAddress(_ value: String) {
+            let match = NSPredicate(format: "value == %@", value)
+            wait(for: [XCTNSPredicateExpectation(predicate: match, object: address)], timeout: 5)
+        }
+        waitForAddress("wikipedia.org")
+        address.typeText("x")
+        waitForAddress("wikipx")
+    }
+
     func testAddressSuggestionIdentifiesAndSwitchesToTheOpenSite() throws {
         _ = try openReadingFixture()
         openPrivateTab()
@@ -1431,6 +1445,18 @@ final class XenonUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Private tab: site address and page screenshot are omitted."].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["What went wrong?, Choose"].exists || app.staticTexts["What went wrong?"].exists)
         XCTAssertFalse(app.buttons["Attach Current Page Screenshot"].exists)
+    }
+
+    func testClearingSettingsSearchAcceptsANewQuery() {
+        openSettings()
+        app.buttons["Search Settings"].tap()
+        waitForAddressKeyboard()
+        app.typeText("private")
+        let clear = app.buttons["Clear search"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 5))
+        clear.tap()
+        app.typeText("zoom")
+        XCTAssertTrue(app.buttons["Page Zoom, in Website Settings"].waitForExistence(timeout: 5))
     }
 
     func testSettingsSearchLandsOnEachControlAndToolbarsOpenOnTheActiveLayout() {
