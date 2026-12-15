@@ -156,13 +156,16 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertFalse(app.searchFields["Search Settings"].exists)
         let search = app.buttons["Search Settings"]
         XCTAssertTrue(search.isHittable, "Settings should open with search beside Done")
+        // On iPad the whole sheet rises with the keyboard, so measure the list against the sheet's own header.
         let firstRow = app.buttons["Browser Theme"]
-        let list = firstRow.frame
+        let done = app.buttons["Done"]
+        let inset = firstRow.frame.minY - done.frame.minY
         search.tap()
         let field = app.textFields["Search Settings"]
         XCTAssertTrue(field.appears(within: controlTimeout))
         waitForAddressKeyboard()
-        assertArrivesInPlace(firstRow, on: "Settings", before: list)
+        assertArrivesInPlace(firstRow, on: "Settings")
+        XCTAssertEqual(firstRow.frame.minY - done.frame.minY, inset, accuracy: 1, "Opening search must add no inset")
         XCTAssertEqual(field.frame.midY, app.buttons["Close search"].frame.midY, accuracy: 4,
                        "Search replaces the title within the header")
         app.typeText("toolbar")
