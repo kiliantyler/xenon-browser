@@ -26,6 +26,20 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(app.navigationBars["Report a Problem"].appears())
     }
 
+    func testFeedbackActionsUseTheLowerDuoRail() throws {
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
+        let size = app.frame.size
+        try XCTSkipUnless([size.width, size.height].sorted() == [466, 678], "Requires the Duo cover display")
+        XCUIDevice.shared.orientation = .portrait
+        reportCurrentPage()
+        let close = app.buttons["Close"]
+        let send = app.buttons["feedback.sendButton"]
+        XCTAssertTrue(send.appears())
+        XCTAssertEqual(close.frame.midX, send.frame.midX, accuracy: 2)
+        XCTAssertLessThan(app.frame.maxY - max(close.frame.maxY, send.frame.maxY), close.frame.height * 1.5,
+                          "Keep Close and Send at the bottom of the rail")
+    }
+
     func testStartPageCanBeReportedFromTheSideToolbar() {
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
         openTab(named: "New Tab")

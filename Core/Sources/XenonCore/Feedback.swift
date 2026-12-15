@@ -162,6 +162,13 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
     public var title: String
     public var notes: String
     public var includeDiagnostics: Bool
+    // Older drafts have neither field. These choices never enter the wire payload.
+    private var optedOutOfTriage: Bool?
+    fileprivate var alreadyReceived: Bool?
+    public var usesAITriage: Bool {
+        get { optedOutOfTriage != true }
+        set { optedOutOfTriage = newValue ? nil : true }
+    }
     public var pageContext: XenonPageContext?
     public var siteSharing: XenonSiteSharingMode
     public var problems: [XenonPageProblem]
@@ -247,6 +254,7 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
         let normalizedContext = mode == .pageProblem ? pageContext : nil
         if self.mode != mode || self.pageContext != normalizedContext {
             requestId = UUID()
+            usesAITriage = true
             self.mode = mode
             self.pageContext = normalizedContext
             self.siteSharing = normalizedContext?.defaultSharingMode ?? .omit
@@ -455,14 +463,13 @@ public final class XenonFeedbackStore {
     public static let appId = "xenon"
     public static let storageKey = "xenon.feedback.draft.v1"
     private static let recoveryKey = "xenon.feedback.privateRecovery.v1"
-    // Permission belongs to the reviewed bytes. Only an attempted delivery survives dismissal.
-    private var approvedBody: Data?
     private var diagnosticReports: [FeedbackDiagnosticReport] = []
     public private(set) var reviewingLegacyReport = false
 
     public private(set) var draft: XenonFeedbackDraft
     public private(set) var pendingBody: Data?
     public private(set) var isSending = false
+    public var alreadyReceived: Bool { draft.alreadyReceived == true }
     public private(set) var error: String?
     public private(set) var imageError: String?
     public private(set) var confirmation: FeedbackConfirmation?
@@ -479,9 +486,7 @@ public final class XenonFeedbackStore {
     private static let privateEditors = NSMapTable<NSUUID, XenonFeedbackStore>.strongToWeakObjects()
     private var savedPrivateReport: StoredState?
     private var resumed = false
-    public var includePrivateURL = true {
-        didSet { if oldValue != includePrivateURL { approvedBody = nil } }
-    }
+    public var includePrivateURL = true
     private let client: FeedbackClient?
     private let attestor: FeedbackAttestor?
     private let defaults: UserDefaults
@@ -629,7 +634,6 @@ public final class XenonFeedbackStore {
         // The previous version did not retain the original private page address.
         privatePageURL = nil
         includePrivateURL = false
-        approvedBody = nil
         reviewingLegacyReport = savedPrivateReport.reviewingLegacyReport == true
         draft = savedPrivateReport.draft
         refused = savedPrivateReport.refused
@@ -655,26 +659,21 @@ public final class XenonFeedbackStore {
         return nil
     }
 
-    public var hasPermission: Bool { approvedBody != nil || isLocked }
     public var canSend: Bool {
-        isAvailable && !isSending && hasPermission && (isLocked || (draft.isComplete && validationError == nil))
-    }
-
-    public func setPermission(_ allowed: Bool, snapshot: XenonDiagnosticsSnapshot? = nil) {
-        guard isEditable else { return }
-        approvedBody = allowed ? buildPayload(snapshot: snapshot).encoded() : nil
+        isAvailable && !isSending && (isLocked || (draft.usesAITriage && !alreadyReceived
+            && draft.isComplete && validationError == nil))
     }
 
     public var metricKitReportCount: Int { diagnosticReports.count }
 
     public func prepareDiagnostics() async {
-        guard isEditable, draft.includeDiagnostics, !hasPermission else { return }
+        guard isEditable, draft.includeDiagnostics else { return }
         let requestID = draft.requestId
         let reports = await Task.detached { [diagnosticStore, nowProvider] in
             diagnosticStore.recent(now: nowProvider()).map(\.report)
         }.value
         guard !Task.isCancelled, draft.requestId == requestID, isEditable,
-              draft.includeDiagnostics, !hasPermission else { return }
+              draft.includeDiagnostics else { return }
         diagnosticReports = reports
     }
 
@@ -705,7 +704,6 @@ public final class XenonFeedbackStore {
 
     private func checkRevision() -> Bool {
         guard !revisionMatches else { return true }
-        approvedBody = nil
         error = "This report changed in another window. Close and reopen feedback to review the latest copy."
         return false
     }
@@ -720,14 +718,12 @@ public final class XenonFeedbackStore {
             refused = latest?.refused ?? false
             reviewingLegacyReport = latest?.reviewingLegacyReport == true
             error = isLocked ? FeedbackClient.unconfirmedGuidance : nil
-            approvedBody = nil
             diagnosticReports = []
             // A sibling may have sent or discarded the old draft. Apply the requested
             // topic as on a fresh open, with locked and legacy copies still protected.
         }
         imageError = nil
         guard isEditable else { return }
-        approvedBody = nil
         diagnosticReports = []
         guard !reviewingLegacyReport else { return }
         let normalizedContext = mode == .pageProblem ? pageContext : nil
@@ -769,7 +765,6 @@ public final class XenonFeedbackStore {
             refused = false
             error = nil
         }
-        approvedBody = nil
         draft = updated
         persist()
         return true
@@ -822,7 +817,7 @@ public final class XenonFeedbackStore {
     }
 
     public func diagnosticsPreview(snapshot: XenonDiagnosticsSnapshot?) -> String? {
-        if let bytes = pendingBody ?? approvedBody {
+        if let bytes = pendingBody {
             return (try? JSONSerialization.jsonObject(with: bytes) as? [String: Any])?["diagnostics"] as? String
         }
         guard draft.includeDiagnostics else { return nil }
@@ -853,8 +848,10 @@ public final class XenonFeedbackStore {
         )
     }
 
-    public func send() async {
-        guard canSend, let client, let attestor, let body = pendingBody ?? approvedBody else { return }
+    /// Send authorizes the report as shown. Freeze the bytes before any asynchronous attachment reads.
+    public func send(snapshot: XenonDiagnosticsSnapshot? = nil) async {
+        guard canSend, let client, let attestor else { return }
+        let body = pendingBody ?? buildPayload(snapshot: snapshot).encoded()
         isSending = true
         error = nil
         defer { isSending = false }
@@ -873,7 +870,6 @@ public final class XenonFeedbackStore {
 
         // Another window can edit or discard the draft while attachments are being read.
         guard checkRevision() else { return }
-        approvedBody = nil
         let wasLocked = isLocked
         if pendingBody == nil {
             pendingBody = body
@@ -899,7 +895,7 @@ public final class XenonFeedbackStore {
             pendingBody = nil
             // A conflict confirms this ID is in use. Never offer the same draft under a fresh ID.
             reviewingLegacyReport = true
-            error = "A report with this reference was already received. Keep your copy or discard it."
+            draft.alreadyReceived = true
             persist()
         case .refused(let refusal, let unconfirmed):
             if unconfirmed {
@@ -929,7 +925,6 @@ public final class XenonFeedbackStore {
     }
 
     private func clearReport() {
-        approvedBody = nil
         diagnosticReports = []
         if !temporary {
             defaults.removeObject(forKey: Self.storageKey)

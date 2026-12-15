@@ -4,8 +4,9 @@ import SwiftUI
 import UIKit
 import XenonCore
 
-/// The toolbar starts with a choice. Direct links open the same composer in their known mode.
+/// The toolbar and About start with the same choice. Direct links open the same composer in their known mode.
 struct FeedbackModalView: View {
+    @Environment(\.bottomSheetRail) private var bottomRail
     @Environment(\.dismiss) private var dismiss
     @Environment(\.browserAnimation) private var motion
     @EnvironmentObject private var browser: BrowserStore
@@ -57,11 +58,12 @@ struct FeedbackModalView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .skySheet(nil, theme: theme)
-            .settingsPage(title)
+            .settingsPage(title, usesSheetRail: true)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: bottomRail ? .bottomBar : .cancellationAction) {
                     BrowserControl(title: "Close", symbol: "xmark") { dismiss() }
                 }
+                .sheetRail()
                 ToolbarItem(placement: .principal) {
                     theme.sheetHeading(title)
                 }
@@ -125,6 +127,7 @@ struct FeedbackModalView: View {
 struct FeedbackComposerView: View {
     @Environment(\.browserAnimation) private var motion
     @Environment(\.browserTheme) private var theme
+    @Environment(\.bottomSheetRail) private var bottomRail
     @Environment(\.dismiss) private var dismiss
     let store: XenonFeedbackStore
     let tab: BrowserTab?
@@ -175,14 +178,15 @@ struct FeedbackComposerView: View {
         .animation(motion, value: draft.includeDiagnostics)
         .toolbar {
             if store.confirmation == nil {
-                ToolbarItem(placement: .confirmationAction) {
-                    BrowserControl(title: store.isLocked ? "Retry" : "Send",
+                ToolbarItem(placement: bottomRail ? .bottomBar : .confirmationAction) {
+                    BrowserControl(title: store.isLocked ? "Retry" : "Send with AI triage",
                                    symbol: store.isLocked ? "arrow.clockwise" : "paperplane.fill") {
-                        Task { await store.send() }
+                        Task { await store.send(snapshot: reviewedSnapshot) }
                     }
-                    .disabled(!store.canSend)
+                    .disabled(!store.canSend || (!store.isLocked && draft.includeDiagnostics && reviewedSnapshot == nil))
                     .accessibilityIdentifier("feedback.sendButton")
                 }
+                .sheetRail()
             }
         }
         .onChange(of: pickedPhotos) { _, items in
@@ -199,7 +203,7 @@ struct FeedbackComposerView: View {
             }
         }
         .task(id: draft.includeDiagnostics && !store.isLocked ? draft.requestId : nil) {
-            guard !store.hasPermission else { return }
+            guard !store.isLocked else { return }
             prepared = nil
             guard draft.includeDiagnostics else { return }
             let requestID = draft.requestId
@@ -231,7 +235,9 @@ struct FeedbackComposerView: View {
 
             if store.reviewingLegacyReport && store.isEditable {
                 Section {
-                    Text("Your earlier report may already have arrived. Review this copy before sending. Xenon will reuse its original request ID to prevent a duplicate.")
+                    Text(store.alreadyReceived
+                         ? "This report was already received. Keep your copy or discard it."
+                         : "Your earlier report may already have arrived. Review this copy before sending. Xenon will reuse its original request ID to prevent a duplicate.")
                     BrowserControl(title: "Discard Saved Report", symbol: "trash") { confirmDiscard = true }
                         .confirmationDialog("Discard this saved report?", isPresented: $confirmDiscard, titleVisibility: .visible) {
                             Button("Discard Report", role: .destructive) {
@@ -253,25 +259,7 @@ struct FeedbackComposerView: View {
             detailsSection
             diagnosticsSection
 
-            if store.isAvailable {
-                Section {
-                    Text("Xenon saves this report in a private tracker. Third-party AI from Anthropic, OpenAI or Google reads your report text and any shared address to categorize and prioritize feedback.")
-                    if draft.includeDiagnostics {
-                        Text("The AI also receives the text in Preview Diagnostics.")
-                    }
-                    Text("Images and crash or hang files go to the tracker. The AI sees only their descriptions. Remove sensitive details before sending.")
-                    Toggle("Allow AI triage for this report", isOn: Binding(
-                        get: { store.hasPermission },
-                        set: { allowed in
-                            store.setPermission(allowed, snapshot: reviewedSnapshot)
-                        }
-                    ))
-                    .disabled(!store.isEditable || (draft.includeDiagnostics && reviewedSnapshot == nil))
-                } header: {
-                    Text("Who receives your feedback")
-                }
-                .font(.subheadline)
-            } else {
+            if !store.isAvailable {
                 Section {
                     if let fallbackURL = store.githubFallbackURL(
                         diagnostics: store.diagnosticsPreview(snapshot: reviewedSnapshot)
@@ -496,11 +484,24 @@ struct FeedbackComposerView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+            if store.isAvailable && !store.alreadyReceived {
+                Toggle("AI triage", isOn: Binding(
+                    get: { draft.usesAITriage },
+                    set: { on in store.edit { $0.usesAITriage = on } }
+                ))
+                .disabled(!store.isEditable)
+                if !draft.usesAITriage {
+                    Link("Email Support", destination: URL(string: "mailto:support@xenonbrowser.com")!)
+                }
+            }
         } footer: {
-            let metricCount = store.metricKitReportCount
-            Text(metricCount > 0
-                 ? "Includes app, OS, device model, settings, page errors and \(metricCount) allowlisted crash or hang stack summaries. Never includes history, cookies, open tabs, or Kagi tokens."
-                 : "Includes app, OS, device model, settings and page errors. Never includes history, cookies, open tabs, or Kagi tokens.")
+            if store.isAvailable && !store.alreadyReceived {
+                if draft.usesAITriage {
+                    Text("Sending lets Anthropic, OpenAI or Google sort your message and any shared address or diagnostic text. AI sees only descriptions of attachments.")
+                } else {
+                    Text("For feedback without AI triage, use email instead.")
+                }
+            }
         }
     }
 

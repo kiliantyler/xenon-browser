@@ -22,6 +22,7 @@ struct BrowserRootView: View {
     @Environment(\.browserTheme) private var regularTheme
     @Environment(\.privateBrowserTheme) private var privateTheme
     @State private var settingsFromPrivate = false
+    @State private var settingsTabID: UUID?
     @State private var showsSettings = false
     /// Deferred until the Settings sheet finishes dismissing so a freshly mounted `WKWebView`
     /// paints into an unoccluded window instead of stalling behind the sheet transition.
@@ -135,7 +136,8 @@ struct BrowserRootView: View {
         }
     }
 
-    private func openSettings(isPrivate: Bool) {
+    private func openSettings(isPrivate: Bool, tab: BrowserTab?) {
+        settingsTabID = tab?.isPrivate == isPrivate ? tab?.id : nil
         settingsFromPrivate = isPrivate
         showsSettings = true
     }
@@ -209,7 +211,9 @@ struct BrowserRootView: View {
                                 band: addressLane(above: window, in: proxy, headerPadding: overviewPadding),
                                 pageInsets: proxy.safeAreaInsets,
                                 addressEdge: address.atTop ? .top : .bottom, addressRoom: address.room,
-                                covers: $overviewCovers, openSettings: openSettings, close: {
+                                covers: $overviewCovers, openSettings: {
+                                    openSettings(isPrivate: $0, tab: browser.selectedTab)
+                                }, close: {
                                     withAnimation(motion) { showsTabOverview = false }
                                 }, page: tab?.set ?? TabSet(isPrivate: false, group: browser.currentGroup),
                                 flying: flies ? tab : nil)
@@ -257,7 +261,7 @@ struct BrowserRootView: View {
                         BrowserWalkthrough(feedbackOnly: true)
                             .presentationDetents([.height(420), .large])
                     case .feedback:
-                        FeedbackModalView(store: feedbackStore, tab: tab, initialMode: nil, snapshotProvider: diagnosticsSnapshot)
+                        feedbackSheet(for: tab)
                     case .shields:
                         if browser.tabs.contains(where: { $0 === tab }) {
                             SiteSettingsPanel(tab: tab) {
@@ -301,7 +305,7 @@ struct BrowserRootView: View {
                 // The tab list chooses its own palette when switching groups.
                 .browserPalette(tab.isPrivate && presentation.destination != .tabs ? privateTheme : regularTheme)
             }
-            .fullScreenCover(isPresented: Binding(
+            .sheet(isPresented: Binding(
                 get: { feedbackPresentation != nil },
                 set: { if !$0 { feedbackPresentation = nil } }
             ), onDismiss: {
@@ -309,7 +313,7 @@ struct BrowserRootView: View {
             }) {
                 let mode = feedbackPresentation ?? .general
                 let tab = mode == .pageProblem ? pageFeedbackTab : nil
-                FeedbackModalView(store: feedbackStore, tab: tab, initialMode: mode, snapshotProvider: diagnosticsSnapshot)
+                feedbackSheet(for: tab, mode: mode)
                     .browserPalette((tab?.isPrivate ?? settingsFromPrivate) ? privateTheme : regularTheme)
             }
             .environment(\.showSheet) { destination, tab in
@@ -330,7 +334,12 @@ struct BrowserRootView: View {
                     browser.showReleaseNotes()
                 } else if opensFeedbackAfterSettings {
                     opensFeedbackAfterSettings = false
-                    feedbackPresentation = .general
+                    if let tab = browser.tabs.first(where: { $0.id == settingsTabID }), !browser.isLocked(tab) {
+                        sheet = .init(destination: .feedback, tab: tab)
+                    } else {
+                        // Settings is also reachable from an empty tab overview.
+                        feedbackPresentation = .general
+                    }
                 }
             }) {
                 SettingsView(
@@ -425,6 +434,10 @@ struct BrowserRootView: View {
         )
     }
 
+    private func feedbackSheet(for tab: BrowserTab?, mode: XenonFeedbackMode? = nil) -> some View {
+        FeedbackModalView(store: feedbackStore, tab: tab, initialMode: mode, snapshotProvider: diagnosticsSnapshot)
+    }
+
     private func presentPageFeedback(for tab: BrowserTab) {
         guard !browser.isLocked(tab), browser.tabs.contains(where: { $0 === tab }) else { return }
         pageFeedbackTab = tab
@@ -506,7 +519,7 @@ struct BrowserRootView: View {
                               showsNotices: !showsTabOverview && !showsSettings && sheet == nil,
                               showTabs: showTabs, openPageFeedback: {
                                   presentPageFeedback(for: tab)
-                              }, openSettings: { openSettings(isPrivate: tab.isPrivate) })
+                              }, openSettings: { openSettings(isPrivate: tab.isPrivate, tab: tab) })
             }
         }
         // While focus is inside a pane, as when its address is being edited, the keyboard's commands act on it.

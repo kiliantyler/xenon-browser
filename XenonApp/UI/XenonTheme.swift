@@ -289,11 +289,30 @@ extension SupportStore {
 }
 
 extension EnvironmentValues {
+    /// The system maps bottom-bar items to the lower end of the vertical rail.
+    var bottomSheetRail: Bool {
+        if #available(iOS 27.1, *) {
+            return toolbarVerticalEdge != nil
+        }
+        return false
+    }
+
     @Entry var browserTheme: XenonTheme = .standard
     @Entry var privateBrowserTheme: XenonTheme = .privateDefault
 
     var browserAnimation: Animation? {
         accessibilityReduceMotion ? nil : .spring(.browser)
+    }
+}
+
+extension ToolbarContent {
+    /// Prefer the system rail for sheet actions when the display has one. Leave the title horizontal.
+    @ToolbarContentBuilder func sheetRail(_ enabled: Bool = true) -> some ToolbarContent {
+        if #available(iOS 27.1, *), enabled {
+            self.axisBehavior(.verticalPreferred)
+        } else {
+            self
+        }
     }
 }
 
