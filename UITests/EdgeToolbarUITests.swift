@@ -34,11 +34,18 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts["Start Page"].appears())
     }
 
-    func testFeedbackChoiceReportsThePrivatePageWithoutItsAddressOrScreenshot() throws {
+    func testPrivatePageReportOffersTheAddressAndCanOmitIt() throws {
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
         _ = try openReadingFixture()
         reportCurrentPage()
-        XCTAssertTrue(app.staticTexts["Private tab: site address and page screenshot are omitted."].exists)
+        let share = app.switches["Include Page URL"].firstMatch
+        XCTAssertTrue(share.appears())
+        XCTAssertEqual(share.value as? String, "1")
+        let preview = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "http://127.0.0.1")).firstMatch
+        XCTAssertTrue(preview.appears())
+        share.switches.firstMatch.tap()
+        XCTAssertTrue(preview.waitForNonExistence(timeout: controlTimeout))
+        XCTAssertEqual(share.value as? String, "0")
     }
 
     func testASitesBottomTabBarStandsAboveTheAddressAndTakesTaps() throws {

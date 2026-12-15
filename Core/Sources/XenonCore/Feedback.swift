@@ -203,7 +203,7 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
         return pageContext?.sharedSiteValue(for: siteSharing)
     }
 
-    private var headerLines: [String] {
+    private func headerLines(privateURL: URL? = nil) -> [String] {
         var lines: [String] = []
         switch mode {
         case .pageProblem:
@@ -212,7 +212,7 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
             } else if let site = sharedSite {
                 lines.append("Site: \(site)")
             } else if pageContext?.isPrivate == true {
-                lines.append("Site: (omitted from Private tab)")
+                lines.append(privateURL.map { "Site: " + $0.absoluteString } ?? "Site: (omitted from Private tab)")
             }
             if !problems.isEmpty {
                 lines.append("Problem: " + problems.map(\.label).joined(separator: ", "))
@@ -264,6 +264,7 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
         if title.utf16.count > Self.titleLimit {
             return "Title must be \(Self.titleLimit) characters or fewer."
         }
+        let headerLines = headerLines()
         let headerOverhead = headerLines.isEmpty ? 0 : headerLines.joined(separator: "\n").utf16.count + 2
         let available = max(0, Self.bodyLimit - headerOverhead)
         if notes.utf16.count > available {
@@ -309,8 +310,10 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
         }
     }
 
-    public var reportBody: String {
-        var parts = headerLines
+    public var reportBody: String { reportBody(privateURL: nil) }
+
+    fileprivate func reportBody(privateURL: URL?) -> String {
+        var parts = headerLines(privateURL: privateURL)
         if !trimmedNotes.isEmpty {
             if !parts.isEmpty { parts.append("") }
             parts.append(trimmedNotes)
@@ -460,6 +463,9 @@ public final class XenonFeedbackStore {
     public private(set) var confirmation: FeedbackConfirmation?
 
     private var refused: Bool
+    public private(set) var privatePageURL: URL?
+    private let temporary: Bool
+    public var includePrivateURL = true
     private let client: FeedbackClient?
     private let attestor: FeedbackAttestor?
     private let defaults: UserDefaults
@@ -492,6 +498,7 @@ public final class XenonFeedbackStore {
             FeedbackAttestor(device: device, client: $0, keyStore: UserDefaultsFeedbackKeyStore(defaults: defaults))
         }
         self.defaults = defaults
+        self.temporary = false
         self.directory = directory
         self.diagnosticStore = diagnosticStore
         self.nowProvider = nowProvider
@@ -514,6 +521,33 @@ public final class XenonFeedbackStore {
         }
     }
 
+    /// A private report owns its draft and retry bytes only for the lifetime of its sheet.
+    /// It can neither replace a saved regular draft nor carry an address into the next report.
+    public init(privateReportFor url: URL?, sharing source: XenonFeedbackStore) {
+        client = source.client
+        attestor = source.attestor
+        defaults = source.defaults
+        diagnosticStore = source.diagnosticStore
+        nowProvider = source.nowProvider
+        directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        temporary = true
+        refused = false
+        draft = XenonFeedbackDraft(mode: .pageProblem, pageContext: XenonPageContext(url: url, isPrivate: true))
+        if let url, var parts = URLComponents(url: PageError.sanitizeURL(url), resolvingAgainstBaseURL: false),
+           let scheme = parts.scheme?.lowercased(), ["http", "https"].contains(scheme), parts.host != nil {
+            parts.query = nil
+            parts.fragment = nil
+            privatePageURL = parts.url
+        }
+    }
+
+    deinit {
+        if temporary {
+            let folder = directory
+            Task.detached { try? FileManager.default.removeItem(at: folder) }
+        }
+    }
+
     public static func live(originString: String?) -> XenonFeedbackStore {
         XenonFeedbackStore(endpoint: FeedbackEndpoint.parse(origin: originString, appId: Self.appId))
     }
@@ -521,7 +555,19 @@ public final class XenonFeedbackStore {
     public var isAvailable: Bool { client != nil }
     public var isLocked: Bool { pendingBody != nil }
     public var isEditable: Bool { !isSending && !isLocked }
-    public var canSend: Bool { isAvailable && !isSending && (isLocked || draft.isComplete) }
+    private var submissionBody: String {
+        draft.reportBody(privateURL: includePrivateURL ? privatePageURL : nil)
+    }
+
+    public var validationError: String? {
+        if let error = draft.validationError { return error }
+        if submissionBody.utf16.count > XenonFeedbackDraft.bodyLimit {
+            return "Shorten the message or turn off Include Page URL."
+        }
+        return nil
+    }
+
+    public var canSend: Bool { isAvailable && !isSending && (isLocked || (draft.isComplete && validationError == nil)) }
 
     public var metricKitReportCount: Int {
         diagnosticStore.recent(now: nowProvider()).count
@@ -639,7 +685,7 @@ public final class XenonFeedbackStore {
             installId: installId,
             kind: draft.reportKind,
             title: draft.reportTitle,
-            body: draft.reportBody,
+            body: submissionBody,
             client: FeedbackClientMetadata(
                 platform: "ios",
                 appVersion: snapshot?.appVersion,
@@ -680,7 +726,7 @@ public final class XenonFeedbackStore {
             refused = false
             error = nil
             imageError = nil
-            defaults.removeObject(forKey: Self.storageKey)
+            if !temporary { defaults.removeObject(forKey: Self.storageKey) }
             try? FileManager.default.removeItem(at: directory)
             confirmation = sent
         case .conflict:
@@ -709,6 +755,7 @@ public final class XenonFeedbackStore {
     }
 
     private func persist() {
+        guard !temporary else { return }
         let state = StoredState(draft: draft, pendingBody: pendingBody, refused: refused)
         if let data = try? JSONEncoder().encode(state) {
             defaults.set(data, forKey: Self.storageKey)

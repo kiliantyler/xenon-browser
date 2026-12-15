@@ -183,6 +183,6 @@ final class PageToolsUITests: BrowserUITests {
         for _ in 0..<2 where !report.isHittable { app.collectionViews.firstMatch.swipeUp() }
         report.tap()
         XCTAssertTrue(app.navigationBars["Report a Problem"].appears())
-        XCTAssertTrue(app.staticTexts["Private tab: site address and page screenshot are omitted."].exists)
+        XCTAssertTrue(app.staticTexts[url.absoluteString].appears())
     }
 }

@@ -330,6 +330,44 @@ final class FeedbackTests: XCTestCase {
     }
 
     @MainActor
+    func testPrivateReportSharesOnlyTheReviewedAddressAndKeepsRetryBytesOffDisk() async throws {
+        let name = "FeedbackTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let endpoint = try XCTUnwrap(FeedbackEndpoint.parse(origin: "https://intake.example.org", appId: "xenon"))
+        let transport = StubTransport([
+            (Data(#"{"challenge":"fixture"}"#.utf8), 200, [:]),
+            (Data(#"{"status":"registered"}"#.utf8), 200, [:]),
+            (Data(), 500, [:]), (Data(), 500, [:]),
+            (Data(#"{"reportId":"abcdef1234567890","attachments":[]}"#.utf8), 202, [:])
+        ])
+        let directory = FileManager.default.temporaryDirectory.appending(path: name)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let regular = XenonFeedbackStore(endpoint: endpoint, transport: transport.send,
+            device: StubDeviceAttestation(), defaults: defaults, directory: directory,
+            diagnosticStore: FeedbackDiagnosticStore(directory: directory))
+        regular.edit { $0.notes = "Unsent general feedback" }
+        let key = XenonFeedbackStore.storageKey
+        let saved = try XCTUnwrap(defaults.data(forKey: key))
+        let page = try XCTUnwrap(URL(string: "https://user:pass@private.example/story?token=secret#section"))
+        let report = XenonFeedbackStore(privateReportFor: page, sharing: regular)
+        report.edit { $0.notes = "Layout issue"; $0.includeDiagnostics = false }
+        XCTAssertEqual(report.privatePageURL?.absoluteString, "https://private.example/story")
+        XCTAssertEqual(report.buildPayload(snapshot: nil).body, "Site: https://private.example/story\n\nLayout issue")
+        XCTAssertFalse(try XCTUnwrap(report.githubFallbackURL()).absoluteString.contains("private.example"))
+        report.includePrivateURL = false
+        XCTAssertFalse(report.buildPayload(snapshot: nil).body.contains("private.example"))
+        report.includePrivateURL = true
+        await report.send(snapshot: nil)
+        let body = try XCTUnwrap(report.pendingBody)
+        XCTAssertEqual(defaults.data(forKey: key), saved)
+        await report.send(snapshot: nil)
+        XCTAssertNotNil(report.confirmation)
+        XCTAssertEqual(transport.requests.last?.httpBody, body)
+        XCTAssertEqual(defaults.data(forKey: key), saved)
+    }
+
+    @MainActor
     func testReviewedPageFieldsMatchTheSubmittedReport() async throws {
         let page = try XCTUnwrap(URL(string: "https://news.example.org/article?q=1"))
         let endpoint = try XCTUnwrap(FeedbackEndpoint.parse(origin: "https://intake.example.org", appId: "xenon"))

@@ -10,6 +10,8 @@ struct FeedbackModalView: View {
     @Environment(\.browserAnimation) private var motion
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var textSize
+    @State private var privateReport: XenonFeedbackStore?
     @ScaledMetric private var choiceHeight: CGFloat = 290
     let store: XenonFeedbackStore
     let tab: BrowserTab?
@@ -22,12 +24,13 @@ struct FeedbackModalView: View {
         NavigationStack {
             Group {
                 if let mode {
-                    let page = mode == .pageProblem && store.draft.pageContext?.isStartPage != true ? tab : nil
+                    let activeStore = privateReport ?? store
+                    let page = mode == .pageProblem && activeStore.draft.pageContext?.isStartPage != true ? tab : nil
                     FeedbackComposerView(
-                        store: store,
+                        store: activeStore,
                         tab: page,
                         capturedPageSnapshot: capturedPageSnapshot,
-                        snapshotProvider: { snapshotProvider(page) },
+                        snapshotProvider: { snapshotProvider(page?.isPrivate == true ? nil : page) },
                         onDone: { dismiss() }
                     )
                 } else if initialMode == nil {
@@ -64,6 +67,8 @@ struct FeedbackModalView: View {
                 }
             }
         }
+        .scrollDisabled(!textSize.isAccessibilitySize)
+        .scrollBounceBehavior(.basedOnSize)
         .skySheet(nil, theme: theme)
         .settingsPage(ToolbarButton.feedback.title)
     }
@@ -75,9 +80,13 @@ struct FeedbackModalView: View {
             return
         }
         // Choosing a topic is the first point at which the saved draft may change.
-        let context = page.map { XenonPageContext(url: $0.url, isPrivate: $0.isPrivate) }
-        if let page, !page.isPrivate, page.url != nil { capturedPageSnapshot = page.cachedPreview }
-        store.open(mode: choice, pageContext: context)
+        if let page, page.isPrivate {
+            privateReport = XenonFeedbackStore(privateReportFor: page.url, sharing: store)
+        } else {
+            let context = page.map { XenonPageContext(url: $0.url, isPrivate: false) }
+            if let page, page.url != nil { capturedPageSnapshot = page.cachedPreview }
+            store.open(mode: choice, pageContext: context)
+        }
         mode = choice
     }
 }
@@ -205,16 +214,18 @@ struct FeedbackComposerView: View {
             if draft.pageContext?.isStartPage == true {
                 Label("Start Page", systemImage: XenonFeedbackArea.startPageAndLibrary.symbol)
             } else if isPrivateTab {
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Private Tab")
-                        Text("Private tab: site address and page screenshot are omitted.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                if let url = store.privatePageURL, store.isAvailable {
+                    Toggle(isOn: Binding(get: { store.includePrivateURL }, set: { store.includePrivateURL = $0 })) {
+                        Label("Include Page URL", systemImage: "hand.raised.fill")
                     }
-                } icon: {
-                    Image(systemName: "hand.raised.fill")
-                        .foregroundStyle(.secondary)
+                    .disabled(!store.isEditable)
+                    if store.includePrivateURL {
+                        Text(url.absoluteString)
+                            .font(.footnote).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } else {
+                    Label("Private Tab", systemImage: "hand.raised.fill")
                 }
             } else if let context = draft.pageContext, let host = context.host {
                 HStack(spacing: 12) {
@@ -247,6 +258,10 @@ struct FeedbackComposerView: View {
                 }
                 .disabled(!store.isEditable)
             }
+        } footer: {
+            if isPrivateTab && draft.pageContext?.isStartPage != true {
+                Text("Xenon never captures a screenshot of a private tab.")
+            }
         }
     }
 
@@ -274,7 +289,7 @@ struct FeedbackComposerView: View {
             }
             .padding(.top, 6)
         } footer: {
-            if let validation = draft.validationError {
+            if let validation = store.validationError {
                 Text(validation).foregroundStyle(.red)
             } else if !draft.images.isEmpty {
                 Text("Xenon removes location and camera details from photos before sending.")

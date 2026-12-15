@@ -131,7 +131,7 @@ final class SettingsUITests: BrowserUITests {
         screenshot.lifetime = .keepAlways
         add(screenshot)
 
-        // Opening Page Problem feedback from a Private tab omits site sharing and page screenshot.
+        // Opening Page Problem feedback from a Private tab allows URL sharing but never a page screenshot.
         let reportButton = app.buttons["Report a Problem with This Page"]
         let sheetList = app.collectionViews.firstMatch
         for _ in 0..<2 where !reportButton.exists {
@@ -140,7 +140,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(reportButton.appears(within: controlTimeout))
         reportButton.tap()
         XCTAssertTrue(app.navigationBars["Report a Problem"].appears())
-        XCTAssertTrue(app.staticTexts["Private tab: site address and page screenshot are omitted."].appears(within: controlTimeout))
+        XCTAssertTrue(app.switches["Include Page URL"].firstMatch.appears(within: controlTimeout))
         XCTAssertTrue(app.buttons["What went wrong?, Choose"].exists || app.staticTexts["What went wrong?"].exists)
         XCTAssertFalse(app.buttons["Attach Current Page Screenshot"].exists)
     }
