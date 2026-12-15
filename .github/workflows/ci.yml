@@ -68,7 +68,7 @@ jobs:
           filter: blob:none
           persist-credentials: false
       - id: suites
-        uses: MaudeCode/.github/actions/ci-suites@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
+        uses: MaudeCode/.github/actions/ci-suites@3e379810a1269406aab0b5452d232e2b43fd81b9
       # A change to the shipped app adds its release note (RELEASES.md in MaudeCode/.github, "Release notes"). The
       # paths are what ships: tests, the generated project, documentation and CI need none.
       - name: Check the release note

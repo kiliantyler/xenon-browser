@@ -1,5 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const { readdirSync, statSync } = require("node:fs");
 const { select } = require("@maudecode/ci/lib/suites.js");
 const config = require("../.github/ci-suites.json");
@@ -11,7 +12,7 @@ const filesUnder = (dir) =>
     .filter((path) => statSync(path).isFile());
 
 test("a documentation or release-note change runs no suite", () => {
-  for (const path of ["changelog.d/XEN-1.json", "README.md", "AGENTS.md", "ENGINE.md", "NOTICE.md", "LICENSE", "design-qa.md", "site/README.md", ...filesUnder("Docs")]) {
+  for (const path of ["changelog.d/XEN-1.json", "README.md", "AGENTS.md", "ENGINE.md", "NOTICE.md", "LICENSE", "design-qa.md", "site/README.md", ".github/pull_request_template.md", ".coderabbit.yaml", ".gitignore", ...filesUnder("Docs")]) {
     assert.deepEqual(select(config, [path]).selected, [], path);
   }
 });
@@ -32,14 +33,29 @@ test("a site change runs only the site suite", () => {
   }
 });
 
-test("a workflow, suites file, hook or toolchain change runs every suite", () => {
-  for (const path of [...filesUnder(".github"), ...filesUnder(".githooks"), "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".node-version"]) {
+test("the iOS verify workflow or its setup runs only the iOS suite", () => {
+  for (const path of [".github/workflows/ios-verify.yml", ...filesUnder(".github/actions/setup-ios")]) {
+    assert.deepEqual(select(config, [path]).selected, ["ios"], path);
+  }
+});
+
+test("the suites file, a release workflow, lint config or hook change runs only the tooling suite", () => {
+  const release = [".github/workflows/release.yml", ".github/workflows/ios-publish.yml", ".github/workflows/testflight-internal.yml", ".github/workflows/testflight-public.yml", ".github/workflows/release-freeze.yml"];
+  for (const path of [".github/ci-suites.json", ...release, ".github/actionlint.yaml", ...filesUnder(".githooks")]) {
+    assert.deepEqual(select(config, [path]).selected, ["tooling"], path);
+  }
+});
+
+test("the CI workflow, shared setup, test config or toolchain runs every suite", () => {
+  const ci = [".github/workflows/ci.yml", ...filesUnder(".github/actions/setup-ci"), ".github/test-rules.json", ".github/test-rules-baseline.json", ".github/test-durations.json"];
+  for (const path of [...ci, "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".node-version"]) {
     assert.deepEqual(select(config, [path]).selected, everySuite, path);
   }
 });
 
-test("a path no rule names runs every suite", () => {
-  const { selected, paths } = select(config, ["Tools/new-script.sh"]);
-  assert.equal(paths[0].rule, null);
-  assert.deepEqual(selected, everySuite);
+// The router runs every suite for a path no rule names, so this test runs on that change and fails it.
+test("every tracked path is routed by a rule", () => {
+  const tracked = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" }).split("\0").filter(Boolean);
+  const unrouted = select(config, tracked).paths.filter((path) => path.rule === null).map((path) => path.path);
+  assert.deepEqual(unrouted, [], "Add a rule for each path to .github/ci-suites.json");
 });
