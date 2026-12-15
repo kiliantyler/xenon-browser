@@ -318,7 +318,7 @@ Keep these browser requirements intact when changing Xenon.
 | A URL field, search tools or curated bookmarks on launch | The address field is on screen at launch, over the start page or the restored tab |
 | No Universal Links claimed for specific domains | The app has no associated-domains entitlement |
 | None of the restricted usage keys (photo library, always-on location, HomeKit, always-on Bluetooth, Health) | `Config/Info.plist` requests Face ID, camera, microphone and location while in use |
-| A link opens its destination directly and renders what the site sent | `BrowserRootView` hands an incoming link to `BrowserStore.open`, which loads that URL unchanged in a tab. The rule that rewrote every `http://` request to HTTPS is off unless the user turns it on, and cookie-popup answering, reader and zoom are off by default. Dark Pages defaults to Match System: a bright page turns dark only while Xenon is in Dark Mode, and Website Settings turns it off for every site and the Shields panel for one |
+| A link opens its destination directly and renders what the site sent | `BrowserRootView` hands an incoming link to `BrowserStore.open`, which loads that URL unchanged in a tab. The rule that rewrote every `http://` request to HTTPS is off unless the user turns it on. Reader and zoom are off by default. Answer Cookie Popups is on by default for supported sites. Xenon keeps it off if the user disabled it in the welcome walkthrough or in Settings → Privacy & Security. Dark Pages defaults to Match System: a bright page turns dark only while Xenon is in Dark Mode, and Website Settings turns it off for every site and the Shields panel for one |
 
 ## Privacy model
 

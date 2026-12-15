@@ -44,6 +44,31 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Replay Walkthrough"].appears(within: controlTimeout))
     }
 
+    func testWelcomeCookieChoiceCarriesIntoPrivacySettings() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.walkthrough.seen": "NO"])
+        let next = app.buttons["Next"]
+        next.tap()
+        XCTAssertTrue(app.buttons["Search Engine"].appears())
+        next.tap()
+        XCTAssertTrue(app.switches["Block Ads and Trackers"].firstMatch.appears())
+        let answers = app.switches["Answer Cookie Popups"].firstMatch
+        let original = try XCTUnwrap(answers.value as? String, "Privacy must offer Answer Cookie Popups")
+        answers.tap()
+        let changed = try XCTUnwrap(answers.value as? String)
+        XCTAssertNotEqual(changed, original)
+        app.buttons["Skip walkthrough"].tap()
+        XCTAssertTrue(app.buttons["Xenon menu"].appears())
+
+        try relaunchUsingSavedValue(for: "-xenon.walkthrough.seen")
+        openSettings()
+        openSettingsPage("Privacy & Security")
+        XCTAssertTrue(answers.appears())
+        XCTAssertEqual(answers.value as? String, changed)
+        answers.switches.firstMatch.tap()
+        XCTAssertEqual(answers.value as? String, original)
+    }
+
     func testSettingsSurface() {
         let menu = app.buttons["Xenon menu"]
         XCTAssertTrue(menu.appears())

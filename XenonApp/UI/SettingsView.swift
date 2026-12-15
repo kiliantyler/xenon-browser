@@ -460,19 +460,31 @@ func blockerToggle(_ level: Binding<ShieldLevel>) -> some View {
     } set: { level.wrappedValue = $0 ? .standard : .off })
 }
 
+struct CookiePopupToggle: View {
+    @EnvironmentObject private var browser: BrowserStore
+    @AppStorage(BrowserTab.cookiePopupsKey) private var enabled = BrowserTab.cookiePopupsDefault
+
+    var body: some View {
+        Toggle(isOn: $enabled) {
+            Text("Answer Cookie Popups")
+            Text("Xenon declines optional cookies on supported sites.")
+        }
+        .accessibilityIdentifier("Answer Cookie Popups")
+        .onChange(of: enabled) { browser.refreshPrivacy() }
+    }
+}
+
 private struct PrivacySettings: View {
     @EnvironmentObject private var browser: BrowserStore
     @State private var confirmsClear = false
     @State private var isClearing = false
-    @AppStorage(BrowserTab.cookiePopupsKey) private var cookiePopups = false
 
     var body: some View {
         Form {
             Section {
                 blockerToggle($browser.preferences.privacy.shieldLevel)
                 Toggle("Global Privacy Control", isOn: $browser.preferences.privacy.sendGlobalPrivacyControl)
-                Toggle("Answer Cookie Popups", isOn: $cookiePopups)
-                    .onChange(of: cookiePopups) { browser.refreshPrivacy() }
+                CookiePopupToggle()
                 NavigationLink("Filter Lists") {
                     Form {
                         PrivacyControls()
@@ -480,8 +492,6 @@ private struct PrivacySettings: View {
                     }
                     .settingsPage("Filter Lists")
                 }
-            } footer: {
-                Text("Answering a cookie popup declines its cookies where the popup offers that.")
             }
             Section {
                 NavigationLink("Website Data") { WebsiteDataSettings().settingsPage("Website Data") }

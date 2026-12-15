@@ -129,6 +129,8 @@ final class BrowserStore: ObservableObject {
             self.handLink = handLink
             self.authenticateOwner = authenticateOwner
             self.defaults = defaults
+            // The blocker and each tab read the same fallback without overwriting a saved opt-out.
+            defaults.register(defaults: [BrowserTab.cookiePopupsKey: BrowserTab.cookiePopupsDefault])
             self.cachesDirectory = cachesDirectory
             sceneIDs = Set(defaults.stringArray(forKey: Keys.scenes) ?? [])
             snapshots = BrowserSnapshots(defaults: defaults)
