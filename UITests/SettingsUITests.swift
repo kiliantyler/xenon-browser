@@ -156,10 +156,13 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertFalse(app.searchFields["Search Settings"].exists)
         let search = app.buttons["Search Settings"]
         XCTAssertTrue(search.isHittable, "Settings should open with search beside Done")
+        let firstRow = app.buttons["Browser Theme"]
+        let list = firstRow.frame
         search.tap()
         let field = app.textFields["Search Settings"]
         XCTAssertTrue(field.appears(within: controlTimeout))
         waitForAddressKeyboard()
+        assertArrivesInPlace(firstRow, on: "Settings", before: list)
         XCTAssertEqual(field.frame.midY, app.buttons["Close search"].frame.midY, accuracy: 4,
                        "Search replaces the title within the header")
         app.typeText("toolbar")
@@ -227,10 +230,11 @@ final class SettingsUITests: BrowserUITests {
         let link = app.buttons["Private Theme"]
         XCTAssertTrue(link.appears(), "Private Browsing should show the private theme control")
         XCTAssertEqual(link.value as? String, "Locked")
+        let before = link.frame
         link.tap()
-        XCTAssertTrue(app.staticTexts["Thank you!"].appears())
+        assertArrivesInPlace(app.staticTexts["Thank you!"], on: "Support Xenon")
         app.buttons["Back to Settings"].tap()
-        XCTAssertTrue(link.appears())
+        assertArrivesInPlace(link, on: "Private Browsing", before: before)
         XCTAssertEqual(link.value as? String, "Locked")
     }
 
@@ -241,7 +245,7 @@ final class SettingsUITests: BrowserUITests {
         theme.tap()
         XCTAssertTrue(app.navigationBars["Browser Theme"].appears())
         XCTAssertFalse(app.buttons["T3 Code"].exists, "Undiscovered themes stay hidden")
-        tryLockedChoice("Aurora", selected: "Default")
+        tryLockedChoice("Aurora", selected: "Default", on: "Browser Theme")
     }
 
     @MainActor func testLockedAppIconOpensSupportWithoutChangingTheIcon() {
@@ -249,30 +253,46 @@ final class SettingsUITests: BrowserUITests {
         app.buttons["App Icon"].tap()
         XCTAssertTrue(app.navigationBars["App Icon"].appears())
         XCTAssertFalse(app.staticTexts["Discoveries"].exists, "An undiscovered icon must not reveal its section")
-        tryLockedChoice("Aurora", selected: "Xenon")
+        tryLockedChoice("Aurora", selected: "Xenon", on: "App Icon")
     }
 
-    @MainActor private func tryLockedChoice(_ title: String, selected: String) {
+    @MainActor private func tryLockedChoice(_ title: String, selected: String, on page: String) {
         let choice = app.buttons[title]
         XCTAssertTrue(choice.appears(), "Locked choices must remain visible")
         XCTAssertEqual(choice.value as? String, "Locked")
         // The underlying start page can also have a favorite named Xenon.
         let current = app.buttons.matching(identifier: selected).matching(NSPredicate(format: "isSelected == true"))
         XCTAssertEqual(current.count, 1)
+        let before = choice.frame
         choice.tap()
-        XCTAssertTrue(app.staticTexts["Thank you!"].appears())
+        assertArrivesInPlace(app.staticTexts["Thank you!"], on: "Support Xenon")
         app.buttons["Back to Settings"].tap()
-        XCTAssertTrue(choice.appears())
+        assertArrivesInPlace(choice, on: page, before: before)
         XCTAssertEqual(current.count, 1)
         XCTAssertFalse(choice.isSelected)
     }
 
     func testSupportXenonOpensFromSettingsWithoutAnAccount() {
         openSettings()
+        let row = app.buttons["Support Xenon"]
+        revealSettingsControl(row)
+        let before = row.frame
         openSettingsPage("Support Xenon")
-        XCTAssertTrue(app.staticTexts["Thank you!"].appears(),
-                      "The support page should welcome visitors before they buy anything")
+        assertArrivesInPlace(app.staticTexts["Thank you!"], on: "Support Xenon")
         XCTAssertTrue(app.buttons["Restore Purchases"].exists)
+        app.buttons["Back to Settings"].tap()
+        assertArrivesInPlace(row, on: "Settings", before: before)
+    }
+
+    func testFeaturesOpensAndReturnsWithoutMoving() {
+        openSettings()
+        let row = app.buttons["Features"]
+        revealSettingsControl(row)
+        let before = row.frame
+        row.tap()
+        assertArrivesInPlace(app.switches["Link Previews"].firstMatch, on: "Features")
+        app.navigationBars["Features"].buttons.firstMatch.tap()
+        assertArrivesInPlace(row, on: "Settings", before: before)
     }
 
     func testSettingsAboutOffersBothTopicsAndLetsYouOptOutOfTriage() {

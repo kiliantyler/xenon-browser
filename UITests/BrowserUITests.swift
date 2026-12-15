@@ -150,6 +150,27 @@ class BrowserUITests: XCTestCase {
         page.tap()
     }
 
+    /// A pushed or returning Settings page is laid out in its final place during the slide. A page that shows or
+    /// hides the navigation bar is laid out again after the slide, so `page`'s bar must be there. The element read
+    /// as soon as it appears stays put once the transition settles, and matches `before` when seen earlier.
+    @discardableResult
+    func assertArrivesInPlace(_ element: XCUIElement, on page: String, before: CGRect? = nil,
+                              file: StaticString = #filePath, line: UInt = #line) -> CGRect {
+        XCTAssertTrue(element.appears(), "Missing \(element)", file: file, line: line)
+        XCTAssertTrue(app.navigationBars[page].exists, "\(page) hides the navigation bar", file: file, line: line)
+        let arrived = element.frame
+        // The slide moves the page sideways, so only its vertical place must hold.
+        let moved = NSPredicate { _, _ in abs(element.frame.minY - arrived.minY) > 1 }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: moved, object: nil)], timeout: 2),
+                       .timedOut, "\(element) moved from y \(arrived.minY) to \(element.frame.minY) after the slide",
+                       file: file, line: line)
+        if let before {
+            XCTAssertEqual(element.frame.minY, before.minY, accuracy: 1,
+                           "\(element) came back somewhere else", file: file, line: line)
+        }
+        return element.frame
+    }
+
     func revealSettingsControl(_ control: XCUIElement) {
         // Even a slow fling can skip an entire section on a landscape phone.
         let list = app.collectionViews.firstMatch
