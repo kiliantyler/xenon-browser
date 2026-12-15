@@ -52,5 +52,32 @@
     "url": "https://github.com/simple-icons/simple-icons",
     "license": "Creative Commons Zero v1.0 Universal",
     "licenseFile": "Licenses/CC0-1.0.json"
+  },
+  {
+    "id": "swift-certificates",
+    "name": "Swift Certificates",
+    "use": "Reading a site's certificate in the Connection panel",
+    "copyright": "© Apple Inc. and the Swift Certificates project authors",
+    "url": "https://github.com/apple/swift-certificates",
+    "license": "Apache License 2.0",
+    "licenseFile": "Licenses/Apache-2.0.json"
+  },
+  {
+    "id": "swift-asn1",
+    "name": "Swift ASN.1",
+    "use": "Reading a site's certificate in the Connection panel",
+    "copyright": "© Apple Inc. and the Swift ASN.1 project authors",
+    "url": "https://github.com/apple/swift-asn1",
+    "license": "Apache License 2.0",
+    "licenseFile": "Licenses/Apache-2.0.json"
+  },
+  {
+    "id": "swift-crypto",
+    "name": "Swift Crypto",
+    "use": "Certificate keys in the Connection panel",
+    "copyright": "© Apple Inc. and the Swift Crypto project authors",
+    "url": "https://github.com/apple/swift-crypto",
+    "license": "Apache License 2.0",
+    "licenseFile": "Licenses/Apache-2.0.json"
   }
 ]

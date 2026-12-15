@@ -12,7 +12,7 @@
   {
     "package": "spdx-license-list",
     "destination": "Licenses",
-    "files": ["licenses/CC0-1.0.json", "licenses/GPL-3.0-or-later.json", "licenses/MIT.json"]
+    "files": ["licenses/Apache-2.0.json", "licenses/CC0-1.0.json", "licenses/GPL-3.0-or-later.json", "licenses/MIT.json"]
   },
   {
     "package": "consent-o-matic",

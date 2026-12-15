@@ -1,6 +1,7 @@
 import Foundation
 import UserNotifications
 import WebKit
+import XenonCore
 
 /// Files the web views download, kept in the app's Documents/Downloads folder, which Files also shows.
 @MainActor
@@ -89,10 +90,7 @@ final class DownloadStore: NSObject, ObservableObject {
               request.value(forHTTPHeaderField: "Cookie") == nil,
               let host = url.host?.lowercased() else { return false }
         let cookies = await view.configuration.websiteDataStore.httpCookieStore.allCookies()
-        guard !cookies.contains(where: {
-            let domain = $0.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
-            return host == domain || host.hasSuffix("." + domain)
-        }) else { return false }
+        guard !cookies.contains(where: { host.isHost(within: $0.domain) }) else { return false }
         start(url)
         return true
     }

@@ -1757,15 +1757,14 @@ final class BrowserStore: ObservableObject {
     }
 
     func websiteData() async -> [WKWebsiteDataRecord] {
-        await websiteDataStore.dataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes())
+        await websiteDataStore.records()
     }
 
     func clearWebsiteData(for records: [WKWebsiteDataRecord]? = nil) async {
-        let types = WKWebsiteDataStore.allWebsiteDataTypes()
         if let records {
-            await websiteDataStore.removeData(ofTypes: types, for: records)
+            await websiteDataStore.remove(records)
         } else {
-            await websiteDataStore.removeData(ofTypes: types, modifiedSince: .distantPast)
+            await websiteDataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
         }
     }
 
@@ -2102,4 +2101,16 @@ private actor OfflineArticles {
     }
 
     func remove(_ id: UUID) { try? FileManager.default.removeItem(at: directory.appending(path: id.uuidString)) }
+}
+
+extension WKWebsiteDataStore {
+    /// Every kind of data each site has stored, as Website Data and the Connection panel list it.
+    func records() async -> [WKWebsiteDataRecord] {
+        await dataRecords(ofTypes: Self.allWebsiteDataTypes())
+    }
+
+    /// Removes all of these sites' data, the one path Website Data and the Connection panel share.
+    func remove(_ records: [WKWebsiteDataRecord]) async {
+        await removeData(ofTypes: Self.allWebsiteDataTypes(), for: records)
+    }
 }

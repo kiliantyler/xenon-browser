@@ -90,6 +90,41 @@ extension BrowserSessionTests {
         withExtendedLifetime(local) {}
     }
 
+    func testConnectionPanelReadsAndClearsTheTabsOwnSiteDataAndClosesOnNavigation() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        defer { browser.noteLeaving() }
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Site</title>".utf8)) }
+        let page = try local.url()
+        let regular = try XCTUnwrap(browser.selectedTab), incognito = browser.newTab(isPrivate: true)
+        for tab in [regular, incognito] {
+            _ = tab.displayWebView()
+            await completedNavigation(of: tab) { tab.load(page) }
+        }
+        let cookie = try XCTUnwrap(HTTPCookie(properties: [.domain: "127.0.0.1", .path: "/", .name: "visit", .value: "1"]))
+        await regular.loadedWebView?.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
+
+        // Loading the page leaves data in each tab's store; only the regular one holds the cookie.
+        let cookies = { (records: [WKWebsiteDataRecord]?) in
+            (records ?? []).filter { $0.dataTypes.contains(WKWebsiteDataTypeCookies) }.map(\.displayName)
+        }
+        let found = await regular.siteDataRecords()
+        let stored = try XCTUnwrap(found)
+        XCTAssertEqual(cookies(stored), ["127.0.0.1"])
+        let privateRecords = await incognito.siteDataRecords()
+        XCTAssertEqual(cookies(privateRecords), [], "A private tab reads only its own store")
+        await regular.removeSiteData(stored)
+        let cleared = await regular.siteDataRecords()
+        XCTAssertEqual(cleared?.count, 0, "Removing the site's records clears every kind of its data")
+
+        regular.showsConnection = true
+        await completedNavigation(of: regular) { regular.load(page.appendingPathComponent("next")) }
+        XCTAssertFalse(regular.showsConnection, "The panel never describes a page the tab has left")
+        withExtendedLifetime(local) {}
+    }
+
     func testNextTabInTheSecondPaneChangesOnlyThatPane() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

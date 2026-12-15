@@ -79,3 +79,23 @@ check("Browser/BrowserTab", [
   [/takeSnapshot|UIGraphicsImageRenderer|\.pngData|\.jpegData/,
     "Hold the page being left with a view snapshot, never an image prepared during navigation."],
 ], /^    private func holdPage\b[\s\S]*?\bclock\.sleep\(for: \.milliseconds[\s\S]*?^    \}/m);
+// Trust evaluation and certificate parsing block, so the Connection panel only reaches them in a detached task.
+// A call counts as detached when any block enclosing it opens straight after `Task.detached(...)`.
+const outsideDetachedTask = call => ({
+  exec(text) {
+    // Blank string contents, keeping their length, so a brace in a string never opens or closes a block.
+    const source = text.replace(/"(?:\\.|[^"\\\n])*"/g, string => '"' + " ".repeat(string.length - 2) + '"');
+    const blocks = [];
+    for (let i = 0; i < source.length; i++) {
+      if (source[i] === "{") blocks.push(/\bTask\.detached\s*(?:\([^)]*\))?\s*$/.test(source.slice(Math.max(0, i - 120), i)));
+      else if (source[i] === "}") blocks.pop();
+      else if (source.startsWith(call, i) && !blocks.includes(true)) return { index: i };
+    }
+    return null;
+  },
+});
+check("UI/ConnectionPanel", [
+  [outsideDetachedTask("ServerCertificates.evaluate("), "Evaluate a page's certificates in a detached task."],
+  [/\bCertificateSummary\s*\(\s*der:|\bSecTrust(?:Evaluate|CopyCertificateChain)/,
+    "Parse and evaluate certificates only through ServerCertificates.evaluate."],
+]);
