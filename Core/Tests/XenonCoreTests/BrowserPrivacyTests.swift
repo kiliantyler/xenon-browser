@@ -8,6 +8,58 @@ import XenonCore
 
 @MainActor
 final class BrowserPrivacyTests: XCTestCase {
+    func testPageSeesOnlyTheSelectedPrivacySignalsAtDocumentStart() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let tab = browser.newTab()
+        let view = tab.displayWebView()
+        let url = try XCTUnwrap(SearchEngine.google.searchURL(for: "example"))
+        let signals = """
+        Object.fromEntries(['webdriver', 'hardwareConcurrency', 'deviceMemory', 'globalPrivacyControl', 'doNotTrack']
+          .filter(key => key in navigator).map(key => [key, String(navigator[key])]))
+        """
+        let html = "<script>window.firstRead = \(signals)</script>"
+        for mask in 0..<8 {
+            let settings = PrivacySettings(blockFingerprinting: mask & 1 != 0,
+                                           sendGlobalPrivacyControl: mask & 2 != 0, sendDoNotTrack: mask & 4 != 0)
+            tab.configurePrivacy(ruleList: nil, filters: [], settings: settings)
+            await completedNavigation(of: tab) { view.loadHTMLString(html, baseURL: url) }
+            // WebKit's isolated world has no page scripts. Preserve its automation signal in every mode.
+            let native = try await view.callAsyncJavaScript("return \(signals)", contentWorld: .defaultClient)
+            var expected = try XCTUnwrap(native as? [String: String])
+            if settings.blockFingerprinting {
+                for key in ["hardwareConcurrency", "deviceMemory"] where expected[key] != nil { expected[key] = "4" }
+            }
+            if settings.sendGlobalPrivacyControl { expected["globalPrivacyControl"] = "true" }
+            if settings.sendDoNotTrack { expected["doNotTrack"] = "1" }
+            let actual = try await view.evaluateJavaScript("window.firstRead")
+            XCTAssertEqual(actual as? [String: String], expected, "\(settings)")
+        }
+    }
+
+    func testGoogleCookieIsAvailableToTheNextRegularSearchTab() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let first = browser.newTab()
+        let firstView = first.displayWebView()
+        let url = try XCTUnwrap(SearchEngine.google.searchURL(for: "first"))
+        await completedNavigation(of: first) {
+            firstView.loadHTMLString("<script>document.cookie = 'fixture=present; path=/'</script>", baseURL: url)
+        }
+        let next = browser.newTab()
+        let nextView = next.displayWebView()
+        let second = try XCTUnwrap(SearchEngine.google.searchURL(for: "second"))
+        await completedNavigation(of: next) {
+            nextView.loadHTMLString("<script>window.firstRead = document.cookie</script>", baseURL: second)
+        }
+        let cookies = try await nextView.evaluateJavaScript("window.firstRead")
+        XCTAssertEqual(cookies as? String, "fixture=present")
+    }
+
     func testHTTPAllowedOnlyForWebContent() throws {
         let policy = try XCTUnwrap(Bundle.main.infoDictionary?["NSAppTransportSecurity"] as? [String: Any])
         XCTAssertEqual(policy["NSAllowsArbitraryLoadsInWebContent"] as? Bool, true)
