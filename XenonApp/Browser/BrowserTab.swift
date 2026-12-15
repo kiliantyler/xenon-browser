@@ -1449,7 +1449,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
       };
       if (\(fingerprintProtection ? "true" : "false")) {
         define(Navigator.prototype, 'hardwareConcurrency', () => 4);
-        define(Navigator.prototype, 'deviceMemory', () => 4);
+        // Adding an API WebKit lacks makes the browser itself identifiable.
+        if ('deviceMemory' in navigator) define(Navigator.prototype, 'deviceMemory', () => 4);
         define(Navigator.prototype, 'webdriver', () => undefined);
         const original = HTMLCanvasElement.prototype.toDataURL;
         HTMLCanvasElement.prototype.toDataURL = function(...args) {
