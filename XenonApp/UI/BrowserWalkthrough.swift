@@ -49,13 +49,14 @@ struct BrowserWalkthrough: View {
 
     var body: some View {
         GeometryReader { space in
-            let compact = space.size.height < 470 && space.size.width > 540
+            let compact = space.size.height < (feedbackOnly ? 380 : 470) && space.size.width > 540
+            let artworkWidth = compact ? space.size.width * 0.36 : nil
             let height = compact ? space.size.height : min(360, max(148, space.size.height * (feedbackOnly ? 0.5 : 0.37)))
             let layout = compact ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
             layout {
-                illustration
+                illustration(width: artworkWidth ?? space.size.width)
                     .frame(maxWidth: .infinity)
-                    .frame(width: compact ? space.size.width * 0.36 : nil, height: height)
+                    .frame(width: artworkWidth, height: height)
                 VStack(spacing: 0) {
                     ScrollView {
                         lesson
@@ -73,7 +74,7 @@ struct BrowserWalkthrough: View {
             .animation(motion, value: step)
             .background(alignment: .top) {
                 theme.horizon(markSize: StartPageMark.side, centerY: height / 2 + space.safeAreaInsets.top)
-                    .frame(width: compact ? space.size.width * 0.36 : nil, height: height + space.safeAreaInsets.top + 26)
+                    .frame(width: artworkWidth, height: height + space.safeAreaInsets.top + 26)
                     .mask(LinearGradient(colors: [.black, .black, compact ? .clear : .black], startPoint: .leading, endPoint: .trailing))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .ignoresSafeArea()
@@ -83,8 +84,8 @@ struct BrowserWalkthrough: View {
                     browser.profile.acknowledgeFeedbackTip()
                     dismiss()
                 }
-                    .floatingBrowserControl(in: Circle())
-                    .padding(12)
+                .floatingBrowserControl(in: Circle())
+                .padding(12)
             }
         }
         .foregroundStyle(theme.ink)
@@ -95,18 +96,19 @@ struct BrowserWalkthrough: View {
         .statusClusterInCorner()
     }
 
-    @ViewBuilder private var illustration: some View {
+    @ViewBuilder private func illustration(width: CGFloat) -> some View {
         if step == .welcome {
             StartPageMark()
         } else if step == .feedback {
             let shown = ToolbarButton.fitting(storedButtons, room: ToolbarButton.limit + 1, testFlight: true).shown
+            let offset = min(92, width / 2 - 40)
             ZStack {
-                theme.headerMark(size: 86)
+                theme.headerMark(size: min(86, offset))
                 ToolbarButton.preview(Array(shown.suffix(3)), bar: false, scale: 1, highlight: theme)
                     .padding(5)
                     .foregroundStyle(theme.ink)
                     .floatingBrowserControl()
-                    .offset(x: onRight ? 92 : -92)
+                    .offset(x: onRight ? offset : -offset)
             }
             .accessibilityHidden(true)
             .onAppear { browser.profile.acknowledgeFeedbackTip() }
