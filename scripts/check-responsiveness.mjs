@@ -82,7 +82,9 @@ check("Browser/BrowserTab", [
 // Trust evaluation and certificate parsing block, so the Connection panel only reaches them in a detached task.
 // A call counts as detached when any block enclosing it opens straight after `Task.detached(...)`.
 const outsideDetachedTask = call => ({
-  exec(source) {
+  exec(text) {
+    // Blank string contents, keeping their length, so a brace in a string never opens or closes a block.
+    const source = text.replace(/"(?:\\.|[^"\\\n])*"/g, string => '"' + " ".repeat(string.length - 2) + '"');
     const blocks = [];
     for (let i = 0; i < source.length; i++) {
       if (source[i] === "{") blocks.push(/\bTask\.detached\s*(?:\([^)]*\))?\s*$/.test(source.slice(Math.max(0, i - 120), i)));
