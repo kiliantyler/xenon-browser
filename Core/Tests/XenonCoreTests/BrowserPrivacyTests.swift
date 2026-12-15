@@ -57,6 +57,28 @@ final class BrowserPrivacyTests: XCTestCase {
         await check(PrivacySettings(upgradeConnections: true), .keepAsRequested)
     }
 
+    func testFingerprintProtectionPreservesWebKitDeviceMemorySupport() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let tab = browser.newTab(isPrivate: true)
+        let view = tab.displayWebView()
+        let html = """
+        <script>
+          window.firstRead = ['deviceMemory' in navigator, navigator.globalPrivacyControl];
+        </script>
+        """
+        for address in ["https://www.homedepot.com/b/RYOBI/Tool-Savings/N-5yc1vZm5dZ1z1zuqf", "https://shop.example/"] {
+            let url = try XCTUnwrap(URL(string: address))
+            await completedNavigation(of: tab) { view.loadHTMLString(html, baseURL: url) }
+            // The isolated world sees WebKit's native navigator without the page's privacy overrides.
+            let native = try await view.callAsyncJavaScript("return 'deviceMemory' in navigator", contentWorld: .defaultClient)
+            let observed = try await view.evaluateJavaScript("window.firstRead")
+            XCTAssertEqual(observed as? [Bool], [try XCTUnwrap(native as? Bool), true], address)
+        }
+    }
+
     func testPermissionPromptsBelongToTheVisibleUnlockedPage() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
