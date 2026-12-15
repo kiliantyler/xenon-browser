@@ -9,6 +9,9 @@
     {"paths": ["XenonApp/**", "Core/**", "UITests/**", "Config/**", "project.yml", "Package.swift", "Package.resolved", "Xenon.xcodeproj/**", "scripts/xcodegen.cjs", "scripts/third-party.sh", "scripts/third-party.json", "scripts/check-responsiveness.mjs"], "suites": ["ios"]},
     {"paths": ["scripts/**"], "suites": ["tooling"]},
     {"paths": ["site/**"], "suites": ["site"]},
-    {"paths": [".github/**", ".githooks/**", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".node-version"], "suites": "*"}
+    {"paths": [".github/pull_request_template.md"], "suites": []},
+    {"paths": [".github/workflows/ios-verify.yml", ".github/actions/setup-ios/**"], "suites": ["ios"]},
+    {"paths": [".github/workflows/release.yml", ".github/workflows/ios-publish.yml", ".github/workflows/testflight-*.yml", ".github/workflows/release-freeze.yml", ".github/actionlint.yaml", ".githooks/**"], "suites": ["tooling"]},
+    {"paths": [".github/workflows/ci.yml", ".github/ci-suites.json", ".github/actions/setup-ci/**", ".github/test-rules.json", ".github/test-rules-baseline.json", ".github/test-durations.json", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".node-version"], "suites": "*"}
   ]
 }
