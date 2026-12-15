@@ -65,22 +65,23 @@ final class AddressUITests: BrowserUITests {
         return url
     }
 
-    @MainActor func testErrorMessageStaysClearOfTheSideToolbar() {
+    @MainActor func testErrorMessageStaysClearOfTheSideToolbar() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.pill.buttons": "backForward,share,handle,tabs,search,darkPage",
                    "-xenon.pill.onRight": "YES", "-xenon.pill.bottom": "NO", "-xenon.pill.fraction": "1",
                    "-xenon.address.folded": "Bottom", "-xenon.address.open": "Bottom",
-                   "-xenon.defaultBrowser.offerDone": "YES"])
-        openPrivateTab()
-        // A cleartext destination fails locally with a long, multi-line explanation.
-        let address = "http://ipv4.download.example.invalid/file"
-        openAddress(address, expectsFixtureResponse: false)
-        let reason = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'App Transport Security'")).firstMatch
+                   "-xenon.defaultBrowser.offerDone": "YES",
+                   "-UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryAccessibilityXXXL"])
+        // Exercise wrapping with large text and a connection closed by the local fixture.
+        _ = try openFailedPage()
+        let reason = app.staticTexts["No internet connection"]
         XCTAssertTrue(reason.appears())
         let rail = app.buttons["Share"].firstMatch
         XCTAssertLessThan(reason.frame.maxX, rail.frame.minX, "The error reason must clear the floating toolbar")
         app.buttons["PageErrorDetailsToggle"].tap()
-        XCTAssertLessThan(app.staticTexts["NSURLErrorDomain"].frame.maxX, rail.frame.minX)
+        let detail = app.staticTexts["NSURLErrorNetworkConnectionLost"]
+        XCTAssertTrue(detail.appears())
+        XCTAssertLessThan(detail.frame.maxX, rail.frame.minX)
     }
 
     func testEditingAFailedDestinationKeepsTheAttemptedAddress() throws {

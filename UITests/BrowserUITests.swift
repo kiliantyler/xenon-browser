@@ -185,23 +185,21 @@ class BrowserUITests: XCTestCase {
         waitForAddressKeyboard()
     }
 
-    func openAddress(_ address: String, expectsFixtureResponse: Bool = true) {
+    func openAddress(_ address: String) {
         ready(app.textFields.firstMatch).typeText(address)
         // Use the resolved row for fixture setup. The completion test submits Return itself.
         let open = app.buttons[address + ", Open Address"]
         XCTAssertTrue(open.appears())
-        guard let path = URL(string: address)?.path, !expectsFixtureResponse || origin != nil else {
+        guard let origin, let path = URL(string: address)?.path else {
             return XCTFail("Missing local origin or path")
         }
         let route = path.isEmpty ? "/" : path
-        let sent = expectsFixtureResponse ? origin?.nextResponse(for: route) : nil
+        let sent = origin.nextResponse(for: route)
         open.tap()
         // Start checking the rendered document only once its fixture actually served it.
-        if let sent, let origin {
-            let result = XCTWaiter.wait(for: [sent], timeout: uiTimeout)
-            if result != .completed {
-                XCTFail("Fixture response \(result), requests received: \(origin.count(route)), app state: \(app.state.rawValue)")
-            }
+        let result = XCTWaiter.wait(for: [sent], timeout: uiTimeout)
+        if result != .completed {
+            XCTFail("Fixture response \(result), requests received: \(origin.count(route)), app state: \(app.state.rawValue)")
         }
         // The page can answer while the address field and the controls are still moving.
         waitForKeyboardDismissal()
