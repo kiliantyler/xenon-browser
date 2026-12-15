@@ -51,6 +51,14 @@ struct AddressResolutionTests {
         #expect(results.rows(for: url) == ["cats in space"])
     }
 
+    @Test(arguments: [
+        ("example.com", "example.com", true), ("www.Example.com", ".example.com", true),
+        ("badexample.com", "example.com", false), ("example.com", "www.example.com", false), ("example.com", "", false),
+    ])
+    func hostIsWithinItsDomainAndSubdomainsOnly(_ host: String, _ domain: String, _ within: Bool) {
+        #expect(host.isHost(within: domain) == within)
+    }
+
     @Test func emptyInputHasNoDestination() {
         #expect(BrowserAddressResolver().resolve("  \n ") == nil)
     }

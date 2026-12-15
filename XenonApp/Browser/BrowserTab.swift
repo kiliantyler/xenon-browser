@@ -27,7 +27,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private let regularWebsiteDataStore: WKWebsiteDataStore
 
     @Published var title: String
-    @Published var url: URL?
+    @Published var url: URL? {
+        // The Connection panel describes one page, so it closes once the tab moves on.
+        didSet { if url != oldValue { showsConnection = false } }
+    }
+    /// Whether the Connection panel is up, opened from the lock or the page menu.
+    @Published var showsConnection = false
     @Published var canGoBack = false
     @Published var canGoForward = false
     @Published var estimatedProgress = 0.0
@@ -723,11 +728,24 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         var title: String {
             switch self {
             case .none: "No website connection"
-            case .http: "HTTP connection"
-            case .https: "Secure HTTPS connection"
-            case .mixed: "HTTPS with unsecured content"
+            case .http: "Connection is not secure"
+            case .https: "Connection is secure"
+            case .mixed: "Parts of this page are not secure"
             }
         }
+
+        /// One plain sentence on what the title means for what is sent and shown.
+        var detail: String {
+            switch self {
+            case .none: "This page does not come from a website."
+            case .http: "Do not enter passwords or card numbers here. Others on the network can see and change this page."
+            case .https: "What you send to this site, such as passwords or card numbers, stays private on the way."
+            case .mixed: "The page itself is encrypted, but some of what it shows is not, so others on the network can see or change it."
+            }
+        }
+
+        /// Whether the page came over TLS and so has a certificate to show.
+        var hasCertificate: Bool { self == .https || self == .mixed }
 
         var symbol: String {
             switch self {

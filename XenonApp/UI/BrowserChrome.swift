@@ -836,7 +836,7 @@ struct BrowserChrome: View {
             Button(blocking ? "Turn Off Content Blockers" : "Turn On Content Blockers",
                    systemImage: blocking ? "shield.slash" : "shield") { browser.toggleShields(for: tab) }
         case (.connection, .some):
-            Button(tab.connection.title, systemImage: tab.connection.symbol) {}.disabled(true)
+            Button(tab.connection.title, systemImage: tab.connection.symbol) { tab.showsConnection = true }
         case (.desktopSite, .some):
             Button(tab.isDesktopSite ? "Request Mobile Website" : item.title, systemImage: item.symbol,
                    action: tab.toggleDesktopSite)
@@ -888,7 +888,6 @@ struct AddressField<Leading: View>: View {
     @ViewBuilder let leading: () -> Leading
     @FocusState private var isFocused: Bool
     @State private var text = ""
-    @State private var showsConnection = false
     /// The text as Xenon last set it, so its own changes are not read as typing.
     @State private var filled: String?
     @State private var completionURL: URL?
@@ -1057,13 +1056,14 @@ struct AddressField<Leading: View>: View {
 
     private var connectionControl: some View {
         let connection = tab.connection
-        return BrowserControl(title: connection.title, symbol: connection.symbol) { showsConnection = true }
+        return BrowserControl(title: connection.title, symbol: connection.symbol) { tab.showsConnection = true }
             .foregroundStyle(onStartPage ? theme.tint : Color.primary)
-            .popover(isPresented: $showsConnection) {
-                Label(connection.title, systemImage: connection.symbol)
-                    .labelStyle(.titleAndIcon)
-                    .padding()
-                    .presentationCompactAdaptation(.popover)
+            .popover(isPresented: $tab.showsConnection) {
+                ConnectionPanel(tab: tab)
+                    .frame(idealWidth: 380, idealHeight: 680)
+                    .browserPalette(theme)
+                    .presentationDetents([.medium, .large])
+                    .presentationCompactAdaptation(.sheet)
             }
     }
 

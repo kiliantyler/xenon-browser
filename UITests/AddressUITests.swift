@@ -11,6 +11,25 @@ final class AddressUITests: BrowserUITests {
         waitForAddress(address, toEqual: "wikipx")
     }
 
+    func testLockAndPageMenuOpenTheConnectionPanelForAnInsecurePage() throws {
+        _ = try openReadingFixture()
+        let status = "Connection is not secure"
+        app.buttons[status].tap()
+        let panel = app.navigationBars["Connection"]
+        XCTAssertTrue(panel.appears())
+        XCTAssertTrue(app.staticTexts[status].exists)
+        XCTAssertFalse(app.staticTexts["Certificate"].exists, "A page without TLS has no certificate to show")
+        XCTAssertTrue(app.staticTexts["Cookies and site data"].exists)
+        chooseMenuItem("Website Settings")
+        XCTAssertTrue(app.navigationBars["Website Settings"].appears())
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Website Settings"].waitForNonExistence(timeout: uiTimeout))
+
+        app.buttons["Xenon menu"].tap()
+        chooseMenuItem("More Page Tools", status)
+        XCTAssertTrue(panel.appears())
+    }
+
     func testAddressSuggestionIdentifiesAndSwitchesToTheOpenSite() throws {
         _ = try openReadingFixture()
         openPrivateTab()

@@ -12,13 +12,21 @@ let package = Package(
         .package(
             url: "https://github.com/MaudeCode/feedback-intake.git",
             revision: "5b037049dbd11a8ea808c5cb6574e0147f6d41f0"
-        )
+        ),
+        // Certificate parsing for the Connection panel: 1.22.0, its ASN.1 reader 1.7.6 and Swift Crypto 5.2.0.
+        .package(url: "https://github.com/apple/swift-certificates.git", revision: "64101f4859486cba9480e325a1faeac9343a1300"),
+        .package(url: "https://github.com/apple/swift-asn1.git", revision: "811e7af3a1829600a9bc34e03ff70d2e849c28c7"),
+        .package(url: "https://github.com/apple/swift-crypto.git", revision: "b0b1963823fe828065ef49c09c8c9489f43cf7be")
     ],
     targets: [
         .target(
             name: "XenonCore",
             dependencies: [
-                .product(name: "FeedbackIntakeClient", package: "feedback-intake")
+                .product(name: "FeedbackIntakeClient", package: "feedback-intake"),
+                .product(name: "X509", package: "swift-certificates"),
+                .product(name: "SwiftASN1", package: "swift-asn1"),
+                .product(name: "Crypto", package: "swift-crypto"),
+                .product(name: "CryptoExtras", package: "swift-crypto")
             ],
             path: "Core/Sources/XenonCore"
         ),
@@ -26,7 +34,10 @@ let package = Package(
             name: "XenonCoreTests",
             dependencies: [
                 "XenonCore",
-                .product(name: "FeedbackIntakeClient", package: "feedback-intake")
+                .product(name: "FeedbackIntakeClient", package: "feedback-intake"),
+                .product(name: "X509", package: "swift-certificates"),
+                .product(name: "SwiftASN1", package: "swift-asn1"),
+                .product(name: "Crypto", package: "swift-crypto")
             ],
             path: "Core/Tests/XenonCoreTests"
         )

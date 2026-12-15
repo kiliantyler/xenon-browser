@@ -26,6 +26,7 @@
 		20430B7CFF449D17CC585E8B /* BrowserChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD83C8B006DA242DB8F87650 /* BrowserChrome.swift */; };
 		20E47EEFD06E6BE4C394977A /* BrowserUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BC78AF92BA2BE62765FC7A4 /* BrowserUITests.swift */; };
 		21B35812CA91D94BF2975A83 /* DefaultBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD261F929C711A67BF3EEBA1 /* DefaultBrowser.swift */; };
+		21B75DA873E8ED8AF0FE6CE1 /* ConnectionPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C687F2DBF2CA7335BD406065 /* ConnectionPanel.swift */; };
 		221838E64A4016A94F1DB56A /* PageToolsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90600D58360D27515B337720 /* PageToolsUITests.swift */; };
 		226BAD24930CF015A5FED49A /* AppIconsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C62E5F6C41645FF246F03432 /* AppIconsTests.swift */; };
 		26CCA1F858C35150B629BCAB /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 9D9448BF5F95E9ED85F94134 /* PrivacyInfo.xcprivacy */; };
@@ -38,6 +39,7 @@
 		32838BEC2FD4C085A2D1A4F6 /* Acknowledgements.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE7FD034F5AF23A5B2A8B533 /* Acknowledgements.swift */; };
 		331D197E37592474DA76FC52 /* AppLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03592A2AACDDB536D3DEB9AB /* AppLinks.swift */; };
 		35DF7108F39552C64E02F8FB /* DiamondIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 203541FFFC06247FC59549D5 /* DiamondIcon.icon */; };
+		3C4236E401A319CA8F5C8CF8 /* CertificateSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F8884BF1AA505892D265E8A /* CertificateSummary.swift */; };
 		3DF798813C9576D95F6F92E6 /* SessionAppearanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 815C276929E846608413DD62 /* SessionAppearanceTests.swift */; };
 		3E72A8A55F1296BEEEEE052B /* SystemLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F8A44ECCAB6CE1F102011EB /* SystemLibrary.swift */; };
 		4051FB06F10555DFC4EC7B65 /* OrbitIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 36D31D94925E6F6B23970EDC /* OrbitIcon.icon */; };
@@ -89,11 +91,13 @@
 		90B09A6FC594B0A255E4EDE7 /* Widgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 8E25CBCA6E785C1A0E01107D /* Widgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		930E5D95B4BF23621A39A44F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = CB947DB0D52B87E496563E19 /* Assets.xcassets */; };
 		93CBDCB3984CCC6F74677CCA /* StartPageUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F7D9DB20BEA53525847F9F0 /* StartPageUITests.swift */; };
+		941D21C41EBEC2FBBD21D8F2 /* Crypto in Frameworks */ = {isa = PBXBuildFile; productRef = 41FC5B6CBDC06756188352B7 /* Crypto */; };
 		94525DCB13CB84DB027E2EE7 /* FilterListTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 322E7C9B4F13CB4704CE9F47 /* FilterListTests.swift */; };
 		9C14D97ABBC7E16628AF4D5C /* OpenLinksInApps.swift in Sources */ = {isa = PBXBuildFile; fileRef = A434515710D109E0C6DC6809 /* OpenLinksInApps.swift */; };
 		9C79873EC26C99CC4F22DD64 /* LibraryUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EAF36244C078EA59C0FFBE3 /* LibraryUITests.swift */; };
 		9EDA4FE3F3EC0ACB978E1609 /* ActionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 479C1EC457628614B2A7D825 /* ActionController.swift */; };
 		9F4B375C88B743EEE911B5CB /* LibraryModelsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E713B73D2A2D950872D9F01 /* LibraryModelsTests.swift */; };
+		A5321E9CF78524E2B019E9F7 /* X509 in Frameworks */ = {isa = PBXBuildFile; productRef = 96140DF79BFB60E498F88ED3 /* X509 */; };
 		A77BCE7DB5033A31C16FA633 /* XenonCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 171C47177ECD124EF560C3B3 /* XenonCore.framework */; };
 		A896F9294C5C3D0F734077F3 /* SpokenArticle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B09CDBCBC3DD0427FB4D664 /* SpokenArticle.swift */; };
 		A92E1F9977FE701F8C9CC3E8 /* SaveBookmark.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 2B2D1BE5149B68B4314D0B09 /* SaveBookmark.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -104,12 +108,14 @@
 		B6995CE86DF334CA8AC3B52C /* BrowserEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A5C48CE280130C73C116F8D /* BrowserEntry.swift */; };
 		B6DDB3A251479DDC384B554D /* SessionDarkPageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC050D04AC95C47C22EFCEB1 /* SessionDarkPageTests.swift */; };
 		BA4639124624947215EA6DBF /* SessionLaunchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 617E12FB3BA5EAFF7405AE8A /* SessionLaunchTests.swift */; };
+		BBCB0CC9BE38BE6000E38B83 /* SwiftASN1 in Frameworks */ = {isa = PBXBuildFile; productRef = 1575F280D0CE8CF7A3F45DFC /* SwiftASN1 */; };
 		BC4D61B63EB36E4D3DDC2925 /* AuroraIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 1AA328622BC0E23D7F6C0878 /* AuroraIcon.icon */; };
 		BE2DE026CBB8028F53BE003A /* DownloadStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89D0C31901A80D90F46D102A /* DownloadStoreTests.swift */; };
 		BF05066B39E0B1D50784DC0B /* SpectrumIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 0A489174BA356C3A4F901B46 /* SpectrumIcon.icon */; };
 		BF2E1BE9EE573620861633EE /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F163D68972F3A29FA3502265 /* SettingsView.swift */; };
 		BF6DCB5D0FD0890E793B9D34 /* AddressResolution.swift in Sources */ = {isa = PBXBuildFile; fileRef = 143727A45A7A8E9F83749838 /* AddressResolution.swift */; };
 		C4D7A88AD10C933A313673FB /* EclipseIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 7B001ABFF41FFA2910C9F496 /* EclipseIcon.icon */; };
+		C51ABA67801B7405C16C01E5 /* CertificateSummaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C21C9CFA41BBD0C5F854F4AB /* CertificateSummaryTests.swift */; };
 		C5C7A1EB201ECCF736212F6B /* XenonCore.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 171C47177ECD124EF560C3B3 /* XenonCore.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		CBD75485141DBFE38A3A0517 /* AddressResolutionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A2F07DDD5F88A1D74A04A6D /* AddressResolutionTests.swift */; };
 		CC6A1FC02046B5830593AA01 /* BrowserMenusTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30A26CBC88FB2AF99ACC5192 /* BrowserMenusTests.swift */; };
@@ -120,6 +126,7 @@
 		CFC38F6E33F74FB6B7E4DB07 /* PageOutput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E52D3D7ADDDFF226D785EA7 /* PageOutput.swift */; };
 		D3A5ED9980B48EF03CFB4491 /* KagiSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ABBB23A9A11AA337785B5BF /* KagiSession.swift */; };
 		D41662F9AFA0DFF52ABB0D5E /* EdgeToolbarUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 046B398685A607C30E01C2D1 /* EdgeToolbarUITests.swift */; };
+		D4A1E219D77A16A2B6E3913F /* CryptoExtras in Frameworks */ = {isa = PBXBuildFile; productRef = 5E60B46211E461A198983A35 /* CryptoExtras */; };
 		D50D7425F69551826E96D126 /* FeedbackIntakeClient in Frameworks */ = {isa = PBXBuildFile; productRef = 19BF4A416CE9F4ADC3F9C1E2 /* FeedbackIntakeClient */; };
 		D5A92F0ACE0146792340A841 /* AppLinksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0439BC97A5B31677CA15672 /* AppLinksTests.swift */; };
 		D9F12E2E48C10EE40E69753A /* WellKnownSites.swift in Sources */ = {isa = PBXBuildFile; fileRef = 507A9D92BD18343986A06A85 /* WellKnownSites.swift */; };
@@ -279,6 +286,7 @@
 		2B2D1BE5149B68B4314D0B09 /* SaveBookmark.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = SaveBookmark.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		2C33F4B455C7DFCD78E8E167 /* BrowserStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserStore.swift; sourceTree = "<group>"; };
 		2E52D3D7ADDDFF226D785EA7 /* PageOutput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageOutput.swift; sourceTree = "<group>"; };
+		2F8884BF1AA505892D265E8A /* CertificateSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CertificateSummary.swift; sourceTree = "<group>"; };
 		30A26CBC88FB2AF99ACC5192 /* BrowserMenusTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserMenusTests.swift; sourceTree = "<group>"; };
 		322E7C9B4F13CB4704CE9F47 /* FilterListTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterListTests.swift; sourceTree = "<group>"; };
 		36D31D94925E6F6B23970EDC /* OrbitIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = OrbitIcon.icon; sourceTree = "<group>"; };
@@ -355,7 +363,9 @@
 		BC050D04AC95C47C22EFCEB1 /* SessionDarkPageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionDarkPageTests.swift; sourceTree = "<group>"; };
 		BF632173E0AFAF523370C839 /* BrowserLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserLayoutTests.swift; sourceTree = "<group>"; };
 		C201FF8106B5B3BAD9F777B2 /* XenonUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = XenonUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		C21C9CFA41BBD0C5F854F4AB /* CertificateSummaryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CertificateSummaryTests.swift; sourceTree = "<group>"; };
 		C62E5F6C41645FF246F03432 /* AppIconsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconsTests.swift; sourceTree = "<group>"; };
+		C687F2DBF2CA7335BD406065 /* ConnectionPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionPanel.swift; sourceTree = "<group>"; };
 		CB947DB0D52B87E496563E19 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		CBC41D8E61DC59CF365569A0 /* BrowserPrivacyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserPrivacyTests.swift; sourceTree = "<group>"; };
 		CCCF21B148E69A16EF1B44FD /* BrowserRetentionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserRetentionTests.swift; sourceTree = "<group>"; };
@@ -402,6 +412,10 @@
 			buildActionMask = 2147483647;
 			files = (
 				D50D7425F69551826E96D126 /* FeedbackIntakeClient in Frameworks */,
+				A5321E9CF78524E2B019E9F7 /* X509 in Frameworks */,
+				BBCB0CC9BE38BE6000E38B83 /* SwiftASN1 in Frameworks */,
+				941D21C41EBEC2FBBD21D8F2 /* Crypto in Frameworks */,
+				D4A1E219D77A16A2B6E3913F /* CryptoExtras in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -430,6 +444,7 @@
 				CBC41D8E61DC59CF365569A0 /* BrowserPrivacyTests.swift */,
 				CCCF21B148E69A16EF1B44FD /* BrowserRetentionTests.swift */,
 				60280128A9C8B9E847AAB006 /* BrowserSessionTests.swift */,
+				C21C9CFA41BBD0C5F854F4AB /* CertificateSummaryTests.swift */,
 				3E609CE533210797FF5BF9C1 /* DefaultBrowserTests.swift */,
 				89D0C31901A80D90F46D102A /* DownloadStoreTests.swift */,
 				A0E0A5BA4BAA292F9476C109 /* FeedbackTests.swift */,
@@ -526,6 +541,7 @@
 				517D5EF6E1156AA8BBA976FD /* BrowserNotices.swift */,
 				25FCD085985EA18B3A45C380 /* BrowserRootView.swift */,
 				A23B19EB374A91E9AA0EBF41 /* BrowserWalkthrough.swift */,
+				C687F2DBF2CA7335BD406065 /* ConnectionPanel.swift */,
 				A0D03FB61CE8A03AB5DF6A87 /* FeedbackSheet.swift */,
 				F008B07C800BDC1088D6D4C2 /* LibraryView.swift */,
 				B749976BBD49F14F2E3BB26B /* NewTabView.swift */,
@@ -610,6 +626,7 @@
 				FA6408C0564F12A5DC9283F1 /* AppLinks.swift */,
 				19B91FD139B3E04380D14BF6 /* BrowserLayout.swift */,
 				FC0B44CC2A2D5D88C2D13C5A /* BrowserMenus.swift */,
+				2F8884BF1AA505892D265E8A /* CertificateSummary.swift */,
 				CD261F929C711A67BF3EEBA1 /* DefaultBrowser.swift */,
 				E6B7CCEDFF4F7814552E7AC3 /* Feedback.swift */,
 				1AB86CE5732F5B25E24E009F /* FilterLists.swift */,
@@ -786,6 +803,10 @@
 			name = XenonCore;
 			packageProductDependencies = (
 				19BF4A416CE9F4ADC3F9C1E2 /* FeedbackIntakeClient */,
+				96140DF79BFB60E498F88ED3 /* X509 */,
+				1575F280D0CE8CF7A3F45DFC /* SwiftASN1 */,
+				41FC5B6CBDC06756188352B7 /* Crypto */,
+				5E60B46211E461A198983A35 /* CryptoExtras */,
 			);
 			productName = XenonCore;
 			productReference = 171C47177ECD124EF560C3B3 /* XenonCore.framework */;
@@ -836,6 +857,9 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				C992AB2DD21C642F90572B11 /* XCRemoteSwiftPackageReference "feedback-intake" */,
+				909231BC87E595F65488F894 /* XCRemoteSwiftPackageReference "swift-asn1" */,
+				47D894A6B113AF9FC7F20CBE /* XCRemoteSwiftPackageReference "swift-certificates" */,
+				30F886F4826F816FA3D809DF /* XCRemoteSwiftPackageReference "swift-crypto" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 905E4A4D2A30EFEB5101FBE0 /* Products */;
@@ -936,6 +960,7 @@
 				"$(SRCROOT)/node_modules/darkreader/darkreader.js",
 				"$(SRCROOT)/node_modules/darkreader/LICENSE",
 				"$(SRCROOT)/node_modules/spdx-license-list/package.json",
+				"$(SRCROOT)/node_modules/spdx-license-list/licenses/Apache-2.0.json",
 				"$(SRCROOT)/node_modules/spdx-license-list/licenses/CC0-1.0.json",
 				"$(SRCROOT)/node_modules/spdx-license-list/licenses/GPL-3.0-or-later.json",
 				"$(SRCROOT)/node_modules/spdx-license-list/licenses/MIT.json",
@@ -958,6 +983,7 @@
 			outputPaths = (
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/darkreader.js",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Licenses/LICENSE",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Licenses/Apache-2.0.json",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Licenses/CC0-1.0.json",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Licenses/GPL-3.0-or-later.json",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Licenses/MIT.json",
@@ -1031,6 +1057,7 @@
 				53AA9F29306C643D055272AE /* BrowserPrivacyTests.swift in Sources */,
 				E72F47472F5A063873A23F8F /* BrowserRetentionTests.swift in Sources */,
 				75892E8CECA034F6DE0997C5 /* BrowserSessionTests.swift in Sources */,
+				C51ABA67801B7405C16C01E5 /* CertificateSummaryTests.swift in Sources */,
 				120AA9F3AFE53E5DFAF0EB0B /* DefaultBrowserTests.swift in Sources */,
 				BE2DE026CBB8028F53BE003A /* DownloadStoreTests.swift in Sources */,
 				0348C10C2925EA8A36D60D51 /* FeedbackTests.swift in Sources */,
@@ -1067,6 +1094,7 @@
 				279EAF69811E7A31F723442C /* BrowserTab.swift in Sources */,
 				EB4F3B736C5D728C21E6D003 /* BrowserWalkthrough.swift in Sources */,
 				01542CB47AC84A0C16A72B23 /* BrowserWebView.swift in Sources */,
+				21B75DA873E8ED8AF0FE6CE1 /* ConnectionPanel.swift in Sources */,
 				82FE78D755375D5009DCCD4B /* Controls.swift in Sources */,
 				7B072CDA20DA8492C37F799C /* CookieAnswers.swift in Sources */,
 				0F755B0CD5A8708C34D76F9B /* DarkPages.swift in Sources */,
@@ -1120,6 +1148,7 @@
 				DF12AF482DD8B1C323B0DB7A /* AppLinks.swift in Sources */,
 				2C69046A5D29904ECBEE0373 /* BrowserLayout.swift in Sources */,
 				72774F5D4676B2B05C70EEC0 /* BrowserMenus.swift in Sources */,
+				3C4236E401A319CA8F5C8CF8 /* CertificateSummary.swift in Sources */,
 				21B35812CA91D94BF2975A83 /* DefaultBrowser.swift in Sources */,
 				422EBBCF53494F9639D47E14 /* Feedback.swift in Sources */,
 				180BA733875C53A216C14A81 /* FilterLists.swift in Sources */,
@@ -1721,6 +1750,30 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		30F886F4826F816FA3D809DF /* XCRemoteSwiftPackageReference "swift-crypto" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/apple/swift-crypto.git";
+			requirement = {
+				kind = revision;
+				revision = b0b1963823fe828065ef49c09c8c9489f43cf7be;
+			};
+		};
+		47D894A6B113AF9FC7F20CBE /* XCRemoteSwiftPackageReference "swift-certificates" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/apple/swift-certificates.git";
+			requirement = {
+				kind = revision;
+				revision = 64101f4859486cba9480e325a1faeac9343a1300;
+			};
+		};
+		909231BC87E595F65488F894 /* XCRemoteSwiftPackageReference "swift-asn1" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/apple/swift-asn1.git";
+			requirement = {
+				kind = revision;
+				revision = 811e7af3a1829600a9bc34e03ff70d2e849c28c7;
+			};
+		};
 		C992AB2DD21C642F90572B11 /* XCRemoteSwiftPackageReference "feedback-intake" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/MaudeCode/feedback-intake.git";
@@ -1732,10 +1785,30 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		1575F280D0CE8CF7A3F45DFC /* SwiftASN1 */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 909231BC87E595F65488F894 /* XCRemoteSwiftPackageReference "swift-asn1" */;
+			productName = SwiftASN1;
+		};
 		19BF4A416CE9F4ADC3F9C1E2 /* FeedbackIntakeClient */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = C992AB2DD21C642F90572B11 /* XCRemoteSwiftPackageReference "feedback-intake" */;
 			productName = FeedbackIntakeClient;
+		};
+		41FC5B6CBDC06756188352B7 /* Crypto */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 30F886F4826F816FA3D809DF /* XCRemoteSwiftPackageReference "swift-crypto" */;
+			productName = Crypto;
+		};
+		5E60B46211E461A198983A35 /* CryptoExtras */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 30F886F4826F816FA3D809DF /* XCRemoteSwiftPackageReference "swift-crypto" */;
+			productName = CryptoExtras;
+		};
+		96140DF79BFB60E498F88ED3 /* X509 */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 47D894A6B113AF9FC7F20CBE /* XCRemoteSwiftPackageReference "swift-certificates" */;
+			productName = X509;
 		};
 		B2AA41FF3207B17F4AB8618F /* FeedbackIntakeClient */ = {
 			isa = XCSwiftPackageProductDependency;

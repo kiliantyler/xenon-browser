@@ -79,3 +79,10 @@ check("Browser/BrowserTab", [
   [/takeSnapshot|UIGraphicsImageRenderer|\.pngData|\.jpegData/,
     "Hold the page being left with a view snapshot, never an image prepared during navigation."],
 ], /^    private func holdPage\b[\s\S]*?\bclock\.sleep\(for: \.milliseconds[\s\S]*?^    \}/m);
+// Trust evaluation and certificate parsing block, so the Connection panel only reaches them in a detached task.
+check("UI/ConnectionPanel", [
+  [/(?<!\bTask\.detached\([^)]*\)\s*\{\s*)\bServerCertificates\.evaluate\s*\(/,
+    "Evaluate a page's certificates in a detached task."],
+  [/\bCertificateSummary\s*\(\s*der:|\bSecTrust(?:Evaluate|CopyCertificateChain)/,
+    "Parse and evaluate certificates only through ServerCertificates.evaluate."],
+]);

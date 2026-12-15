@@ -1,0 +1,231 @@
+import SwiftUI
+import WebKit
+import XenonCore
+
+/// SecTrust is safe to read from any thread; Security serialises access to it.
+private struct ServedTrust: @unchecked Sendable { let trust: SecTrust }
+
+extension BrowserTab {
+    /// The certificates for the page on screen, evaluated and parsed in a detached task. Nil for a page without
+    /// TLS, and for a page the tab has left by the time they are ready.
+    func serverCertificates() async -> ServerCertificates? {
+        let page = url
+        guard connection.hasCertificate, let trust = loadedWebView?.serverTrust else { return nil }
+        let served = ServedTrust(trust: trust)
+        let result = await Task.detached(priority: .userInitiated) { ServerCertificates.evaluate(served.trust) }.value
+        return url == page ? result : nil
+    }
+
+    /// The tab's own data store, a private tab's included. Nil before the tab has a page.
+    private var dataStore: WKWebsiteDataStore? { loadedWebView?.configuration.websiteDataStore }
+
+    /// What the page's site has stored in the tab's own data store. Nil for a page the tab has left meanwhile.
+    func siteDataRecords() async -> [WKWebsiteDataRecord]? {
+        let page = url
+        guard let host = page?.host(percentEncoded: false), let store = dataStore else { return [] }
+        let records = await store.records().filter { host.isHost(within: $0.displayName) }
+        return url == page ? records : nil
+    }
+
+    func removeSiteData(_ records: [WKWebsiteDataRecord]) async {
+        await dataStore?.remove(records)
+    }
+}
+
+/// Whether the page's connection is secure, its certificates, its site data and a way to its Website Settings.
+/// The lock in the address field and the page menu's Connection item both open it.
+struct ConnectionPanel: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.showSheet) private var showSheet
+    @ObservedObject var tab: BrowserTab
+    @State private var certificates: ServerCertificates?
+    @State private var checkedCertificates = false
+    @State private var siteData: [WKWebsiteDataRecord]?
+    @State private var removing = false
+    /// Run once the panel has gone, so the next sheet does not meet it on the way out.
+    @State private var afterDismissal: (() -> Void)?
+
+    var body: some View {
+        let connection = tab.connection
+        NavigationStack {
+            Form {
+                Section {
+                    Label {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(connection.title).font(.headline)
+                            Text(connection.detail).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: connection.symbol)
+                            .foregroundStyle(connection == .https ? AnyShapeStyle(.tint) : AnyShapeStyle(.orange))
+                    }
+                    .accessibilityElement(children: .combine)
+                } header: {
+                    Text(tab.displayHost ?? "")
+                }
+                if connection.hasCertificate { certificateSection }
+                Section { siteDataRows }
+                Section {
+                    Button {
+                        afterDismissal = { showSheet(.shields, tab) }
+                        dismiss()
+                    } label: {
+                        Label("Website Settings", systemImage: "globe")
+                    }
+                }
+            }
+            .settingsPage("Connection")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    BrowserControl(title: "Close", symbol: "xmark") { dismiss() }
+                }
+            }
+        }
+        .task(id: tab.url) {
+            certificates = nil
+            checkedCertificates = false
+            siteData = nil
+            async let certificateCheck = tab.serverCertificates()
+            siteData = await tab.siteDataRecords()
+            certificates = await certificateCheck
+            checkedCertificates = !Task.isCancelled
+        }
+        .onDisappear {
+            let next = afterDismissal
+            afterDismissal = nil
+            next?()
+        }
+    }
+
+    @ViewBuilder private var certificateSection: some View {
+        Section("Certificate") {
+            if let certificates, let leaf = certificates.chain.first {
+                Label(certificates.trustError ?? "Certificate is valid",
+                      systemImage: certificates.trustError == nil ? "checkmark.seal" : "exclamationmark.triangle")
+                    .foregroundStyle(certificates.trustError == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.red))
+                LabeledContent("Issued to", value: leaf.subject.summary ?? "Not named")
+                LabeledContent("Issued by", value: leaf.issuer.summary ?? "Not named")
+                LabeledContent("Valid until", value: leaf.notAfter.formatted(date: .abbreviated, time: .omitted))
+                NavigationLink("Certificate Chain") { CertificateChain(chain: certificates.chain) }
+            } else if checkedCertificates {
+                Text("This page’s certificate is not available.").foregroundStyle(.secondary)
+            } else {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    @ViewBuilder private var siteDataRows: some View {
+        let count = siteData?.count
+        LabeledContent("Cookies and site data") {
+            if let count {
+                Text(count == 0 ? "None" : count == 1 ? "1 site" : "\(count) sites")
+            } else {
+                ProgressView()
+            }
+        }
+        Button("Remove Cookies and Site Data", systemImage: "trash", role: .destructive) {
+            guard let records = siteData else { return }
+            removing = true
+            Task {
+                await tab.removeSiteData(records)
+                siteData = await tab.siteDataRecords()
+                removing = false
+            }
+        }
+        .disabled((count ?? 0) == 0 || removing)
+    }
+}
+
+/// The page's certificates in the order the site sent them, from its own to the authority that vouches for it.
+private struct CertificateChain: View {
+    let chain: [CertificateSummary]
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(chain) { certificate in
+                    NavigationLink {
+                        CertificateDetail(certificate: certificate)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(certificate.subject.title ?? "Not named")
+                            Text("Issued by \(certificate.issuer.title ?? "an unnamed authority")")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            } footer: {
+                Text("The site’s own certificate comes first. Each one below it vouches for the one above.")
+            }
+        }
+        .settingsPage("Certificate Chain")
+    }
+}
+
+/// Everything Xenon reads from one certificate, with its fingerprints and PEM text to copy or share.
+private struct CertificateDetail: View {
+    let certificate: CertificateSummary
+
+    var body: some View {
+        Form {
+            names("Issued To", certificate.subject)
+            names("Issued By", certificate.issuer)
+            Section("Validity") {
+                LabeledContent("Valid from", value: certificate.notBefore.formatted(date: .long, time: .shortened))
+                LabeledContent("Valid until", value: certificate.notAfter.formatted(date: .long, time: .shortened))
+            }
+            if !certificate.dnsNames.isEmpty {
+                Section("Names Covered") {
+                    ForEach(certificate.dnsNames, id: \.self) { Text($0) }
+                }
+            }
+            Section("Details") {
+                ExportableValue(title: "Serial number", value: certificate.serialNumber)
+                LabeledContent("Public key", value: certificate.publicKeySize == 0 ? certificate.publicKeyAlgorithm
+                               : "\(certificate.publicKeyAlgorithm), \(certificate.publicKeySize) bits")
+                LabeledContent("Signature", value: certificate.signatureAlgorithm)
+            }
+            Section("Fingerprints") {
+                ExportableValue(title: "SHA-256", value: certificate.sha256Fingerprint)
+                ExportableValue(title: "SHA-1", value: certificate.sha1Fingerprint)
+            }
+            Section("PEM") {
+                ExportableValue(title: "Certificate", value: certificate.pem, lines: 4)
+            }
+        }
+        .settingsPage(certificate.subject.title ?? "Certificate")
+    }
+
+    @ViewBuilder private func names(_ title: String, _ name: CertificateSummary.Name) -> some View {
+        Section(title) {
+            LabeledContent("Common name", value: name.commonName ?? "Not named")
+            if let organization = name.organization { LabeledContent("Organization", value: organization) }
+        }
+    }
+}
+
+/// A long value in monospaced text, with icon buttons that copy and share it.
+private struct ExportableValue: View {
+    let title: String
+    let value: String
+    var lines: Int?
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.subheadline).foregroundStyle(.secondary)
+                Text(value).font(.footnote.monospaced()).lineLimit(lines).textSelection(.enabled)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            BrowserControl(title: "Copy \(title)", symbol: "doc.on.doc") { UIPasteboard.general.string = value }
+            ShareLink(item: value) {
+                Label("Share \(title)", systemImage: "square.and.arrow.up")
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(BrowserIconButtonStyle())
+            .help("Share \(title)")
+        }
+        .buttonStyle(.borderless)
+    }
+}

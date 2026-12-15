@@ -22,6 +22,7 @@ const featureSuites = new Map([
   ["OpenLinksInApps", ["Settings"]],
   ["NewTabView", ["StartPage", "Address"]],
   ["PageErrorView", ["Address"]],
+  ["ConnectionPanel", ["Address"]],
   ["AddressSuggestionsPage", ["Address", "Xenon"]],
   ["TabOverview", ["TabOverview", "Xenon"]],
   ["LibraryView", ["Library", "PageTools"]],

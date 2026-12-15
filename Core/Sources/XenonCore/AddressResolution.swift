@@ -634,3 +634,13 @@ public enum AddressResolver {
         BrowserAddressResolver(searchEngine: preferences.searchEngine).resolve(input)
     }
 }
+
+public extension String {
+    /// Whether this host is `domain` or one of its subdomains, as a cookie's or a site data record's domain
+    /// covers it. Case and a leading dot on the domain are ignored.
+    func isHost(within domain: String) -> Bool {
+        let host = lowercased()
+        let domain = domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        return !domain.isEmpty && (host == domain || host.hasSuffix("." + domain))
+    }
+}
