@@ -209,17 +209,19 @@
     }
 
     if (mode === "500") {
-      const drop = spec.bonus ? 60 : 25;
-      heat = Math.max(200, heat - drop);
-      addPopup(x, y - 6, spec.bonus ? "Xe-54 -60°" : `-${drop}°`, spec.color);
-      if (heat <= 200) {
-        cycles += 1;
-        celebration = 2.4;
-        const e = emitterPos();
-        rings.push({ x: e.x, y: e.y, r: 16, maxR: Math.max(width, height) * 0.75, life: 0.8, maxLife: 0.8, color: "#99d4ff" });
-        burstParticles(width * 0.5, height * 0.45, "#99d4ff", 32);
-        // Reset heat after celebration finishes so players can cool another round.
-        heat = 200;
+      if (heat > 200) {
+        const drop = spec.bonus ? 60 : 25;
+        heat = Math.max(200, heat - drop);
+        addPopup(x, y - 6, spec.bonus ? "Xe-54 -60°" : `-${drop}°`, spec.color);
+        if (heat === 200) {
+          cycles += 1;
+          celebration = 2.4;
+          const e = emitterPos();
+          rings.push({ x: e.x, y: e.y, r: 16, maxR: Math.max(width, height) * 0.75, life: 0.8, maxLife: 0.8, color: "#99d4ff" });
+          burstParticles(width * 0.5, height * 0.45, "#99d4ff", 32);
+        }
+      } else {
+        addPopup(x, y - 6, "+1", spec.color);
       }
     } else {
       const label = spec.bonus ? "Xe-54 NOVA!" : streak >= 3 ? `${streak}x` : "+1";
