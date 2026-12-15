@@ -240,7 +240,7 @@ function releaseNote(text, { preview = false } = {}) {
   const change = renderInline(text.slice(path[0].length));
   if (preview) return change;
   const location = path[1].replaceAll(" · heart · ", " → ♡ ").replaceAll(" · ", " → ");
-  return `<span class="cl-location">${esc(location)}</span>${change}`;
+  return `<span class="cl-location">${esc(location)}</span> ${change}`;
 }
 
 function changeKind(title) {
