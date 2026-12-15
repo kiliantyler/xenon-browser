@@ -34,6 +34,23 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts["Start Page"].appears())
     }
 
+    func testPrivatePageCanResumeAnOlderReportWithoutAddingTheCurrentAddress() throws {
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
+        seedLibrary("-xenon.feedback.privateRecovery.v1", Data("""
+            {"draft":{"requestId":"\(UUID())","mode":"pageProblem","kind":"bug","title":"","notes":"Saved page issue",
+            "includeDiagnostics":false,"pageContext":{"isPrivate":true},"siteSharing":"omit","images":[],"problems":[],"areas":[]},
+            "refused":false}
+            """.utf8))
+        _ = try openReadingFixture()
+        reportCurrentPage()
+        let resume = app.buttons["Resume Saved Private Report"]
+        XCTAssertTrue(resume.appears())
+        resume.tap()
+        let message = app.descendants(matching: .any).matching(identifier: "feedback.message").firstMatch
+        waitForAddress(message, toEqual: "Saved page issue")
+        XCTAssertFalse(app.switches["Include Page URL"].exists)
+    }
+
     func testPrivatePageReportOffersTheAddressAndCanOmitIt() throws {
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
         _ = try openReadingFixture()

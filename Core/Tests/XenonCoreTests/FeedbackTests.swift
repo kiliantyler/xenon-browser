@@ -332,6 +332,56 @@ final class FeedbackTests: XCTestCase {
     }
 
     @MainActor
+    func testUpgradingSeparatesAnEditablePrivateDraftFromRegularFeedback() async throws {
+        let suite = "FeedbackUpgrade.\(UUID())"
+        let fixture = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer {
+            fixture.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let endpoint = try XCTUnwrap(FeedbackEndpoint.parse(origin: "https://intake.example.org", appId: "xenon"))
+        let transport = StubTransport([
+            (Data(#"{"challenge":"fixture"}"#.utf8), 200, [:]),
+            (Data(#"{"status":"registered"}"#.utf8), 200, [:]),
+            (Data(#"{"reportId":"abcdef1234567890","attachments":[]}"#.utf8), 202, [:]),
+            (Data(#"{"challenge":"fixture"}"#.utf8), 200, [:]),
+            (Data(#"{"reportId":"abcdef1234567891","attachments":[]}"#.utf8), 202, [:])
+        ])
+        func load() -> XenonFeedbackStore {
+            XenonFeedbackStore(endpoint: endpoint, transport: transport.send, device: StubDeviceAttestation(),
+                defaults: fixture, directory: directory, diagnosticStore: FeedbackDiagnosticStore(directory: directory))
+        }
+        let prior = load()
+        prior.open(mode: .pageProblem, pageContext: XenonPageContext(url: URL(string: "https://old.example"), isPrivate: true))
+        prior.edit { $0.notes = "Unsent private report" }
+        await prior.addImage(try fixtureImage())
+        let image = try XCTUnwrap(prior.draft.images.first)
+        let regular = load()
+        XCTAssertTrue(regular.draft.notes.isEmpty)
+        regular.open(mode: .general, pageContext: nil)
+        regular.edit { $0.notes = "Regular feedback" }
+        await regular.send(snapshot: nil)
+        XCTAssertNotNil(regular.confirmation)
+        let savedFile = prior.imageURL(for: image)
+        let original = try Data(contentsOf: savedFile)
+        let next = load()
+        let page = try XCTUnwrap(URL(string: "https://new.example/story"))
+        let report = XenonFeedbackStore(privateReportFor: page, sharing: next)
+        XCTAssertTrue(report.canResumePrivateReport)
+        report.resumePrivateReport()
+        XCTAssertEqual(report.draft.notes, "Unsent private report")
+        XCTAssertEqual(report.draft.images, [image])
+        let bytes = await report.imageData(for: image)
+        XCTAssertEqual(bytes, original)
+        XCTAssertFalse(report.buildPayload(snapshot: nil).body.contains("new.example"))
+        await report.send(snapshot: nil)
+        XCTAssertNotNil(report.confirmation)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: savedFile.path))
+        XCTAssertFalse(XenonFeedbackStore(privateReportFor: page, sharing: next).canResumePrivateReport)
+    }
+
+    @MainActor
     func testPrivateReportSharesOnlyTheReviewedAddressAndKeepsRetryBytesOffDisk() async throws {
         let name = "FeedbackTests.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
@@ -353,6 +403,14 @@ final class FeedbackTests: XCTestCase {
         let saved = try XCTUnwrap(defaults.data(forKey: key))
         let page = try XCTUnwrap(URL(string: "https://user:pass@private.example/story?token=secret#section"))
         let report = XenonFeedbackStore(privateReportFor: page, sharing: regular)
+        await report.addImage(try fixtureImage())
+        let photo = try XCTUnwrap(report.draft.images.first)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: report.imageURL(for: photo).path))
+        let prepared = await report.imageData(for: photo)
+        XCTAssertEqual(prepared?.count, photo.bytes)
+        report.removeImage(photo.id)
+        let removed = await report.imageData(for: photo)
+        XCTAssertNil(removed)
         report.edit { $0.notes = "Layout issue"; $0.includeDiagnostics = false }
         XCTAssertEqual(report.privatePageURL?.absoluteString, "https://private.example/story")
         XCTAssertEqual(report.buildPayload(snapshot: nil).body, "Site: https://private.example/story\n\nLayout issue")
@@ -398,11 +456,13 @@ final class FeedbackTests: XCTestCase {
                 ])), 202, [:]),
                 (Data(#"{"status":"stored"}"#.utf8), 200, [:])
             ])
-            let store = XenonFeedbackStore(endpoint: endpoint, transport: transport.send,
+            let regular = XenonFeedbackStore(endpoint: endpoint, transport: transport.send,
                 device: StubDeviceAttestation(), defaults: defaults, directory: directory,
                 diagnosticStore: FeedbackDiagnosticStore(directory: directory.appending(path: "reports")))
             let context = XenonPageContext(url: page, isPrivate: isPrivate)
-            store.open(mode: .pageProblem, pageContext: context)
+            let store = isPrivate ? XenonFeedbackStore(privateReportFor: page, sharing: regular) : regular
+            if isPrivate { store.includePrivateURL = false }
+            else { store.open(mode: .pageProblem, pageContext: context) }
             store.edit {
                 $0.siteSharing = sharing
                 $0.includeDiagnostics = diagnostics
@@ -412,7 +472,8 @@ final class FeedbackTests: XCTestCase {
             XCTAssertTrue(store.draft.images.isEmpty)
             await store.addImage(try fixtureImage())
             let reviewed = store.draft
-            let image = try Data(contentsOf: store.imageURL(for: XCTUnwrap(reviewed.images.first)))
+            let bytes = await store.imageData(for: try XCTUnwrap(reviewed.images.first))
+            let image = try XCTUnwrap(bytes)
             let preview = store.diagnosticsPreview(snapshot: snapshot)
             XCTAssertEqual(context.sharedSiteValue(for: sharing), expected)
             XCTAssertEqual(preview != nil, diagnostics)

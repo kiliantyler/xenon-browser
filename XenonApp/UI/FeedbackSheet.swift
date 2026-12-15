@@ -191,14 +191,14 @@ struct FeedbackComposerView: View {
             }
         }
         .task(id: draft.images) {
-            let paths = draft.images.map { ($0.id, store.imageURL(for: $0).path) }
-            thumbnails = await Task.detached(priority: .userInitiated) {
-                Dictionary(uniqueKeysWithValues: paths.compactMap { id, path in
-                    UIImage(contentsOfFile: path)?
-                        .preparingThumbnail(of: CGSize(width: 160, height: 160))
-                        .map { (id, $0) }
-                })
-            }.value
+            var loaded: [UUID: UIImage] = [:]
+            for image in draft.images {
+                guard let data = await store.imageData(for: image) else { continue }
+                loaded[image.id] = await Task.detached(priority: .userInitiated) {
+                    UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 160, height: 160))
+                }.value
+            }
+            if !Task.isCancelled { thumbnails = loaded }
         }
     }
 
@@ -212,6 +212,14 @@ struct FeedbackComposerView: View {
                 }
             }
 
+            if store.canResumePrivateReport {
+                Section {
+                    theme.feedbackOption("Resume Saved Private Report", symbol: "clock.arrow.circlepath",
+                                         detail: "This page’s address won’t be added.") {
+                        store.resumePrivateReport()
+                    }
+                }
+            }
             messageSection
             if isPageMode { pageSection }
             detailsSection
