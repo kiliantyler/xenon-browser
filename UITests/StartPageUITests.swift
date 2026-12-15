@@ -17,7 +17,7 @@ final class StartPageUITests: BrowserUITests {
         // A reconnected window can restore a website independently of the profile session.
         openTab(named: "New Tab")
         app.buttons["Cancel"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Add favorite"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.buttons["Add favorite"].appears())
     }
 
     @MainActor private func scrollStartPage() {
@@ -76,11 +76,11 @@ final class StartPageUITests: BrowserUITests {
         configure(["-xenon.start.sections": "recentlyClosed"])
         openPrivateTab()
         let customize = app.buttons["Customize start page"]
-        XCTAssertTrue(customize.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(customize.appears())
         XCTAssertFalse(app.buttons["Add favorite"].exists)
         // Its own button opens the choice, where Favorites waits to be shown again.
         customize.tap()
-        XCTAssertTrue(app.navigationBars["Start Page"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.navigationBars["Start Page"].appears())
         XCTAssertTrue(app.buttons["Show Favorites"].exists)
     }
 
@@ -89,7 +89,7 @@ final class StartPageUITests: BrowserUITests {
         // A restored window may still be showing an article from its own session.
         openTab(named: "New Tab")
         let offer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'What’s New in Xenon'")).firstMatch
-        XCTAssertTrue(offer.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(offer.appears())
         app.buttons["Close What’s New"].tap()
         XCTAssertTrue(offer.waitForNonExistence(timeout: uiTimeout))
     }
@@ -98,20 +98,20 @@ final class StartPageUITests: BrowserUITests {
         // A new tab opens with the keyboard up, and nothing lies over its start page.
         openPrivateTab()
         app.buttons["Add favorite"].firstMatch.tap()
-        XCTAssertTrue(app.textFields["URL"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.textFields["URL"].appears())
     }
 
     @MainActor func testSwitchingCollectionsEndsFavoriteReordering() throws {
         try openScrollableStartPage(favoriteCount: 2)
         app.buttons["Favorites"].firstMatch.tap()
         let reorder = app.buttons["Reorder Favorites"]
-        XCTAssertTrue(reorder.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(reorder.appears())
         reorder.tap()
         XCTAssertTrue(app.buttons["Done Reordering"].exists)
         let picker = app.segmentedControls.firstMatch
         picker.buttons["Bookmarks"].tap()
-        XCTAssertTrue(app.buttons["New Folder"].waitForExistence(timeout: controlTimeout))
+        XCTAssertTrue(app.buttons["New Folder"].appears(within: controlTimeout))
         picker.buttons["Favorites"].tap()
-        XCTAssertTrue(reorder.waitForExistence(timeout: controlTimeout), "Leaving Favorites must end reordering")
+        XCTAssertTrue(reorder.appears(within: controlTimeout), "Leaving Favorites must end reordering")
     }
 }

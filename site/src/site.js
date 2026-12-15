@@ -31,6 +31,20 @@
     }, true);
   }
 
+  const errorPath = document.querySelector("[data-error-path]");
+  if (errorPath) {
+    const path = location.pathname;
+    if (path && path !== "/" && path !== "/404" && path !== "/404.html") {
+      const code = document.createElement("code");
+      code.className = "error-path";
+      code.textContent = path.length > 120 ? `${path.slice(0, 119)}…` : path;
+      errorPath.replaceChildren(code);
+    }
+  }
+  document.querySelectorAll("[data-reload]").forEach((button) => {
+    button.addEventListener("click", () => location.reload());
+  });
+
   const repository = document.documentElement.dataset.repository;
   // #6: Styled Element 54 periodic table badge in DevTools console.
   if (typeof console !== "undefined" && console.log) {

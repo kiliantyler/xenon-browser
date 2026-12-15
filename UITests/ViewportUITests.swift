@@ -1,21 +1,19 @@
 import XCTest
 
 final class ViewportUITests: BrowserUITests {
-    func testAddressFloatsOverWebContent() throws {
+    func testAddressFloatsOverTheFullPageAndZoomKeepsItsHeight() throws {
         let page = try openReadingFixture()
         let address = app.textFields.firstMatch
         // The page starts below the status band and runs to the window's far edge, behind the address. Only
         // its own fixed bars stop short of the address.
-        XCTAssertEqual(page.frame.maxY, app.frame.maxY, accuracy: 1)
-        XCTAssertTrue(page.frame.contains(CGPoint(x: address.frame.midX, y: address.frame.midY)))
-    }
-
-    func testAScreenTallPageIsAsTallAsWhatShows() throws {
-        // An unpinned page fills the window and starts inset, so `100vh` matches the full window height.
-        let page = try openReadingFixture()
         XCTAssertEqual(page.frame.minY, app.frame.minY, accuracy: 1)
         XCTAssertEqual(page.frame.height, app.frame.height, accuracy: 1)
-        assertVHMatchesWindow(in: page, zoom: 100)
+        XCTAssertEqual(page.frame.maxY, app.frame.maxY, accuracy: 1)
+        XCTAssertTrue(page.frame.contains(CGPoint(x: address.frame.midX, y: address.frame.midY)))
+        app.buttons["Xenon menu"].tap()
+        app.buttons["Page Zoom"].tap()
+        app.buttons["125%"].tap()
+        assertVHMatchesWindow(in: page, zoom: 125)
     }
 
     func testZoomPickerReflectsTheSitesZoom() throws {
@@ -38,14 +36,6 @@ final class ViewportUITests: BrowserUITests {
         XCTAssertTrue(selected, "The menu must mark the 125% active on the page")
     }
 
-    func testAZoomedPageIsLaidOutSmallerAndStillAsTallAsWhatShows() throws {
-        let page = try openReadingFixture()
-        app.buttons["Xenon menu"].tap()
-        app.buttons["Page Zoom"].tap()
-        app.buttons["125%"].tap()
-        assertVHMatchesWindow(in: page, zoom: 125)
-    }
-
     func testAPageWithNoBarOfItsOwnKeepsItsPlaceWhenTheToolbarsTuck() throws {
         // Even with Move Buttons Clear of Camera on, a page with no pinned bar of its own fills the
         // window and keeps its frame and `100vh` unchanged when the toolbars tuck.
@@ -55,7 +45,7 @@ final class ViewportUITests: BrowserUITests {
         XCTAssertEqual(page.frame.height, app.frame.height, accuracy: 1)
         assertVHMatchesWindow(in: page, zoom: 100)
         page.swipeUp()
-        XCTAssertTrue(app.buttons["Show toolbars"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.buttons["Show toolbars"].appears())
         XCTAssertEqual(page.frame.minY, app.frame.minY, accuracy: 1)
         XCTAssertEqual(page.frame.height, app.frame.height, accuracy: 1)
         assertVHMatchesWindow(in: page, zoom: 100)
@@ -67,14 +57,14 @@ final class ViewportUITests: BrowserUITests {
         openTab(named: "New Tab")
         openAddress(url.absoluteString)
         let article = app.webViews.firstMatch.staticTexts["Long article"]
-        XCTAssertTrue(article.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(article.appears())
         let top = article.frame.minY
         // The Duo can keep a window visible over Home. Switch to another app and
         // confirm that this scene really left the foreground before returning.
         XCUIApplication(bundleIdentifier: "com.apple.Preferences").activate()
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: uiTimeout) || app.state == .runningBackgroundSuspended)
         app.activate()
-        XCTAssertTrue(article.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(article.appears())
         XCTAssertEqual(article.frame.minY, top, accuracy: 1, "App switching must preserve the page's top inset")
     }
 
@@ -88,15 +78,15 @@ final class ViewportUITests: BrowserUITests {
             return article.frame.minY + offset
         }
         // At the very top JS reports zero even while the native scroll view is inset.
-        XCTAssertTrue(page.staticTexts["Scroll position \(Self.fixtureScroll)"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(page.staticTexts["Scroll position \(Self.fixtureScroll)"].appears())
         let shown = try articleTop()
         let start = page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
         let end = start.withOffset(CGVector(dx: 0, dy: -120))
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
-        XCTAssertTrue(app.buttons["Show toolbars"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.buttons["Show toolbars"].appears())
         let tucked = try articleTop()
         end.press(forDuration: 0.05, thenDragTo: start, withVelocity: .slow, thenHoldForDuration: 0.2)
-        XCTAssertTrue(app.buttons["Tabs"].firstMatch.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.buttons["Tabs"].firstMatch.appears())
         let returned = try articleTop()
         XCTAssertEqual(tucked, shown, accuracy: 2)
         XCTAssertEqual(returned, tucked, accuracy: 2)
@@ -110,7 +100,7 @@ final class ViewportUITests: BrowserUITests {
         // WebKit can keep the web view full-height while moving its fixed
         // header below the status area. Measure the site bar itself.
         let header = page.staticTexts["Site bar"]
-        XCTAssertTrue(header.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(header.appears())
         let band = header.frame.minY
         XCTAssertGreaterThan(band, app.frame.minY)
         if #available(iOS 26, *) {
@@ -127,7 +117,7 @@ final class ViewportUITests: BrowserUITests {
                                           timeout: uiTimeout), .completed,
                            "\(screen.label) between a site bar at \(header.frame) and a tab bar at \(tabBar.frame)")
         } else {
-            XCTAssertTrue(page.staticTexts["Screen 0 at 100%"].waitForExistence(timeout: uiTimeout))
+            XCTAssertTrue(page.staticTexts["Screen 0 at 100%"].appears())
         }
         func pageSettles(at top: CGFloat) -> Bool {
             let there = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in abs(header.frame.minY - top) < 1 },
@@ -135,20 +125,20 @@ final class ViewportUITests: BrowserUITests {
             return XCTWaiter.wait(for: [there], timeout: uiTimeout) == .completed
         }
         page.swipeUp()
-        XCTAssertTrue(app.buttons["Show toolbars"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.buttons["Show toolbars"].appears())
         XCTAssertTrue(tabs.waitForNonExistence(timeout: uiTimeout))
         XCTAssertFalse(app.textFields.firstMatch.exists)
         XCTAssertTrue(pageSettles(at: app.frame.minY))
-        XCTAssertTrue(page.staticTexts["Screen 0 at 100%"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(page.staticTexts["Screen 0 at 100%"].appears())
         page.swipeDown()
-        XCTAssertTrue(tabs.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(tabs.appears())
         XCTAssertTrue(app.textFields.firstMatch.isHittable)
         XCTAssertTrue(pageSettles(at: band))
     }
 
     func testDraggingTheButtonPillMovesItToTheOtherEdge() {
         let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
-        XCTAssertTrue(handle.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(handle.appears())
         // The pill keeps its place between launches, so the test moves it from whichever edge it is on.
         let startedOnRight = handle.frame.midX > app.frame.midX
         let target = app.coordinate(withNormalizedOffset: CGVector(dx: startedOnRight ? 0.1 : 0.9, dy: 0.5))
@@ -162,9 +152,9 @@ final class ViewportUITests: BrowserUITests {
     func testTappingTheButtonPillsHandleHidesTheToolbars() throws {
         _ = try openReadingFixture()
         let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
-        XCTAssertTrue(handle.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(handle.appears())
         handle.tap()
-        XCTAssertTrue(app.buttons["Show toolbars"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.buttons["Show toolbars"].appears())
         XCTAssertFalse(app.buttons["Tabs"].firstMatch.isHittable)
     }
 
@@ -173,7 +163,7 @@ final class ViewportUITests: BrowserUITests {
         openPrivateTab()
         openAddress(url.absoluteString + "edges")
         let page = app.webViews.firstMatch
-        XCTAssertTrue(page.staticTexts["Nothing tapped"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(page.staticTexts["Nothing tapped"].appears())
         let controls = [app.textFields.firstMatch, app.buttons["Tabs"].firstMatch, app.buttons["Share"].firstMatch,
                         app.buttons["Back"].firstMatch, app.otherElements["Move buttons"].firstMatch]
         func covers(_ target: XCUIElement) -> Bool {
@@ -196,7 +186,7 @@ final class ViewportUITests: BrowserUITests {
         for (name, target) in zip(Self.edges, targets) {
             XCTAssertFalse(covers(target), "\(name) stays under the controls moved aside")
             target.tap()
-            XCTAssertTrue(page.staticTexts["Tapped " + name].waitForExistence(timeout: uiTimeout))
+            XCTAssertTrue(page.staticTexts["Tapped " + name].appears())
         }
         app.buttons["Xenon menu"].tap()
         chooseMenuItem("Put Back")

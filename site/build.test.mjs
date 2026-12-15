@@ -152,6 +152,33 @@ test("partial Stripe configuration omits invalid or missing choices and hides an
   }
 });
 
+test("custom 404 and 500 error pages are emitted at the site root with noindex and recovery links", () => {
+  assert.ok(pages.includes("404.html"));
+  assert.ok(pages.includes("500.html"));
+
+  for (const [file, code, heading] of [
+    ["404.html", "404", "Page not found"],
+    ["500.html", "500", "Something went wrong"],
+  ]) {
+    const html = read(file);
+    assert.match(html, /<meta name="robots" content="noindex">/u, file);
+    assert.match(html, new RegExp(`<p class="error-code">${code}</p>`, "u"), file);
+    assert.match(html, new RegExp(`<h1>${heading}</h1>`, "u"), file);
+    assert.match(html, new RegExp(`data-error-game="${code}"`, "u"), file);
+    assert.match(html, /<script src="\/error-game\.js" defer><\/script>/u, file);
+    assert.match(html, /<button\b[^>]*data-game-reset[^>]*aria-label="Reset game"[^>]*title="Reset game"/u, file);
+    for (const href of ["/", "/changelog", "/faq", "/privacy", "/support"]) {
+      assert.ok(html.includes(`href="${href}"`), `${file} missing ${href}`);
+    }
+  }
+  assert.ok(existsSync(join(output, "error-game.js")));
+
+  assert.match(read("404.html"), /data-error-path/u);
+  assert.doesNotMatch(read("404.html"), /data-reload/u);
+  assert.match(read("500.html"), /<button\b[^>]*data-reload[^>]*aria-label="Reload page"[^>]*title="Reload page"/u);
+  assert.doesNotMatch(read("500.html"), /::vercel:/u);
+});
+
 test("changelog builds per-version static pages, latest, and index.json", () => {
   assert.ok(pages.includes("changelog.html"));
   assert.ok(pages.includes("changelog/0.2.0/index.html"));

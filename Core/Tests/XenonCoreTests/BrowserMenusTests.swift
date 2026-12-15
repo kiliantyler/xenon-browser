@@ -24,11 +24,13 @@ struct BrowserMenusTests {
         #expect(PageMenuItem.topLevelRows(hiding: Set(library.more)) == PageMenuItem.topLevelRows(hiding: []) - 1)
     }
 
-    @Test(arguments: [("zoom", SettingsPage.websiteSettings, "Page Zoom"),
-                      ("private", .privateBrowsing, "Lock Private Tabs"),
-                      ("toolbar", .toolbars, "Toolbar Buttons"),
-                      ("translate", .features, "Translate Pages Into")])
-    func settingsSearchFindsTheControlByItsNameOrWhatItDoes(query: String, page: SettingsPage, control: String) {
+    @Test(arguments: [("zoom", SettingsPage.websiteSettings, "Page Zoom", "Website Settings"),
+                      ("private", .privateBrowsing, "Lock Private Tabs", "Private Browsing"),
+                      ("toolbar", .toolbars, "Toolbar Buttons", "Toolbars"),
+                      ("translate", .features, "Translate Pages Into", "Features")])
+    func settingsSearchFindsTheControlByItsNameOrWhatItDoes(query: String, page: SettingsPage, control: String,
+                                                           title: String) {
+        #expect(page.title == title)
         let found = SettingsPage.search(query)
         #expect(found.contains(SettingsPage.Match(page: page, control: control)))
         // A control named by the query comes before one found through its page or the words it is known by.
@@ -36,6 +38,9 @@ struct BrowserMenusTests {
            let related = found.firstIndex(where: { !$0.control.lowercased().contains(query) }) {
             #expect(named < related)
         }
+    }
+
+    @Test func settingsSearchIgnoresEmptyInputAndWordOrder() {
         #expect(SettingsPage.search("  ").isEmpty)
         #expect(SettingsPage.search("Zoom page").contains(SettingsPage.Match(page: .websiteSettings, control: "Page Zoom")))
     }
