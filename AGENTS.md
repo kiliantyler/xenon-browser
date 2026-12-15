@@ -48,7 +48,9 @@ same rules before handoff, even if the request never mentioned styling or motion
 
 **Validation.** Read the [native test workflow](README.md#native-test-workflow) before adding or changing tests.
 Use the `Xenon` scheme. Preview `pnpm test:affected --dry-run` or use `pnpm test:focus` while editing.
-Run `pnpm test:full` for app PRs. Inspect existing results with `pnpm test:health <bundle.xcresult>`.
+Run `pnpm test:full` for app PRs unless the [copy-only exception](README.md#copy-only-app-revisions) applies.
+For that exception, run focused UI tests and verify screenshots of the revised text.
+Inspect existing results with `pnpm test:health <bundle.xcresult>`.
 Rerun only failures with `pnpm test:failed <bundle.xcresult>` and report the original result separately.
 
 - `xcrun swift test` runs `XenonCoreTests` (`Core/Tests/XenonCoreTests`) for `Core/`.
