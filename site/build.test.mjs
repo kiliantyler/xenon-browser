@@ -273,6 +273,7 @@ test("each note links only to its explicit or unique originating pull request", 
     "- bbc.com uses the right size\\.",
     "- Ambiguous note.",
     "- No source.",
+    "- ([#72](https://github.com/xenonbrowser/browser/pull/72))",
     "- Explicit note. ([#71](https://github.com/kiliantyler/xenon-browser/pull/71))",
   ].join("\n");
   const sources = [
@@ -282,7 +283,7 @@ test("each note links only to its explicit or unique originating pull request", 
   build(dir, { releases: [{ tag_name: "v2.0.0", body }], sources });
   const page = readFileSync(join(dir, "changelog/latest/index.html"), "utf8");
   const linked = [...page.matchAll(/<a class="cl-pr" [^>]*href="https:\/\/github\.com\/xenonbrowser\/browser\/pull\/(\d+)"[^>]*>/gu)];
-  assert.deepEqual(linked.map(match => match[1]), ["20", "71"]);
+  assert.deepEqual(linked.map(match => match[1]), ["20", "72", "71"]);
   for (const [tag, number] of linked) {
     assert.ok(tag.includes(`aria-label="Open pull request #${number} on GitHub"`));
     assert.ok(tag.includes(`title="Open pull request #${number} on GitHub"`));
@@ -309,8 +310,10 @@ test("the deployed changelog stays current when another build revises an existin
 test("a release note shows the punctuation it escapes for Markdown, without the backslash", () => {
   const dir = mkdtempSync(join(tmpdir(), "xenon-site-notes-"));
   after(() => rmSync(dir, { recursive: true, force: true }));
-  build(dir, { releases: [{ tag_name: "v9.9.9", body: "### New\n\n- Settings \\> About shows the licence, as `a\\>b` stays.\n" }] });
+  build(dir, { releases: [{ tag_name: "v9.9.9", body: "### New\n\n- First change.\n- Settings \\> About shows the licence, as `a\\>b` stays.\n" }] });
   const page = readFileSync(join(dir, "changelog/9.9.9/index.html"), "utf8");
+  const archive = readFileSync(join(dir, "changelog.html"), "utf8");
+  assert.match(archive, /data-notes="First change\.\nSettings &gt; About shows the licence, as a\\&gt;b stays\."/u);
   assert.match(page, /Settings &gt; About shows the licence, as <code>a\\&gt;b<\/code> stays\./u);
 });
 

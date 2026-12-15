@@ -197,8 +197,10 @@ function normalizeReleases(raw, links = new Map()) {
       const notesHash = createHash("sha256").update(JSON.stringify(parsed)).digest("hex");
       for (const { items } of parsed.sections) {
         for (const item of items) {
+          if (!item.text && item.pr) item.text = `Pull request #${item.pr}`;
+          if (item.prUrl || !item.text) continue;
           const pr = links.get(noteKey(item.text));
-          if (pr && !item.prUrl) {
+          if (pr) {
             item.pr = pr;
             item.prUrl = `https://github.com/${REPO}/pull/${pr}`;
           }
@@ -291,7 +293,11 @@ function renderChangelogIndex(releases, { hasMore = false, offline = false } = {
       const label = changeKind(title);
       return `<span data-kind="${label}">${items.length} ${label}</span>`;
     }).join("");
-    const search = offline ? "" : ` data-notes="${esc(notes.join("\n"))}"`;
+    // releaseNote escapes the source first. Strip only the markup it adds, so the
+    // attribute decodes to the same text the reader sees, including literal code.
+    const search = offline ? "" : ` data-notes="${notes.map(text =>
+      releaseNote(text).replace(/<[^>]+>/gu, "")
+    ).join("\n")}"`;
     return `    <a class="cl-entry" id="v${esc(rel.version)}" href="${esc(rel.url)}"${search}>
       <span class="cl-aside">
         <span class="cl-ver">${esc(rel.version)}</span>

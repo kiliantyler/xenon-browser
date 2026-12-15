@@ -473,6 +473,10 @@ public final class XenonFeedbackStore {
     public private(set) var privatePageURL: URL?
     private var privateImages: [UUID: Data]?
     private var temporary: Bool { privateImages != nil }
+    // Private edits never advance the on-disk revision. Only the sheet that resumed
+    // a report may use its files. A dismissed sheet releases ownership when its
+    // last in-flight task finishes, without retaining any private content.
+    private static let privateEditors = NSMapTable<NSUUID, XenonFeedbackStore>.strongToWeakObjects()
     private var savedPrivateReport: StoredState?
     private var resumed = false
     public var includePrivateURL = true {
@@ -590,6 +594,18 @@ public final class XenonFeedbackStore {
 
     public func resumePrivateReport() {
         guard canResumePrivateReport, let savedPrivateReport else { return }
+        let key = savedPrivateReport.draft.requestId as NSUUID
+        guard defaults.data(forKey: Self.recoveryKey) == savedRevision else {
+            self.savedPrivateReport = nil
+            error = "This saved report is no longer available."
+            return
+        }
+        guard Self.privateEditors.object(forKey: key) == nil else {
+            error = "This report is open in another window. Close it there before resuming here."
+            return
+        }
+        Self.privateEditors.setObject(self, forKey: key)
+        error = nil
         // The previous version did not retain the original private page address.
         privatePageURL = nil
         includePrivateURL = false
@@ -889,6 +905,7 @@ public final class XenonFeedbackStore {
             defaults.removeObject(forKey: Self.storageKey)
             removeFiles(draft.images)
         } else if resumed, let savedPrivateReport {
+            Self.privateEditors.removeObject(forKey: savedPrivateReport.draft.requestId as NSUUID)
             defaults.removeObject(forKey: Self.recoveryKey)
             removeFiles(savedPrivateReport.draft.images)
             self.savedPrivateReport = nil
