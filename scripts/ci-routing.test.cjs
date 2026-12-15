@@ -1,5 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const { readdirSync, statSync } = require("node:fs");
 const { select } = require("@maudecode/ci/lib/suites.js");
 const config = require("../.github/ci-suites.json");
@@ -11,7 +12,7 @@ const filesUnder = (dir) =>
     .filter((path) => statSync(path).isFile());
 
 test("a documentation or release-note change runs no suite", () => {
-  for (const path of ["changelog.d/XEN-1.json", "README.md", "AGENTS.md", "ENGINE.md", "NOTICE.md", "LICENSE", "design-qa.md", "site/README.md", ".github/pull_request_template.md", ...filesUnder("Docs")]) {
+  for (const path of ["changelog.d/XEN-1.json", "README.md", "AGENTS.md", "ENGINE.md", "NOTICE.md", "LICENSE", "design-qa.md", "site/README.md", ".github/pull_request_template.md", ".coderabbit.yaml", ".gitignore", ...filesUnder("Docs")]) {
     assert.deepEqual(select(config, [path]).selected, [], path);
   }
 });
@@ -52,8 +53,9 @@ test("the CI workflow, suites file, shared setup, test config or toolchain runs 
   }
 });
 
-test("a path no rule names runs every suite", () => {
-  const { selected, paths } = select(config, ["Tools/new-script.sh"]);
-  assert.equal(paths[0].rule, null);
-  assert.deepEqual(selected, everySuite);
+// The router runs every suite for a path no rule names, so this test runs on that change and fails it.
+test("every tracked path is routed by a rule", () => {
+  const tracked = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" }).split("\0").filter(Boolean);
+  const unrouted = select(config, tracked).paths.filter((path) => path.rule === null).map((path) => path.path);
+  assert.deepEqual(unrouted, [], "Add a rule for each path to .github/ci-suites.json");
 });
