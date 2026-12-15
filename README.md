@@ -114,7 +114,7 @@ finish before the runner removes the build or reports a failure. Leave this off 
 | One UI feature | `pnpm test:focus XenonUITests/EdgeToolbarUITests` |
 | All hosted tests or all UI tests on iPad | `pnpm test:integration` or `pnpm test:ui` |
 | iPhone responsiveness selection | `pnpm test:phone` |
-| App PR validation | `pnpm test:full` |
+| App PR validation | `pnpm test:full` or the [copy-only exception](#copy-only-app-revisions) |
 | Inspect outcomes, skips, failures and slowest cases without launching anything | `pnpm test:health path/to/tests.xcresult` |
 | Rebuild and rerun failed methods on the original simulator | `pnpm test:failed path/to/tests.xcresult` |
 
@@ -142,6 +142,20 @@ fixture timeout with zero requests means the server never recorded a complete re
 navigation before changing the fixture. Pass multiple single-device bundles to `test:health` to see
 repeated cases with failures or skips grouped by model and runtime. They may span different commits, so
 check the run metadata before drawing conclusions. Keep result bundles local.
+
+#### Copy-only app revisions
+
+Reuse a completed `pnpm test:full` run when the only native change since the tested commit is wording
+in existing UI. Review `git diff <tested-commit> HEAD` across all intervening commits. The previous run
+must cover all required cases with no unresolved failures. Report the original results and any focused retries.
+
+Run `pnpm test:full` if the baseline is missing or uncertain, or if behavior, layout code, formatting
+arguments, accessibility identifiers, native tests, dependencies or build settings changed.
+
+For a qualifying revision, run the affected UI tests with `pnpm test:focus` on the updated app. Inspect
+screenshots of the changed text on each affected layout for wrapping, clipping and obscured controls.
+Record both commits, the scope of the diff and the focused results in the PR and attach the screenshots.
+Other changed components still need their own checks. Required CI must pass on the final head.
 
 #### Adding a test
 
@@ -235,10 +249,10 @@ Keep file access, image work, Keychain, bulk parsing, merging and ranking off th
 delivery on main. Never make a scene callback wait for a queue or let a late reply restore a cleared preview.
 Use immutable inputs, reject stale results and preserve edits made during restore or import.
 
-Use `pnpm test:full` from the [native test workflow](#native-test-workflow). The iOS job in CI Gate and
-the release verification job run the responsiveness script and package tests and compile the simulator
-tests without booting a simulator. Locally the full command also exercises both iPad targets, then runs
-`BrowserSessionTests` and the stalled renderer, typing and Return interactions on iPhone.
+Follow the [native test workflow](#native-test-workflow), including its [copy-only exception](#copy-only-app-revisions).
+The iOS job in CI Gate and the release verification job run the responsiveness script and package tests
+and compile the simulator tests without booting a simulator. Locally the full command also exercises both
+iPad targets, plus `BrowserSessionTests` and the stalled renderer, typing and Return interactions on iPhone.
 
 ### App PR and release checklist
 

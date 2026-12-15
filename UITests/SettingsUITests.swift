@@ -275,18 +275,37 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Restore Purchases"].exists)
     }
 
-    func testSettingsAboutOpensGeneralFeedbackSheet() {
+    func testSettingsAboutOffersBothTopicsAndLetsYouOptOutOfTriage() {
+        seedLibrary("-xenon.feedback.draft.v1", Data("""
+            {"draft":{"requestId":"\(UUID())","mode":"general","kind":"bug","title":"","notes":"General feedback",
+            "includeDiagnostics":false,"siteSharing":"omit","images":[],"problems":[],"areas":[]},"refused":false}
+            """.utf8))
         app.buttons["Xenon menu"].tap()
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.buttons["Done"].appears(within: controlTimeout))
         openSettingsPage("About")
         XCTAssertTrue(app.buttons["Send Feedback"].appears(within: controlTimeout))
         app.buttons["Send Feedback"].tap()
+        guard app.buttons["This Page"].appears() else { return XCTFail("About should open the feedback topic sheet") }
+        app.buttons["Xenon in General"].tap()
         XCTAssertTrue(app.navigationBars["Send Feedback"].appears())
         XCTAssertTrue(app.staticTexts["Area"].appears(within: controlTimeout))
         let diagnostics = app.switches["Include Browser Diagnostics"]
         revealSettingsControl(diagnostics)
         XCTAssertTrue(diagnostics.isHittable)
+        let triage = app.switches["AI triage"]
+        revealSettingsControl(triage)
+        XCTAssertEqual(triage.value as? String, "1")
+        let send = app.buttons["feedback.sendButton"]
+        XCTAssertTrue(send.isEnabled)
+        let email = app.links["Email Support"]
+        XCTAssertFalse(email.exists)
+        triage.switches.firstMatch.tap()
+        XCTAssertTrue(email.appears())
+        XCTAssertFalse(send.isEnabled)
+        diagnostics.switches.firstMatch.tap()
+        XCTAssertEqual(triage.value as? String, "0")
+        XCTAssertFalse(send.isEnabled)
     }
 
     func testAcknowledgementsCreditAComponentWithItsLicence() {

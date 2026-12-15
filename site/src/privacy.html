@@ -1,12 +1,13 @@
     <section class="wrap hero plain">
       <h1>Privacy policy</h1>
-      <p class="lead">Updated 15 December 2026. Xenon Browser has no account, no advertising, and no analytics. Nothing leaves your device to the developer unless you choose to send a feedback report.</p>
+      <p class="lead">Xenon Browser has no account, no advertising, and no analytics. Nothing leaves your device to the developer unless you choose to send a feedback report.</p>
+      <time datetime="2026-12-15">Updated 15 December 2026</time>
     </section>
 <!--main-->
     <div class="wrap prose">
       <section aria-labelledby="device">
         <h2 id="device">Stored on your device</h2>
-        <p>Your tabs, bookmarks, favorites, reading list, history, downloads, website settings, and app settings stay in the app’s storage on your device and in your device backups. Private tabs keep their cookies and site data in memory only and write no history.</p>
+        <p>Xenon stores your tabs, bookmarks, favorites, reading list, history, downloads and settings on your device. Your device backups may include them. Private tabs keep their cookies and site data in memory only and write no history.</p>
         <p>Xenon also keeps a picture of the page you last had open, to show while that page loads again the next time you open the app. It is never taken of a private tab or with Tab Previews off, it stays out of your backups, and clearing your history removes it.</p>
         <p>A Kagi Session Link you add is kept in your device’s keychain.</p>
       </section>
@@ -14,19 +15,36 @@
       <section aria-labelledby="network">
         <h2 id="network">What leaves your device</h2>
         <ul>
+          <li><strong>Handoff.</strong> With Handoff on, you can continue a page on another nearby device signed in to your Apple Account. Xenon never shares private tabs through Handoff.</li>
           <li><strong>Websites.</strong> Each page loads directly from the site you visit, which sees your IP address and the request under its own privacy policy. Blocking rules run on your device, so no list of your requests is sent anywhere to decide what to block.</li>
           <li><strong>Blocking lists.</strong> About once a day Xenon fetches the newest EasyList and EasyPrivacy from easylist.to, which sees your IP address and nothing about what you browse.</li>
           <li><strong>Searches.</strong> A search goes to the search engine you chose.</li>
           <li><strong>Search suggestions.</strong> While you type in a normal tab, what you have typed goes to your search engine for suggestions. Suggestions are never requested from private tabs, carry no cookies, and can be turned off in Settings.</li>
           <li><strong>Kagi.</strong> Your Kagi Session Link is sent only to Kagi, with searches and summaries from private tabs, to keep them signed in. Summarize and Translate open the page’s address on Kagi.</li>
-          <li><strong>Feedback reports (optional).</strong> Nothing is sent until you tap Send. Reports from the app are verified with Apple App Attest so the service can block spam without accounts or personal identifiers. In regular tabs, you choose whether to include the site’s domain, the full address, or neither. In private tabs, page reports include the displayed URL by default, without login credentials, query parameters or fragments. Turn off Include Page URL to omit it. Xenon never captures a page screenshot from a private tab. Attached screenshots are downsampled on your device and re-encoded from pixels only so EXIF, GPS, and camera metadata are removed. Optional diagnostics include only app and OS version, device model, browser settings state, and recent allowlisted MetricKit crash or hang stack addresses, never your history, cookies, open tabs, or Kagi token. Submitted reports wait in a Convex queue until delivered to the private issue tracker; uploaded images and diagnostic frames are deleted on delivery, delivered text is pruned within 7 days, and undelivered entries expire within 30 days.</li>
         </ul>
         <p>If you share analytics with app developers in your device’s settings, Apple may send the developer crash reports under Apple’s privacy policy.</p>
       </section>
 
+      <section aria-labelledby="feedback">
+        <h2 id="feedback">Feedback and AI triage</h2>
+        <p>Feedback is optional. Check your message, links and images for personal details before sending. You can close the form without sending anything.</p>
+        <p>We keep reports in a private tracker. Third-party AI helps us sort and prioritize them. It receives the report text, any shared address, report details such as the platform and submission date, and any diagnostic text you include. For attachments, it receives only descriptions. Images and files stay in the tracker.</p>
+        <h3>Reports from the app</h3>
+        <p>AI triage is on by default. Sending gives permission for that report. Turn off <strong>AI triage</strong> to contact support by email instead. Each report gets a new random ID instead of one that identifies your installation. Apple App Attest helps us prevent spam. We keep verification records separate from your feedback.</p>
+        <p>Older versions may send an installation ID and device details without asking about AI. If you don’t see the AI triage switch, use the <a href="/support#send-report">support page</a> instead.</p>
+        <p>In a regular tab, choose the site’s domain, the full address or neither. In a private tab, the displayed address is included by default without login details, query parameters or fragments. Turn off <strong>Include Page URL</strong> to leave it out.</p>
+        <p>Xenon never takes a screenshot of a private tab. It removes location and camera details from images you attach. Anything visible in the image stays visible.</p>
+        <p>Optional diagnostics include app and OS versions, device model, settings, page state and errors. You can preview this text before sending. Recent crash or hang summaries may be attached as separate files. Turning diagnostics off leaves out these details and files.</p>
+        <h3>Website reports</h3>
+        <p>Sending the form gives permission for AI triage of that report. The form sends your title, category, message and any site address you enter. To prevent spam, it also sends a random browser ID saved in local storage when available. A coded version of that ID appears in the tracker and goes to the AI provider. Clearing site data removes the local copy.</p>
+        <h3>Retention and deletion</h3>
+        <p>After delivery, we keep the report and attachments in the tracker even when we clear the temporary delivery copy.</p>
+        <p>To withdraw consent or request deletion, open <a href="/support#report-sharing">Opt out of AI triage</a> below the Send button and email the address shown. Include the report reference if you have it, or the approximate date and subject. You don’t need to submit another report.</p>
+      </section>
+
       <section aria-labelledby="site">
         <h2 id="site">This website</h2>
-        <p>This site sets no cookies, uses no analytics or tracking, and loads scripts, styles, and images only from xenonbrowser.com. Vercel hosts it and handles each request. If you submit the form on <a href="/support">/support</a>, your browser sends only what you typed directly to the feedback intake queue, where it follows the same retention limits above.</p>
+        <p>This site sets no cookies, uses no analytics or tracking, and loads scripts, styles, and images only from xenonbrowser.com. Our hosting provider handles requests for pages and files. The <a href="#feedback">feedback section</a> explains what the support form sends.</p>
       </section>
 
       <section aria-labelledby="changes">

@@ -74,8 +74,7 @@ final class AddressUITests: BrowserUITests {
         openPrivateTab()
         // A cleartext destination fails locally with a long, multi-line explanation.
         let address = "http://ipv4.download.example.invalid/file"
-        app.textFields.firstMatch.typeText(address)
-        app.buttons[address + ", Open Address"].tap()
+        openAddress(address, expectsFixtureResponse: false)
         let reason = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'App Transport Security'")).firstMatch
         XCTAssertTrue(reason.appears())
         let rail = app.buttons["Share"].firstMatch

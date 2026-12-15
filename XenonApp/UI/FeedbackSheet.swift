@@ -4,8 +4,9 @@ import SwiftUI
 import UIKit
 import XenonCore
 
-/// The toolbar starts with a choice. Direct links open the same composer in their known mode.
+/// The toolbar and About start with the same choice. Direct links open the same composer in their known mode.
 struct FeedbackModalView: View {
+    @Environment(\.bottomSheetRail) private var bottomRail
     @Environment(\.dismiss) private var dismiss
     @Environment(\.browserAnimation) private var motion
     @EnvironmentObject private var browser: BrowserStore
@@ -42,11 +43,12 @@ struct FeedbackModalView: View {
             ZStack(alignment: .top) {
                 if let mode {
                     let activeStore = privateReport ?? store
-                    let page = mode == .pageProblem && activeStore.draft.pageContext?.isStartPage != true ? tab : nil
+                    let page = mode == .pageProblem && !activeStore.reviewingLegacyReport
+                        && activeStore.draft.pageContext?.isStartPage != true ? tab : nil
                     FeedbackComposerView(
                         store: activeStore,
                         tab: page,
-                        capturedPageSnapshot: capturedPageSnapshot,
+                        capturedPageSnapshot: page == nil ? nil : capturedPageSnapshot,
                         snapshotProvider: { snapshotProvider(page?.isPrivate == true ? nil : page) },
                         onDone: { dismiss() }
                     )
@@ -56,11 +58,12 @@ struct FeedbackModalView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .skySheet(nil, theme: theme)
-            .settingsPage(title)
+            .settingsPage(title, usesSheetRail: true)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: bottomRail ? .bottomBar : .cancellationAction) {
                     BrowserControl(title: "Close", symbol: "xmark") { dismiss() }
                 }
+                .sheetRail()
                 ToolbarItem(placement: .principal) {
                     theme.sheetHeading(title)
                 }
@@ -124,6 +127,7 @@ struct FeedbackModalView: View {
 struct FeedbackComposerView: View {
     @Environment(\.browserAnimation) private var motion
     @Environment(\.browserTheme) private var theme
+    @Environment(\.bottomSheetRail) private var bottomRail
     @Environment(\.dismiss) private var dismiss
     let store: XenonFeedbackStore
     let tab: BrowserTab?
@@ -134,6 +138,11 @@ struct FeedbackComposerView: View {
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var isAttachingPageShot = false
     @State private var showsDiagnostics = false
+    @State private var confirmDiscard = false
+    @State private var prepared: (requestID: UUID, snapshot: XenonDiagnosticsSnapshot)?
+    private var reviewedSnapshot: XenonDiagnosticsSnapshot? {
+        prepared?.requestID == draft.requestId ? prepared?.snapshot : nil
+    }
     @State private var thumbnails: [UUID: UIImage] = [:]
 
     private var draft: XenonFeedbackDraft { store.draft }
@@ -166,29 +175,41 @@ struct FeedbackComposerView: View {
         }
         .animation(motion, value: store.confirmation != nil)
         .animation(motion, value: draft.images.map(\.id))
+        .animation(motion, value: draft.includeDiagnostics)
         .toolbar {
             if store.confirmation == nil {
-                ToolbarItem(placement: .confirmationAction) {
-                    BrowserControl(title: store.isLocked ? "Retry" : "Send",
+                ToolbarItem(placement: bottomRail ? .bottomBar : .confirmationAction) {
+                    BrowserControl(title: store.isLocked ? "Retry" : "Send with AI triage",
                                    symbol: store.isLocked ? "arrow.clockwise" : "paperplane.fill") {
-                        Task { await store.send(snapshot: snapshotProvider()) }
+                        Task { await store.send(snapshot: reviewedSnapshot) }
                     }
-                    .disabled(!store.canSend)
+                    .disabled(!store.canSend || (!store.isLocked && draft.includeDiagnostics && reviewedSnapshot == nil))
                     .accessibilityIdentifier("feedback.sendButton")
                 }
+                .sheetRail()
             }
         }
         .onChange(of: pickedPhotos) { _, items in
             guard !items.isEmpty else { return }
             let batch = Array(items.prefix(remainingImageSlots))
+            let attach = store.imageImporter(format: .jpeg)
             pickedPhotos = []
             Task {
                 for item in batch {
                     if let data = try? await item.loadTransferable(type: Data.self) {
-                        await store.addImage(data, format: .jpeg)
+                        await attach(data)
                     }
                 }
             }
+        }
+        .task(id: draft.includeDiagnostics && !store.isLocked ? draft.requestId : nil) {
+            guard !store.isLocked else { return }
+            prepared = nil
+            guard draft.includeDiagnostics else { return }
+            let requestID = draft.requestId
+            await store.prepareDiagnostics()
+            guard !Task.isCancelled, requestID == draft.requestId else { return }
+            prepared = (requestID, snapshotProvider())
         }
         .task(id: draft.images) {
             var loaded: [UUID: UIImage] = [:]
@@ -212,6 +233,19 @@ struct FeedbackComposerView: View {
                 }
             }
 
+            if store.reviewingLegacyReport && store.isEditable {
+                Section {
+                    Text(store.alreadyReceived
+                         ? "This report was already received. Keep your copy or discard it."
+                         : "Your earlier report may already have arrived. Review this copy before sending. Xenon will reuse its original request ID to prevent a duplicate.")
+                    BrowserControl(title: "Discard Saved Report", symbol: "trash") { confirmDiscard = true }
+                        .confirmationDialog("Discard this saved report?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                            Button("Discard Report", role: .destructive) {
+                                if store.discardLegacyReport() { dismiss() }
+                            }
+                        }
+                }
+            }
             if store.canResumePrivateReport {
                 Section {
                     theme.feedbackOption("Resume Saved Private Report", symbol: "clock.arrow.circlepath",
@@ -228,7 +262,7 @@ struct FeedbackComposerView: View {
             if !store.isAvailable {
                 Section {
                     if let fallbackURL = store.githubFallbackURL(
-                        diagnostics: store.diagnosticsPreview(snapshot: snapshotProvider())
+                        diagnostics: store.diagnosticsPreview(snapshot: reviewedSnapshot)
                     ) {
                         Link(destination: fallbackURL) {
                             Label("Open on GitHub Issues", systemImage: "arrow.up.right.square")
@@ -273,8 +307,7 @@ struct FeedbackComposerView: View {
                         Text(context.sharedSiteValue(for: draft.siteSharing) ?? "Site omitted")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(draft.siteSharing == .omit ? .secondary : .primary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
+                            .fixedSize(horizontal: false, vertical: true)
                         Text(draft.siteSharing == .fullURL ? "Full address will be shared"
                              : draft.siteSharing == .domainOnly ? "Only the domain will be shared"
                              : "No website address will be shared")
@@ -383,6 +416,7 @@ struct FeedbackComposerView: View {
 
     private func attachCurrentPage() {
         isAttachingPageShot = true
+        let attach = store.imageImporter(format: .png)
         Task {
             let data: Data?
             if let capturedPageSnapshot {
@@ -393,7 +427,7 @@ struct FeedbackComposerView: View {
                 data = nil
             }
             if let data {
-                await store.addImage(data, format: .png)
+                await attach(data)
             }
             isAttachingPageShot = false
         }
@@ -442,7 +476,7 @@ struct FeedbackComposerView: View {
 
             if draft.includeDiagnostics {
                 DisclosureGroup("Preview Diagnostics", isExpanded: $showsDiagnostics) {
-                    let preview = store.diagnosticsPreview(snapshot: snapshotProvider()) ?? ""
+                    let preview = store.diagnosticsPreview(snapshot: reviewedSnapshot) ?? ""
                     Text(preview)
                         .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
@@ -450,11 +484,24 @@ struct FeedbackComposerView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+            if store.isAvailable && !store.alreadyReceived {
+                Toggle("AI triage", isOn: Binding(
+                    get: { draft.usesAITriage },
+                    set: { on in store.edit { $0.usesAITriage = on } }
+                ))
+                .disabled(!store.isEditable)
+                if !draft.usesAITriage {
+                    Link("Email Support", destination: URL(string: "mailto:support@xenonbrowser.com")!)
+                }
+            }
         } footer: {
-            let metricCount = store.metricKitReportCount
-            Text(metricCount > 0
-                 ? "Includes app/OS version, Shields, layout settings, and \(metricCount) allowlisted crash or hang stack summaries. Never includes history, cookies, open tabs, or Kagi tokens."
-                 : "Includes app/OS version, Shields, and layout settings. Never includes history, cookies, open tabs, or Kagi tokens.")
+            if store.isAvailable && !store.alreadyReceived {
+                if draft.usesAITriage {
+                    Text("Sending lets third-party AI sort your message and any shared address or diagnostic text. It sees only descriptions of attachments.")
+                } else {
+                    Text("For feedback without AI triage, use email instead.")
+                }
+            }
         }
     }
 

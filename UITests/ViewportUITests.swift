@@ -56,14 +56,18 @@ final class ViewportUITests: BrowserUITests {
         let url = try readingFixture()
         openTab(named: "New Tab")
         openAddress(url.absoluteString)
-        let article = app.webViews.firstMatch.staticTexts["Long article"]
+        let page = app.webViews.firstMatch
+        let article = page.staticTexts["Long article"]
         XCTAssertTrue(article.appears())
+        let pageFrame = page.frame
         let top = article.frame.minY
         // The Duo can keep a window visible over Home. Switch to another app and
         // confirm that this scene really left the foreground before returning.
         XCUIApplication(bundleIdentifier: "com.apple.Preferences").activate()
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: uiTimeout) || app.state == .runningBackgroundSuspended)
         app.activate()
+        // Accessibility exposes the article during the app switcher's scale transition.
+        page.waitForFrame { $0 == pageFrame }
         XCTAssertTrue(article.appears())
         XCTAssertEqual(article.frame.minY, top, accuracy: 1, "App switching must preserve the page's top inset")
     }

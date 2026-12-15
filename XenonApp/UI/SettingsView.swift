@@ -347,10 +347,10 @@ extension View {
         }
     }
 
-    /// Every settings page: a small title, and the whole sheet's width beside the status cluster.
-    func settingsPage(_ title: String) -> some View {
-        navigationTitle(title).navigationBarTitleDisplayMode(.inline).statusClusterInCorner()
-            .modifier(SettingsSurface())
+    /// Settings uses the full width unless a sheet puts its actions on the system rail.
+    @ViewBuilder func settingsPage(_ title: String, usesSheetRail: Bool = false) -> some View {
+        let page = navigationTitle(title).navigationBarTitleDisplayMode(.inline).modifier(SettingsSurface())
+        if usesSheetRail { page } else { page.statusClusterInCorner() }
     }
 }
 

@@ -11,7 +11,7 @@ let package = Package(
     dependencies: [
         .package(
             url: "https://github.com/MaudeCode/feedback-intake.git",
-            revision: "e2cbc5a5f487eddc5b6f1c3322fb38ea44d2e507"
+            revision: "5b037049dbd11a8ea808c5cb6574e0147f6d41f0"
         )
     ],
     targets: [

@@ -31,6 +31,70 @@
     }, true);
   }
 
+  const query = new URLSearchParams(location.search).get("q")?.trim() || "";
+  const tools = document.querySelector(".cl-tools");
+  if (tools && "showPopover" in HTMLElement.prototype) {
+    const input = tools.querySelector("input");
+    const clear = tools.querySelector(".cl-clear");
+    const total = tools.querySelector(".cl-total");
+    const entries = [...document.querySelectorAll(".cl-entry")].map(link => ({
+      link,
+      text: link.textContent.toLowerCase(),
+      notes: link.dataset.notes.split("\n"),
+      highlight: link.querySelector(".cl-highlight"),
+      original: link.querySelector(".cl-highlight").textContent,
+    }));
+    function filterReleases() {
+      const value = input.value.trim();
+      const match = value.toLowerCase();
+      const url = new URL(location.href);
+      if (value) url.searchParams.set("q", value);
+      else url.searchParams.delete("q");
+      history.replaceState(null, "", url);
+      let count = 0;
+      for (const entry of entries) {
+        const note = match && entry.notes.find(line => line.toLowerCase().includes(match));
+        entry.link.hidden = !note && !entry.text.includes(match);
+        if (entry.link.hidden) continue;
+        count++;
+        entry.highlight.textContent = note || entry.original;
+        const target = new URL(entry.link.href);
+        if (note) target.searchParams.set("q", value);
+        else target.searchParams.delete("q");
+        entry.link.href = target.href;
+      }
+      total.textContent = count ? count + (count === 1 ? " release" : " releases") : "No matching releases";
+      clear.hidden = !value;
+      clear.querySelector("span").textContent = value;
+    }
+    tools.hidden = false;
+    input.value = query;
+    filterReleases();
+    input.addEventListener("input", filterReleases);
+    input.addEventListener("keydown", event => {
+      if (event.key === "Enter") input.closest("[popover]").hidePopover();
+    });
+    clear.addEventListener("click", () => {
+      input.value = "";
+      filterReleases();
+      tools.querySelector("[popovertarget]").focus();
+    });
+  }
+
+  const release = document.querySelector(".cl-single");
+  if (release && query) {
+    const back = document.querySelector(".cl-back");
+    const archive = new URL(back.href);
+    archive.searchParams.set("q", query);
+    back.href = archive.href;
+    for (const item of release.querySelectorAll(".cl-list li")) {
+      if (item.textContent.toLowerCase().includes(query.toLowerCase())) {
+        item.classList.add("cl-match");
+      }
+    }
+    if (!location.hash) release.querySelector(".cl-match")?.scrollIntoView({ block: "center" });
+  }
+
   const errorPath = document.querySelector("[data-error-path]");
   if (errorPath) {
     const path = location.pathname;
@@ -75,13 +139,13 @@
     });
   }
 
-  // #1: Interactive "Links stay in your browser" prompt card.
+  // Interactive app-link prompt.
   const promptCard = document.querySelector(".link-prompt");
   if (promptCard) {
     const replies = {
       once: "Just this once. Next time, Xenon will still ask.",
-      always: "Bold move. You can always take it back in Website Settings.",
-      never: "Staying right here. youtube.com won't hijack your links.",
+      always: "Change this anytime in Settings → Open Links in Apps.",
+      never: "Links to youtube.com will stay in Xenon.",
       close: "Prompt dismissed. You stayed on the page.",
     };
     const replyEl = promptCard.querySelector(".lp-reply-text");

@@ -2,27 +2,6 @@ import QuickLook
 import SwiftUI
 import XenonCore
 
-private extension EnvironmentValues {
-    /// The system maps bottom-bar items to the lower end of the vertical rail.
-    var bottomLibraryRail: Bool {
-        if #available(iOS 27.1, *) {
-            return toolbarVerticalEdge != nil
-        }
-        return false
-    }
-}
-
-private extension ToolbarContent {
-    /// Prefer the system rail for sheet actions when the display has one. Leave the title horizontal.
-    @ToolbarContentBuilder func libraryRail(_ enabled: Bool) -> some ToolbarContent {
-        if #available(iOS 27.1, *), enabled {
-            self.axisBehavior(.verticalPreferred)
-        } else {
-            self
-        }
-    }
-}
-
 struct LibraryView: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
@@ -232,7 +211,7 @@ struct LibraryList: View {
     let kind: BrowserSheet
     @Environment(\.browserTheme) private var theme
     var tab: BrowserTab?
-    @Environment(\.bottomLibraryRail) private var bottomRail
+    @Environment(\.bottomSheetRail) private var bottomRail
     var selection: Binding<BrowserSheet>?
     private var embedded: Bool { selection != nil }
     var finish: () -> Void = {}
@@ -377,7 +356,7 @@ struct LibraryList: View {
                             isPresented: $confirmsClear, titleVisibility: .visible) {
             Button("Clear All", role: .destructive, action: browser.clearClosed)
         }
-        .toolbar { actions.libraryRail(embedded) }
+        .toolbar { actions.sheetRail(embedded) }
     }
 
     private func libraryPicker(_ selection: Binding<BrowserSheet>) -> some View {

@@ -162,6 +162,13 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
     public var title: String
     public var notes: String
     public var includeDiagnostics: Bool
+    // Older drafts have neither field. These choices never enter the wire payload.
+    private var optedOutOfTriage: Bool?
+    fileprivate var alreadyReceived: Bool?
+    public var usesAITriage: Bool {
+        get { optedOutOfTriage != true }
+        set { optedOutOfTriage = newValue ? nil : true }
+    }
     public var pageContext: XenonPageContext?
     public var siteSharing: XenonSiteSharingMode
     public var problems: [XenonPageProblem]
@@ -246,6 +253,8 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
     public mutating func open(mode: XenonFeedbackMode, pageContext: XenonPageContext?) {
         let normalizedContext = mode == .pageProblem ? pageContext : nil
         if self.mode != mode || self.pageContext != normalizedContext {
+            requestId = UUID()
+            usesAITriage = true
             self.mode = mode
             self.pageContext = normalizedContext
             self.siteSharing = normalizedContext?.defaultSharingMode ?? .omit
@@ -454,19 +463,27 @@ public final class XenonFeedbackStore {
     public static let appId = "xenon"
     public static let storageKey = "xenon.feedback.draft.v1"
     private static let recoveryKey = "xenon.feedback.privateRecovery.v1"
-    public static let installKey = "xenon.feedback.installId.v1"
+    private var diagnosticReports: [FeedbackDiagnosticReport] = []
+    public private(set) var reviewingLegacyReport = false
 
     public private(set) var draft: XenonFeedbackDraft
     public private(set) var pendingBody: Data?
     public private(set) var isSending = false
+    public var alreadyReceived: Bool { draft.alreadyReceived == true }
     public private(set) var error: String?
     public private(set) var imageError: String?
     public private(set) var confirmation: FeedbackConfirmation?
 
+    // Every window has its own composer, but the draft and staged files are shared.
+    private var savedRevision: Data?
     private var refused: Bool
     public private(set) var privatePageURL: URL?
     private var privateImages: [UUID: Data]?
     private var temporary: Bool { privateImages != nil }
+    // Private edits never advance the on-disk revision. Only the sheet that resumed
+    // a report may use its files. A dismissed sheet releases ownership when its
+    // last in-flight task finishes, without retaining any private content.
+    private static let privateEditors = NSMapTable<NSUUID, XenonFeedbackStore>.strongToWeakObjects()
     private var savedPrivateReport: StoredState?
     private var resumed = false
     public var includePrivateURL = true
@@ -481,15 +498,39 @@ public final class XenonFeedbackStore {
         var draft: XenonFeedbackDraft
         var pendingBody: Data?
         var refused: Bool
+        var approvedRetry: Bool?
+        var reviewingLegacyReport: Bool?
 
         static func restore(_ data: Data?) -> Self? {
             guard let data, var state = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
-            // Keep old titles visible even when locked. Retries use the original pendingBody bytes.
+            // Pre-permission bytes contain a persistent ID and may already have arrived.
+            // Recover only the editable fields, retaining the request ID for deduplication.
+            if state.pendingBody != nil && state.approvedRetry != true {
+                state.pendingBody = nil
+                state.reviewingLegacyReport = true
+                state.refused = false
+            }
             if !state.draft.title.isEmpty {
                 state.draft.notes = [state.draft.title, state.draft.notes].filter { !$0.isEmpty }.joined(separator: "\n")
                 state.draft.title = ""
             }
             return state
+        }
+    }
+
+    // Older builds stored one redacted private draft. Keep its exact bytes at the
+    // front so appending another recovery never invalidates an active editor.
+    private static func recoveries(in defaults: UserDefaults) -> [Data] {
+        let stored = defaults.object(forKey: recoveryKey)
+        if let single = stored as? Data { return [single] }
+        return stored as? [Data] ?? []
+    }
+
+    private static func saveRecoveries(_ copies: [Data], in defaults: UserDefaults) {
+        switch copies.count {
+        case 0: defaults.removeObject(forKey: recoveryKey)
+        case 1: defaults.set(copies[0], forKey: recoveryKey)
+        default: defaults.set(copies, forKey: recoveryKey)
         }
     }
 
@@ -516,17 +557,24 @@ public final class XenonFeedbackStore {
         self.diagnosticStore = diagnosticStore
         self.nowProvider = nowProvider
 
+        defaults.removeObject(forKey: "xenon.feedback.installId.v1")
         let data = defaults.data(forKey: Self.storageKey)
         var stored = StoredState.restore(data)
         // Older versions saved a redacted private draft in the ordinary slot. Preserve it
         // before opening another topic can replace it. Locked requests keep their exact retry path.
-        if let old = stored, let data, old.pendingBody == nil, old.draft.pageContext?.isPrivate == true {
-            if !old.draft.notes.isEmpty || !old.draft.images.isEmpty || !old.draft.problems.isEmpty {
-                defaults.set(data, forKey: Self.recoveryKey)
+        if let old = stored, old.pendingBody == nil, old.draft.pageContext?.isPrivate == true {
+            if !old.draft.notes.isEmpty || !old.draft.images.isEmpty || !old.draft.problems.isEmpty,
+               let recovered = try? JSONEncoder().encode(old) {
+                var copies = Self.recoveries(in: defaults)
+                if !copies.contains(where: { StoredState.restore($0)?.draft.requestId == old.draft.requestId }) {
+                    copies.append(recovered)
+                    Self.saveRecoveries(copies, in: defaults)
+                }
             }
             defaults.removeObject(forKey: Self.storageKey)
             stored = nil
         }
+        savedRevision = stored == nil ? nil : data
         var loadedDraft = stored?.draft ?? XenonFeedbackDraft()
         if stored?.pendingBody == nil {
             loadedDraft.images.removeAll { !FileManager.default.fileExists(atPath: directory.appending(path: $0.fileName).path) }
@@ -534,6 +582,8 @@ public final class XenonFeedbackStore {
         self.draft = loadedDraft
         self.pendingBody = stored?.pendingBody
         self.refused = stored?.refused ?? false
+        reviewingLegacyReport = stored?.reviewingLegacyReport == true
+        if reviewingLegacyReport && stored?.approvedRetry == nil { persist() }
         if pendingBody != nil {
             self.error = FeedbackClient.unconfirmedGuidance
         }
@@ -549,7 +599,9 @@ public final class XenonFeedbackStore {
         nowProvider = source.nowProvider
         directory = source.directory
         privateImages = [:]
-        savedPrivateReport = StoredState.restore(source.defaults.data(forKey: Self.recoveryKey))
+        let recovery = Self.recoveries(in: defaults).first
+        savedRevision = recovery
+        savedPrivateReport = StoredState.restore(recovery)
         refused = false
         draft = XenonFeedbackDraft(mode: .pageProblem, pageContext: XenonPageContext(url: url, isPrivate: true))
         if let url, var parts = URLComponents(url: PageError.sanitizeURL(url), resolvingAgainstBaseURL: false),
@@ -567,9 +619,22 @@ public final class XenonFeedbackStore {
 
     public func resumePrivateReport() {
         guard canResumePrivateReport, let savedPrivateReport else { return }
+        let key = savedPrivateReport.draft.requestId as NSUUID
+        guard Self.recoveries(in: defaults).first == savedRevision else {
+            self.savedPrivateReport = nil
+            error = "This saved report is no longer available."
+            return
+        }
+        guard Self.privateEditors.object(forKey: key) == nil else {
+            error = "This report is open in another window. Close it there before resuming here."
+            return
+        }
+        Self.privateEditors.setObject(self, forKey: key)
+        error = nil
         // The previous version did not retain the original private page address.
         privatePageURL = nil
         includePrivateURL = false
+        reviewingLegacyReport = savedPrivateReport.reviewingLegacyReport == true
         draft = savedPrivateReport.draft
         refused = savedPrivateReport.refused
         resumed = true
@@ -594,19 +659,22 @@ public final class XenonFeedbackStore {
         return nil
     }
 
-    public var canSend: Bool { isAvailable && !isSending && (isLocked || (draft.isComplete && validationError == nil)) }
-
-    public var metricKitReportCount: Int {
-        diagnosticStore.recent(now: nowProvider()).count
+    public var canSend: Bool {
+        isAvailable && !isSending && (isLocked || (draft.usesAITriage && !alreadyReceived
+            && draft.isComplete && validationError == nil))
     }
 
-    public var installId: UUID {
-        if let saved = defaults.string(forKey: Self.installKey).flatMap(UUID.init(uuidString:)) {
-            return saved
-        }
-        let id = UUID()
-        defaults.set(id.uuidString, forKey: Self.installKey)
-        return id
+    public var metricKitReportCount: Int { diagnosticReports.count }
+
+    public func prepareDiagnostics() async {
+        guard isEditable, draft.includeDiagnostics else { return }
+        let requestID = draft.requestId
+        let reports = await Task.detached { [diagnosticStore, nowProvider] in
+            diagnosticStore.recent(now: nowProvider()).map(\.report)
+        }.value
+        guard !Task.isCancelled, draft.requestId == requestID, isEditable,
+              draft.includeDiagnostics else { return }
+        diagnosticReports = reports
     }
 
     public func imageURL(for image: PreparedFeedbackImage) -> URL {
@@ -628,15 +696,40 @@ public final class XenonFeedbackStore {
         }
     }
 
+    private var revisionMatches: Bool {
+        if temporary && !resumed { return true }
+        if temporary { return Self.recoveries(in: defaults).first == savedRevision }
+        return defaults.data(forKey: Self.storageKey) == savedRevision
+    }
+
+    private func checkRevision() -> Bool {
+        guard !revisionMatches else { return true }
+        error = "This report changed in another window. Close and reopen feedback to review the latest copy."
+        return false
+    }
+
     public func open(mode: XenonFeedbackMode, pageContext: XenonPageContext?) {
         confirmation = nil
+        if !temporary, !isSending, !revisionMatches {
+            savedRevision = defaults.data(forKey: Self.storageKey)
+            let latest = StoredState.restore(savedRevision)
+            draft = latest?.draft ?? XenonFeedbackDraft()
+            pendingBody = latest?.pendingBody
+            refused = latest?.refused ?? false
+            reviewingLegacyReport = latest?.reviewingLegacyReport == true
+            error = isLocked ? FeedbackClient.unconfirmedGuidance : nil
+            diagnosticReports = []
+            // A sibling may have sent or discarded the old draft. Apply the requested
+            // topic as on a fresh open, with locked and legacy copies still protected.
+        }
         imageError = nil
         guard isEditable else { return }
+        diagnosticReports = []
+        guard !reviewingLegacyReport else { return }
         let normalizedContext = mode == .pageProblem ? pageContext : nil
         let contextChanged = draft.mode != mode || draft.pageContext != normalizedContext
         let previousImages = draft.images
-        edit { $0.open(mode: mode, pageContext: pageContext) }
-        if contextChanged {
+        if edit({ $0.open(mode: mode, pageContext: pageContext) }), contextChanged {
             if temporary { privateImages?.removeAll() } else { removeFiles(previousImages) }
         }
     }
@@ -661,11 +754,12 @@ public final class XenonFeedbackStore {
         return components?.url
     }
 
-    public func edit(_ mutate: (inout XenonFeedbackDraft) -> Void) {
-        guard isEditable else { return }
+    @discardableResult
+    public func edit(_ mutate: (inout XenonFeedbackDraft) -> Void) -> Bool {
+        guard isEditable, checkRevision() else { return false }
         var updated = draft
         mutate(&updated)
-        guard updated != draft else { return }
+        guard updated != draft else { return false }
         if refused {
             updated.requestId = UUID()
             refused = false
@@ -673,9 +767,19 @@ public final class XenonFeedbackStore {
         }
         draft = updated
         persist()
+        return true
     }
 
-    public func addImage(_ data: Data, format: FeedbackImageFormat = .jpeg) async {
+    /// Bind the whole selection before the picker or page snapshot provider suspends.
+    public func imageImporter(format: FeedbackImageFormat) -> @MainActor (Data) async -> Void {
+        let requestID = draft.requestId
+        return { [weak self] data in
+            guard let self, self.draft.requestId == requestID else { return }
+            await self.addImage(data, format: format)
+        }
+    }
+
+    func addImage(_ data: Data, format: FeedbackImageFormat = .jpeg) async {
         guard isEditable else { return }
         guard draft.images.count < XenonFeedbackDraft.maxImages else {
             imageError = "Attach up to \(XenonFeedbackDraft.maxImages) images."
@@ -684,7 +788,7 @@ public final class XenonFeedbackStore {
         imageError = nil
         let requestID = draft.requestId
         let prepared = await Task.detached { FeedbackImagePreparer.prepare(data, format: format) }.value
-        guard draft.requestId == requestID, isEditable, draft.images.count < XenonFeedbackDraft.maxImages else { return }
+        guard draft.requestId == requestID, isEditable, checkRevision(), draft.images.count < XenonFeedbackDraft.maxImages else { return }
         guard let prepared else {
             imageError = "This image could not be used."
             return
@@ -704,7 +808,7 @@ public final class XenonFeedbackStore {
 
     public func removeImage(_ id: UUID) {
         guard isEditable, let removed = draft.images.first(where: { $0.id == id }) else { return }
-        edit { $0.images.removeAll { $0.id == id } }
+        guard edit({ $0.images.removeAll { $0.id == id } }) else { return }
         if temporary { privateImages?[id] = nil } else { removeFiles([removed]) }
     }
 
@@ -713,41 +817,41 @@ public final class XenonFeedbackStore {
     }
 
     public func diagnosticsPreview(snapshot: XenonDiagnosticsSnapshot?) -> String? {
-        if let pendingBody {
-            return (try? JSONSerialization.jsonObject(with: pendingBody) as? [String: Any])?["diagnostics"] as? String
+        if let bytes = pendingBody {
+            return (try? JSONSerialization.jsonObject(with: bytes) as? [String: Any])?["diagnostics"] as? String
         }
         guard draft.includeDiagnostics else { return nil }
-        return snapshot?.formattedText
+        var preview = snapshot
+        preview?.metricKitReportCount = metricKitReportCount
+        return preview?.formattedText
     }
 
     public func buildPayload(snapshot: XenonDiagnosticsSnapshot?) -> FeedbackSubmissionPayload {
-        let diagReports = draft.includeDiagnostics
-            ? diagnosticStore.recent(now: nowProvider()).map(\.report)
-            : []
-        var effectiveSnapshot = snapshot
+        let diagReports = draft.includeDiagnostics ? diagnosticReports : []
+        var effectiveSnapshot = draft.includeDiagnostics ? snapshot : nil
         effectiveSnapshot?.metricKitReportCount = diagReports.count
-        let diagnosticsText = draft.includeDiagnostics ? effectiveSnapshot?.formattedText : nil
 
         return FeedbackSubmissionPayload(
             requestId: draft.requestId,
-            installId: installId,
             kind: draft.reportKind,
             title: draft.reportTitle,
             body: submissionBody,
             client: FeedbackClientMetadata(
                 platform: "ios",
-                appVersion: snapshot?.appVersion,
-                osVersion: snapshot?.osVersion,
-                deviceModel: snapshot?.deviceModel,
+                appVersion: effectiveSnapshot?.appVersion,
+                osVersion: effectiveSnapshot?.osVersion,
+                deviceModel: effectiveSnapshot?.deviceModel,
                 diagnosticReports: diagReports.isEmpty ? nil : diagReports
             ),
-            diagnostics: diagnosticsText,
+            diagnostics: effectiveSnapshot?.formattedText,
             attachments: draft.images.isEmpty ? nil : draft.images.map(\.manifest)
         )
     }
 
-    public func send(snapshot: XenonDiagnosticsSnapshot?) async {
+    /// Send authorizes the report as shown. Freeze the bytes before any asynchronous attachment reads.
+    public func send(snapshot: XenonDiagnosticsSnapshot? = nil) async {
         guard canSend, let client, let attestor else { return }
+        let body = pendingBody ?? buildPayload(snapshot: snapshot).encoded()
         isSending = true
         error = nil
         defer { isSending = false }
@@ -764,7 +868,8 @@ public final class XenonFeedbackStore {
             attachmentData.append(bytes)
         }
 
-        let body = pendingBody ?? buildPayload(snapshot: snapshot).encoded()
+        // Another window can edit or discard the draft while attachments are being read.
+        guard checkRevision() else { return }
         let wasLocked = isLocked
         if pendingBody == nil {
             pendingBody = body
@@ -778,34 +883,26 @@ public final class XenonFeedbackStore {
             previouslyUnconfirmed: wasLocked
         )
 
+        guard checkRevision() else {
+            if case .confirmed(let sent) = outcome { confirmation = sent }
+            return
+        }
         switch outcome {
         case .confirmed(let sent):
-            if !temporary {
-                defaults.removeObject(forKey: Self.storageKey)
-                removeFiles(draft.images)
-            } else if resumed, let savedPrivateReport {
-                defaults.removeObject(forKey: Self.recoveryKey)
-                removeFiles(savedPrivateReport.draft.images)
-                self.savedPrivateReport = nil
-            }
-            privateImages?.removeAll()
-            draft = XenonFeedbackDraft()
-            pendingBody = nil
-            refused = false
-            error = nil
-            imageError = nil
+            clearReport()
             confirmation = sent
         case .conflict:
             pendingBody = nil
-            draft.requestId = UUID()
-            error = FeedbackClient.userMessage(for: FeedbackRefusal.conflict)
+            // A conflict confirms this ID is in use. Never offer the same draft under a fresh ID.
+            reviewingLegacyReport = true
+            draft.alreadyReceived = true
             persist()
         case .refused(let refusal, let unconfirmed):
             if unconfirmed {
                 error = FeedbackClient.userMessage(for: refusal) + "\n" + FeedbackClient.unconfirmedGuidance
             } else {
                 pendingBody = nil
-                refused = true
+                refused = !reviewingLegacyReport
                 error = FeedbackClient.userMessage(for: refusal)
             }
             persist()
@@ -820,10 +917,40 @@ public final class XenonFeedbackStore {
         }
     }
 
+    @discardableResult
+    public func discardLegacyReport() -> Bool {
+        guard reviewingLegacyReport, isEditable, checkRevision() else { return false }
+        clearReport()
+        return true
+    }
+
+    private func clearReport() {
+        diagnosticReports = []
+        if !temporary {
+            defaults.removeObject(forKey: Self.storageKey)
+            removeFiles(draft.images)
+        } else if resumed, let savedPrivateReport {
+            Self.privateEditors.removeObject(forKey: savedPrivateReport.draft.requestId as NSUUID)
+            Self.saveRecoveries(Array(Self.recoveries(in: defaults).dropFirst()), in: defaults)
+            removeFiles(savedPrivateReport.draft.images)
+            self.savedPrivateReport = nil
+        }
+        savedRevision = nil
+        privateImages?.removeAll()
+        draft = XenonFeedbackDraft()
+        reviewingLegacyReport = false
+        pendingBody = nil
+        refused = false
+        error = nil
+        imageError = nil
+    }
+
     private func persist() {
         guard !temporary else { return }
-        let state = StoredState(draft: draft, pendingBody: pendingBody, refused: refused)
+        let state = StoredState(draft: draft, pendingBody: pendingBody, refused: refused,
+                                approvedRetry: pendingBody != nil, reviewingLegacyReport: reviewingLegacyReport)
         if let data = try? JSONEncoder().encode(state) {
+            savedRevision = data
             defaults.set(data, forKey: Self.storageKey)
         }
     }

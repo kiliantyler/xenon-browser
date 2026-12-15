@@ -6,7 +6,7 @@
     <div class="wrap prose">
       <section aria-labelledby="send-report">
         <h2 id="send-report">Send a report</h2>
-        <form class="report-form" data-intake="{{intakeOrigin}}" novalidate>
+        <form class="report-form" data-intake="{{intakeOrigin}}" method="post">
           <div class="report-row">
             <div class="report-field">
               <label for="report-kind">Type</label>
@@ -38,22 +38,30 @@
             <input id="report-website" name="website" type="text" tabindex="-1" autocomplete="off">
           </div>
 
+          <p id="report-sharing">By sending, you agree to share your report and any site address with third-party AI to help us sort and prioritize feedback. <a href="/privacy#feedback">How we handle reports</a></p>
           <div class="report-actions">
-            <button type="submit" class="cta-pill">Send report</button>
+            <button type="submit" class="cta-pill" title="Send report" aria-label="Send report" aria-describedby="report-sharing" disabled>
+              <svg class="ic" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="m21 3-7 18-4-7-7-4zM10 14 21 3"/></svg>
+            </button>
             <p class="report-status" role="status" aria-live="polite"></p>
           </div>
+          <details class="report-opt-out">
+            <summary>Opt out of AI triage</summary>
+            <p>For support without AI triage, email <a></a> instead. To request deletion, include your report reference if you have it, or the approximate date and subject.</p>
+          </details>
         </form>
         <script type="module" src="/support.js"></script>
       </section>
 
       <section aria-labelledby="in-app">
         <h2 id="in-app">Report from Xenon</h2>
-        <p>On a broken page, open the page menu and choose Report a Problem with This Page. Choose whether to share the site's domain, the full address, or neither, and optionally attach a screenshot and browser diagnostics. For general feedback, open Settings &gt; About &gt; Send Feedback.</p>
+        <p>On the affected page, open the page menu and choose <strong>More Page Tools → Report a Problem with This Page</strong>. Review the address, attachments and optional diagnostics before sending.</p>
+        <p>Open <strong>Settings → About → Send Feedback</strong> or use the feedback button in the toolbar. Choose <strong>This Page</strong> or <strong>Xenon in General</strong>.</p>
       </section>
 
       <section aria-labelledby="blocking">
         <h2 id="blocking">Site not loading properly</h2>
-        <p>Content blocking can break a site's layout or scripts. Open Website Settings from the page menu, turn off Content Blockers for that site, and reload.</p>
+        <p>Content blocking can break a site's layout or scripts. In the page menu, choose <strong>More Page Tools → Website Settings</strong>. Turn off Content Blockers for that site and reload.</p>
       </section>
 
       <section aria-labelledby="purchases">
@@ -67,6 +75,5 @@
       <section aria-labelledby="requirements">
         <h2 id="requirements">Requirements</h2>
         <p>Xenon requires iOS or iPadOS 18.3 or later.</p>
-        <p>The iPad (6th generation), iPad Pro 10.5-inch and iPad Pro 12.9-inch (2nd generation) can’t upgrade to iPadOS 18.3, so they can’t install new versions of Xenon.</p>
       </section>
     </div>

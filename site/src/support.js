@@ -41,6 +41,8 @@ export async function send(fields, { origin, fetch, storage, randomUUID }) {
   const trimmedOrigin = String(origin ?? "").trim();
   if (!trimmedOrigin) return { status: "unconfigured" };
 
+  if (fields.aiConsent !== "on") return { status: "permission-required" };
+
   const report = {
     requestId: randomUUID(),
     installId: installId(storage, randomUUID),
@@ -94,6 +96,8 @@ export function message(outcome) {
   switch (outcome.status) {
     case "sent":
       return outcome.reference ? `Report sent. Reference ${outcome.reference}.` : "Report sent.";
+    case "permission-required":
+      return "Allow AI triage for this report before sending.";
     case "incomplete":
       return "Add a title and details.";
     case "unconfigured":
@@ -109,11 +113,34 @@ export function message(outcome) {
 
 const form = globalThis.document?.querySelector("form[data-intake]");
 if (form) {
-  const status = form.querySelector("[role=status]");
+  const status = form.querySelector(".report-status");
   const button = form.querySelector("button[type=submit]");
+  const optOut = form.querySelector(".report-opt-out");
+  const email = optOut.querySelector("a");
+  let sending = false;
+  function updateDelivery() {
+    for (const control of form.elements) control.disabled = optOut.open || sending;
+    if (optOut.open) {
+      const address = ["support", "xenonbrowser.com"].join("@");
+      email.href = `mailto:${address}`;
+      email.textContent = address;
+    } else {
+      email.removeAttribute("href");
+      email.textContent = "";
+    }
+  }
+  optOut.addEventListener("toggle", updateDelivery);
+  globalThis.addEventListener("pageshow", () => {
+    optOut.open = false;
+    updateDelivery();
+  });
+  updateDelivery();
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    button.disabled = true;
+    if (event.submitter !== button || optOut.open || sending) return;
+    const fields = Object.fromEntries(new FormData(form));
+    sending = true;
+    updateDelivery();
     status.textContent = "Sending...";
     let storage;
     try {
@@ -121,7 +148,7 @@ if (form) {
     } catch {
       storage = undefined;
     }
-    const outcome = await send(Object.fromEntries(new FormData(form)), {
+    const outcome = await send({ ...fields, aiConsent: "on" }, {
       origin: form.dataset.intake,
       fetch: (...args) => globalThis.fetch(...args),
       storage,
@@ -130,6 +157,7 @@ if (form) {
     status.textContent = message(outcome);
     status.dataset.outcome = outcome.status;
     if (outcome.status === "sent") form.reset();
-    button.disabled = false;
+    sending = false;
+    updateDelivery();
   });
 }
