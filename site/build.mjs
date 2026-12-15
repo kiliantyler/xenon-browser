@@ -310,16 +310,19 @@ function renderReleasePage(release, index, releases) {
   };
 }
 
-function wrapLayout(layout, { title, description, hero, content, current, canonical }) {
+function wrapLayout(layout, { title, description, hero, content, current, canonical, noindex = false }) {
   let html = layout
     .replaceAll("{{title}}", esc(title))
     .replaceAll("{{description}}", esc(description))
     .replace("{{hero}}", () => hero)
     .replace("{{content}}", () => content);
-  if (canonical) {
+  const headExtras = [];
+  if (noindex) headExtras.push('  <meta name="robots" content="noindex">');
+  if (canonical) headExtras.push(`  <link rel="canonical" href="${esc(canonical)}">`);
+  if (headExtras.length) {
     html = html.replace(
-      "  <link rel=\"stylesheet\" href=\"/style.css\">",
-      `  <link rel="canonical" href="${esc(canonical)}">\n  <link rel="stylesheet" href="/style.css">`
+      '  <link rel="stylesheet" href="/style.css">',
+      `${headExtras.join("\n")}\n  <link rel="stylesheet" href="/style.css">`
     );
   }
   if (current) html = html.replace(`href="/${current}"`, `href="/${current}" aria-current="page"`);
@@ -451,6 +454,101 @@ function renderContributionPage(env) {
   };
 }
 
+const BACK_ARROW = `<svg class="ic back-arrow" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M12.5 8h-9M7 4.5 3.5 8 7 11.5"/></svg>`;
+const FORWARD_ARROW = `<svg class="ic error-route-arrow" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M3.5 8h9M9 4.5 12.5 8 9 11.5"/></svg>`;
+const RELOAD_ICON = `<svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M20 11a8 8 0 1 0 2 5.3M20 4v7h-7"/></svg>`;
+const RESET_GAME_ICON = `<svg class="ic" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 11a8 8 0 1 1 2 5.3M4 4v7h7"/></svg>`;
+
+const ERROR_DESTINATIONS = [
+  { href: "/changelog", name: "Changelog", desc: "Release notes and version history" },
+  { href: "/faq", name: "FAQ", desc: "Tabs, privacy, offline reading and purchases" },
+  { href: "/privacy", name: "Privacy", desc: "What stays on your device and what leaves it" },
+  { href: "/support", name: "Support", desc: "Send a report or troubleshoot a site" },
+];
+
+const ERROR_PAGES = [
+  {
+    file: "404.html",
+    status: 404,
+    title: "404 · Page not found · Xenon Browser",
+    description: "This address doesn’t match a page on xenonbrowser.com.",
+    heading: "Page not found",
+    leadHtml: 'No page exists at <span data-error-path>this address</span>.',
+    secondaryHref: "/support",
+    secondaryLabel: "Report a broken link",
+    reload: false,
+    hud: [
+      ["Blocked", "primary", "0"],
+      ["Streak", "secondary", "0x"],
+      ["Best", "best", "0"],
+    ],
+    canvasLabel: "Interactive Xenon tracker zapper. Click, tap, or press Space to zap stray trackers.",
+  },
+  {
+    file: "500.html",
+    status: 500,
+    title: "500 · Something went wrong · Xenon Browser",
+    description: "This page couldn’t be loaded right now on xenonbrowser.com.",
+    heading: "Something went wrong",
+    leadHtml: "This page couldn’t be loaded right now.",
+    secondaryHref: "/support",
+    secondaryLabel: "Support",
+    reload: true,
+    hud: [
+      ["Core", "primary", "500"],
+      ["Zapped", "secondary", "0"],
+      ["200 OKs", "best", "0"],
+    ],
+    canvasLabel: "Interactive Xenon core cooldown game. Click, tap, or press Space to zap glitch packets and cool the core to 200 OK.",
+  },
+];
+
+function renderErrorPage({ status, title, description, heading, leadHtml, secondaryHref, secondaryLabel, reload, hud, canvasLabel }) {
+  const reloadButton = reload
+    ? `\n          <button type="button" class="icon-link error-reload" data-reload aria-label="Reload page" title="Reload page">${RELOAD_ICON}</button>`
+    : "";
+  const stats = hud
+    .map(([label, slot, initial]) =>
+      `          <span class="error-stat"><span>${esc(label)}</span><strong data-game-${slot}>${esc(initial)}</strong></span>`
+    )
+    .join("\n");
+  const routes = ERROR_DESTINATIONS
+    .map(({ href, name, desc }) =>
+      `      <a class="error-route" href="${href}">\n` +
+      `        <span class="error-route-name">${esc(name)}</span>\n` +
+      `        <span class="error-route-desc">${esc(desc)}</span>\n` +
+      `        ${FORWARD_ARROW}\n` +
+      `      </a>`
+    )
+    .join("\n");
+
+  return {
+    title,
+    description,
+    noindex: true,
+    hero: `    <section class="wrap hero plain error-hero">
+      <p class="error-code">${status}</p>
+      <h1>${esc(heading)}</h1>
+      <p class="lead">${leadHtml}</p>
+      <div class="error-actions">
+        <a class="cta-pill" href="/">${BACK_ARROW}<span>Back to home</span></a>${reloadButton}
+        <a class="ghost-link" href="${secondaryHref}">${esc(secondaryLabel)}</a>
+      </div>
+    </section>`,
+    content: `    <section class="wrap error-arcade" data-error-game="${status}">
+      <div class="error-hud">
+        <div class="error-stats" aria-live="polite">
+${stats}
+        </div>
+        <button type="button" class="icon-link error-reset" data-game-reset aria-label="Reset game" title="Reset game">${RESET_GAME_ICON}</button>
+      </div>
+      <canvas class="error-canvas" tabindex="0" role="application" aria-label="${esc(canvasLabel)}"></canvas>
+      <script src="/error-game.js" defer></script>
+    </section>
+    <nav class="wrap error-routes" aria-label="Pages on xenonbrowser.com">\n${routes}\n    </nav>`,
+  };
+}
+
 export function build(output, options = {}) {
   rmSync(output, { recursive: true, force: true });
   // Everything in src/ except HTML templates and raw releases.json is served as it is.
@@ -474,6 +572,9 @@ export function build(output, options = {}) {
         : "");
     const [hero, content] = raw.split("<!--main-->\n").map((part) => part.trimEnd());
     writeFileSync(join(output, file), wrapLayout(layout, { ...page, hero, content }));
+  }
+  for (const spec of ERROR_PAGES) {
+    writeFileSync(join(output, spec.file), wrapLayout(layout, renderErrorPage(spec)));
   }
 
   const releases = normalizeReleases(options.releases ?? loadFallbackReleases());

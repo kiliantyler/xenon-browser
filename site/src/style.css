@@ -167,7 +167,9 @@ h2 { font-weight: 500; font-size: 1.2rem; line-height: 1.28; letter-spacing: -0.
     0 0.2rem 0.6rem rgb(4 10 28 / 0.5);
 }
 .cta-pill:hover .arrow { transform: translate(2px, -2px); }
-.cta-pill .arrow { transition: transform 160ms ease; }
+.cta-pill:hover .back-arrow { transform: translateX(-2px); }
+.cta-pill .arrow,
+.cta-pill .back-arrow { transition: transform 160ms ease; }
 
 .ghost-link {
   display: inline-flex;
@@ -1557,7 +1559,8 @@ body:has(.xe-radio:not(#xe-0):checked) .show .media::before {
   align-items: center;
   gap: 2rem clamp(2rem, 6vw, 5rem);
 }
-main:has(.tips) { padding-top: 0; }
+main:has(.tips),
+main:has(.error-routes) { padding-top: 0; }
 .tip-emblem {
   display: none;
   width: 9.25rem;
@@ -1575,6 +1578,142 @@ main:has(.tips) { padding-top: 0; }
   }
 }
 .tip-emblem .emblem-glow { inset: -28%; }
+
+/* Error pages (404 / 500): sculpted display status code, playable ion zapper, and open destination rows. */
+.error-hero { padding-bottom: clamp(1.25rem, 3vw, 2rem); }
+.error-code {
+  margin: 0 0 0.55rem;
+  font: 500 clamp(2.75rem, 7.5vw, 4.5rem)/0.95 var(--display);
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(180deg, rgb(212 240 255 / 0.92) 0%, rgb(138 176 255 / 0.45) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0.35rem 1.8rem rgb(88 176 255 / 0.28));
+}
+.error-hero h1 {
+  font-size: clamp(1.75rem, 4vw, 2.65rem);
+}
+.error-hero .lead {
+  margin-top: 0.75rem;
+}
+.error-path {
+  overflow-wrap: anywhere;
+  font-size: 0.88em;
+}
+.error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.15rem;
+  margin-top: 1.35rem;
+}
+.icon-link.error-reload,
+.icon-link.error-reset {
+  cursor: pointer;
+  padding: 0;
+  font: inherit;
+  flex: none;
+}
+.icon-link.error-reload {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  border-radius: 999px;
+}
+.icon-link.error-reload:focus-visible,
+.icon-link.error-reset:focus-visible {
+  outline: 2px solid var(--glint-bright);
+  outline-offset: 3px;
+}
+.error-arcade {
+  padding-bottom: clamp(2rem, 4.5vw, 3rem);
+}
+.error-hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  padding-block: 0.65rem;
+  border-top: 1px solid rgb(156 204 255 / 0.16);
+}
+.error-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.45rem 1.5rem;
+}
+.error-stat {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  font-size: 0.82rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.error-stat strong {
+  font: 500 1rem/1 var(--display);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  text-transform: none;
+  color: var(--glint-bright);
+}
+.error-canvas {
+  display: block;
+  width: 100%;
+  height: clamp(14.5rem, 32vw, 19.5rem);
+  border-top: 1px solid rgb(156 204 255 / 0.14);
+  border-bottom: 1px solid rgb(156 204 255 / 0.14);
+  background: radial-gradient(60% 75% at 50% 88%, rgb(72 152 255 / 0.18), rgb(139 107 255 / 0.06) 58%, transparent 100%);
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.error-canvas:focus-visible {
+  outline: 2px solid var(--glint-bright);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.error-routes {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: clamp(3.5rem, 8vw, 6rem);
+}
+.error-route {
+  display: grid;
+  grid-template-columns: minmax(8.5rem, 11.5rem) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.25rem 1.5rem;
+  padding-block: 1.15rem;
+  border-top: 1px solid rgb(156 204 255 / 0.14);
+  text-decoration: none;
+  color: var(--ice);
+}
+.error-route:last-child {
+  border-bottom: 1px solid rgb(156 204 255 / 0.14);
+}
+.error-route-name {
+  font: 500 1.02rem/1.3 var(--display);
+  letter-spacing: -0.02em;
+  color: var(--ice);
+  transition: color 150ms ease;
+}
+.error-route-desc {
+  font-size: 0.96rem;
+  line-height: 1.5;
+  color: var(--haze);
+  transition: color 150ms ease;
+}
+.error-route-arrow {
+  color: var(--glint);
+  transition: transform 160ms ease, color 150ms ease;
+}
+.error-route:hover .error-route-name { color: var(--glint-bright); }
+.error-route:hover .error-route-desc { color: var(--ice); }
+.error-route:hover .error-route-arrow { color: #ffffff; transform: translateX(3px); }
+.error-route:focus-visible { outline: 2px solid var(--glint-bright); outline-offset: 3px; border-radius: 4px; }
 
 .tips { padding-bottom: clamp(3.5rem, 8vw, 6rem); }
 .tip-section {
@@ -2048,8 +2187,12 @@ main:has(.tips) { padding-top: 0; }
   .pledge-emblem-wrap:has(.xe-radio:not(#xe-0):checked) .emblem-shockwave,
   .pledge-emblem-wrap:has(.xe-radio:not(#xe-0):checked) .emblem-warp { animation: none; }
   .tips .cta-pill,
-  .tips .cta-pill .arrow { transition: none; transform: none; }
-  .tips .cta-pill:hover .arrow { transform: none; }
+  .tips .cta-pill .arrow,
+  .cta-pill .back-arrow,
+  .error-route-arrow { transition: none; transform: none; }
+  .tips .cta-pill:hover .arrow,
+  .cta-pill:hover .back-arrow,
+  .error-route:hover .error-route-arrow { transform: none; }
   .pledge-emblem-wrap:has(.xe-radio:not(#xe-0):checked) .pledge-emblem img { translate: 0 -1.25rem; rotate: 0deg; scale: 0.54; }
   .xe-fact,
   .xe-fact-inner,
@@ -2169,6 +2312,20 @@ main:has(.tips) { padding-top: 0; }
     gap: 0.5rem;
   }
   header nav a { min-height: 2.75rem; justify-content: center; min-width: 2.75rem; }
+  .error-stats { gap: 0.4rem 0.9rem; }
+  .error-stat { gap: 0.35rem; font-size: 0.74rem; }
+  .error-stat strong { font-size: 0.92rem; }
+}
+
+@media (max-width: 38rem) {
+  .error-route {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    gap: 0.2rem 1rem;
+  }
+  .error-route-name { grid-column: 1; grid-row: 1; }
+  .error-route-desc { grid-column: 1; grid-row: 2; font-size: 0.92rem; }
+  .error-route-arrow { grid-column: 2; grid-row: 1 / -1; }
 }
 
 @media (max-width: 35rem) {
@@ -2203,4 +2360,8 @@ main:has(.tips) { padding-top: 0; }
   .stage { margin-top: 1.75rem; }
   .tip-section { padding-block: 1.35rem; gap: 0.9rem; }
   .tip-cadences { gap: 1rem; }
+  .error-code { font-size: clamp(2.1rem, 5.5vw, 2.8rem); margin-bottom: 0.35rem; }
+  .error-actions { margin-top: 0.95rem; }
+  .error-canvas { height: 12.5rem; }
+  .error-route { padding-block: 0.85rem; }
 }
