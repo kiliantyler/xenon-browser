@@ -1072,7 +1072,7 @@ private struct FillingField: View {
     @State private var prefix: String?
 
     var body: some View {
-        TextField("Search or enter website", text: $text, selection: $selection,
+        TextField("Search or enter website", text: $text, selection: $selection.valid(in: text),
                   prompt: startPrompt ? Text("Search or enter website").foregroundColor(theme.ink.opacity(0.72)) : nil)
             .onChange(of: text) { _, new in
                 guard text == new else { return }
