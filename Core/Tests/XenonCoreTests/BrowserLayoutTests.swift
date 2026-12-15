@@ -184,7 +184,7 @@ struct BrowserLayoutTests {
                         func controls(aside: Bool) -> BrowserLayout.Controls {
                             BrowserLayout.controls(pane: pane, lane: lane, addressAtTop: atTop, safeBottom: 34,
                                                    atBottom: atBottom, beside: true, onRight: onRight, fraction: 1,
-                                                   handle: !atBottom, aside: aside) { min($0, 4) }
+                                                   handle: !atBottom, aside: aside) { room, _ in min(room, 4) }
                         }
                         let rest = controls(aside: false), aside = controls(aside: true)
                         for covered in [rest.address, rest.buttons] {
@@ -216,7 +216,7 @@ struct BrowserLayoutTests {
         let lane = CGRect(x: 0, y: -68, width: 276, height: 68)
         func address(lane: CGRect?, aside: Bool) -> CGRect {
             BrowserLayout.controls(pane: cover, lane: lane, addressAtTop: false, safeBottom: 34, atBottom: atBottom,
-                                   beside: true, onRight: true, fraction: 1, handle: !atBottom, aside: aside) { min($0, 4) }
+                                   beside: true, onRight: true, fraction: 1, handle: !atBottom, aside: aside) { room, _ in min(room, 4) }
                 .address
         }
         #expect(address(lane: lane, aside: true) == CGRect(x: 16, y: -57, width: 244, height: 46))
@@ -229,13 +229,13 @@ struct BrowserLayoutTests {
         let pane = CGSize(width: 466, height: 562)
         let address = BrowserLayout.addressFrame(pane: pane, lane: nil, atTop: false)
         let side = BrowserLayout.controls(pane: pane, lane: nil, addressAtTop: false, atBottom: false, beside: true,
-                                          onRight: true, fraction: 0.5, handle: true) { _ in 4 }
+                                          onRight: true, fraction: 0.5, handle: true) { _, _ in 4 }
         #expect(side.address == address)
         #expect(side.room == BrowserLayout.pillRoom(pane: pane, address: address))
         #expect(side.buttons == BrowserLayout.pillFrame(onRight: true, fraction: 0.5, pane: pane, address: address,
                                                         buttons: 4))
         let bar = BrowserLayout.controls(pane: pane, lane: nil, addressAtTop: false, atBottom: true, beside: true,
-                                         onRight: true, fraction: 0.5, handle: false) { _ in 4 }
+                                         onRight: true, fraction: 0.5, handle: false) { _, _ in 4 }
         #expect(bar.bar)
         #expect(bar.buttons == BrowserLayout.bottomBar(pane: pane, slots: 4, address: address, beside: true).bar)
     }
@@ -335,7 +335,7 @@ struct BrowserLayoutTests {
             let placement = BrowserLayout.controls(pane: pane, lane: nil, addressAtTop: addressAtTop,
                                                    safeBottom: safeBottom, atBottom: atBottom, beside: true,
                                                    onRight: true, fraction: 1, handle: !atBottom,
-                                                   aside: aside) { min($0, slots) }
+                                                   aside: aside) { room, _ in min(room, slots) }
             return BrowserLayout.pageBottom(pane: pane, placement: placement, hasButtons: slots > 0,
                                             safeBottom: safeBottom, previousExpanded: previous, controls: controls,
                                             editing: editing)
@@ -396,7 +396,7 @@ struct BrowserLayoutTests {
                  aside: Bool = false) -> (frame: CGRect, pill: CGRect) {
             let placement = BrowserLayout.controls(pane: pane, lane: nil, addressAtTop: false, safeBottom: 34,
                                                    atBottom: atBottom, beside: true, onRight: onRight,
-                                                   fraction: fraction, handle: !atBottom, aside: aside) { min($0, 4) }
+                                                   fraction: fraction, handle: !atBottom, aside: aside) { room, _ in min(room, 4) }
             return (BrowserLayout.recallNubFrame(pane: pane, placement: placement), placement.buttons)
         }
         for onRight in [true, false] {

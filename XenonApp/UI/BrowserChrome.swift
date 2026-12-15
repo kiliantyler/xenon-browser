@@ -35,6 +35,8 @@ enum ToolbarOptions {
 }
 
 extension ToolbarButton {
+    static let feedbackTip = "Tap the speech bubble in the side toolbar to report a page problem or share feedback about Xenon."
+
     var title: String {
         switch self {
         case .backForward: "Back and Forward"
@@ -63,6 +65,7 @@ extension ToolbarButton {
         case .favorites: "Favorites"
         case .downloads: "Downloads"
         case .siteSettings: "Website Settings"
+        case .feedback: "Send Feedback"
         case .moveAside: PageMenuItem.moveAside.title
         }
     }
@@ -114,6 +117,7 @@ extension ToolbarButton {
         case .favorites: "star"
         case .downloads: "arrow.down.circle"
         case .siteSettings: "globe"
+        case .feedback: "exclamationmark.bubble"
         case .moveAside: PageMenuItem.moveAside.symbol
         }
     }
@@ -304,8 +308,8 @@ struct BrowserChrome: View {
         // The layout asks last for the room of the place the buttons end up in.
         let controls = BrowserLayout.controls(pane: size, lane: lane, addressAtTop: addressAtTop, safeBottom: safeBottom,
                                               atBottom: atBottom, beside: beside, onRight: onRight, fraction: fraction,
-                                              handle: hasHandle, aside: aside) { room in
-            shown = ToolbarButton.stored(storedButtons, room: room)
+                                              handle: hasHandle, aside: aside) { room, bar in
+            shown = ToolbarButton.fitting(storedButtons, room: room, bar: bar, testFlight: browser.profile.isTestFlight).shown
             return slots(shown)
         }
         return (controls, shown)
@@ -453,7 +457,8 @@ struct BrowserChrome: View {
             if showsNotices, !isEditing, tab.linkPrompt == nil, tab.offeredTheme == nil {
                 let rail = hidden ? nil : pageControls.rail?.offsetBy(dx: 0, dy: band)
                 PagePromptLayout(atBottom: true, toolbar: rail, bar: false, centersNotice: true) {
-                    BrowserNotices(tab: tab, downloads: browser.downloads)
+                    BrowserNotices(tab: tab, downloads: browser.downloads,
+                                   feedbackVisible: !hidden && buttons.contains(.feedback))
                 }
                 .padding(.bottom, pageControls.insets.bottom)
             }
@@ -667,6 +672,9 @@ struct BrowserChrome: View {
         case .downloads: showSheet(.downloads, tab)
         case .siteSettings: showSheet(.shields, tab)
         case .moveAside: tab.controlsAside.toggle()
+        case .feedback:
+            browser.profile.acknowledgeFeedbackTip()
+            showSheet(.feedback, tab)
         case .backForward, .handle, .share, .tabs, .pageMenu: break
         }
     }

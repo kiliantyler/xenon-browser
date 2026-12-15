@@ -1,4 +1,5 @@
 import SwiftUI
+import XenonCore
 
 /// Transient feedback belongs to the pane that owns its controls and palette.
 /// Page actions stay local to their tab. Window actions appear only once in a split.
@@ -8,6 +9,7 @@ struct BrowserNotices: View {
     @Environment(\.showSheet) private var showSheet
     @ObservedObject var tab: BrowserTab
     @ObservedObject var downloads: DownloadStore
+    let feedbackVisible: Bool
 
     var body: some View {
         let primary = browser.selectedTabID == tab.id
@@ -20,11 +22,19 @@ struct BrowserNotices: View {
                 if primary {
                     downloadNotice
                     if !tab.isPrivate { UndoCloseButton() }
+                    if feedbackVisible, !browser.showsWalkthrough, !browser.profile.feedbackTipSeen {
+                        NoticePill(symbol: ToolbarButton.feedback.symbol) {
+                            Text(ToolbarButton.feedbackTip)
+                            BrowserControl(title: "Dismiss feedback tip", symbol: "xmark",
+                                           action: browser.profile.acknowledgeFeedbackTip)
+                        }
+                    }
                 }
             }
         }
         .frame(maxWidth: 420)
         .padding(12)
+        .animation(noticeMotion, value: browser.profile.feedbackTipSeen)
         .animation(noticeMotion, value: browser.notice?.id)
         .animation(noticeMotion, value: tab.readerUnavailable)
         .animation(noticeMotion, value: tab.translation)

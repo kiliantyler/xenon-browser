@@ -109,6 +109,11 @@ struct BrowserWalkthrough: View {
                 .floatingBrowserControl()
                 .accessibilityHidden(true)
                 .padding(.top, 8)
+                if browser.profile.isTestFlight {
+                    Label(ToolbarButton.feedbackTip, systemImage: ToolbarButton.feedback.symbol)
+                        .font(.subheadline.weight(.medium))
+                        .onAppear { browser.profile.acknowledgeFeedbackTip() }
+                }
             case .search:
                 VStack(spacing: 12) {
                     LabeledContent {

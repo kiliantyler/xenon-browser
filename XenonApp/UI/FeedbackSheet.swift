@@ -4,31 +4,76 @@ import SwiftUI
 import UIKit
 import XenonCore
 
-/// Full-screen native feedback composer used from Page Menu, Website Settings, and Settings > About.
+/// The toolbar starts with a choice. Direct links open the same composer in their known mode.
 struct FeedbackModalView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.browserAnimation) private var motion
+    @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.browserTheme) private var theme
+    @ScaledMetric private var choiceHeight: CGFloat = 218
     let store: XenonFeedbackStore
     let tab: BrowserTab?
-    /// Cached page image at presentation; never auto-attached
-    /// and always `nil` for Private tabs.
-    let capturedPageSnapshot: UIImage?
-    let snapshotProvider: () -> XenonDiagnosticsSnapshot
+    let initialMode: XenonFeedbackMode?
+    let snapshotProvider: (BrowserTab?) -> XenonDiagnosticsSnapshot
+    @State private var mode: XenonFeedbackMode?
+    @State private var capturedPageSnapshot: UIImage?
 
     var body: some View {
         NavigationStack {
-            FeedbackComposerView(
-                store: store,
-                tab: tab,
-                capturedPageSnapshot: capturedPageSnapshot,
-                snapshotProvider: snapshotProvider,
-                onDone: { dismiss() }
-            )
+            Group {
+                if let mode {
+                    let page = mode == .pageProblem && store.draft.pageContext?.isStartPage != true ? tab : nil
+                    FeedbackComposerView(
+                        store: store,
+                        tab: page,
+                        capturedPageSnapshot: capturedPageSnapshot,
+                        snapshotProvider: { snapshotProvider(page) },
+                        onDone: { dismiss() }
+                    )
+                } else if initialMode == nil {
+                    topics
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     BrowserControl(title: "Close", symbol: "xmark") { dismiss() }
                 }
             }
         }
+        .presentationDetents(mode == nil && initialMode == nil ? [.height(choiceHeight)] : [.large])
+        .onAppear {
+            if let initialMode, mode == nil { open(initialMode) }
+        }
+    }
+
+    private var topics: some View {
+        Form {
+            Section {
+                if let tab {
+                    let symbol = tab.url == nil ? XenonFeedbackArea.startPageAndLibrary.symbol : ToolbarButton.siteSettings.symbol
+                    theme.feedbackOption("This Page", symbol: symbol) {
+                        withAnimation(motion) { open(.pageProblem) }
+                    }
+                }
+                theme.feedbackOption("Xenon in General", symbol: ToolbarButton.feedback.symbol) {
+                    withAnimation(motion) { open(.general) }
+                }
+            }
+        }
+        .settingsPage("What’s your feedback about?")
+    }
+
+    private func open(_ choice: XenonFeedbackMode) {
+        let page = choice == .pageProblem ? tab : nil
+        if let page, browser.isLocked(page) || !browser.tabs.contains(where: { $0 === page }) {
+            dismiss()
+            return
+        }
+        // Choosing a topic is the first point at which the saved draft may change.
+        let context = page.map { XenonPageContext(url: $0.url, isPrivate: $0.isPrivate) }
+        if let page, !page.isPrivate, page.url != nil { capturedPageSnapshot = page.cachedPreview }
+        store.open(mode: choice, pageContext: context)
+        mode = choice
     }
 }
 
@@ -49,7 +94,7 @@ struct FeedbackComposerView: View {
     @State private var thumbnails: [UUID: UIImage] = [:]
 
     private var draft: XenonFeedbackDraft { store.draft }
-    private var title: String { isPageMode ? "Report a Problem" : "Send Feedback" }
+    private var title: String { isPageMode ? "Report a Problem" : ToolbarButton.feedback.title }
     private var isPageMode: Bool { draft.mode == .pageProblem }
     private var isPrivateTab: Bool { draft.pageContext?.isPrivate == true || tab?.isPrivate == true }
     private var remainingImageSlots: Int { max(0, XenonFeedbackDraft.maxImages - draft.images.count) }
@@ -169,7 +214,9 @@ struct FeedbackComposerView: View {
     @ViewBuilder
     private var pageSection: some View {
         Section {
-            if isPrivateTab {
+            if draft.pageContext?.isStartPage == true {
+                Label("Start Page", systemImage: XenonFeedbackArea.startPageAndLibrary.symbol)
+            } else if isPrivateTab {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Private Tab")
@@ -483,13 +530,13 @@ struct FeedbackComposerView: View {
         Form {
             if isPageMode {
                 ForEach(XenonPageProblem.allCases) { problem in
-                    option(problem.label, symbol: problem.symbol, selected: draft.picks(problem)) {
+                    theme.feedbackOption(problem.label, symbol: problem.symbol, selected: draft.picks(problem), motion: motion) {
                         store.edit { $0.toggle(problem) }
                     }
                 }
             } else {
                 ForEach(XenonFeedbackArea.allCases) { area in
-                    option(area.label, symbol: area.symbol, selected: draft.picks(area)) {
+                    theme.feedbackOption(area.label, symbol: area.symbol, selected: draft.picks(area), motion: motion) {
                         store.edit { $0.toggle(area) }
                     }
                 }
@@ -497,15 +544,22 @@ struct FeedbackComposerView: View {
         }
         .settingsPage(isPageMode ? "What went wrong?" : "Area")
     }
+}
 
-    private func option(_ title: String, symbol: String, selected: Bool, toggle: @escaping () -> Void) -> some View {
-        Button(action: toggle) {
+private extension XenonTheme {
+    @MainActor func feedbackOption(_ title: String, symbol: String, selected: Bool? = nil,
+                        motion: Animation? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack {
-                Label { Text(title).foregroundStyle(theme.ink) } icon: {
-                    XenonTheme.glyph(symbol, color: theme.secondary, styled: true)
+                Label { Text(title).foregroundStyle(ink) } icon: {
+                    if selected == nil {
+                        Image(systemName: symbol).foregroundStyle(tint)
+                    } else {
+                        XenonTheme.glyph(symbol, color: secondary, styled: true)
+                    }
                 }
                 Spacer()
-                if selected {
+                if selected == true {
                     Image(systemName: "checkmark").foregroundStyle(.tint).fontWeight(.semibold)
                         .transition(.scale.combined(with: .opacity))
                 }
@@ -514,6 +568,6 @@ struct FeedbackComposerView: View {
         }
         .buttonStyle(.plain)
         .animation(motion, value: selected)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityAddTraits(selected == true ? .isSelected : [])
     }
 }

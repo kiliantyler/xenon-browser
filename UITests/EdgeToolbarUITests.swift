@@ -1,6 +1,46 @@
 import XCTest
 
 final class EdgeToolbarUITests: BrowserUITests {
+    func testExistingTesterCanDismissTheTipAndGiveGeneralFeedbackAfterRelaunch() throws {
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "NO",
+                   "-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "tabs,search"])
+        let dismiss = app.buttons["Dismiss feedback tip"]
+        XCTAssertTrue(dismiss.appears())
+        dismiss.tap()
+        try relaunchUsingSavedValue(for: "-xenon.feedback.tipSeen")
+        let feedback = app.buttons["Send Feedback"]
+        XCTAssertTrue(feedback.appears())
+        XCTAssertFalse(dismiss.exists)
+        feedback.tap()
+        XCTAssertTrue(app.navigationBars["What’s your feedback about?"].appears())
+        app.buttons["Xenon in General"].tap()
+        XCTAssertTrue(app.navigationBars["Send Feedback"].appears())
+        XCTAssertTrue(app.staticTexts["Area"].appears())
+    }
+
+    private func reportCurrentPage() {
+        let feedback = app.buttons["Send Feedback"]
+        XCTAssertTrue(feedback.appears())
+        feedback.tap()
+        app.buttons["This Page"].tap()
+        XCTAssertTrue(app.navigationBars["Report a Problem"].appears())
+    }
+
+    func testStartPageCanBeReportedFromTheSideToolbar() {
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
+        openTab(named: "New Tab")
+        app.buttons["Cancel"].firstMatch.tap()
+        reportCurrentPage()
+        XCTAssertTrue(app.staticTexts["Start Page"].appears())
+    }
+
+    func testFeedbackChoiceReportsThePrivatePageWithoutItsAddressOrScreenshot() throws {
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
+        _ = try openReadingFixture()
+        reportCurrentPage()
+        XCTAssertTrue(app.staticTexts["Private tab: site address and page screenshot are omitted."].exists)
+    }
+
     func testASitesBottomTabBarStandsAboveTheAddressAndTakesTaps() throws {
         // The pill stands as low on its edge as it goes, where it is nearest the site's tab bar.
         let page = try openTabBarFixture(["-xenon.pill.bottom": "NO", "-xenon.pill.onRight": "NO", "-xenon.pill.fraction": "1"])

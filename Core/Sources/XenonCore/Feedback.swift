@@ -108,9 +108,13 @@ public struct XenonPageContext: Codable, Equatable, Sendable {
     public let url: URL?
     public let host: String?
     public let isPrivate: Bool
+    // Older drafts have no marker. A redacted private URL alone cannot identify the start page.
+    private let startPage: Bool?
+    public var isStartPage: Bool { startPage == true }
 
     public init(url: URL?, isPrivate: Bool) {
         self.isPrivate = isPrivate
+        startPage = url == nil ? true : nil
         if isPrivate {
             self.url = nil
             self.host = nil
@@ -203,7 +207,9 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
         var lines: [String] = []
         switch mode {
         case .pageProblem:
-            if let site = sharedSite {
+            if pageContext?.isStartPage == true {
+                lines.append("Page: Start Page")
+            } else if let site = sharedSite {
                 lines.append("Site: \(site)")
             } else if pageContext?.isPrivate == true {
                 lines.append("Site: (omitted from Private tab)")
@@ -296,7 +302,7 @@ public struct XenonFeedbackDraft: Codable, Equatable, Sendable {
         case .pageProblem:
             let named = problems.filter { $0 != .other }.map(\.label)
             let problemSummary = named.isEmpty ? firstLine : named.joined(separator: ", ")
-            let prefix = sharedSite ?? "Page problem"
+            let prefix = pageContext?.isStartPage == true ? "Start Page" : sharedSite ?? "Page problem"
             let combined = problemSummary.isEmpty ? prefix : "\(prefix): \(problemSummary)"
             return combined.utf16Prefix(Self.titleLimit).trimmingCharacters(in: .whitespaces)
         case .general:

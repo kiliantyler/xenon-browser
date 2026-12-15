@@ -52,6 +52,7 @@ final class FeedbackTests: XCTestCase {
         XCTAssertNil(regular.sharedSiteValue(for: .omit))
 
         let privateTab = XenonPageContext(url: regularURL, isPrivate: true)
+        XCTAssertFalse(privateTab.isStartPage)
         XCTAssertNil(privateTab.url)
         XCTAssertNil(privateTab.host)
         XCTAssertEqual(privateTab.defaultSharingMode, .omit)
@@ -85,6 +86,12 @@ final class FeedbackTests: XCTestCase {
         draft.siteSharing = .omit
         XCTAssertEqual(draft.reportTitle, "Page problem: Dark Page")
         XCTAssertFalse(draft.reportBody.contains("news.example.org"))
+
+        draft.open(mode: .pageProblem, pageContext: XenonPageContext(url: nil, isPrivate: true))
+        draft.notes = "Missing favorites"
+        XCTAssertEqual(draft.reportTitle, "Start Page: Missing favorites")
+        XCTAssertEqual(draft.reportBody, "Page: Start Page\n\nMissing favorites")
+        XCTAssertNil(draft.sharedSite)
     }
 
     func testDiagnosticsSnapshotContainsOnlyAllowlistedBrowserState() {

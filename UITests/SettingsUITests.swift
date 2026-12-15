@@ -13,6 +13,16 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Page Zoom, in Website Settings"].appears())
     }
 
+    func testTestFlightWelcomeExplainsFeedbackWithoutASecondTip() {
+        configure(["-xenon.walkthrough.seen": "NO", "-xenon.testFlight": "YES",
+                   "-xenon.feedback.tipSeen": "NO", "-xenon.pill.bottom": "NO"])
+        let lesson = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "speech bubble")).firstMatch
+        XCTAssertTrue(lesson.appears())
+        app.buttons["Skip walkthrough"].tap()
+        XCTAssertTrue(app.buttons["Send Feedback"].appears())
+        XCTAssertFalse(app.buttons["Dismiss feedback tip"].exists)
+    }
+
     func testWalkthroughCanBeSkippedAndReplayedFromAbout() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.walkthrough.seen": "NO"])
@@ -20,6 +30,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(welcome.appears(), "The first window should welcome a new user")
         app.buttons["Skip walkthrough"].tap()
         XCTAssertTrue(app.buttons["Xenon menu"].appears(within: controlTimeout))
+        XCTAssertFalse(app.buttons["Send Feedback"].exists)
         try relaunchUsingSavedValue(for: "-xenon.walkthrough.seen")
         openSettings()
         openSettingsPage("About")
