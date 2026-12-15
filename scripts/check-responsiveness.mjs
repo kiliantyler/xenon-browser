@@ -39,6 +39,9 @@ check("UI/NewTabView", [
 check("UI/XenonTheme", [
   [/\bfetch\s*\(|\bdownloads\b|URLSession/, "Warm icons from the device alone."],
 ], /^    func warm\b[\s\S]*?^    \}/m);
+check("Browser/BrowserStore", [
+  [/finishRestoration|startPageReveal|warmIcons/, "Take the next foreground refresh without waiting for icons."],
+], /^    func activate\b[\s\S]*?^    \}/m);
 check("UI/NewTabView", [
   [/\bcontent\(\)(?!\s*:\s*nil)/, "Draw the start page's content only once the store reports it ready."],
 ], /^    private func viewport\b[\s\S]*?^    \}/m);

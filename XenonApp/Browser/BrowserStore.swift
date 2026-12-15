@@ -626,10 +626,15 @@ final class BrowserStore: ObservableObject {
     }
 
     func finishRestoration() async {
+        await readSavedState()
+        await startPageReveal?.value
+    }
+
+    /// The saved tabs, the library and the sync token, without the icons the start page then waits for.
+    private func readSavedState() async {
         await restoreSession?.value
         await profile.hydrateLibrary?.value
         await profile.loadToken?.value
-        await startPageReveal?.value
     }
 
     /// Open the first page with cached rules and built-in shields. Compile missing lists as it loads.
@@ -1409,7 +1414,7 @@ final class BrowserStore: ObservableObject {
         guard activation == nil else { return }
         activation = Task {
             await refreshFilters()
-            await finishRestoration()
+            await readSavedState()
             activation = nil
         }
     }

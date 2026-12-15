@@ -523,7 +523,7 @@ struct IconTile: View {
 @MainActor final class SiteIcons: ObservableObject {
     static let shared = SiteIcons(directory: URL.cachesDirectory.appending(path: "SiteIcons"))
     // Reads, writes and clears stay ordered, even across instances using the same directory.
-    private static let files = DispatchQueue(label: "Xenon.SiteIcons", qos: .utility)
+    static let files = DispatchQueue(label: "Xenon.SiteIcons", qos: .utility)
     private var diskReads: [String: Task<UIImage?, Never>] = [:]
     private var downloads: [String: Task<UIImage?, Never>] = [:]
     private let store: SiteIconStore
@@ -559,12 +559,12 @@ struct IconTile: View {
             missing = missing.dropFirst(Self.batch)
             // What is on screen waits for this read, so it runs ahead of the tiles' own.
             let found = await onDisk(qos: .userInitiated) { store in
-                batch.compactMap { site in store.data(for: site).map { (site, $0) } }
+                batch.compactMap { site in store.data(for: site).flatMap { UIImage(data: $0) }.map { (site, $0) } }
             }
             guard generation == started, !Task.isCancelled else { return }
-            for (site, data) in found {
-                if let icon = UIImage(data: data) { shown.setObject(icon, forKey: site as NSString) }
-            }
+            // A tile already on screen drew its placeholder before this read; it draws again for the icon.
+            if !found.isEmpty { objectWillChange.send() }
+            for (site, icon) in found { shown.setObject(icon, forKey: site as NSString) }
         }
     }
 

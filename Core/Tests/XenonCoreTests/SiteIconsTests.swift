@@ -78,11 +78,20 @@ final class SiteIconLifecycleTests: XCTestCase {
     /// One more site than a single read of the device brings in.
     private static let sites = (0...SiteIcons.batch).map { "site\($0).example" }
 
-    /// The main actor runs one job at a time, so the batch that brought `site` in is seen before the next lands.
-    private func landed(_ site: String, in icons: SiteIcons) async -> Bool {
-        let deadline = ContinuousClock.now + .seconds(15)
-        while icons.kept(for: site) == nil, ContinuousClock.now < deadline { await Task.yield() }
-        return icons.kept(for: site) != nil
+    /// Warms `sites` and runs `act` while the second read is held: after the first has landed and been announced
+    /// to the tiles on screen, and before the second can answer.
+    private func warming(_ icons: SiteIcons, then act: @escaping @MainActor (Task<Void, Never>) -> Void) async {
+        let warming = Task { await icons.warm(Self.sites) }
+        let held = DispatchSemaphore(value: 0)
+        let announced = icons.objectWillChange.first().sink { _ in
+            SiteIcons.files.async { held.wait() }
+            Task { @MainActor in
+                act(warming)
+                held.signal()
+            }
+        }
+        await warming.value
+        announced.cancel()
     }
 
     func testWarmingRestoresKeptIconsWithoutAskingASite() async {
@@ -93,26 +102,16 @@ final class SiteIconLifecycleTests: XCTestCase {
     }
 
     func testACancelledWarmKeepsOnlyTheSitesBeforeItsUnfinishedRead() async {
-        let sites = Self.sites
-        let icons = icons(keeping: sites)
-        let warming = Task { await icons.warm(sites) }
-        let first = await landed(sites[0], in: icons)
-        warming.cancel()
-        await warming.value
-        XCTAssertTrue(first)
-        XCTAssertNotNil(icons.kept(for: sites[SiteIcons.batch - 1]))
-        XCTAssertNil(icons.kept(for: sites[SiteIcons.batch]))
+        let icons = icons(keeping: Self.sites)
+        await warming(icons) { $0.cancel() }
+        XCTAssertNotNil(icons.kept(for: Self.sites[SiteIcons.batch - 1]))
+        XCTAssertNil(icons.kept(for: Self.sites[SiteIcons.batch]))
     }
 
     func testAnIconReadAcrossAClearIsDropped() async {
-        let sites = Self.sites
-        let icons = icons(keeping: sites)
-        let warming = Task { await icons.warm(sites) }
-        let first = await landed(sites[0], in: icons)
-        icons.clear()
-        await warming.value
-        XCTAssertTrue(first)
-        XCTAssertNil(icons.kept(for: sites[SiteIcons.batch]), "An icon read before the clear must not come back")
+        let icons = icons(keeping: Self.sites)
+        await warming(icons) { _ in icons.clear() }
+        XCTAssertNil(icons.kept(for: Self.sites[SiteIcons.batch]), "An icon read before the clear must not come back")
     }
 
     func testSameSiteLinkDropsThePreviousDocumentsIcon() async throws {
