@@ -97,7 +97,7 @@ jobs:
             --prerelease "$PRERELEASE" \
             --limit 4
       - id: number
-        uses: MaudeCode/.github/actions/ios-build-number@a7e8acfb59c4c4305f9ffaa5eebd8074873031a1
+        uses: MaudeCode/.github/actions/ios-build-number@670bbc2104ff9f662316716be4d6f25d2067db5d
         with:
           bundle-id: ${{ env.BUNDLE_ID }}
           version: ${{ env.VERSION }}
@@ -107,7 +107,7 @@ jobs:
           app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
       - id: signing
-        uses: MaudeCode/.github/actions/ios-signing@a7e8acfb59c4c4305f9ffaa5eebd8074873031a1
+        uses: MaudeCode/.github/actions/ios-signing@670bbc2104ff9f662316716be4d6f25d2067db5d
         with:
           bundle-ids: |
             ${{ env.BUNDLE_ID }}
@@ -143,7 +143,7 @@ jobs:
             SaveReading_PROFILE_SPECIFIER="$SaveReading_PROFILE" \
             Widgets_PROFILE_SPECIFIER="$Widgets_PROFILE" \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD"
-      - uses: MaudeCode/.github/actions/ios-publish@a7e8acfb59c4c4305f9ffaa5eebd8074873031a1
+      - uses: MaudeCode/.github/actions/ios-publish@670bbc2104ff9f662316716be4d6f25d2067db5d
         with:
           archive: ${{ runner.temp }}/Xenon.xcarchive
           export-options: ${{ steps.signing.outputs.export-options }}

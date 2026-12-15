@@ -60,7 +60,7 @@ jobs:
           node scripts/testflight-internal.mjs "${args[@]}" >> "$GITHUB_OUTPUT"
       - id: number
         if: steps.select.outputs.has-changes == 'true'
-        uses: MaudeCode/.github/actions/ios-build-number@a7e8acfb59c4c4305f9ffaa5eebd8074873031a1
+        uses: MaudeCode/.github/actions/ios-build-number@670bbc2104ff9f662316716be4d6f25d2067db5d
         with:
           bundle-id: ${{ env.BUNDLE_ID }}
           version: ${{ steps.select.outputs.version }}
