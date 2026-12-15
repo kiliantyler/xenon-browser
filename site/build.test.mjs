@@ -67,6 +67,11 @@ test("the header and footer offer the same support and GitHub icons on every pag
     for (const region of ["header", "footer"]) {
       const content = html.split(`<${region}`)[1].split(`</${region}>`)[0];
       const links = [...content.matchAll(/<a\b([^>]+)>([\s\S]*?)<\/a>/gu)];
+      if (region === "footer") {
+        const reportLinks = links.filter(([, attrs, body]) => /report an issue/iu.test(attrs + body));
+        assert.equal(reportLinks.length, 2, page);
+        for (const [, attrs] of reportLinks) assert.match(attrs, /href="\/support#send-report"/u, page);
+      }
       for (const [href, label] of [
         ["/contribute", "Support Xenon"],
         ["https://github.com/xenonbrowser/browser", "Xenon Browser on GitHub"],
@@ -191,8 +196,29 @@ test("changelog builds per-version static pages, latest, and index.json", () => 
     manifest.releases.map((r) => r.url),
     ["/changelog/0.2.0", "/changelog/0.1.0"]
   );
+  const archive = read("changelog.html");
+  assert.equal((archive.match(/class="cl-entry"/gu) ?? []).length, manifest.releases.length);
+  assert.doesNotMatch(archive, /class="cl-list"/u);
+  for (const release of manifest.releases) {
+    assert.ok(archive.includes(`href="${release.url}"`), release.version);
+  }
+  assert.doesNotMatch(read("changelog/0.2.0/index.html"), /<details class="cl-group"/u);
   assert.match(read("changelog/latest/index.html"), /rel="canonical" href="https:\/\/xenonbrowser\.com\/changelog\/0\.2\.0"/u);
   assert.match(read("changelog/0.2.0/index.html"), /Xenon 0\.2\.0/u);
+});
+
+test("long release sections are readable without expanding them and have direct jump links", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "xenon-long-release-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const fixes = Array.from({ length: 12 }, (_, i) => `- Fix ${i + 1}.`).join("\n");
+  build(dir, { releases: [{ tag_name: "v2.0.0", body: `### New\n- A new tab.\n### Fixed\n${fixes}` }] });
+  for (const version of ["2.0.0", "latest"]) {
+    const page = readFileSync(join(dir, "changelog", version, "index.html"), "utf8");
+    assert.doesNotMatch(page, /<details class="cl-group"/u);
+    assert.match(page, /href="#notes-2">Fixed <span>12<\/span>/u);
+    assert.match(page, /<section class="cl-group" [^>]*id="notes-2">\s*<h2>Fixed<\/h2>/u);
+    assert.match(page, /Fix 12\./u);
+  }
 });
 
 test("parseReleaseBody keeps only user-facing app changes, supports both PR formats, and escapes HTML", () => {
@@ -216,7 +242,9 @@ test("parseReleaseBody keeps only user-facing app changes, supports both PR form
   assert.equal(parsed.sections[0].items[0].text, "Add <script>safe</script> changelog");
   assert.equal(parsed.sections[0].items[0].pr, 42);
   assert.equal(parsed.sections[1].items[0].pr, 39);
-  assert.equal(parsed.compareUrl, "https://github.com/kiliantyler/xenon-browser/compare/v0.1.0...v0.2.0");
+  assert.equal(parsed.sections[0].items[0].prUrl, "https://github.com/xenonbrowser/browser/pull/42");
+  assert.equal(parsed.sections[1].items[0].prUrl, "https://github.com/xenonbrowser/browser/pull/39");
+  assert.equal(parsed.compareUrl, "https://github.com/xenonbrowser/browser/compare/v0.1.0...v0.2.0");
 
   const temp = mkdtempSync(join(tmpdir(), "xenon-site-xss-"));
   try {
@@ -234,6 +262,30 @@ test("parseReleaseBody keeps only user-facing app changes, supports both PR form
     assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/u);
   } finally {
     rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test("each note links only to its explicit or unique originating pull request", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "xenon-note-links-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const body = [
+    "### Fixed",
+    "- bbc.com uses the right size\\.",
+    "- Ambiguous note.",
+    "- No source.",
+    "- Explicit note. ([#71](https://github.com/kiliantyler/xenon-browser/pull/71))",
+  ].join("\n");
+  const sources = [
+    { pr: 20, entries: [{ summary: "bbc.com uses the right size." }, { summary: "Ambiguous note." }] },
+    { pr: 21, entries: [{ summary: "Explicit note." }, { summary: "Ambiguous note." }] },
+  ];
+  build(dir, { releases: [{ tag_name: "v2.0.0", body }], sources });
+  const page = readFileSync(join(dir, "changelog/latest/index.html"), "utf8");
+  const linked = [...page.matchAll(/<a class="cl-pr" [^>]*href="https:\/\/github\.com\/xenonbrowser\/browser\/pull\/(\d+)"[^>]*>/gu)];
+  assert.deepEqual(linked.map(match => match[1]), ["20", "71"]);
+  for (const [tag, number] of linked) {
+    assert.ok(tag.includes(`aria-label="Open pull request #${number} on GitHub"`));
+    assert.ok(tag.includes(`title="Open pull request #${number} on GitHub"`));
   }
 });
 
@@ -300,8 +352,9 @@ test("buildAppBundle caps at 4 releases, prepends the current release, copies ra
       tag: "v1.4.0-rc.1",
       prerelease: true,
       publishedAt: "2026-12-10T00:00:00Z",
-      body: "### New\n\n- Read What's New offline.\n",
+      body: "### New\n\n- Read What's New offline.\n### Fixed\n- Restore tab position.\n",
     },
+    sources: [{ pr: 91, entries: [{ summary: "Read What's New offline." }] }],
     limit: 4,
   });
 
@@ -317,6 +370,7 @@ test("buildAppBundle caps at 4 releases, prepends the current release, copies ra
     "index.html",
     "stars.svg",
     "style.css",
+    "symbol.svg",
     "warp.svg",
   ]);
   assert.deepEqual(readdirSync(join(dir, "fonts")).sort(), ["Unbounded.woff2"]);
@@ -331,6 +385,10 @@ test("buildAppBundle caps at 4 releases, prepends the current release, copies ra
   assert.doesNotMatch(currentHtml, /\/contribute|buy\.stripe\.com|\{\{\w+\}\}/u);
   assert.match(currentHtml, /Xenon 1\.4\.0/u);
   assert.match(currentHtml, /Read What's New offline\./u);
+  assert.ok(currentHtml.includes('href="https://github.com/xenonbrowser/browser/pull/91"'));
+  assert.doesNotMatch(currentHtml, /<details class="cl-group"/u);
+  assert.match(currentHtml, /href="#notes-2"/u);
+  assert.match(currentHtml, /id="notes-2"[\s\S]*Restore tab position\./u);
   assert.match(currentHtml, /href="https:\/\/github\.com\/xenonbrowser\/browser\/releases\/tag\/v1\.4\.0-rc\.1"/u);
   assert.match(currentHtml, /<link rel="stylesheet" href="\/style\.css">/u);
   assert.match(currentHtml, /<img src="\/icon\.png"/u);
@@ -369,15 +427,17 @@ test("support page injects HTTPS intake origin and privacy policy documents feed
 
   const privacyHtml = readFileSync(join(dir, "privacy.html"), "utf8");
   assert.match(privacyHtml, /Apple App Attest/u);
-  assert.match(privacyHtml, /EXIF, GPS, and camera metadata are removed/u);
-  assert.match(privacyHtml, /MetricKit/u);
+  assert.match(privacyHtml, /removes location and camera details/u);
+  assert.match(privacyHtml, /crash or hang summaries/u);
   for (const html of [supportHtml, privacyHtml]) {
     for (const provider of ["Anthropic", "OpenAI", "Google"]) assert.ok(html.includes(provider), provider);
   }
-  const permission = supportHtml.match(/<input [^>]*name="aiConsent"[^>]*>/u)?.[0] ?? "";
-  assert.match(permission, /type="checkbox"/u);
-  assert.match(permission, /required/u);
-  assert.doesNotMatch(permission, /checked/u);
+  assert.match(supportHtml, /<button [^>]*aria-label="Send report" aria-describedby="report-sharing"/u);
+  assert.match(supportHtml, /By sending, you agree/u);
+  assert.doesNotMatch(supportHtml, /name="aiConsent"/u);
+  assert.match(supportHtml, /<details class="report-opt-out">\s*<summary>Opt out of AI triage<\/summary>/u);
+  assert.doesNotMatch(supportHtml + privacyHtml, /@xenonbrowser\.com|mailto:/iu);
+  assert.match(privacyHtml, /href="\/support#report-sharing"/u);
   assert.match(privacyHtml, /local storage/u);
   assert.match(privacyHtml, /request deletion/iu);
 });
@@ -436,6 +496,7 @@ test("support.js posts to /v1/apps/xenon/feedback and handles honeypot, validati
     randomUUID,
   };
   assert.deepEqual(await sendSupportReport(fields, intake), { status: "permission-required" });
+  assert.deepEqual(await sendSupportReport({ ...fields, aiConsent: "off" }, intake), { status: "permission-required" });
   assert.equal(postedBody, null);
   assert.equal(storageMap.size, 0);
   const sent = await sendSupportReport({ ...fields, aiConsent: "on" }, intake);

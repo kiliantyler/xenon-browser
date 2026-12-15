@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { REPO } from "./repository.mjs";
+import { REPO, releaseSources } from "./repository.mjs";
 
 const SITE_ORIGIN = "https://xenonbrowser.com";
 const source = (name) => fileURLToPath(new URL(`src/${name}`, import.meta.url));
@@ -76,6 +76,11 @@ const COMMIT_GROUPS = [
 const IGNORED_COMMIT_PREFIXES = new Set(["refactor", "build", "ci", "docs", "chore", "style", "test"]);
 const IGNORED_SCOPES = new Set(["site", "web", "ci", "tooling", "docs", "release"]);
 
+// Older releases still link to the repository's pre-transfer address.
+function releaseLink(url) {
+  return url.replace(/^https:\/\/github\.com\/kiliantyler\/xenon-browser\//iu, `https://github.com/${REPO}/`);
+}
+
 export function parseReleaseBody(body) {
   const lines = String(body ?? "").replaceAll("\r\n", "\n").split("\n");
   const groups = new Map();
@@ -95,7 +100,7 @@ export function parseReleaseBody(body) {
 
     const compareMatch = line.match(/^\*\*Full Changelog\*\*:\s*(https:\/\/\S+)$/u);
     if (compareMatch) {
-      compareUrl = compareMatch[1];
+      compareUrl = releaseLink(compareMatch[1]);
       continue;
     }
 
@@ -142,7 +147,7 @@ export function parseReleaseBody(body) {
         text = convMatch[4].trim();
       }
       if (text) text = text[0].toUpperCase() + text.slice(1);
-      addItem(groupTitle, { text, pr, prUrl });
+      addItem(groupTitle, { text, pr, prUrl: prUrl && releaseLink(prUrl) });
       continue;
     }
 
@@ -162,7 +167,25 @@ export function parseReleaseBody(body) {
   return { intro, sections, compareUrl };
 }
 
-function normalizeReleases(raw) {
+// The release parser capitalizes the first letter and unescapes Markdown punctuation.
+// Do not guess between different PRs with the same user-facing change.
+function noteKey(text) {
+  return renderInline(text[0].toUpperCase() + text.slice(1));
+}
+
+function sourceLinks(sources = []) {
+  const links = new Map();
+  for (const { pr, entries } of sources) {
+    for (const { summary } of entries) {
+      if (!summary) continue;
+      const key = noteKey(summary);
+      links.set(key, links.has(key) && links.get(key) !== pr ? null : pr);
+    }
+  }
+  return links;
+}
+
+function normalizeReleases(raw, links = new Map()) {
   return (Array.isArray(raw) ? raw : [])
     .filter((r) => r && !r.draft && normalizeVersion(r.version || r.tag_name || r.tag))
     .map((r) => {
@@ -170,6 +193,17 @@ function normalizeReleases(raw) {
       const version = normalizeVersion(r.version || tag);
       const publishedAt = r.published_at || r.publishedAt || "";
       const parsed = parseReleaseBody(r.body);
+      // Deployment freshness depends on published notes, not the build's history depth.
+      const notesHash = createHash("sha256").update(JSON.stringify(parsed)).digest("hex");
+      for (const { items } of parsed.sections) {
+        for (const item of items) {
+          const pr = links.get(noteKey(item.text));
+          if (pr && !item.prUrl) {
+            item.pr = pr;
+            item.prUrl = `https://github.com/${REPO}/pull/${pr}`;
+          }
+        }
+      }
       return {
         tag,
         version,
@@ -177,13 +211,38 @@ function normalizeReleases(raw) {
         publishedAt,
         dateLabel: formatDate(publishedAt),
         prerelease: Boolean(r.prerelease),
-        githubUrl: r.html_url || `https://github.com/${REPO}/releases/tag/${encodeURIComponent(tag)}`,
+        githubUrl: r.html_url ? releaseLink(r.html_url) : `https://github.com/${REPO}/releases/tag/${encodeURIComponent(tag)}`,
         url: `/changelog/${version}`,
-        notesHash: createHash("sha256").update(JSON.stringify(parsed)).digest("hex"),
+        notesHash,
         ...parsed,
       };
     })
     .sort((a, b) => String(b.publishedAt).localeCompare(String(a.publishedAt)));
+}
+
+function releaseMeta(release, latest) {
+  const badges = [
+    latest ? '<span class="cl-badge cl-latest">Latest</span>' : "",
+    release.prerelease ? '<span class="cl-badge cl-pre">Pre-release</span>' : "",
+  ].join("");
+  const date = release.dateLabel
+    ? `<time datetime="${esc(release.publishedAt)}">${esc(release.dateLabel)}</time>`
+    : "";
+  return `<span class="cl-meta">${badges}${date}</span>`;
+}
+
+// Keep navigation breadcrumbs in the full note, but lead the preview with the change.
+function releaseNote(text, { preview = false } = {}) {
+  const path = text.match(/^([^—]+ · [^—]+) — /u);
+  if (!path) return renderInline(text);
+  const change = renderInline(text.slice(path[0].length));
+  if (preview) return change;
+  const location = path[1].replaceAll(" · heart · ", " → ♡ ").replaceAll(" · ", " → ");
+  return `<span class="cl-location">${esc(location)}</span>${change}`;
+}
+
+function changeKind(title) {
+  return esc(title.toLowerCase().replace(/^what's new$/u, "new").replace(/^fixes$/u, "fixed"));
 }
 
 function renderReleaseSections(release) {
@@ -191,21 +250,29 @@ function renderReleaseSections(release) {
   for (const para of release.intro) {
     parts.push(`      <p class="cl-intro">${renderInline(para)}</p>`);
   }
-  for (const sec of release.sections) {
+  const jumps = [];
+  for (const [index, sec] of release.sections.entries()) {
+    const id = `notes-${index + 1}`;
+    const kind = changeKind(sec.title);
+    jumps.push(`<a data-kind="${kind}" href="#${id}">${esc(sec.title)} <span>${sec.items.length}</span></a>`);
     const items = sec.items
       .map((item) => {
+        const label = `Open pull request #${item.pr} on GitHub`;
         const prTag = item.prUrl
-          ? ` <a class="cl-pr" href="${esc(item.prUrl)}">#${item.pr}</a>`
+          ? `<a class="cl-pr" href="${esc(item.prUrl)}" aria-label="${label}" title="${label}">${EXTERNAL_ARROW}</a>`
           : "";
-        return `          <li>${renderInline(item.text)}${prTag}</li>`;
+        return `          <li>${releaseNote(item.text)}${prTag}</li>`;
       })
       .join("\n");
-    parts.push(
-      `      <div class="cl-group">\n` +
-      `        <h3>${esc(sec.title)}</h3>\n` +
-      `        <ul class="cl-list">\n${items}\n        </ul>\n` +
-      `      </div>`
-    );
+    parts.push(`      <section class="cl-group" data-kind="${kind}" id="${id}">
+        <h2>${esc(sec.title)}</h2>
+        <ul class="cl-list">
+${items}
+        </ul>
+      </section>`);
+  }
+  if (jumps.length > 1) {
+    parts.unshift(`      <nav class="cl-jumps" aria-label="Jump to changes">${jumps.join("")}</nav>`);
   }
   if (parts.length === 0) {
     parts.push(`      <p class="cl-intro">Release notes are published on <a href="${esc(release.githubUrl)}">GitHub</a>.</p>`);
@@ -213,43 +280,48 @@ function renderReleaseSections(release) {
   return parts.join("\n");
 }
 
-function renderChangelogIndex(releases, { hasMore = false } = {}) {
-  const hero =
-    `    <section class="wrap hero plain">\n` +
-    `      <h1>Changelog</h1>\n` +
-    `    </section>`;
+function renderChangelogIndex(releases, { hasMore = false, offline = false } = {}) {
+  const hero = `    <section class="wrap hero plain cl-hero">
+      <h1>Changelog</h1>
+    </section>`;
 
-  const entries = releases.length
-    ? releases
-        .map((rel, idx) => {
-          const latestBadge = idx === 0 ? `<span class="cl-badge cl-latest">Latest</span>` : "";
-          const preBadge = rel.prerelease ? `<span class="cl-badge cl-pre">Pre-release</span>` : "";
-          const dateHtml = rel.dateLabel
-            ? `<time datetime="${esc(rel.publishedAt)}">${esc(rel.dateLabel)}</time>`
-            : "";
-          return (
-            `    <article class="cl-entry" id="v${esc(rel.version)}">\n` +
-            `      <div class="cl-aside">\n` +
-            `        <a class="cl-ver" href="${esc(rel.url)}">${esc(rel.version)}</a>\n` +
-            `        <div class="cl-meta">${latestBadge}${preBadge}${dateHtml}</div>\n` +
-            `      </div>\n` +
-            `      <div class="cl-body">\n` +
-            `${renderReleaseSections(rel)}\n` +
-            `        <div class="cl-links">\n` +
-            `          <a href="${esc(rel.url)}">Permalink</a>\n` +
-            `          <a href="${esc(rel.githubUrl)}">Release on GitHub</a>\n` +
-            `        </div>\n` +
-            `      </div>\n` +
-            `    </article>`
-          );
-        })
-        .join("\n")
-    : `    <p class="cl-empty">No releases published yet.</p>`;
+  const entries = releases.map((rel, index) => {
+    const notes = [...rel.intro, ...rel.sections.flatMap(section => section.items.map(item => item.text))];
+    const counts = rel.sections.map(({ title, items }) => {
+      const label = changeKind(title);
+      return `<span data-kind="${label}">${items.length} ${label}</span>`;
+    }).join("");
+    const search = offline ? "" : ` data-notes="${esc(notes.join("\n"))}"`;
+    return `    <a class="cl-entry" id="v${esc(rel.version)}" href="${esc(rel.url)}"${search}>
+      <span class="cl-aside">
+        <span class="cl-ver">${esc(rel.version)}</span>
+        ${releaseMeta(rel, index === 0)}
+      </span>
+      <span class="cl-excerpt">
+        <span class="cl-highlight">${releaseNote(notes[0] || "Release on GitHub", { preview: true })}</span>
+        <span class="cl-counts">${counts}</span>
+      </span>
+    </a>`;
+  }).join("\n");
+  const filters = !offline && releases.length ? `
+      <div class="cl-tools" hidden>
+        <span class="cl-total" role="status"></span>
+        <button class="cl-clear" type="button" title="Clear filter" aria-label="Clear filter" hidden><span></span> ×</button>
+        <button class="icon-link" type="button" popovertarget="cl-filter" aria-label="Filter releases" title="Filter releases">
+          <svg class="ic" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 6h18M6 12h12M10 18h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+        <div id="cl-filter" popover class="report-field">
+          <label for="cl-query">Search releases</label>
+          <input id="cl-query" type="search" placeholder="Version or keyword" autocomplete="off" autofocus>
+        </div>
+      </div>` : "";
 
   const moreLink = hasMore
     ? `\n    <div class="cl-links">\n      <a href="${SITE_ORIGIN}/changelog">Older releases on xenonbrowser.com</a>\n    </div>`
     : "";
-  const content = `    <div class="wrap cl-feed">\n${entries}${moreLink}\n    </div>`;
+  const content = `    <div class="wrap cl-feed">${filters}
+${entries || '<p class="cl-empty">No releases published yet.</p>'}${moreLink}
+    </div>`;
   return {
     title: "Changelog · Xenon Browser",
     description: "Release notes and version history for Xenon Browser on iPhone, iPad, and iPhone Duo.",
@@ -261,20 +333,11 @@ function renderChangelogIndex(releases, { hasMore = false } = {}) {
 function renderReleasePage(release, index, releases) {
   const newer = index > 0 ? releases[index - 1] : null;
   const older = index < releases.length - 1 ? releases[index + 1] : null;
-  const latestBadge = index === 0 ? `<span class="cl-badge cl-latest">Latest</span>` : "";
-  const preBadge = release.prerelease ? `<span class="cl-badge cl-pre">Pre-release</span>` : "";
-  const dateHtml = release.dateLabel
-    ? `<time datetime="${esc(release.publishedAt)}">${esc(release.dateLabel)}</time>`
-    : "";
-
-  const hero =
-    `    <section class="wrap hero plain cl-hero">\n` +
-    `      <a class="cl-back" href="/changelog">&larr; All releases</a>\n` +
-    `      <div class="cl-hero-row">\n` +
-    `        <h1>Xenon ${esc(release.version)}</h1>\n` +
-    `        <div class="cl-meta">${latestBadge}${preBadge}${dateHtml}</div>\n` +
-    `      </div>\n` +
-    `    </section>`;
+  const hero = `    <section class="wrap hero plain cl-hero">
+      <a class="cl-back" href="/changelog">&larr; All releases</a>
+      <h1>Xenon ${esc(release.version)}</h1>
+      ${releaseMeta(release, index === 0)}
+    </section>`;
 
   const compareLink = release.compareUrl
     ? `<a href="${esc(release.compareUrl)}">Full diff on GitHub</a>`
@@ -577,7 +640,7 @@ export function build(output, options = {}) {
     writeFileSync(join(output, spec.file), wrapLayout(layout, renderErrorPage(spec)));
   }
 
-  const releases = normalizeReleases(options.releases ?? loadFallbackReleases());
+  const releases = normalizeReleases(options.releases ?? loadFallbackReleases(), sourceLinks(options.sources));
   const indexPage = renderChangelogIndex(releases);
   writeFileSync(join(output, "changelog.html"), wrapLayout(layout, { ...indexPage, current: "changelog" }));
 
@@ -641,7 +704,8 @@ export function buildAppBundle(output, options = {}) {
     rmSync(join(output, entry), { recursive: true, force: true });
   }
 
-  let allReleases = normalizeReleases(options.releases ?? loadFallbackReleases());
+  const links = sourceLinks(options.sources);
+  let allReleases = normalizeReleases(options.releases ?? loadFallbackReleases(), links);
   if (options.current) {
     const current = normalizeReleases([
       {
@@ -651,7 +715,7 @@ export function buildAppBundle(output, options = {}) {
         prerelease: Boolean(options.current.prerelease),
         body: options.current.body ?? "",
       },
-    ])[0];
+    ], links)[0];
     if (current) {
       allReleases = [current, ...allReleases.filter((rel) => rel.version !== current.version)];
     }
@@ -668,7 +732,7 @@ export function buildAppBundle(output, options = {}) {
     cpSync(source(asset), dest);
   }
 
-  const indexPage = renderChangelogIndex(bundled, { hasMore: allReleases.length > bundled.length });
+  const indexPage = renderChangelogIndex(bundled, { offline: true, hasMore: allReleases.length > bundled.length });
   writeFileSync(
     join(output, "index.html"),
     prepareAppBundleHtml(wrapLayout(layout, { ...indexPage, current: "changelog" }))
@@ -735,12 +799,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
             body: notesFile ? readFileSync(notesFile, "utf8") : "",
           }
         : undefined;
-    buildAppBundle(appBundleDir, { releases, current, limit });
+    buildAppBundle(appBundleDir, { releases, current, limit, sources: releaseSources(process.env.FETCH_RELEASES !== "0") });
     process.exit(0);
   }
 
   let releases = loadFallbackReleases();
-  if (process.env.VERCEL || process.env.FETCH_RELEASES === "1") {
+  const online = process.env.VERCEL || process.env.FETCH_RELEASES === "1";
+  if (online) {
     try {
       const live = await fetchReleases();
       if (Array.isArray(live) && live.length > 0) releases = live;
@@ -748,5 +813,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       console.warn(`[site/build] Falling back to src/releases.json: ${err.message}`);
     }
   }
-  build(fileURLToPath(new URL("dist", import.meta.url)), { releases });
+  build(fileURLToPath(new URL("dist", import.meta.url)), { releases, sources: releaseSources(online) });
 }

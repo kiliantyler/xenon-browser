@@ -38,31 +38,30 @@
             <input id="report-website" name="website" type="text" tabindex="-1" autocomplete="off">
           </div>
 
-          <div class="report-field">
-            <p id="report-sharing">Xenon stores your report in a private tracker. Third-party AI from Anthropic, OpenAI or Google receives your title, details, any site address and a hash of a browser identifier saved in local storage to categorize and prioritize feedback. Remove sensitive details before sending. <a href="/privacy#feedback">How we handle reports</a></p>
-            <label class="report-permission">
-              <input type="checkbox" name="aiConsent" aria-describedby="report-sharing" autocomplete="off" required>
-              Allow AI triage for this report
-            </label>
-          </div>
+          <p id="report-sharing">By sending, you agree to share your report and any site address with Anthropic, OpenAI or Google. Their AI helps us sort and prioritize feedback. <a href="/privacy#feedback">How we handle reports</a></p>
           <div class="report-actions">
-            <button type="submit" class="cta-pill" title="Send report" aria-label="Send report" disabled>
+            <button type="submit" class="cta-pill" title="Send report" aria-label="Send report" aria-describedby="report-sharing" disabled>
               <svg class="ic" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="m21 3-7 18-4-7-7-4zM10 14 21 3"/></svg>
             </button>
             <p class="report-status" role="status" aria-live="polite"></p>
           </div>
+          <details class="report-opt-out">
+            <summary>Opt out of AI triage</summary>
+            <p>For support without AI triage, email <a></a> instead. To request deletion, include your report reference if you have it, or the approximate date and subject.</p>
+          </details>
         </form>
         <script type="module" src="/support.js"></script>
       </section>
 
       <section aria-labelledby="in-app">
         <h2 id="in-app">Report from Xenon</h2>
-        <p>On a broken page, open the page menu and choose Report a Problem with This Page. Review the address, attachments and optional diagnostics, then choose whether to allow AI triage. For general feedback, open Settings &gt; About &gt; Send Feedback.</p>
+        <p>On the affected page, open the page menu and choose <strong>More Page Tools → Report a Problem with This Page</strong>. Review the address, attachments and optional diagnostics before sending.</p>
+        <p>For general feedback, open <strong>Settings → About → Send Feedback</strong>.</p>
       </section>
 
       <section aria-labelledby="blocking">
         <h2 id="blocking">Site not loading properly</h2>
-        <p>Content blocking can break a site's layout or scripts. Open Website Settings from the page menu, turn off Content Blockers for that site, and reload.</p>
+        <p>Content blocking can break a site's layout or scripts. In the page menu, choose <strong>More Page Tools → Website Settings</strong>. Turn off Content Blockers for that site and reload.</p>
       </section>
 
       <section aria-labelledby="purchases">
@@ -76,6 +75,5 @@
       <section aria-labelledby="requirements">
         <h2 id="requirements">Requirements</h2>
         <p>Xenon requires iOS or iPadOS 18.3 or later.</p>
-        <p>The iPad (6th generation), iPad Pro 10.5-inch and iPad Pro 12.9-inch (2nd generation) can’t upgrade to iPadOS 18.3, so they can’t install new versions of Xenon.</p>
       </section>
     </div>
