@@ -530,6 +530,11 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(store.draft.requestId, draft.requestId)
         XCTAssertNil(store.pendingBody)
         XCTAssertFalse(store.canSend)
+        let staleWindow = XenonFeedbackStore(endpoint: endpoint, defaults: defaults)
+        store.edit { $0.notes += " with an update" }
+        staleWindow.discardLegacyReport()
+        let reopened = XenonFeedbackStore(endpoint: endpoint, defaults: defaults)
+        XCTAssertEqual(reopened.draft.notes, store.draft.notes)
         store.setPermission(true)
         await store.send()
         let sent = try JSONDecoder().decode(FeedbackSubmissionPayload.self, from: XCTUnwrap(transport.requests.last?.httpBody))
@@ -540,6 +545,10 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(store.draft.requestId, draft.requestId)
         store.discardLegacyReport()
         XCTAssertNil(defaults.data(forKey: XenonFeedbackStore.storageKey))
+        let page = XenonPageContext(url: URL(string: "https://news.example/"), isPrivate: false)
+        staleWindow.open(mode: .pageProblem, pageContext: page)
+        XCTAssertEqual(staleWindow.draft.pageContext, page)
+        XCTAssertFalse(staleWindow.hasPermission)
     }
 
     @MainActor

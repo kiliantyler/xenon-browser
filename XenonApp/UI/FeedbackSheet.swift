@@ -47,7 +47,7 @@ struct FeedbackModalView: View {
                     FeedbackComposerView(
                         store: activeStore,
                         tab: page,
-                        capturedPageSnapshot: capturedPageSnapshot,
+                        capturedPageSnapshot: page == nil ? nil : capturedPageSnapshot,
                         snapshotProvider: { snapshotProvider(page?.isPrivate == true ? nil : page) },
                         onDone: { dismiss() }
                     )
@@ -136,7 +136,10 @@ struct FeedbackComposerView: View {
     @State private var isAttachingPageShot = false
     @State private var showsDiagnostics = false
     @State private var confirmDiscard = false
-    @State private var reviewedSnapshot: XenonDiagnosticsSnapshot?
+    @State private var prepared: (requestID: UUID, snapshot: XenonDiagnosticsSnapshot)?
+    private var reviewedSnapshot: XenonDiagnosticsSnapshot? {
+        prepared?.requestID == draft.requestId ? prepared?.snapshot : nil
+    }
     @State private var thumbnails: [UUID: UIImage] = [:]
 
     private var draft: XenonFeedbackDraft { store.draft }
@@ -194,12 +197,14 @@ struct FeedbackComposerView: View {
                 }
             }
         }
-        .task(id: draft.includeDiagnostics && !store.isLocked) {
+        .task(id: draft.includeDiagnostics && !store.isLocked ? draft.requestId : nil) {
             guard !store.hasPermission else { return }
-            reviewedSnapshot = nil
+            prepared = nil
             guard draft.includeDiagnostics else { return }
+            let requestID = draft.requestId
             await store.prepareDiagnostics()
-            if !Task.isCancelled { reviewedSnapshot = snapshotProvider() }
+            guard !Task.isCancelled, requestID == draft.requestId else { return }
+            prepared = (requestID, snapshotProvider())
         }
         .task(id: draft.images) {
             var loaded: [UUID: UIImage] = [:]
@@ -229,8 +234,7 @@ struct FeedbackComposerView: View {
                     BrowserControl(title: "Discard Saved Report", symbol: "trash") { confirmDiscard = true }
                         .confirmationDialog("Discard this saved report?", isPresented: $confirmDiscard, titleVisibility: .visible) {
                             Button("Discard Report", role: .destructive) {
-                                store.discardLegacyReport()
-                                dismiss()
+                                if store.discardLegacyReport() { dismiss() }
                             }
                         }
                 }
