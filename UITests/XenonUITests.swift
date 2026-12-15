@@ -35,21 +35,21 @@ final class XenonUITests: BrowserUITests {
         let host = "127.0.0.1:\(try XCTUnwrap(url.port))"
         openTab(named: "New Tab")
         openAddress(url.absoluteString)
-        XCTAssertTrue(app.webViews.staticTexts["Long article"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.webViews.staticTexts["Long article"].appears())
         openTab(named: "New Tab")
         let address = app.textFields.firstMatch
         address.typeText(String(host.dropLast()))
-        XCTAssertTrue(app.buttons[host + ", " + host].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.buttons[host + ", " + host].appears())
         // A matching suggestion may appear before the field publishes its completed suffix.
         waitForAddress(address, toEqual: host)
         address.typeText("\n")
-        XCTAssertTrue(app.webViews.staticTexts["Long article"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.webViews.staticTexts["Long article"].appears())
     }
 
     func testTypingAnAddressSuggestsASiteToOpen() {
         // A private tab asks no search engine, so the site comes from the list Xenon ships.
         openPrivateTab()
         app.textFields.firstMatch.typeText("wikip")
-        XCTAssertTrue(app.buttons["Wikipedia, wikipedia.org"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.buttons["Wikipedia, wikipedia.org"].appears())
     }
 }

@@ -6,7 +6,7 @@ final class PageToolsUITests: BrowserUITests {
         app.buttons["Xenon menu"].tap()
         app.buttons["Show Reader"].tap()
 
-        XCTAssertTrue(app.staticTexts["Reader isn’t available for this page."].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.staticTexts["Reader isn’t available for this page."].appears())
         XCTAssertTrue(page.staticTexts["Long article"].exists)
     }
 
@@ -15,7 +15,7 @@ final class PageToolsUITests: BrowserUITests {
         let prefix = "Scroll position "
         let position = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
         let savedPosition = page.staticTexts[prefix + String(Self.fixtureScroll)]
-        XCTAssertTrue(savedPosition.waitForExistence(timeout: uiTimeout), "The live fixture must reach its starting scroll position")
+        XCTAssertTrue(savedPosition.appears(), "The live fixture must reach its starting scroll position")
 
         app.buttons["Xenon menu"].tap()
         app.buttons["Show Reader"].tap()
@@ -23,7 +23,7 @@ final class PageToolsUITests: BrowserUITests {
         app.buttons["Xenon menu"].tap()
         app.buttons["Hide Reader"].tap()
 
-        XCTAssertTrue(savedPosition.waitForExistence(timeout: uiTimeout),
+        XCTAssertTrue(savedPosition.appears(),
                       "Reader must restore the original page’s scroll position")
     }
 
@@ -33,13 +33,13 @@ final class PageToolsUITests: BrowserUITests {
         openAddress(url.absoluteString)
         let page = app.webViews.firstMatch
         let note = page.textFields["Fixture note"]
-        XCTAssertTrue(note.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(note.appears())
         XCTAssertEqual(note.value as? String, "Keep this note")
         app.buttons["Xenon menu"].tap()
         let translate = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Translate to ")).firstMatch
         translate.tap()
 
-        XCTAssertTrue(app.staticTexts["Couldn’t translate page"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.staticTexts["Couldn’t translate page"].appears())
         XCTAssertTrue(app.buttons["Retry Translation"].exists)
         XCTAssertTrue(note.isHittable)
         XCTAssertEqual(note.value as? String, "Keep this note")
@@ -52,21 +52,21 @@ final class PageToolsUITests: BrowserUITests {
         app.buttons["Xenon menu"].tap()
         chooseMenuItem("Library", "Reading List")
         let item = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reading fixture'")).firstMatch
-        XCTAssertTrue(item.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(item.appears())
         item.press(forDuration: 1)
         let save = app.buttons["Save Offline"]
-        XCTAssertTrue(save.waitForExistence(timeout: uiTimeout), "A saved link needs an explicit offline action")
+        XCTAssertTrue(save.appears(), "A saved link needs an explicit offline action")
         save.tap()
         let saved = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Available offline'")).firstMatch
-        XCTAssertTrue(saved.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(saved.appears())
         origin = nil
         saved.tap()
-        XCTAssertTrue(app.staticTexts["Long article"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.staticTexts["Long article"].appears())
         app.buttons["Close offline article"].tap()
         item.press(forDuration: 1)
         app.buttons["Remove Offline Copy"].tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reading fixture' AND label CONTAINS 'Online only'"))
-            .firstMatch.waitForExistence(timeout: uiTimeout))
+            .firstMatch.appears())
     }
 
     func testPromptShowsTheRequestingOriginAndReturnsTheEditedText() throws {
@@ -82,15 +82,15 @@ final class PageToolsUITests: BrowserUITests {
         let page = try local.url()
         openAddress(page.absoluteString)
         let ask = app.webViews.buttons["Ask"]
-        XCTAssertTrue(ask.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(ask.appears())
         ask.tap()
         let panel = app.alerts["http://127.0.0.1:\(try XCTUnwrap(page.port))"]
-        XCTAssertTrue(panel.waitForExistence(timeout: uiTimeout), "The prompt must identify the requesting origin")
+        XCTAssertTrue(panel.appears(), "The prompt must identify the requesting origin")
         let field = panel.textFields.firstMatch
         field.tap()
         field.typeText(" choice")
         panel.buttons["OK"].tap()
-        XCTAssertTrue(app.webViews.buttons["First choice"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.webViews.buttons["First choice"].appears())
     }
 
     func testInterruptedDownloadOffersRetryAndReplacesTheFailure() throws {
@@ -104,18 +104,18 @@ final class PageToolsUITests: BrowserUITests {
         openPrivateTab()
         openAddress(try local.url().absoluteString)
         let link = app.webViews.links["Get notes"]
-        XCTAssertTrue(link.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(link.appears())
         let sent = local.nextResponse(for: file)
         link.tap()
         wait(for: [sent], timeout: uiTimeout)
         app.buttons["Xenon menu"].tap()
         chooseMenuItem("Library", "Downloads")
         let retry = app.buttons["Retry \(name)"]
-        XCTAssertTrue(retry.waitForExistence(timeout: uiTimeout), "An interrupted download must offer retry for its file")
+        XCTAssertTrue(retry.appears(), "An interrupted download must offer retry for its file")
         XCTAssertFalse(app.staticTexts["No downloads"].exists)
         retry.tap()
         let saved = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name + ",")).firstMatch
-        XCTAssertTrue(saved.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(saved.appears())
         let size = Int64(16384).formatted(.byteCount(style: .file))
         XCTAssertTrue(saved.label.contains(size), "Only the complete retry belongs in Files, got \(saved.label)")
         XCTAssertFalse(retry.exists)
@@ -131,31 +131,31 @@ final class PageToolsUITests: BrowserUITests {
         app.buttons["New Private Tab"].firstMatch.tap()
         waitForAddressKeyboard()
         openAddress(url.absoluteString + "saved")
-        XCTAssertTrue(app.webViews.staticTexts["Saved destination"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.webViews.staticTexts["Saved destination"].appears())
         app.buttons["Xenon menu"].tap()
         app.buttons["Add Bookmark"].tap()
         app.webViews.links["Continue"].tap()
-        XCTAssertTrue(app.webViews.staticTexts["Long article"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.webViews.staticTexts["Long article"].appears())
         app.buttons["New Private Tab"].firstMatch.tap()
         waitForAddressKeyboard()
         openAddress(url.absoluteString + "primary")
-        XCTAssertTrue(app.webViews.staticTexts["Primary page"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.webViews.staticTexts["Primary page"].appears())
         app.buttons["Tabs"].firstMatch.tap()
         // Bring the companion out from behind the front card before opening its context menu.
         app.buttons["Private tab, Primary fixture"].firstMatch.swipeRight()
         app.buttons["Private tab, Companion"].firstMatch.press(forDuration: 1)
         app.buttons["Open in Split View"].tap()
         let second = app.buttons.matching(identifier: "Bookmarks").element(boundBy: 1)
-        XCTAssertTrue(second.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(second.appears())
         app.webViews.buttons["Edit note"].tap()
         let marker = app.webViews.staticTexts["Edited at 320"]
-        XCTAssertTrue(marker.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(marker.appears())
         second.tap()
         let saved = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Saved section'")).firstMatch
-        XCTAssertTrue(saved.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(saved.appears())
         saved.tap()
         let target = app.webViews.staticTexts["Saved destination"]
-        XCTAssertTrue(target.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(target.appears())
         XCTAssertGreaterThan(target.frame.midX, app.frame.midX)
         XCTAssertTrue(marker.exists)
         XCTAssertLessThan(marker.frame.midX, app.frame.midX)
@@ -166,23 +166,23 @@ final class PageToolsUITests: BrowserUITests {
         let url = try readingFixture(title: "Companion fixture")
         openPrivateTab()
         openAddress(url.absoluteString)
-        XCTAssertTrue(app.webViews.staticTexts["Long article"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.webViews.staticTexts["Long article"].appears())
         openTab(named: "New Tab")
         openAddress(url.absoluteString + "primary")
-        XCTAssertTrue(app.webViews.staticTexts["Primary page"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.webViews.staticTexts["Primary page"].appears())
         app.buttons["Tabs"].firstMatch.tap()
         app.segmentedControls.buttons["Private"].tap()
         app.buttons["Private tab, Companion fixture"].firstMatch.press(forDuration: 1)
         app.buttons["Open in Split View"].tap()
         let right = app.buttons.matching(identifier: "Xenon menu").element(boundBy: 1)
-        XCTAssertTrue(right.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(right.appears())
         right.tap()
         chooseMenuItem("More Page Tools", "Website Settings")
-        XCTAssertTrue(app.navigationBars["Website Settings"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.navigationBars["Website Settings"].appears())
         let report = app.buttons["Report a Problem with This Page"]
         for _ in 0..<2 where !report.isHittable { app.collectionViews.firstMatch.swipeUp() }
         report.tap()
-        XCTAssertTrue(app.navigationBars["Report a Problem"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.navigationBars["Report a Problem"].appears())
         XCTAssertTrue(app.staticTexts["Private tab: site address and page screenshot are omitted."].exists)
     }
 }

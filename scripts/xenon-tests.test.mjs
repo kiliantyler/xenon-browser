@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { affected, cases, failedSelection, recurring, verify } from "./xenon-tests.mjs";
+import { affected, cases, failedSelection, recurring, runDestinations, verify } from "./xenon-tests.mjs";
 
 test("a focused UI edit expands to its siblings for shared setup and both targets for a shared origin", () => {
   const edits = ["README.md", "UITests/LibraryUITests.swift"];
@@ -32,10 +32,13 @@ test("a rerun selects only failures by bundle and method even when display names
     { nodeType: "Test Case", nodeIdentifierURL: "test://com.apple.xcode/Xenon/XenonUITests/Forms/testEdit",
       name: "Edit", result: "Passed" },
     { nodeType: "Test Case", nodeIdentifierURL: "test://com.apple.xcode/Xenon/XenonTests/Forms/edit(value:)",
-      name: "Edit", result: "Failed", children: [{ nodeType: "Arguments", result: "Failed" }] },
+      name: "Edit", result: "Failed", children: [{ nodeType: "Arguments", result: "Failed", children: [
+        { nodeType: "Failure Message", name: "The editor lost focus" },
+      ] }] },
     { nodeType: "Test Case", nodeIdentifierURL: "test://com.apple.xcode/Xenon/XenonUITests/Forms/testOpen",
       name: "Open", result: "Failed" },
   ] }]);
+  assert.deepEqual(tests[1].failures, ["The editor lost focus"]);
   assert.deepEqual(failedSelection(tests), ["XenonTests/Forms/edit(value:)", "XenonUITests/Forms/testOpen"]);
   assert.throws(() => failedSelection(tests.slice(0, 1)), /No failed/);
 });
@@ -58,6 +61,31 @@ test("a pass preserves an earlier failure while another runtime stays separate",
   assert.deepEqual(recurring([run("27.3", "Failed"), run("27.2", "Skipped"), run("27.3", "Passed")]), [
     { test: "iPad 27.3 XenonTests/Windows/reopen()", runs: 2, failures: 1, skips: 0 },
   ]);
+});
+
+test("serial validation stops after a failed iPad run", async () => {
+  let phoneStarted = false;
+  await assert.rejects(runDestinations(
+    async () => { throw new Error("iPad failed"); },
+    async () => { phoneStarted = true; },
+  ), /iPad failed/);
+  assert.equal(phoneStarted, false);
+});
+
+test("parallel validation starts both destinations and preserves both failures before cleanup", async () => {
+  const started = Promise.withResolvers();
+  const pad = async () => {
+    await started.promise;
+    throw new Error("iPad failed");
+  };
+  const phone = async () => {
+    started.resolve();
+    throw new Error("iPhone failed");
+  };
+  await assert.rejects(runDestinations(pad, phone, true), error => {
+    assert.deepEqual(error.errors.map(e => e.message), ["iPad failed", "iPhone failed"]);
+    return true;
+  });
 });
 
 // Exercise the CLI boundary without an Apple toolchain. The checkout moves between destinations.

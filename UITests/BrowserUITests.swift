@@ -4,6 +4,21 @@ import XCTest
 let uiTimeout: TimeInterval = 5
 let controlTimeout: TimeInterval = 3
 
+extension XCUIElement {
+    /// XCTest may delay the first poll. Keep the same wait budget if the control is still arriving.
+    func appears(within ceiling: TimeInterval = uiTimeout) -> Bool {
+        exists || waitForExistence(timeout: ceiling)
+    }
+
+    /// Accessibility can expose an animated element with its transition frame.
+    func waitForFrame(_ matches: @escaping (CGRect) -> Bool, file: StaticString = #filePath, line: UInt = #line) {
+        let reached = NSPredicate { _, _ in self.exists && matches(self.frame) }
+        let ready = XCTNSPredicateExpectation(predicate: reached, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: uiTimeout), .completed,
+                       "Layout did not settle for \(self)", file: file, line: line)
+    }
+}
+
 /// Each XCTest instance owns its launch configuration and its loopback server.
 /// Configure the scenario before the first access to app (including through an action).
 @MainActor
@@ -28,6 +43,13 @@ class BrowserUITests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        if let run = testRun, run.failureCount + run.unexpectedExceptionCount > 0 {
+            // Keep URLs, content and launch arguments out of supplemental diagnostics.
+            let state = running.map { String(describing: $0.state) } ?? "not launched"
+            let context = XCTAttachment(string: "App \(state), orientation \(XCUIDevice.shared.orientation.rawValue), local fixture \(origin != nil)")
+            context.name = "Browser state at failure"
+            add(context)
+        }
         origin = nil
         running = nil
     }
@@ -63,7 +85,7 @@ class BrowserUITests: XCTestCase {
     }
 
     private func ready(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
-        XCTAssertTrue(element.exists || element.waitForExistence(timeout: uiTimeout),
+        XCTAssertTrue(element.appears(),
                       "Missing \(element)", file: file, line: line)
         return element
     }
@@ -72,9 +94,9 @@ class BrowserUITests: XCTestCase {
         closeTabsFromShortcut()
         // No start page takes their place, and there is no tab to go back to.
         let empty = app.staticTexts["No Tabs"]
-        XCTAssertTrue(empty.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(empty.appears())
         openSettings(from: "Tab options")
-        XCTAssertTrue(app.staticTexts["Settings"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.staticTexts["Settings"].appears())
     }
 
     func closeTabsFromShortcut(privateTab: Bool = false) {
@@ -112,7 +134,7 @@ class BrowserUITests: XCTestCase {
         // A new tab starts with its address focused.
         openAddress(url.absoluteString + path)
         let page = app.webViews.firstMatch
-        XCTAssertTrue(page.staticTexts["Long article"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(page.staticTexts["Long article"].appears())
         return page
     }
 
@@ -141,7 +163,7 @@ class BrowserUITests: XCTestCase {
     func openSettings(from menuName: String = "Xenon menu") {
         ready(app.buttons[menuName]).tap()
         chooseMenuItem("Settings")
-        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: controlTimeout))
+        XCTAssertTrue(app.buttons["Done"].appears(within: controlTimeout))
     }
 
     /// Taps a page menu item, opening the submenus named before it on the way.
@@ -167,7 +189,7 @@ class BrowserUITests: XCTestCase {
         ready(app.textFields.firstMatch).typeText(address)
         // Use the resolved row for fixture setup. The completion test submits Return itself.
         let open = app.buttons[address + ", Open Address"]
-        XCTAssertTrue(open.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(open.appears())
         guard let origin, let path = URL(string: address)?.path else { return XCTFail("Missing local origin") }
         let sent = origin.nextResponse(for: path.isEmpty ? "/" : path)
         open.tap()
@@ -177,6 +199,8 @@ class BrowserUITests: XCTestCase {
             let count = origin.count(path.isEmpty ? "/" : path)
             XCTFail("Fixture response \(result), requests received: \(count), app state: \(app.state.rawValue)")
         }
+        // The page can answer while the address field and the controls are still moving.
+        waitForKeyboardDismissal()
     }
 
     /// A page that does not scroll, with a target in each corner and one in the middle of its footer. The page
@@ -200,7 +224,11 @@ class BrowserUITests: XCTestCase {
     }
 
     func waitForAddressKeyboard() {
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.keyboards.firstMatch.appears())
+    }
+
+    func waitForKeyboardDismissal(file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: uiTimeout), file: file, line: line)
     }
 
     func readingFixture(title: String = "Reading fixture", onlyAForm: Bool = false) throws -> URL {

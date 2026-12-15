@@ -1,5 +1,6 @@
 // Local Xenon simulator tests. Keep selection and result interpretation independent of Xcode.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { gitIn, select } from "@maudecode/ci/lib/suites.js";
@@ -64,6 +65,11 @@ function changedPaths() {
   return paths.map(path => path.startsWith("UITests/") && !existsSync(path) ? "UITests/" : path);
 }
 
+// Parameterized Swift Testing cases put their diagnostics under the failing argument.
+function failureMessages(nodes = []) {
+  return nodes.flatMap(node => node.nodeType === "Failure Message" ? [node.name] : failureMessages(node.children));
+}
+
 export function cases(nodes) {
   return nodes.flatMap(node => {
     if (node.nodeType !== "Test Case") return cases(node.children ?? []);
@@ -75,7 +81,7 @@ export function cases(nodes) {
     return [{
       id: decodeURIComponent([target, ...parts].join("/")),
       result: node.result, seconds: node.durationInSeconds,
-      failures: (node.children ?? []).filter(c => c.nodeType === "Failure Message").map(c => c.name),
+      failures: failureMessages(node.children),
     }];
   });
 }
@@ -152,7 +158,24 @@ function checkout() {
   return { commit: git(["rev-parse", "HEAD"]).trim(), dirty: !!git(["status", "--porcelain"]) };
 }
 
-function full(pad, handset) {
+export async function runDestinations(pad, handset, parallel = false) {
+  if (!parallel) {
+    await pad();
+    return handset();
+  }
+  // Keep the shared binaries alive until both runners have closed, even if one fails.
+  const results = await Promise.allSettled([pad, handset].map(async start => start()));
+  const failures = results.filter(r => r.status === "rejected").map(r => r.reason);
+  if (failures.length) throw new AggregateError(failures, "Simulator validation failed");
+}
+
+async function full(pad, handset, parallel) {
+  if (parallel) {
+    const udid = /^id=[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+    if (!udid.test(pad) || !udid.test(handset) || pad.toLowerCase() === handset.toLowerCase()) {
+      throw new Error("Parallel runs need separate simulator UDIDs in XENON_IPAD and XENON_IPHONE");
+    }
+  }
   const source = checkout();
   fast();
   // Standalone runs share incremental products. A full run owns its binaries until both devices finish.
@@ -168,14 +191,13 @@ function full(pad, handset) {
     const runs = readdirSync(products).filter(file => file.endsWith(".xctestrun"));
     if (runs.length !== 1) throw new Error("Expected exactly one test run specification in " + products);
     const build = { ...source, xctestrun: join(products, runs[0]) };
-    simulate(all, pad, build);
-    simulate(phone, handset, build);
+    await runDestinations(() => simulate(all, pad, build), () => simulate(phone, handset, build), parallel);
   } finally {
     rmSync(derivedData, { recursive: true, force: true });
   }
 }
 
-function simulate(selection, device, build) {
+async function simulate(selection, device, build) {
   const root = ".build/xenon-results";
   mkdirSync(root, { recursive: true });
   const dir = mkdtempSync(join(root, "run-"));
@@ -188,14 +210,13 @@ function simulate(selection, device, build) {
   const inputs = build ? ["-xctestrun", build.xctestrun] : buildArgs(resolve("DerivedData"));
   const args = [action, ...inputs, "-destination", "platform=iOS Simulator," + device,
     "-parallel-testing-enabled", "NO", "-resultBundlePath", path, ...selection.map(id => "-only-testing:" + id)];
-  const child = spawnSync("xcodebuild", args, { stdio: "inherit" });
-  if (child.error) throw child.error;
-  if (!existsSync(path)) throw new Error("No result bundle from xcodebuild");
+  const [status, signal] = await once(spawn("xcodebuild", args, { stdio: "inherit" }), "close");
+  if (!existsSync(path)) throw new Error(`No result bundle for ${device} (xcodebuild ${signal ?? status})`);
   const report = readBundle(path);
   writeFileSync(join(dir, "results.json"), JSON.stringify(report, null, 2));
   describe(report);
   verify(report.tests, selection);
-  if (child.status !== 0 || report.tests.some(t => t.result === "Failed")) throw new Error("Check " + path);
+  if (status !== 0 || report.tests.some(t => t.result === "Failed")) throw new Error("Check " + path);
 }
 
 function main([mode, ...args]) {
@@ -230,6 +251,7 @@ function main([mode, ...args]) {
     if (paths.some(path => /^(Core\/Sources\/|Package\.)/.test(path))) fast();
     return simulate(selection, pad);
   }
+  if (mode === "full" && args.length === 1 && args[0] === "--parallel") return full(pad, handset, true);
   if (args.length) throw new Error("Unexpected arguments for " + mode);
   switch (mode) {
     case "fast": return fast();
@@ -241,4 +263,4 @@ function main([mode, ...args]) {
   }
 }
 
-if (import.meta.main) main(process.argv.slice(2));
+if (import.meta.main) await main(process.argv.slice(2));

@@ -65,7 +65,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         // Lifting this far from the nub is no tap on it.
         let inward: CGFloat = nub.frame.midX > app.frame.midX ? -160 : 160
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: inward, dy: 0)))
-        XCTAssertTrue(app.buttons["Tabs"].firstMatch.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.buttons["Tabs"].firstMatch.appears())
         XCTAssertTrue(app.textFields.firstMatch.isHittable)
     }
 
@@ -92,7 +92,9 @@ final class EdgeToolbarUITests: BrowserUITests {
         let stood = nub.frame
         nub.coordinate(withNormalizedOffset: middle).tap()
         let back = app.buttons["Back"].firstMatch, tabs = app.buttons["Tabs"].firstMatch
-        XCTAssertTrue(tabs.waitForExistence(timeout: uiTimeout))
+        tabs.waitForFrame { frame in
+            back.exists && abs((back.frame.minY + frame.maxY) / 2 - stood.midY) <= 30
+        }
         XCTAssertEqual(tabs.frame.midX > app.frame.midX, stood.midX > app.frame.midX,
                        "The buttons came out on the edge the nub left")
         XCTAssertEqual((back.frame.minY + tabs.frame.maxY) / 2, stood.midY, accuracy: 30,
@@ -104,7 +106,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         // moved aside.
         _ = try openTabBarFixture(["-xenon.pill.bottom": "NO"])
         let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
-        XCTAssertTrue(handle.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(handle.appears())
         let rested = handle.frame
         app.buttons["Xenon menu"].tap()
         chooseMenuItem("Move Aside")
@@ -136,7 +138,7 @@ final class EdgeToolbarUITests: BrowserUITests {
     private func assertTheSitesTabsTakeTaps(in page: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         for name in ["Shop", "Deals", "Account"] {
             page.buttons[name].tap()
-            XCTAssertTrue(page.staticTexts["Chose " + name].waitForExistence(timeout: uiTimeout),
+            XCTAssertTrue(page.staticTexts["Chose " + name].appears(),
                           "The site's \(name) tab takes no tap", file: file, line: line)
         }
     }
@@ -149,7 +151,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         configure(["-xenon.pill.bottom": "NO"])
         let page = try openTabBarFixture(layout)
         let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
-        XCTAssertTrue(handle.waitForExistence(timeout: uiTimeout), file: file, line: line)
+        XCTAssertTrue(handle.appears(), file: file, line: line)
         if aside {
             let rested = handle.frame
             app.buttons["Xenon menu"].tap()
@@ -172,7 +174,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         // The page does not scroll, so the nub is the way back. An element tap this close to an iPad's left
         // edge is sent to the system's edge grabber and lands elsewhere; a point on the nub reaches the app.
         nub.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(app.buttons["Tabs"].firstMatch.waitForExistence(timeout: uiTimeout),
+        XCTAssertTrue(app.buttons["Tabs"].firstMatch.appears(),
                       "A tap on the nub brings no toolbars back", file: file, line: line)
         XCTAssertTrue(app.textFields.firstMatch.isHittable, file: file, line: line)
     }
@@ -180,10 +182,11 @@ final class EdgeToolbarUITests: BrowserUITests {
     /// Sends the toolbars away with the pill's handle, as on a page that does not scroll, and returns what recalls them.
     private func hideToolbarsWithTheHandle() throws -> XCUIElement {
         let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
-        XCTAssertTrue(handle.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(handle.appears())
         handle.tap()
         let nub = app.buttons["Show toolbars"]
-        XCTAssertTrue(nub.waitForExistence(timeout: uiTimeout))
+        // During the transition the accessibility frame can still span most of the window.
+        nub.waitForFrame { abs($0.width - 44) <= 1 && abs($0.height - 60) <= 1 }
         return nub
     }
 }

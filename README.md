@@ -99,7 +99,10 @@ CI (`.github/workflows/ci.yml`) runs on every pull request, every push to `main`
 
 Run these from the repository root. Use an existing simulator. The defaults are the iPad Pro 11-inch (M5)
 and iPhone 18 Pro on the latest installed runtime. Set `XENON_IPAD` and `XENON_IPHONE` to simulator UDIDs to
-pin the destinations. The runner limits builds to three jobs and runs one simulator suite at a time.
+pin the destinations. The runner limits builds to three jobs and runs one simulator suite at a time by default.
+If two idle simulators are available, set both UDIDs explicitly and use `pnpm test:full --parallel` to run
+the iPad and iPhone selections together after one build. Each destination still uses one worker. Both
+finish before the runner removes the build or reports a failure. Leave this off on a busy Mac.
 
 | Need | Command |
 | --- | --- |
@@ -133,7 +136,8 @@ Each simulator run prints a fresh directory under `.build/xenon-results/` contai
 `run.json` (build commit, working tree state, destination and selection) and `results.json` (devices and cases).
 For a full run, `xctestrun` identifies the temporary build used by both destinations and `checkout` records
 the source state at each invocation. Use a clean, stable checkout for evidence tied to a commit.
-Use the bundle's activity log to distinguish launch, input, fixture response and rendering failures. A reported
+Failed UI tests attach browser state, orientation and whether a local fixture was active. The runner includes
+failure messages from individual Swift Testing argument cases. Use the bundle's activity log to distinguish launch, input, fixture response and rendering failures. A reported
 fixture timeout with zero requests means the server never recorded a complete request. Check the app and
 navigation before changing the fixture. Pass multiple single-device bundles to `test:health` to see
 repeated cases with failures or skips grouped by model and runtime. They may span different commits, so
@@ -152,7 +156,8 @@ Find the test that would catch the regression and extend it first. Give each add
   class. Use `BrowserUITests` actions. Call `configure(["-xenon.tabs.layout": "Tiles"])` or `seedLibrary`
   before first touching `app`. The first access launches once. Only use `relaunchUsingSavedValue` when
   persistence across a restart is the behavior under test. Wait for the field or rendered element the next
-  action uses, with the shared ceilings. Avoid sleeps and retries.
+  action uses. Use `appears()` to check immediately and wait under the shared ceiling only when needed.
+  Use the native disappearance wait for transitions away. Avoid sleeps and retries.
 - When adding a file run `pnpm xcodegen generate`. Keep the UI class and filename identical for focused
   selection. Update the feature mapping in `scripts/xenon-tests.mjs` when a new view has a narrow owner.
   Check the harness with `node --test scripts/xenon-tests.test.mjs` and
