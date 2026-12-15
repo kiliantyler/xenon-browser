@@ -6,6 +6,7 @@ final class AddressUITests: BrowserUITests {
         let address = app.textFields.firstMatch
         address.typeText("wikip")
         waitForAddress(address, toEqual: "wikipedia.org")
+        XCTAssertEqual(address.label, "Address, Private Browsing")
         address.typeText("x")
         waitForAddress(address, toEqual: "wikipx")
     }
@@ -17,10 +18,10 @@ final class AddressUITests: BrowserUITests {
         let match = app.buttons.matching(NSPredicate(
             format: "label CONTAINS 'Reading fixture' AND label CONTAINS 'Switch to Tab'"
         )).firstMatch
-        XCTAssertTrue(match.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(match.appears())
         XCTAssertTrue(match.label.contains("127.0.0.1"), "A tab suggestion must identify its site alongside the title")
         match.tap()
-        XCTAssertTrue(app.webViews.staticTexts["Long article"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.webViews.staticTexts["Long article"].appears())
     }
 
     func testPrivateAddressSuggestionsOmitRegularVisits() throws {
@@ -28,7 +29,7 @@ final class AddressUITests: BrowserUITests {
         let url = try readingFixture(title: title)
         openTab(named: "New Tab")
         openAddress(url.absoluteString)
-        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].appears())
         app.buttons["Xenon menu"].tap()
         chooseMenuItem("Tab Actions")
         app.buttons["Close Tab"].tap()
@@ -36,39 +37,30 @@ final class AddressUITests: BrowserUITests {
         app.textFields.firstMatch.typeText(title)
         let visit = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@",
                                                      title, "127.0.0.1")).firstMatch
-        XCTAssertTrue(visit.waitForExistence(timeout: uiTimeout), "The regular visit is offered in a regular tab")
+        XCTAssertTrue(visit.appears(), "The regular visit is offered in a regular tab")
 
         let cancel = app.buttons["Cancel"]
         cancel.tap()
         XCTAssertTrue(cancel.waitForNonExistence(timeout: uiTimeout))
         openPrivateTab()
         app.textFields.firstMatch.typeText(title)
-        XCTAssertTrue(app.buttons[title + ", Search"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.buttons[title + ", Search"].appears())
         XCTAssertFalse(visit.exists, "The regular visit must never be offered in a private tab")
-    }
-
-    func testPrivateAddressKeepsItsAccessibleStateWhileTyping() {
-        openPrivateTab()
-        let address = app.textFields.firstMatch
-        address.typeText("wikip")
-        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value BEGINSWITH 'wikip'"), object: address)
-        XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: uiTimeout), .completed)
-        XCTAssertEqual(address.label, "Address, Private Browsing")
     }
 
     func testShareOffersTheAddressOfAFailedPage() throws {
         let url = try openFailedPage()
         app.buttons["Share"].firstMatch.tap()
         let share = app.otherElements["ActivityListView"].firstMatch
-        XCTAssertTrue(share.waitForExistence(timeout: uiTimeout), "A failed page still has a shareable URL")
-        XCTAssertTrue(share.descendants(matching: .any)[try XCTUnwrap(url.host)].firstMatch.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(share.appears(), "A failed page still has a shareable URL")
+        XCTAssertTrue(share.descendants(matching: .any)[try XCTUnwrap(url.host)].firstMatch.appears())
     }
 
     private func openFailedPage() throws -> URL {
         let url = try readingFixture().appendingPathComponent("unreachable")
         openPrivateTab()
         openAddress(url.absoluteString)
-        XCTAssertTrue(app.staticTexts["PageErrorTitle"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.staticTexts["PageErrorTitle"].appears())
 
         return url
     }
@@ -85,7 +77,7 @@ final class AddressUITests: BrowserUITests {
         app.textFields.firstMatch.typeText(address)
         app.buttons[address + ", Open Address"].tap()
         let reason = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'App Transport Security'")).firstMatch
-        XCTAssertTrue(reason.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(reason.appears())
         let rail = app.buttons["Share"].firstMatch
         XCTAssertLessThan(reason.frame.maxX, rail.frame.minX, "The error reason must clear the floating toolbar")
         app.buttons["PageErrorDetailsToggle"].tap()
@@ -97,18 +89,18 @@ final class AddressUITests: BrowserUITests {
         let detailsToggle = app.buttons["PageErrorDetailsToggle"]
         XCTAssertTrue(detailsToggle.exists)
         detailsToggle.tap()
-        XCTAssertTrue(app.staticTexts[url.host ?? "127.0.0.1"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.staticTexts[url.host ?? "127.0.0.1"].appears())
 
         let stage = app.buttons["PageErrorStage"]
         if stage.exists {
             stage.tap()
-            XCTAssertTrue(app.staticTexts["IonDriftScore"].waitForExistence(timeout: uiTimeout))
+            XCTAssertTrue(app.staticTexts["IonDriftScore"].appears())
         }
 
         let edit = app.buttons["Edit Address"]
         XCTAssertTrue(edit.exists, "A failed navigation offers to edit its address")
         edit.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.keyboards.firstMatch.appears())
         XCTAssertEqual(app.textFields.firstMatch.value as? String, url.absoluteString)
     }
 
@@ -117,23 +109,23 @@ final class AddressUITests: BrowserUITests {
         openTab(named: "New Tab")
         openAddress(url.absoluteString)
         let page = app.webViews.firstMatch
-        XCTAssertTrue(page.staticTexts["Long article"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(page.staticTexts["Long article"].appears())
         app.typeKey("l", modifierFlags: .command)
         openAddress(url.absoluteString + "saved")
         let saved = page.staticTexts["Saved destination"]
-        XCTAssertTrue(saved.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(saved.appears())
         // Back and Forward.
         app.typeKey("[", modifierFlags: .command)
         XCTAssertTrue(saved.waitForNonExistence(timeout: uiTimeout))
         app.typeKey("]", modifierFlags: .command)
-        XCTAssertTrue(saved.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(saved.appears())
         // Reload asks the page again.
         let reloaded = try XCTUnwrap(origin).nextResponse(for: "/saved")
         app.typeKey("r", modifierFlags: .command)
         wait(for: [reloaded], timeout: uiTimeout)
         // Find on Page opens the page's find bar.
         app.typeKey("f", modifierFlags: .command)
-        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.searchFields.firstMatch.appears())
         app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
         // Command-L puts the address in front, and letters typed there stay letters.
         let address = app.textFields.firstMatch
@@ -154,14 +146,14 @@ final class AddressUITests: BrowserUITests {
         app.typeKey("]", modifierFlags: [.command, .shift])
         XCTAssertTrue(saved.waitForNonExistence(timeout: uiTimeout))
         app.typeKey("[", modifierFlags: [.command, .shift])
-        XCTAssertTrue(saved.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(saved.appears())
         app.buttons["Xenon menu"].tap()
         chooseMenuItem("Tab Actions", "Close Tab")
         XCTAssertTrue(saved.waitForNonExistence(timeout: uiTimeout))
         let reopened = try XCTUnwrap(origin).nextResponse(for: "/saved")
         app.typeKey("t", modifierFlags: [.command, .shift])
         wait(for: [reopened], timeout: uiTimeout)
-        XCTAssertTrue(saved.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(saved.appears())
         XCTAssertEqual(tabs.value as? String, count)
     }
 }

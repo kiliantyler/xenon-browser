@@ -28,6 +28,17 @@
       "patterns": ["func setUp(?:WithError)?\\(\\)[^{]*\\{[^}]*\\b(?:app\\.|launch\\()"],
       "message": "test-audit heavy: let each scenario configure its initial launch before accessing app."
     },
+    "heavy-settings-search": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["for\\s+\\([^)]*\\bquery\\b[^)]*\\)\\s+in\\s+\\[[^\\]]*\\]\\s*\\{[^}]*\"Search Settings\""],
+      "message": "test-audit heavy: extend the BrowserMenusTests query matrix and keep one interaction per distinct navigation path."
+    },
+    "ready-shared-poll": {
+      "paths": ["UITests"],
+      "patterns": ["\\.waitForExistence\\(timeout:\\s*(?:uiTimeout|controlTimeout)\\)"],
+      "message": "test-audit heavy: call appears() or appears(within: controlTimeout) for a target that may already be present."
+    },
     "ready-tab-actions": {
       "paths": ["UITests/BrowserUITests.swift"],
       "multiline": true,
@@ -47,7 +58,7 @@
     "ready-address-completion": {
       "paths": ["UITests"],
       "multiline": true,
-      "patterns": ["\\b(\\w+)\\.typeText\\([^\\n]+\\n\\s*XCTAssertTrue\\(app\\.buttons\\[[^\\n]+\\.waitForExistence[^\\n]*\\n\\s*XCTAssertEqual\\(\\1\\.value"],
+      "patterns": ["\\b(\\w+)\\.typeText\\([^\\n]+\\n\\s*XCTAssertTrue\\(app\\.buttons\\[[^\\n]+\\.(?:waitForExistence|appears)[^\\n]*\\n\\s*XCTAssertEqual\\(\\1\\.value"],
       "message": "test-audit ready: wait for the field to publish the completed address before Return. A suggestion alone does not prove completion."
     },
     "host-empty-tap": {

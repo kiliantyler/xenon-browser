@@ -175,11 +175,10 @@ extension BrowserSessionTests {
         XCTAssertEqual(view.scrollView.contentOffset.y, 0, "The page comes to rest at the window's top")
     }
 
-    /// A pane on a system before iOS 26, where WebKit takes no obscured insets, with controls over its
-    /// bottom 76pt and a page loaded that scrolls up under the status band.
-    private func framedPane(showing local: LocalPageFixture, in fixture: BrowserFixture) async throws
+    /// Host the real SwiftUI pane with controls over its bottom 76pt, without launching the UI runner.
+    private func loadedPane(showing local: LocalPageFixture, in fixture: BrowserFixture, framedOnly: Bool = false) async throws
         -> (tab: BrowserTab, view: WKWebView, host: BrowserWebView.PageHost, window: UIWindow) {
-        if #available(iOS 26, *) { throw XCTSkip("Runs on a simulator before iOS 26, where the web view is framed") }
+        if #available(iOS 26, *), framedOnly { throw XCTSkip("Runs before iOS 26, where the web view is framed") }
         fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
         let browser = await fixture.browser()
         await browser.prepareContentRules()
@@ -194,12 +193,26 @@ extension BrowserSessionTests {
         return (tab, view, host, window)
     }
 
+    func testUnpinnedPageKeepsTheWholePanesViewportBehindControls() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let pane = try await loadedPane(showing: try tallPage(pinned: false), in: fixture)
+        defer { pane.window.isHidden = true; pane.window.rootViewController = nil }
+        let frame = pane.view.convert(pane.view.bounds, to: pane.window)
+        XCTAssertEqual(frame.minY, pane.window.bounds.minY, accuracy: 1)
+        XCTAssertEqual(frame.height, pane.window.bounds.height, accuracy: 1)
+        // Measure a CSS viewport unit independently of the native frame. The fixture body is 300vh.
+        let height = try await pane.view.evaluateJavaScript(
+            "document.body.getBoundingClientRect().height * visualViewport.scale / 3", contentWorld: .page)
+        XCTAssertEqual(try XCTUnwrap(height as? Double), Double(pane.window.bounds.height), accuracy: 2)
+    }
+
     /// Before iOS 26 WebKit is told nothing of what covers a page. A page with a tab bar of its own ends above
     /// the controls instead, and below the status band its bar would otherwise hang under.
     func testASitesTabBarEndsAboveTheControlsWhereWebKitTakesNoObscuredInsets() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let pane = try await framedPane(showing: try tallPage(pinned: true), in: fixture)
+        let pane = try await loadedPane(showing: try tallPage(pinned: true), in: fixture, framedOnly: true)
         defer { pane.window.isHidden = true; pane.window.rootViewController = nil }
         // The page is ended above the controls once its bar is found, a look at the page after it has loaded.
         let ended = CGRect(x: 0, y: 82, width: pane.host.bounds.width, height: pane.host.bounds.height - 82 - 76)
@@ -218,7 +231,7 @@ extension BrowserSessionTests {
     func testAPageWithNoBarOfItsOwnScrollsClearOfTheControlsWhereWebKitTakesNoObscuredInsets() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let pane = try await framedPane(showing: try tallPage(pinned: false), in: fixture)
+        let pane = try await loadedPane(showing: try tallPage(pinned: false), in: fixture, framedOnly: true)
         defer { pane.window.isHidden = true; pane.window.rootViewController = nil }
         XCTAssertEqual(pane.view.frame, pane.host.bounds, "The page runs behind the controls")
         XCTAssertEqual(pane.view.scrollView.contentInset.bottom, 76, "Its end scrolls up clear of them")

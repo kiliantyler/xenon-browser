@@ -4,11 +4,11 @@ final class TabOverviewUITests: BrowserUITests {
     func testSwipingAcrossTheAddressFieldSelectsThePreviousTab() throws {
         let article = try openReadingFixture().staticTexts["Long article"]
         openPrivateTab()
-        XCTAssertTrue(app.staticTexts["Private Browsing"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.staticTexts["Private Browsing"].appears())
         // A new tab starts with its address being typed; the swipe belongs to the address at rest.
         app.buttons["Cancel"].tap()
         app.textFields.firstMatch.swipeRight()
-        XCTAssertTrue(article.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(article.appears())
     }
 
     func testTabOverviewSelectsAndClosesAPrivateTab() throws {
@@ -17,11 +17,11 @@ final class TabOverviewUITests: BrowserUITests {
         let tabs = app.buttons["Tabs"].firstMatch
         tabs.tap()
         let overview = app.scrollViews["browser.previewGrid"]
-        XCTAssertTrue(overview.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(overview.appears())
         XCTAssertGreaterThanOrEqual(overview.frame.width, pageWidth - 2)
         XCTAssertFalse(app.buttons["Close tab overview"].exists, "The card itself opens the tab")
         let privateTab = app.buttons["Private tab, Reading fixture"].firstMatch
-        XCTAssertTrue(privateTab.images["browser.pagePreview"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(privateTab.images["browser.pagePreview"].appears())
         privateTab.tap()
         XCTAssertTrue(overview.waitForNonExistence(timeout: uiTimeout))
         XCTAssertTrue(page.staticTexts["Long article"].exists)
@@ -34,7 +34,7 @@ final class TabOverviewUITests: BrowserUITests {
     func testSwipingTheTabOverviewMovesBetweenThePrivateAndTheRegularTabs() {
         app.buttons["Tabs"].firstMatch.tap()
         let regular = app.buttons["Start Page"].firstMatch
-        XCTAssertTrue(regular.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(regular.appears())
         // A drag across a card browses the stack. Drag the group page above its picker instead.
         let pager = app.scrollViews["browser.previewGrid"]
         let y = app.segmentedControls.firstMatch.frame.minY - pager.frame.minY - 12
@@ -44,10 +44,10 @@ final class TabOverviewUITests: BrowserUITests {
         left.press(forDuration: 0.05, thenDragTo: right)
         // A page with no tabs says what it is for, and has no tab to go back to.
         let purpose = "Private tabs stay out of your history, and their cookies go when you close them."
-        XCTAssertTrue(app.staticTexts[purpose].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.staticTexts[purpose].appears())
         XCTAssertTrue(app.buttons["New private tab"].exists)
         right.press(forDuration: 0.05, thenDragTo: left)
-        XCTAssertTrue(app.buttons["New tab"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.buttons["New tab"].appears())
         XCTAssertTrue(regular.isHittable)
     }
 
@@ -64,7 +64,7 @@ final class TabOverviewUITests: BrowserUITests {
         app.buttons["Tabs"].firstMatch.tap()
         let start = app.buttons["Private tab, Start Page"].firstMatch
         let article = app.buttons["Private tab, Reading fixture"].firstMatch
-        XCTAssertTrue(start.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(start.appears())
         return (start, article)
     }
 
@@ -73,7 +73,7 @@ final class TabOverviewUITests: BrowserUITests {
         let (start, article) = try openTwoPrivateCards()
         XCTAssertEqual(start.frame.midX, app.frame.midX, accuracy: 2)
         start.swipeRight()
-        XCTAssertTrue(article.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(article.appears())
         XCTAssertEqual(article.frame.midX, app.frame.midX, accuracy: 2)
         article.swipeUp()
         XCTAssertTrue(article.waitForNonExistence(timeout: uiTimeout))
@@ -93,9 +93,9 @@ final class TabOverviewUITests: BrowserUITests {
         _ = try openReadingFixture()
         app.buttons["Tabs"].firstMatch.tap()
         let card = app.buttons["Private tab, Reading fixture"].firstMatch
-        XCTAssertTrue(card.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(card.appears())
         pullPastFirstCard(card)
-        XCTAssertTrue(app.staticTexts["Close Private Tab?"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.staticTexts["Close Private Tab?"].appears())
         app.buttons["Cancel"].tap()
         XCTAssertTrue(card.isHittable)
         XCTAssertEqual(card.frame.midX, app.frame.midX, accuracy: 2)
@@ -107,10 +107,10 @@ final class TabOverviewUITests: BrowserUITests {
         let regular = app.segmentedControls.buttons.element(boundBy: 1)
         let before = regular.label
         start.swipeRight()
-        XCTAssertTrue(article.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(article.appears())
         pullPastFirstCard(article)
         let confirm = app.alerts.buttons["Close All 2 Private Tabs"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(confirm.appears())
         confirm.tap()
         XCTAssertTrue(article.waitForNonExistence(timeout: uiTimeout))
         XCTAssertTrue(start.waitForNonExistence(timeout: uiTimeout))
@@ -129,7 +129,7 @@ final class TabOverviewUITests: BrowserUITests {
         let field = app.textFields["Search tabs"].firstMatch
         field.typeText("start")
         let match = app.buttons["Private tab, Start Page"].firstMatch
-        XCTAssertTrue(match.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(match.appears())
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
             XCUIDevice.shared.orientation = orientation
             waitForAddressKeyboard()
@@ -146,11 +146,11 @@ final class TabOverviewUITests: BrowserUITests {
         app.buttons["Cancel"].firstMatch.tap()
         app.buttons["Tabs"].firstMatch.tap()
         let options = app.buttons["Tab options"]
-        XCTAssertTrue(options.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(options.appears())
         options.tap()
         chooseMenuItem("Tab Actions", "Select Tabs")
         let card = app.buttons["Private tab, Start Page"].firstMatch
-        XCTAssertTrue(card.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(card.appears())
         card.tap()
         options.tap()
         chooseMenuItem("Close 1 Tab")
@@ -163,7 +163,7 @@ final class TabOverviewUITests: BrowserUITests {
         _ = try openReadingFixture()
         app.buttons["Tabs"].firstMatch.tap()
         let card = app.buttons["Private tab, Reading fixture"].firstMatch
-        XCTAssertTrue(card.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(card.appears())
         card.swipeLeft()
         XCTAssertTrue(card.waitForNonExistence(timeout: uiTimeout))
         // The swipe took the card and did not turn the page: the private tabs are still up, now empty.
@@ -181,10 +181,10 @@ final class TabOverviewUITests: BrowserUITests {
         openSettingsFromEmptyOverview()
         app.buttons["Done"].tap()
         let empty = app.staticTexts["No Tabs"]
-        XCTAssertTrue(empty.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(empty.appears())
         app.buttons["New tab"].firstMatch.tap()
         XCTAssertTrue(empty.waitForNonExistence(timeout: uiTimeout))
-        XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.textFields.firstMatch.appears())
     }
 
     @MainActor func testPageNoticesStayCenteredAboveTheAddressWithASideRail() {
@@ -200,7 +200,7 @@ final class TabOverviewUITests: BrowserUITests {
         app.buttons["Close Tab"].firstMatch.tap()
         // Undo Close exposes the full shared notification pill as a single accessible button.
         let notice = app.buttons["Undo close tab"]
-        XCTAssertTrue(notice.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(notice.appears())
         let frame = notice.frame
         XCTAssertEqual(frame.midX, app.frame.midX, accuracy: 1, "The rail must not shift a notice that fits")
         XCTAssertLessThan(frame.maxX, app.buttons["Dark Page"].firstMatch.frame.minX)
@@ -212,17 +212,17 @@ final class TabOverviewUITests: BrowserUITests {
         openTab(named: "New Tab")
         openAddress(url.absoluteString)
         let article = app.webViews.firstMatch.staticTexts["Long article"]
-        XCTAssertTrue(article.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(article.appears())
         let tabs = app.buttons["Tabs"].firstMatch
         let count = try XCTUnwrap(tabs.value as? String)
         tabs.tap()
         app.buttons["Close Closed article"].firstMatch.tap()
         let undo = app.buttons["Undo close tab"].firstMatch
-        XCTAssertTrue(undo.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(undo.appears())
         let reopened = try XCTUnwrap(origin).nextResponse(for: "/")
         undo.tap()
         wait(for: [reopened], timeout: uiTimeout)
-        XCTAssertTrue(article.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(article.appears())
         XCTAssertEqual(tabs.value as? String, count)
         app.buttons["Xenon menu"].tap()
         chooseMenuItem("Tab Actions")

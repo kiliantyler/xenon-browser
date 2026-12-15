@@ -9,7 +9,7 @@ final class LibraryUITests: BrowserUITests {
         openSettingsFromEmptyOverview()
         openSettingsPage("History")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Saved page,'")).firstMatch.tap()
-        XCTAssertTrue(app.webViews.staticTexts["Saved destination"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.webViews.staticTexts["Saved destination"].appears())
         XCTAssertTrue(app.buttons["Tab options"].waitForNonExistence(timeout: uiTimeout))
         XCTAssertTrue(app.buttons["Tabs"].firstMatch.isHittable)
     }
@@ -22,7 +22,7 @@ final class LibraryUITests: BrowserUITests {
         openSettingsPage("Bookmarks")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Saved bookmark,'")).firstMatch.press(forDuration: 1)
         app.buttons["Edit Bookmark"].tap()
-        XCTAssertTrue(app.navigationBars["Edit Bookmark"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.navigationBars["Edit Bookmark"].appears())
     }
 
     func testBookmarkConfirmationUndoesTheSaveInThePresentingTab() throws {
@@ -30,10 +30,10 @@ final class LibraryUITests: BrowserUITests {
         app.buttons["Xenon menu"].tap()
         chooseMenuItem("Add Bookmark")
         let undo = app.buttons["Undo bookmark"]
-        XCTAssertTrue(undo.waitForExistence(timeout: uiTimeout), "Saving a bookmark must offer Undo over the page")
+        XCTAssertTrue(undo.appears(), "Saving a bookmark must offer Undo over the page")
         undo.tap()
         app.buttons["Xenon menu"].tap()
-        XCTAssertTrue(app.buttons["Add Bookmark"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.buttons["Add Bookmark"].appears())
     }
 
     @MainActor func testLibraryActionsUseTheDuoRail() throws {
@@ -49,7 +49,7 @@ final class LibraryUITests: BrowserUITests {
         let filter = app.buttons["Filter"]
         let clear = app.buttons["Clear history"]
         let close = app.buttons["Close"]
-        XCTAssertTrue(filter.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(filter.appears())
         XCTAssertTrue(clear.isHittable && close.isHittable)
         XCTAssertEqual(close.frame.midX, filter.frame.midX, accuracy: 2, "Sheet actions should share the vertical rail")
         XCTAssertEqual(clear.frame.midX, filter.frame.midX, accuracy: 2)
@@ -70,12 +70,12 @@ final class LibraryUITests: BrowserUITests {
         app.buttons["Xenon menu"].tap()
         chooseMenuItem("Library", "Bookmarks")
         let filter = app.buttons["Filter"]
-        XCTAssertTrue(filter.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(filter.appears())
         filter.tap()
         let field = app.textFields["Title or address"]
-        XCTAssertTrue(field.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(field.appears())
         let keyboard = app.keyboards.firstMatch
-        XCTAssertTrue(keyboard.waitForExistence(timeout: uiTimeout), "Opening Filter must focus the field without a second tap")
+        XCTAssertTrue(keyboard.appears(), "Opening Filter must focus the field without a second tap")
         // The keyboard frame can omit the suggestion strip. The field must sit below the
         // library picker, in the lower part of the usable screen, without covering the keys.
         let screen = app.frame
@@ -90,7 +90,7 @@ final class LibraryUITests: BrowserUITests {
         XCTAssertTrue(field.waitForNonExistence(timeout: controlTimeout), "The X should dismiss an empty filter")
 
         filter.tap()
-        XCTAssertTrue(keyboard.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(keyboard.appears())
         app.typeText("Atlas")
         dismiss.tap()
         XCTAssertTrue(field.waitForNonExistence(timeout: controlTimeout))
@@ -99,14 +99,14 @@ final class LibraryUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Atlas, a.test"].exists)
         XCTAssertFalse(app.buttons["Birch, b.test"].exists)
         filter.tap()
-        XCTAssertTrue(keyboard.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(keyboard.appears())
         app.typeText("Birch")
         dismiss.tap()
         let replacement = app.buttons["Remove filter Birch"]
-        XCTAssertTrue(replacement.waitForExistence(timeout: controlTimeout), "Reopening should select the existing query for replacement")
+        XCTAssertTrue(replacement.appears(within: controlTimeout), "Reopening should select the existing query for replacement")
         replacement.tap()
-        XCTAssertTrue(app.buttons["Atlas, a.test"].waitForExistence(timeout: controlTimeout))
-        XCTAssertTrue(app.buttons["Birch, b.test"].waitForExistence(timeout: controlTimeout))
+        XCTAssertTrue(app.buttons["Atlas, a.test"].appears(within: controlTimeout))
+        XCTAssertTrue(app.buttons["Birch, b.test"].appears(within: controlTimeout))
     }
 
     func testClearLatestDayKeepsEarlierHistory() throws {
@@ -117,10 +117,10 @@ final class LibraryUITests: BrowserUITests {
         app.buttons["Xenon menu"].tap()
         chooseMenuItem("Library", "History")
         let latest = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Latest,'")).firstMatch
-        XCTAssertTrue(latest.waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(latest.appears())
         app.buttons["Clear history"].tap()
         let clear = app.buttons["Clear Selected Dates"]
-        XCTAssertTrue(clear.waitForExistence(timeout: uiTimeout), "Offer a date range before clearing history")
+        XCTAssertTrue(clear.appears(), "Offer a date range before clearing history")
         clear.tap()
         app.buttons["Confirm Clear"].tap()
         XCTAssertTrue(latest.waitForNonExistence(timeout: uiTimeout))
