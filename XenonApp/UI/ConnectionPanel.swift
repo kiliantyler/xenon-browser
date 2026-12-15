@@ -7,10 +7,11 @@ private struct ServedTrust: @unchecked Sendable { let trust: SecTrust }
 
 extension BrowserTab {
     /// The certificates for the page on screen, evaluated and parsed in a detached task. Nil for a page without
-    /// TLS, and for a page the tab has left by the time they are ready.
+    /// TLS, before the page commits (WebKit still holds the previous page's trust), and for a page the tab has
+    /// left by the time they are ready.
     func serverCertificates() async -> ServerCertificates? {
         let page = url
-        guard connection.hasCertificate, let trust = loadedWebView?.serverTrust else { return nil }
+        guard committed, connection.hasCertificate, let trust = loadedWebView?.serverTrust else { return nil }
         let served = ServedTrust(trust: trust)
         let result = await Task.detached(priority: .userInitiated) { ServerCertificates.evaluate(served.trust) }.value
         return url == page ? result : nil
@@ -81,20 +82,26 @@ struct ConnectionPanel: View {
                 }
             }
         }
-        .task(id: tab.url) {
-            certificates = nil
-            checkedCertificates = false
-            siteData = nil
+        // A page still loading has no trust yet, so look again once it finishes or its security changes.
+        .task(id: PageState(url: tab.url, isLoading: tab.isLoading, connection: connection)) {
             async let certificateCheck = tab.serverCertificates()
-            siteData = await tab.siteDataRecords()
-            certificates = await certificateCheck
-            checkedCertificates = !Task.isCancelled
+            if let records = await tab.siteDataRecords() { siteData = records }
+            let checked = await certificateCheck
+            guard !Task.isCancelled else { return }
+            if checked != nil || !tab.isLoading { certificates = checked }
+            checkedCertificates = !tab.isLoading
         }
         .onDisappear {
             let next = afterDismissal
             afterDismissal = nil
             next?()
         }
+    }
+
+    private struct PageState: Hashable {
+        let url: URL?
+        let isLoading: Bool
+        let connection: BrowserTab.Connection
     }
 
     @ViewBuilder private var certificateSection: some View {
