@@ -62,15 +62,14 @@ class BrowserUITests: XCTestCase {
         launch(application)
     }
 
+    private func ready(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        XCTAssertTrue(element.exists || element.waitForExistence(timeout: uiTimeout),
+                      "Missing \(element)", file: file, line: line)
+        return element
+    }
+
     func openSettingsFromEmptyOverview() {
-        app.buttons["Tabs"].firstMatch.tap()
-        showCloseTabsShortcut(on: "New tab")
-        // However many tabs an earlier session left on the page.
-        let wording = NSPredicate(format: "label == 'Close Tab' OR label MATCHES 'Close All [0-9]+ Tabs'")
-        let closeAll = app.buttons.matching(wording).firstMatch
-        XCTAssertTrue(closeAll.waitForExistence(timeout: uiTimeout))
-        closeAll.tap()
-        closeAll.tap()
+        closeTabsFromShortcut()
         // No start page takes their place, and there is no tab to go back to.
         let empty = app.staticTexts["No Tabs"]
         XCTAssertTrue(empty.waitForExistence(timeout: uiTimeout))
@@ -78,10 +77,17 @@ class BrowserUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Settings"].waitForExistence(timeout: uiTimeout))
     }
 
-    func showCloseTabsShortcut(on title: String) {
-        let add = app.buttons[title].firstMatch
-        XCTAssertTrue(add.waitForExistence(timeout: uiTimeout))
-        add.press(forDuration: 1)
+    func closeTabsFromShortcut(privateTab: Bool = false) {
+        ready(app.buttons["Tabs"].firstMatch).tap()
+        ready(app.buttons[privateTab ? "New private tab" : "New tab"].firstMatch).press(forDuration: 1)
+        let wording = privateTab ? NSPredicate(format: "label == 'Close Private Tab'")
+            : NSPredicate(format: "label == 'Close Tab' OR label MATCHES 'Close All [0-9]+ Tabs'")
+        let shortcut = ready(app.buttons.matching(wording).firstMatch)
+        let title = shortcut.label
+        shortcut.tap()
+        // The confirmation reuses the shortcut's label. Only the dialog contains the question.
+        let dialog = app.descendants(matching: .any).containing(.staticText, identifier: title + "?")
+        ready(dialog.buttons[title].firstMatch).tap()
     }
 
     func assertVHMatchesWindow(in page: XCUIElement, zoom: Int, file: StaticString = #filePath,
@@ -133,9 +139,7 @@ class BrowserUITests: XCTestCase {
     }
 
     func openSettings(from menuName: String = "Xenon menu") {
-        let menu = app.buttons[menuName]
-        XCTAssertTrue(menu.waitForExistence(timeout: uiTimeout))
-        menu.tap()
+        ready(app.buttons[menuName]).tap()
         chooseMenuItem("Settings")
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: controlTimeout))
     }
@@ -143,8 +147,7 @@ class BrowserUITests: XCTestCase {
     /// Taps a page menu item, opening the submenus named before it on the way.
     func chooseMenuItem(_ path: String...) {
         for name in path {
-            let item = app.buttons[name]
-            XCTAssertTrue(item.waitForExistence(timeout: uiTimeout), "The page menu must offer \(name)")
+            let item = ready(app.buttons[name])
             // Landscape phones show only the first group of page actions at a time.
             let menu = app.collectionViews.firstMatch
             for _ in 0..<6 where !item.isHittable && menu.exists {
@@ -155,15 +158,13 @@ class BrowserUITests: XCTestCase {
     }
 
     func openTab(named title: String) {
-        app.buttons["Xenon menu"].tap()
-        chooseMenuItem("Tab Actions")
-        app.buttons[title].tap()
+        ready(app.buttons["Xenon menu"]).tap()
+        chooseMenuItem("Tab Actions", title)
         waitForAddressKeyboard()
     }
 
     func openAddress(_ address: String) {
-        let field = app.textFields.firstMatch
-        field.typeText(address)
+        ready(app.textFields.firstMatch).typeText(address)
         // Use the resolved row for fixture setup. The completion test submits Return itself.
         let open = app.buttons[address + ", Open Address"]
         XCTAssertTrue(open.waitForExistence(timeout: uiTimeout))

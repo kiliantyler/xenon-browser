@@ -121,10 +121,14 @@ It uses the CI path rules to exclude non-native work, then chooses feature suite
 test files. Shared app code, the loopback origin and unknown inputs select both iPad targets. Package
 source and manifest edits also run the fast checks. This selection is for development. For an app PR,
 `test:full` runs the fast checks and builds once for the complete iPad suite and the iPhone selection.
-A standalone run always asks Xcode to check the build inputs again.
+Both destinations use the same explicit Xcode test run specification in an isolated build directory.
+The runner removes that directory afterward. Standalone runs reuse the checkout's incremental build cache
+and ask Xcode to check inputs again.
 
 Each simulator run prints a fresh directory under `.build/xenon-results/` containing the Xcode result bundle,
-`run.json` (commit, working tree state, destination and selection) and `results.json` (devices and cases).
+`run.json` (build commit, working tree state, destination and selection) and `results.json` (devices and cases).
+For a full run, `xctestrun` identifies the temporary build used by both destinations and `checkout` records
+the source state at each invocation. Use a clean, stable checkout for evidence tied to a commit.
 Use the bundle's activity log to distinguish launch, input, fixture response and rendering failures. A reported
 fixture timeout with zero requests means the server never recorded a complete request. Check the app and
 navigation before changing the fixture. Pass multiple single-device bundles to `test:health` to see

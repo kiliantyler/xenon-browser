@@ -1,6 +1,6 @@
 // Local Xenon simulator tests. Keep selection and result interpretation independent of Xcode.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { gitIn, select } from "@maudecode/ci/lib/suites.js";
 import routes from "../.github/ci-suites.json" with { type: "json" };
@@ -42,6 +42,8 @@ export function affected(paths) {
       chosen.add(name && name !== "BrowserUITests" ? ui + "/" + name : ui);
     } else if (/^Core\/Tests\/XenonCoreTests\/(?:BrowserSession|Session\w+)Tests\.swift$/.test(path)) {
       chosen.add(hosted + "/BrowserSessionTests");
+      // BrowserPrivacyTests also installs BrowserSessionTests.FixtureSheet.
+      if (path.endsWith("/SessionDarkPageTests.swift")) chosen.add(hosted + "/BrowserPrivacyTests");
     } else if (path.startsWith("Core/Tests/") && !path.endsWith("/LocalPageFixture.swift")) {
       chosen.add(hosted);
     } else {
@@ -140,21 +142,51 @@ function fast() {
   run("xcrun", ["swift", "test", "--jobs", "3"]);
 }
 
-const build = ["-project", "Xenon.xcodeproj", "-scheme", "Xenon", "-derivedDataPath", resolve("DerivedData"),
-  "-jobs", "3", "CODE_SIGNING_ALLOWED=NO"];
+function buildArgs(derivedData) {
+  return ["-project", "Xenon.xcodeproj", "-scheme", "Xenon", "-derivedDataPath", derivedData,
+    "-jobs", "3", "CODE_SIGNING_ALLOWED=NO"];
+}
 
-function simulate(selection, device, action = "test") {
+function checkout() {
+  const git = gitIn(process.cwd());
+  return { commit: git(["rev-parse", "HEAD"]).trim(), dirty: !!git(["status", "--porcelain"]) };
+}
+
+function full(pad, handset) {
+  const source = checkout();
+  fast();
+  // Standalone runs share incremental products. A full run owns its binaries until both devices finish.
+  mkdirSync(".build", { recursive: true });
+  const derivedData = mkdtempSync(resolve(".build", "xenon-full-"));
+  try {
+    run("xcodebuild", ["build-for-testing", ...buildArgs(derivedData), "-destination", "platform=iOS Simulator," + pad]);
+    const current = checkout();
+    if (current.commit !== source.commit || current.dirty !== source.dirty) {
+      throw new Error("Checkout changed during the build. Cannot attribute these binaries.");
+    }
+    const products = join(derivedData, "Build/Products");
+    const runs = readdirSync(products).filter(file => file.endsWith(".xctestrun"));
+    if (runs.length !== 1) throw new Error("Expected exactly one test run specification in " + products);
+    const build = { ...source, xctestrun: join(products, runs[0]) };
+    simulate(all, pad, build);
+    simulate(phone, handset, build);
+  } finally {
+    rmSync(derivedData, { recursive: true, force: true });
+  }
+}
+
+function simulate(selection, device, build) {
   const root = ".build/xenon-results";
   mkdirSync(root, { recursive: true });
   const dir = mkdtempSync(join(root, "run-"));
   const path = join(dir, "tests.xcresult");
-  const git = gitIn(process.cwd());
-  const metadata = {
-    commit: git(["rev-parse", "HEAD"]).trim(), dirty: !!git(["status", "--porcelain"]), selection, device, action,
-  };
+  const current = checkout();
+  const action = build ? "test-without-building" : "test";
+  const metadata = { ...(build ?? current), checkout: current, selection, device, action };
   writeFileSync(join(dir, "run.json"), JSON.stringify(metadata, null, 2));
   console.log("Results", path, metadata);
-  const args = [action, ...build, "-destination", "platform=iOS Simulator," + device,
+  const inputs = build ? ["-xctestrun", build.xctestrun] : buildArgs(resolve("DerivedData"));
+  const args = [action, ...inputs, "-destination", "platform=iOS Simulator," + device,
     "-parallel-testing-enabled", "NO", "-resultBundlePath", path, ...selection.map(id => "-only-testing:" + id)];
   const child = spawnSync("xcodebuild", args, { stdio: "inherit" });
   if (child.error) throw child.error;
@@ -204,11 +236,7 @@ function main([mode, ...args]) {
     case "phone": return simulate(phone, handset);
     case "integration": return simulate([hosted], pad);
     case "ui": return simulate([ui], pad);
-    case "full":
-      fast();
-      run("xcodebuild", ["build-for-testing", ...build, "-destination", "platform=iOS Simulator," + pad]);
-      simulate(all, pad, "test-without-building");
-      return simulate(phone, handset, "test-without-building");
+    case "full": return full(pad, handset);
     default: throw new Error("Unknown test mode " + mode);
   }
 }

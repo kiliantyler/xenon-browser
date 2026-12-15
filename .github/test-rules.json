@@ -28,6 +28,22 @@
       "patterns": ["func setUp(?:WithError)?\\(\\)[^{]*\\{[^}]*\\b(?:app\\.|launch\\()"],
       "message": "test-audit heavy: let each scenario configure its initial launch before accessing app."
     },
+    "ready-tab-actions": {
+      "paths": ["UITests/BrowserUITests.swift"],
+      "multiline": true,
+      "patterns": [
+        "app\\.buttons\\[\"(?:Tabs|Xenon menu)\"\\](?:\\.firstMatch)?\\.tap\\(",
+        "chooseMenuItem\\(\"Tab Actions\"\\)\\s+app\\.buttons\\[",
+        "let (\\w+) = app\\.textFields\\.firstMatch\\s+\\1\\.typeText\\("
+      ],
+      "message": "test-audit ready: use ready for the exact tab control or field, and pass submenu items through chooseMenuItem."
+    },
+    "ready-close-confirmation": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["\\b(close\\w*)\\.tap\\(\\)\\s*(?://[^\\n]*\\n\\s*)?(?:XCTAssertTrue\\(app\\.staticTexts[^\\n]+\\s*)?\\1\\.tap\\("],
+      "message": "test-audit ready: wait for the dialog's confirmation button in closeTabsFromShortcut instead of tapping the shortcut twice."
+    },
     "ready-address-completion": {
       "paths": ["UITests"],
       "multiline": true,

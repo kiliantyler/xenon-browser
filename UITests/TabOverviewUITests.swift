@@ -172,14 +172,7 @@ final class TabOverviewUITests: BrowserUITests {
 
     func testALongPressOnNewTabOffersToCloseThePagesTabs() throws {
         _ = try openReadingFixture()
-        app.buttons["Tabs"].firstMatch.tap()
-        showCloseTabsShortcut(on: "New private tab")
-        let closeAll = app.buttons["Close Private Tab"].firstMatch
-        XCTAssertTrue(closeAll.waitForExistence(timeout: uiTimeout))
-        closeAll.tap()
-        // It asks first, under the same words.
-        XCTAssertTrue(app.staticTexts["Close Private Tab?"].waitForExistence(timeout: uiTimeout))
-        closeAll.tap()
+        closeTabsFromShortcut(privateTab: true)
         XCTAssertTrue(app.buttons["Private tab, Reading fixture"].waitForNonExistence(timeout: uiTimeout))
         XCTAssertTrue(app.buttons["New private tab"].isHittable)
     }
