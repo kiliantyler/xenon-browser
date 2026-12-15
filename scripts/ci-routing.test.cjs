@@ -39,15 +39,15 @@ test("the iOS verify workflow or its setup runs only the iOS suite", () => {
   }
 });
 
-test("a release workflow, lint config or hook change runs only the tooling suite", () => {
+test("the suites file, a release workflow, lint config or hook change runs only the tooling suite", () => {
   const release = [".github/workflows/release.yml", ".github/workflows/ios-publish.yml", ".github/workflows/testflight-internal.yml", ".github/workflows/testflight-public.yml", ".github/workflows/release-freeze.yml"];
-  for (const path of [...release, ".github/actionlint.yaml", ...filesUnder(".githooks")]) {
+  for (const path of [".github/ci-suites.json", ...release, ".github/actionlint.yaml", ...filesUnder(".githooks")]) {
     assert.deepEqual(select(config, [path]).selected, ["tooling"], path);
   }
 });
 
-test("the CI workflow, suites file, shared setup, test config or toolchain runs every suite", () => {
-  const ci = [".github/workflows/ci.yml", ".github/ci-suites.json", ...filesUnder(".github/actions/setup-ci"), ".github/test-rules.json", ".github/test-rules-baseline.json", ".github/test-durations.json"];
+test("the CI workflow, shared setup, test config or toolchain runs every suite", () => {
+  const ci = [".github/workflows/ci.yml", ...filesUnder(".github/actions/setup-ci"), ".github/test-rules.json", ".github/test-rules-baseline.json", ".github/test-durations.json"];
   for (const path of [...ci, "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".node-version"]) {
     assert.deepEqual(select(config, [path]).selected, everySuite, path);
   }
