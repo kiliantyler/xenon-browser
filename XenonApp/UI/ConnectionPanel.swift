@@ -93,6 +93,10 @@ struct ConnectionPanel: View {
             if checked != nil || tab.committed || !tab.isLoading { certificates = checked }
             checkedCertificates = !tab.isLoading
         }
+        // The moment a new page commits, the last page's certificate no longer describes what is on screen.
+        .onChange(of: tab.committed) { _, committed in
+            if committed { certificates = nil }
+        }
         .onDisappear {
             let next = afterDismissal
             afterDismissal = nil
