@@ -1872,9 +1872,11 @@ final class BrowserStore: ObservableObject {
             privacyUpdateNeeded = false
             let settings = preferences.privacy
             let exceptions = Array(shieldExceptions)
+            let hideBanners = !defaults.bool(forKey: BrowserTab.cookiePopupsKey)
             do {
                 let json = try await Task.detached(priority: .utility) {
-                    try ContentBlockerRuleGenerator.makeJSON(settings: settings, exceptions: exceptions)
+                    try ContentBlockerRuleGenerator.makeJSON(settings: settings, exceptions: exceptions,
+                                                             hideCookieBanners: hideBanners)
                 }.value
                 if currentRuleJSON != json {
                     currentRuleList = try await filterLists.builtInRules(json)

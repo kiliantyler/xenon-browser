@@ -162,6 +162,15 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  consent-o-matic>copy-webpack-plugin: '-'
+  consent-o-matic>glob: '-'
+  consent-o-matic>html-minimizer-webpack-plugin: '-'
+  consent-o-matic>sass: '-'
+  consent-o-matic>sass-loader: '-'
+  consent-o-matic>webpack-cli: '-'
+  consent-o-matic>zip-webpack-plugin: '-'
+
 importers:
 
   .:
@@ -169,6 +178,9 @@ importers:
       '@maudecode/ci':
         specifier: github:MaudeCode/.github#710cec0c04229cf653c43c6e7c5ce25ede86f8eb
         version: https://codeload.github.com/MaudeCode/.github/tar.gz/710cec0c04229cf653c43c6e7c5ce25ede86f8eb
+      consent-o-matic:
+        specifier: github:cavi-au/Consent-O-Matic#8ca8500d26434c586039e126ad091e1bfccd205d
+        version: https://codeload.github.com/cavi-au/Consent-O-Matic/tar.gz/8ca8500d26434c586039e126ad091e1bfccd205d
       darkreader:
         specifier: 4.9.135
         version: 4.9.135
@@ -195,6 +207,10 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  consent-o-matic@https://codeload.github.com/cavi-au/Consent-O-Matic/tar.gz/8ca8500d26434c586039e126ad091e1bfccd205d:
+    resolution: {gitHosted: true, integrity: sha512-bW9o6whUCdjtmbU1U1L08H8hSdqdscrexjcD3AX83zthHRpR6vdQWzGD08lAQYMV4hjzpYTHFYDoDkaqTLEjlA==, tarball: https://codeload.github.com/cavi-au/Consent-O-Matic/tar.gz/8ca8500d26434c586039e126ad091e1bfccd205d}
+    version: 1.1.5
+
   darkreader@4.9.135:
     resolution: {integrity: sha512-h/gmS/KzY8HgmsgOSFh7ssJnsC5ymuhIwZqxksPKCS1K400OUJyjDPZN1L2YIrzX+oezhVUNnCDZPfmPUvdJNA==}
 
@@ -214,6 +230,8 @@ snapshots:
 
   '@rollup/rollup-win32-x64-msvc@4.66.0':
     optional: true
+
+  consent-o-matic@https://codeload.github.com/cavi-au/Consent-O-Matic/tar.gz/8ca8500d26434c586039e126ad091e1bfccd205d: {}
 
   darkreader@4.9.135:
     dependencies:

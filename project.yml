@@ -1,3 +1,7 @@
+include:
+  # The generator expands scripts/third-party.json into the sandboxed resource copy phase.
+  - path: node_modules/.cache/third-party.json
+    relativePaths: false
 name: Xenon
 options:
   bundleIdPrefix: dev.kil
@@ -67,34 +71,6 @@ targets:
       # Settings > About shows the repository's own licence file.
       - path: LICENSE
         buildPhase: resources
-      # Bundle only the installed runtime and license. Keep the two LICENSE files distinct.
-      - path: node_modules/darkreader/darkreader.js
-        buildPhase: resources
-      # Every licence text goes in one Licenses folder: XcodeGen orders several Copy Files phases differently
-      # from run to run, which CI's check that the committed project matches would catch at random.
-      # Acknowledgements.json names each copy in a component's licenseFile.
-      - path: node_modules/darkreader/LICENSE
-        name: DarkReader-LICENSE
-        buildPhase:
-          copyFiles:
-            destination: resources
-            subpath: Licenses
-      # Standard licence texts for the credited components that are not packages, from the pinned SPDX list.
-      - path: node_modules/spdx-license-list/licenses/CC0-1.0.json
-        buildPhase:
-          copyFiles:
-            destination: resources
-            subpath: Licenses
-      - path: node_modules/spdx-license-list/licenses/GPL-3.0-or-later.json
-        buildPhase:
-          copyFiles:
-            destination: resources
-            subpath: Licenses
-      - path: node_modules/spdx-license-list/licenses/MIT.json
-        buildPhase:
-          copyFiles:
-            destination: resources
-            subpath: Licenses
     dependencies:
       - target: OpenLink
       - target: SaveBookmark

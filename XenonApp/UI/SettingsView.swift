@@ -472,6 +472,7 @@ private struct PrivacySettings: View {
                 blockerToggle($browser.preferences.privacy.shieldLevel)
                 Toggle("Global Privacy Control", isOn: $browser.preferences.privacy.sendGlobalPrivacyControl)
                 Toggle("Answer Cookie Popups", isOn: $cookiePopups)
+                    .onChange(of: cookiePopups) { browser.refreshPrivacy() }
                 NavigationLink("Filter Lists") {
                     Form {
                         PrivacyControls()
