@@ -314,6 +314,15 @@ extension ToolbarContent {
             self
         }
     }
+
+    /// An item that draws its own glass, or none over a sky, gets no shared bar background.
+    @ToolbarContentBuilder func ownBackground() -> some ToolbarContent {
+        if #available(iOS 26, *) {
+            sharedBackgroundVisibility(.hidden)
+        } else {
+            self
+        }
+    }
 }
 
 extension Spring {
@@ -380,11 +389,18 @@ extension Binding where Value == TextSelection? {
 /// A sheet that expands a search field should accept typing immediately.
 struct SheetSearchField: View {
     @Environment(\.browserTheme) private var theme
-    @FocusState private var focused: Bool
+    @FocusState private var ownFocus: Bool
     @State private var selection: TextSelection?
     let prompt: String
     @Binding var query: String
     var submit: () -> Void = {}
+    /// A field in a navigation bar item takes focus only through state its page owns.
+    var focus: FocusState<Bool>.Binding?
+
+    private var focused: Bool {
+        get { focus?.wrappedValue ?? ownFocus }
+        nonmutating set { if let focus { focus.wrappedValue = newValue } else { ownFocus = newValue } }
+    }
 
     var body: some View {
         let ink = theme.ink
@@ -395,7 +411,7 @@ struct SheetSearchField: View {
             TextField(prompt, text: $query, selection: $selection.valid(in: query),
                       prompt: Text(prompt).foregroundColor(ink.opacity(0.70)))
                 .textFieldStyle(.plain)
-                .focused($focused)
+                .focused(focus ?? $ownFocus)
                 .task {
                     // Let the toolbar finish its tap and the field join the sheet before
                     // requesting the keyboard. Focus during insertion can leave it offscreen.
