@@ -19,16 +19,18 @@ struct PrivacyTests {
             sendGlobalPrivacyControl: false,
             sendDoNotTrack: true
         )
-        let decoded = try JSONDecoder().decode(
-            PrivacySettings.self,
-            from: JSONEncoder().encode(original)
-        )
+        let data = try JSONEncoder().encode(original)
+        let stored = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(stored["httpsFirst"] as? Bool == false)
+        let decoded = try JSONDecoder().decode(PrivacySettings.self, from: data)
         #expect(decoded == original)
     }
 
     @Test func missingSettingsUsePrivacyPreservingDefaults() throws {
         let settings = try JSONDecoder().decode(PrivacySettings.self, from: Data("{}".utf8))
         #expect(settings == PrivacySettings())
+        let legacy = Data(#"{"upgradeConnections":false}"#.utf8)
+        #expect(try JSONDecoder().decode(PrivacySettings.self, from: legacy).upgradeConnections)
     }
 
     @Test func missingBrowserPreferencesUseDefaults() throws {
@@ -46,13 +48,11 @@ struct PrivacyTests {
     }
 
     @Test func standardRulesContainExpectedActions() throws {
-        let rules = try decodedRules(settings: PrivacySettings())
+        let rules = try decodedRules(settings: PrivacySettings(upgradeConnections: true))
         let actions = rules.compactMap { ($0["action"] as? [String: Any])?["type"] as? String }
 
-        // A default browser opens the link it was given: an http address stays http unless the user asks.
+        // A forced rewrite would prevent WebKit from falling back to HTTP.
         #expect(!actions.contains("make-https"))
-        let upgrading = try decodedRules(settings: PrivacySettings(upgradeConnections: true))
-        #expect(upgrading.contains { ($0["action"] as? [String: Any])?["type"] as? String == "make-https" })
         #expect(actions.contains("block"))
         #expect(actions.contains("block-cookies"))
         #expect(!actions.contains("ignore-previous-rules"))

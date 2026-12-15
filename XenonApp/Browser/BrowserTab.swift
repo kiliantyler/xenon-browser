@@ -1795,6 +1795,9 @@ extension BrowserTab: WKNavigationDelegate {
             .map(Self.publicURL)
         let desktop = desktopSite(for: page)
         preferences.preferredContentMode = desktop ? .desktop : .recommended
+        let httpsFirst = privacySettings?.upgradeConnections == true
+            && privacySettings?.shieldLevel != .off && usesFilters(for: page)
+        preferences.preferredHTTPSNavigationPolicy = httpsFirst ? .automaticFallbackToHTTP : .keepAsRequested
         if Self.isPhone, navigationAction.targetFrame?.isMainFrame == true {
             // A desktop page gets Safari's desktop agent, not the phone suffix the configuration adds.
             // ponytail: WebKit's frozen desktop prefix, written out; revisit if WebKit changes it.

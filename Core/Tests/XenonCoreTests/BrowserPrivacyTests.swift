@@ -8,6 +8,55 @@ import XenonCore
 
 @MainActor
 final class BrowserPrivacyTests: XCTestCase {
+    func testHTTPAllowedOnlyForWebContent() throws {
+        let policy = try XCTUnwrap(Bundle.main.infoDictionary?["NSAppTransportSecurity"] as? [String: Any])
+        XCTAssertEqual(policy["NSAllowsArbitraryLoadsInWebContent"] as? Bool, true)
+        XCTAssertNil(policy["NSAllowsArbitraryLoads"])
+        XCTAssertNil(policy["NSExceptionDomains"])
+    }
+
+    // WebKit creates the navigation action. Stop the request before it reaches the network.
+    private final class NavigationCapture: NSObject, WKNavigationDelegate {
+        var action: WKNavigationAction?
+        let captured = XCTestExpectation(description: "WebKit requested a navigation decision")
+
+        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+            action = navigationAction
+            captured.fulfill()
+            return .cancel
+        }
+    }
+
+    func testHTTPSFirstHonorsShieldsAndSiteExceptions() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let tab = browser.newTab()
+        let view = tab.displayWebView()
+        let capture = NavigationCapture()
+        view.navigationDelegate = capture
+        let url = try XCTUnwrap(URL(string: "http://example.test/page"))
+        view.load(URLRequest(url: url))
+        await fulfillment(of: [capture.captured], timeout: 15)
+        let action = try XCTUnwrap(capture.action)
+        view.navigationDelegate = tab
+
+        func check(_ settings: PrivacySettings, _ expected: WKWebpagePreferences.UpgradeToHTTPSPolicy,
+                   line: UInt = #line) async {
+            tab.configurePrivacy(ruleList: nil, filters: [], settings: settings)
+            let preferences = WKWebpagePreferences()
+            preferences.preferredHTTPSNavigationPolicy = .errorOnFailure
+            let (decision, result) = await tab.webView(view, decidePolicyFor: action, preferences: preferences)
+            XCTAssertEqual(decision, .allow, line: line)
+            XCTAssertEqual(result.preferredHTTPSNavigationPolicy, expected, line: line)
+        }
+        await check(PrivacySettings(upgradeConnections: true), .automaticFallbackToHTTP)
+        await check(PrivacySettings(upgradeConnections: false), .keepAsRequested)
+        await check(PrivacySettings(shieldLevel: .off, upgradeConnections: true), .keepAsRequested)
+        tab.isExcepted = { $0.host == url.host }
+        await check(PrivacySettings(upgradeConnections: true), .keepAsRequested)
+    }
+
     func testPermissionPromptsBelongToTheVisibleUnlockedPage() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

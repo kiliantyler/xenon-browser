@@ -1,0 +1,6 @@
+{
+  "entries": [
+    { "category": "Fixed", "summary": "Pages that use plain HTTP now open instead of showing a connection error." },
+    { "category": "Changed", "summary": "Xenon now tries HTTPS first and falls back to HTTP when needed. You can turn this off in Settings under Privacy & Security → Filter Lists." }
+  ]
+}

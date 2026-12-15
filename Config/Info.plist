@@ -41,6 +41,11 @@
 	</array>
 	<key>XenonScheme</key>
 	<string>xenon$(APP_IDENTIFIER_SUFFIX)</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
+		<true/>
+	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Allow sites you approve to use the camera for calls and scanning.</string>
 	<key>NSMicrophoneUsageDescription</key>

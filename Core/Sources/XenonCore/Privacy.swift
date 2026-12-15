@@ -29,9 +29,8 @@ public struct PrivacySettings: Codable, Equatable, Sendable {
         blockThirdPartyCookies: Bool = true,
         blockFingerprinting: Bool = true,
         blockScripts: Bool = false,
-        // Off by default: the rule turns every http link into https, and a site without https then fails
-        // to load. WebKit still upgrades the hosts it knows support https.
-        upgradeConnections: Bool = false,
+        // WebKit tries HTTPS first and can fall back to HTTP if the site doesn't support it.
+        upgradeConnections: Bool = true,
         sendGlobalPrivacyControl: Bool = true,
         sendDoNotTrack: Bool = true
     ) {
@@ -53,7 +52,8 @@ public struct PrivacySettings: Codable, Equatable, Sendable {
         case blockThirdPartyCookies
         case blockFingerprinting
         case blockScripts
-        case upgradeConnections
+        // The old "upgradeConnections" choice applied to a forced rewrite without fallback.
+        case upgradeConnections = "httpsFirst"
         case sendGlobalPrivacyControl
         case sendDoNotTrack
     }
@@ -68,7 +68,7 @@ public struct PrivacySettings: Codable, Equatable, Sendable {
         blockThirdPartyCookies = try values.decodeIfPresent(Bool.self, forKey: .blockThirdPartyCookies) ?? true
         blockFingerprinting = try values.decodeIfPresent(Bool.self, forKey: .blockFingerprinting) ?? true
         blockScripts = try values.decodeIfPresent(Bool.self, forKey: .blockScripts) ?? false
-        upgradeConnections = try values.decodeIfPresent(Bool.self, forKey: .upgradeConnections) ?? false
+        upgradeConnections = try values.decodeIfPresent(Bool.self, forKey: .upgradeConnections) ?? true
         sendGlobalPrivacyControl = try values.decodeIfPresent(Bool.self, forKey: .sendGlobalPrivacyControl) ?? true
         sendDoNotTrack = try values.decodeIfPresent(Bool.self, forKey: .sendDoNotTrack) ?? true
     }
@@ -145,10 +145,6 @@ public enum ContentBlockerRuleGenerator {
     ) -> [[String: Any]] {
         guard settings.shieldLevel != .off else { return [] }
         var result: [[String: Any]] = []
-
-        if settings.upgradeConnections {
-            result.append(rule(urlFilter: "^http://", action: "make-https"))
-        }
 
         if settings.blockAds {
             result.append(contentsOf: blockingRules(

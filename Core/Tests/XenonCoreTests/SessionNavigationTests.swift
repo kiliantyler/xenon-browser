@@ -218,7 +218,7 @@ extension BrowserSessionTests {
         let incoming = try XCTUnwrap(URL(string: "http://example.test:8080/path"))
         browser.open(incoming)
         XCTAssertEqual(browser.selectedTab?.url, incoming)
-        XCTAssertFalse(browser.preferences.privacy.upgradeConnections)
+        XCTAssertTrue(browser.preferences.privacy.upgradeConnections)
         let marker = UUID().uuidString
         let page = try XCTUnwrap(SearchEngine.kagi.searchURL(for: "ordinary"))
         let signed = Kagi.signedIn(page, token: marker)
