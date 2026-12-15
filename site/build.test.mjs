@@ -432,8 +432,12 @@ test("support page injects HTTPS intake origin and privacy policy documents feed
   assert.match(privacyHtml, /Apple App Attest/u);
   assert.match(privacyHtml, /removes location and camera details/u);
   assert.match(privacyHtml, /crash or hang summaries/u);
-  for (const html of [supportHtml, privacyHtml]) {
-    for (const provider of ["Anthropic", "OpenAI", "Google"]) assert.ok(html.includes(provider), provider);
+  for (const notice of [
+    supportHtml.match(/<p id="report-sharing">(.+?)<\/p>/su)?.[1],
+    privacyHtml.match(/<section aria-labelledby="feedback">(.+?)<\/section>/su)?.[1],
+  ]) {
+    assert.match(notice, /third-party AI/iu);
+    assert.doesNotMatch(notice, /Anthropic|OpenAI|Google/iu);
   }
   assert.match(supportHtml, /<button [^>]*aria-label="Send report" aria-describedby="report-sharing"/u);
   assert.match(supportHtml, /By sending, you agree/u);

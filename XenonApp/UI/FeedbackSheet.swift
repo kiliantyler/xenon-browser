@@ -497,7 +497,7 @@ struct FeedbackComposerView: View {
         } footer: {
             if store.isAvailable && !store.alreadyReceived {
                 if draft.usesAITriage {
-                    Text("Sending lets Anthropic, OpenAI or Google sort your message and any shared address or diagnostic text. AI sees only descriptions of attachments.")
+                    Text("Sending lets third-party AI sort your message and any shared address or diagnostic text. It sees only descriptions of attachments.")
                 } else {
                     Text("For feedback without AI triage, use email instead.")
                 }
