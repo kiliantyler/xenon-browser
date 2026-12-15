@@ -49,10 +49,14 @@ open Xenon.xcodeproj
 ```
 
 Run the frozen install before Xcode builds and Swift package tests, including after a dependency change.
-Xcode copies the pinned Dark Reader runtime, its MIT license and the standard license texts from `spdx-license-list`
-directly from `node_modules` into the app for offline use. Settings › About › Acknowledgements lists the components in
-`XenonApp/Resources/Acknowledgements.json`: to credit another, add an entry there and, in `project.yml`, a copy of the
-license file its `licenseFile` names. No third-party license text is committed.
+Xcode bundles Dark Reader, Consent-O-Matic, its offline rules and the license texts from the frozen install.
+To update Consent-O-Matic, change the Git commit in `package.json` and run `pnpm install`. Xenon uses the source
+modules directly, so `pnpm-workspace.yaml` excludes the extension's build tools. The hoisted layout keeps package
+files at the paths declared to Xcode's script sandbox.
+
+To credit a component in Settings › About › Acknowledgements, add it to `XenonApp/Resources/Acknowledgements.json`
+and list the files to copy from its package in `scripts/third-party.json`. Run `pnpm xcodegen generate` to update
+the build phase's inputs and outputs. Keep third-party sources and license texts out of Git.
 To verify a built app, run `scripts/third-party.sh --check /path/to/Xenon.app`.
 
 Commit the regenerated project with every `project.yml` change; CI regenerates it and fails when the two differ.

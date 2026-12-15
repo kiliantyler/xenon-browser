@@ -58,7 +58,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private(set) lazy var stylesheetConfiguration = URLSessionConfiguration.ephemeral
     var stylesheetPolicy = DarkPages.allowsStylesheet
     private var darkPages: DarkPages?
-    private var darkDefaults: AnyCancellable?
+    private var cookieAnswers: WKUserScript?
+    private var scriptDefaults: AnyCancellable?
     private var lastDarkPreference = false
     /// Whether the page holds something of its own at the top of the screen, such as a site's bar.
     @Published private(set) var pinsItsTop = false
@@ -332,9 +333,16 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         webView.allowsLinkPreview = true
         webView.isFindInteractionEnabled = true
         observeWebView(webView)
-        darkDefaults = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
+        scriptDefaults = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.refreshDarkPreference() }
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.refreshDarkPreference()
+                if let view = self.loadedWebView, self.cookieAnswers != nil, !self.answersCookies {
+                    self.cookieAnswers = nil
+                    self.installScripts(in: view, dark: self.darkPages?.installed ?? false)
+                }
+            }
         webView.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (_: WKWebView, _: UITraitCollection) in
             Task { @MainActor in self?.refreshDarkPreference() }
         }
@@ -348,8 +356,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         guard url == nil, pendingLoad == nil, let webView = loadedWebView,
               webView.url == nil, !webView.isLoading else { return }
         observations.removeAll()
-        darkDefaults = nil
+        scriptDefaults = nil
         darkPages = nil
+        cookieAnswers = nil
         loadedWebView = nil
     }
 
@@ -1068,13 +1077,23 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         isDarkPage = enabled
     }
 
-    private func prepareDarkPages(for page: URL, in view: WKWebView) async {
+    private func preparePageScripts(for page: URL, in view: WKWebView) async {
         guard let darkPages, view === loadedWebView else { return }
         await darkPages.prepare()
+        let source = answersCookies && cookieAnswers == nil ? await PageTools.consentSource.value : nil
         guard view === loadedWebView else { return }
         let destination = Self.publicURL(page)
         stageRules(for: destination, in: view)
-        stageTheme(wantsDarkPage(destination, in: view), in: view)
+        let dark = wantsDarkPage(destination, in: view)
+        if answersCookies != (cookieAnswers != nil) {
+            cookieAnswers = answersCookies ? source.map {
+                WKUserScript(source: $0, injectionTime: .atDocumentEnd,
+                             forMainFrameOnly: false, in: .world(name: "XenonConsent"))
+            } : nil
+            installScripts(in: view, dark: dark)
+        } else {
+            stageTheme(dark, in: view)
+        }
     }
 
     private func restoreDisplayedPage(in view: WKWebView) {
@@ -1095,34 +1114,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         installScripts(in: view, dark: wanted)
     }
 
-    // ponytail: cookie popups are answered by pressing a button whose words decline, inside something
-    // that names cookies or consent, for the first ten seconds of a page. Popups in a frame or with
-    // other wording stay; a rule list per consent platform is the upgrade.
-    private static let cookiePopupScript = """
-    (() => {
-      if (globalThis.__xenonCookies) return;
-      globalThis.__xenonCookies = true;
-      const decline = /^(reject|decline|deny|refuse|disagree|only (necessary|essential|required)|(necessary|essential|required)( cookies)? only|use (necessary|essential) cookies only|continue without (accepting|agreeing)|alle ablehnen|ablehnen|nur notwendige|tout refuser|refuser|continuer sans accepter|rechazar|rechazar todo|rifiuta|rifiuta tutto|weigeren|alles weigeren)( all| all cookies| cookies| optional cookies| non-essential cookies)?$/i;
-      const banner = /cookie|consent|gdpr|privacy|cmp|onetrust|didomi|trustarc|usercentrics/i;
-      const answer = () => {
-        for (const button of document.querySelectorAll('button, [role=button], a, input[type=button]')) {
-          const words = (button.innerText || button.value || '').trim();
-          if (!words || words.length > 60 || !decline.test(words) || !button.getClientRects().length) continue;
-          for (let box = button.parentElement; box && box !== document.body; box = box.parentElement) {
-            if (banner.test(box.id + ' ' + box.className + ' ' + (box.getAttribute('aria-label') || ''))) {
-              button.click();
-              return true;
-            }
-          }
-        }
-        return false;
-      };
-      if (answer()) return;
-      const watch = new MutationObserver(() => { if (answer()) watch.disconnect(); });
-      watch.observe(document.documentElement, { childList: true, subtree: true });
-      setTimeout(() => watch.disconnect(), 10000);
-    })()
-    """
+    private var answersCookies: Bool { defaults.bool(forKey: Self.cookiePopupsKey) }
 
     /// Shows the page's text translated, a batch at a time, and goes on to what the page adds, until cancelled.
     func translate(with session: TranslationSession, request: UUID) async {
@@ -1380,6 +1372,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             ))
         }
         darkPages?.install(on: controller, enabled: dark)
+        if answersCookies, let cookieAnswers { controller.addUserScript(cookieAnswers) }
     }
 
     private func observeWebView(_ webView: WKWebView) {
@@ -1594,7 +1587,6 @@ extension BrowserTab: WKNavigationDelegate {
         if title != resolvedTitle { title = resolvedTitle }
         onNavigation?(self, url, resolvedTitle, countsAsVisit)
         notePinnedTop()
-        if UserDefaults.standard.bool(forKey: Self.cookiePopupsKey) { Task { _ = await run(Self.cookiePopupScript) } }
         if hasDrawn, launchScroll > 0, restorePosition() {
             launchScroll = 0
         }
@@ -1888,7 +1880,7 @@ extension BrowserTab: WKNavigationDelegate {
             }
         }
         if navigationAction.targetFrame?.isMainFrame == true, !navigationAction.shouldPerformDownload {
-            await prepareDarkPages(for: url, in: webView)
+            await preparePageScripts(for: url, in: webView)
         }
         return (navigationAction.shouldPerformDownload ? .download : .allow, preferences)
     }
@@ -1933,7 +1925,7 @@ extension BrowserTab {
             return .download
         }
         if navigationResponse.isForMainFrame, let final = navigationResponse.response.url {
-            await prepareDarkPages(for: final, in: webView)
+            await preparePageScripts(for: final, in: webView)
         }
         return .allow
     }

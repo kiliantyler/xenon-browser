@@ -1,0 +1,39 @@
+import Foundation
+import XenonCore
+
+extension PageTools {
+    // WKUserScript runs a classic script. The pinned modules import each other's named classes,
+    // so link them in one private scope once, off the UI actor. Each frame owns its own engine.
+    // ponytail: rules refresh with app releases. Update them separately if CMPs drift between releases.
+    static let consentSource = Task.detached { () -> String? in
+        guard let directory = Bundle.main.resourceURL?.appending(path: "ConsentOMatic"),
+              let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil),
+              let rules = try? String(contentsOf: directory.appending(path: "Rules.json"), encoding: .utf8) else { return nil }
+        var modules = ""
+        for file in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) where file.pathExtension == "js" {
+            guard let source = try? String(contentsOf: file, encoding: .utf8) else { return nil }
+            modules += source.replacingOccurrences(of: #"(?m)^import .*?$|^export (default )?"#,
+                                                   with: "", options: .regularExpression) + "\n"
+        }
+        return """
+        (() => {
+          'use strict';
+          if (document.contentType !== 'text/html' || !document.body) return;
+          \(modules)
+          const rules = \(rules);
+          delete rules.$schema;
+          const ancestors = location.ancestorOrigins;
+          const origin = ancestors?.length ? ancestors.item(ancestors.length - 1) : location.origin;
+          const chrome = {
+            runtime: {sendMessage: (_, reply) => reply(origin + '/')},
+            storage: {sync: {get: (defaults, reply) => reply(defaults)}}
+          };
+          ConsentEngine.topFrameUrl = origin === "null" ? location.host : new URL(origin).host;
+          ConsentEngine.generalSettings = {hideInsteadOfPIP: true};
+          ConsentEngine.debugValues = {skipHideMethod: true};
+          const declined = Object.fromEntries(Object.keys(GDPRConfig.defaultValues).map(key => [key, false]));
+          ConsentEngine.singleton = new ConsentEngine(rules, declined, () => {});
+        })();
+        """
+    }
+}

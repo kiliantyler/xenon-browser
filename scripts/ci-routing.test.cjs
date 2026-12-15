@@ -17,7 +17,7 @@ test("a documentation or release-note change runs no suite", () => {
 });
 
 test("an app, package or project change runs only the iOS suite", () => {
-  for (const path of [...filesUnder("XenonApp"), ...filesUnder("Core"), ...filesUnder("UITests"), ...filesUnder("Config"), "project.yml", "Package.swift", "Xenon.xcodeproj/project.pbxproj", "scripts/xcodegen.cjs", "scripts/third-party.sh", "scripts/check-responsiveness.mjs"]) {
+  for (const path of [...filesUnder("XenonApp"), ...filesUnder("Core"), ...filesUnder("UITests"), ...filesUnder("Config"), "project.yml", "Package.swift", "Xenon.xcodeproj/project.pbxproj", "scripts/xcodegen.cjs", "scripts/third-party.sh", "scripts/third-party.json", "scripts/check-responsiveness.mjs"]) {
     assert.deepEqual(select(config, [path]).selected, ["ios"], path);
   }
 });
@@ -33,7 +33,7 @@ test("a site change runs only the site suite", () => {
 });
 
 test("a workflow, suites file, hook or toolchain change runs every suite", () => {
-  for (const path of [...filesUnder(".github"), ...filesUnder(".githooks"), "package.json", "pnpm-lock.yaml", ".node-version"]) {
+  for (const path of [...filesUnder(".github"), ...filesUnder(".githooks"), "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".node-version"]) {
     assert.deepEqual(select(config, [path]).selected, everySuite, path);
   }
 });

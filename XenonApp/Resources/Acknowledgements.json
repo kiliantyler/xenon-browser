@@ -27,6 +27,15 @@
     "licenseFile": "Licenses/LICENSE"
   },
   {
+    "id": "consent-o-matic",
+    "name": "Consent-O-Matic",
+    "use": "Answer Cookie Popups",
+    "copyright": "© 2019–2022 Janus Bager Kristensen and Rolf Bagge, CAVI, Aarhus University",
+    "url": "https://github.com/cavi-au/Consent-O-Matic",
+    "license": "MIT License",
+    "licenseFile": "ConsentOMatic/LICENSE"
+  },
+  {
     "id": "octicons",
     "name": "Octicons",
     "use": "The GitHub mark beside the source code link",

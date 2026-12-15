@@ -3,7 +3,7 @@
 // .github/actions/setup-ios, and scripts/tool-updates.cjs compares the pin with upstream's latest release.
 const { execFileSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
-const { existsSync, mkdirSync, readFileSync, rmSync } = require("node:fs");
+const { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } = require("node:fs");
 const { join } = require("node:path");
 
 const version = "2.49.0";
@@ -32,7 +32,28 @@ function install() {
 
 if (require.main === module) {
   try {
-    execFileSync(install(), process.argv.slice(2), { stdio: "inherit", cwd: join(__dirname, "..") });
+    const binary = install();
+    const root = join(__dirname, "..");
+    // Xcode's script sandbox grants individual files. Derive those paths from the copy manifest.
+    const inputs = new Set(["scripts/third-party.sh", "scripts/third-party.json", "package.json"]);
+    const outputs = [];
+    for (const { package: name, files, destination } of require("./third-party.json")) {
+      inputs.add(`node_modules/${name}/package.json`);
+      for (const file of files) {
+        inputs.add(`node_modules/${name}/${file}`);
+        outputs.push(`$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/${join(destination, file.split("/").pop())}`);
+      }
+    }
+    writeFileSync(join(root, "node_modules/.cache/third-party.json"), JSON.stringify({
+      targets: { Xenon: { preBuildScripts: [{
+        name: "Bundle third-party resources",
+        script: 'scripts/third-party.sh --copy "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"',
+        basedOnDependencyAnalysis: false,
+        inputFiles: [...inputs].map(path => `$(SRCROOT)/${path}`),
+        outputFiles: outputs,
+      }] } },
+    }));
+    execFileSync(binary, process.argv.slice(2), { stdio: "inherit", cwd: root });
   } catch (error) {
     if (error.status == null) console.error(error.message);
     process.exit(error.status ?? 1);

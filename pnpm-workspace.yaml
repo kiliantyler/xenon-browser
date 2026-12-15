@@ -1,0 +1,12 @@
+# Give Xcode’s script sandbox the same paths as its declared inputs, without symlink targets.
+nodeLinker: hoisted
+
+# Xenon ships the extension sources. Its webpack build and native file watcher never run.
+overrides:
+  "consent-o-matic>copy-webpack-plugin": "-"
+  "consent-o-matic>glob": "-"
+  "consent-o-matic>html-minimizer-webpack-plugin": "-"
+  "consent-o-matic>sass": "-"
+  "consent-o-matic>sass-loader": "-"
+  "consent-o-matic>webpack-cli": "-"
+  "consent-o-matic>zip-webpack-plugin": "-"

@@ -1,0 +1,27 @@
+[
+  {
+    "package": "darkreader",
+    "destination": ".",
+    "files": ["darkreader.js"]
+  },
+  {
+    "package": "darkreader",
+    "destination": "Licenses",
+    "files": ["LICENSE"]
+  },
+  {
+    "package": "spdx-license-list",
+    "destination": "Licenses",
+    "files": ["licenses/CC0-1.0.json", "licenses/GPL-3.0-or-later.json", "licenses/MIT.json"]
+  },
+  {
+    "package": "consent-o-matic",
+    "destination": "ConsentOMatic",
+    "files": [
+      "Extension/Tools.js", "Extension/Matcher.js", "Extension/Action.js",
+      "Extension/Consent.js", "Extension/CMP.js", "Extension/Detector.js",
+      "Extension/ConsentEngine.js", "Extension/Language.js", "Extension/GDPRConfig.js",
+      "Rules.json", "LICENSE"
+    ]
+  }
+]
