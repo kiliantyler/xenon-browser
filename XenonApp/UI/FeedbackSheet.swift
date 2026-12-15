@@ -26,6 +26,16 @@ struct FeedbackModalView: View {
     }
 
     var body: some View {
+        // A different window can enable the private lock without this scene backgrounding.
+        // Remove the entire report, including any pushed page, before dismissing its container.
+        if let tab, browser.isLocked(tab) {
+            theme.canvas.ignoresSafeArea().onAppear { dismiss() }
+        } else {
+            presentation
+        }
+    }
+
+    private var presentation: some View {
         let short = PresentationDetent.height(choiceHeight)
         let selected: PresentationDetent = mode == nil && initialMode == nil ? short : .large
         return NavigationStack {

@@ -211,6 +211,8 @@ final class FeedbackTests: XCTestCase {
             nowProvider: { fixedNow }
         )
         XCTAssertTrue(reloaded.isLocked)
+        XCTAssertEqual(reloaded.draft.notes, "Split view\nAdd keyboard shortcut for split view.")
+        XCTAssertTrue(reloaded.draft.title.isEmpty)
         XCTAssertEqual(reloaded.pendingBody, lockedBody)
 
         // Retrying sends the exact locked payload and confirms with the 8-char reference.

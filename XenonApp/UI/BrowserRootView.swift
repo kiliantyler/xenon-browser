@@ -156,6 +156,15 @@ struct BrowserRootView: View {
 
     @State private var pageControls: [UUID: PageControls] = [:]
 
+    // Use both panes' live preferences so an introduction never interrupts address entry.
+    private var feedbackIntroTab: UUID? {
+        guard browser.profile.isTestFlight, !browser.profile.feedbackTipSeen, browser.startPageReady,
+              !browser.showsWalkthrough, !showsTabOverview, !showsSettings, sheet == nil, feedbackPresentation == nil,
+              let id = browser.selectedTabID, pageControls[id]?.offersFeedbackIntro == true,
+              !pageControls.values.contains(where: \.editingAddress) else { return nil }
+        return id
+    }
+
     private var workspace: some View {
         GeometryReader { proxy in
             let splitTab = browser.splitTab
@@ -219,6 +228,11 @@ struct BrowserRootView: View {
             .overlay {
                 panes(true)
                     .onPreferenceChange(PageControls.self) { pageControls = $0 }
+                    .onChange(of: feedbackIntroTab) { _, id in
+                        if let tab = browser.selectedTab, id == tab.id {
+                            sheet = .init(destination: .feedbackIntro, tab: tab)
+                        }
+                    }
                     .opacity(showsTabOverview && overviewCovers ? 0 : 1)
                     .allowsHitTesting(!showsTabOverview)
                     .accessibilityHidden(showsTabOverview)

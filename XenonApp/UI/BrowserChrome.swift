@@ -236,8 +236,13 @@ struct PageControls: PreferenceKey, Equatable {
 
     let rail: CGRect?
     let insets: EdgeInsets
+    let editingAddress: Bool
+    let offersFeedbackIntro: Bool
 
-    init(_ controls: BrowserLayout.Controls, in size: CGSize, hasButtons: Bool, direction: LayoutDirection) {
+    init(_ controls: BrowserLayout.Controls, in size: CGSize, hasButtons: Bool, direction: LayoutDirection,
+         editingAddress: Bool, offersFeedbackIntro: Bool) {
+        self.editingAddress = editingAddress
+        self.offersFeedbackIntro = offersFeedbackIntro
         let top = controls.addressAtTop ? max(0, controls.address.maxY) : 0
         rail = hasButtons && !controls.bar ? controls.buttons : nil
         let side = rail.map { controls.onRight ? size.width - $0.minX : $0.maxX } ?? 0
@@ -322,7 +327,6 @@ struct BrowserChrome: View {
     var body: some View {
         let (controls, buttons) = placement
         let buttonSlots = slots(buttons)
-        let pageControls = PageControls(controls, in: size, hasButtons: buttonSlots > 0, direction: direction)
         let atTop = controls.addressAtTop
         let rest = controls.address, alone = controls.alone
         let address = isEditing ? BrowserLayout.addressFrame(pane: size, lane: lane, atTop: atTop, editing: true,
@@ -331,6 +335,9 @@ struct BrowserChrome: View {
         // Frames are in pane coordinates. An address in the status band sits above the pane.
         let band = max(0, -rest.minY)
         let hidden = tab.controls != .shown && !isEditing
+        let pageControls = PageControls(controls, in: size, hasButtons: buttonSlots > 0, direction: direction,
+                                        editingAddress: isEditing || tab.wantsAddressFocus,
+                                        offersFeedbackIntro: onStartPage && !tab.isPrivate && !hidden && buttons.contains(.feedback))
         let bottom = BrowserLayout.pageBottom(
             pane: size, placement: controls, hasButtons: buttonSlots > 0, safeBottom: safeBottom,
             previousExpanded: tab.pageBottom.expanded, controls: tab.controls, editing: isEditing)
@@ -435,7 +442,7 @@ struct BrowserChrome: View {
         }
         // The rail leaves while editing. Keep its resting gutter so the start page
         // doesn't reflow under the keyboard or during the rail's return.
-        .preference(key: PageControls.self, value: onStartPage || tab.pageError != nil ? [tab.id: pageControls] : [:])
+        .preference(key: PageControls.self, value: onStartPage || tab.pageError != nil || pageControls.editingAddress ? [tab.id: pageControls] : [:])
         .foregroundStyle(.primary)
         .labelStyle(.iconOnly)
         .frame(width: size.width, height: size.height + band)
@@ -479,12 +486,6 @@ struct BrowserChrome: View {
         // takes this pane's place is told too, whatever the tab before it was told.
         .onChange(of: bottom, initial: true) { tab.pageBottom = bottom }
         .onChange(of: tab.id) { tab.pageBottom = bottom }
-        // Teach on a settled start page, never over a restored site, an incoming link or the keyboard.
-        .onChange(of: buttons.contains(.feedback) && !hidden && !isEditing && showsNotices
-                  && browser.startPageReady && onStartPage && !tab.isPrivate && browser.selectedTabID == tab.id
-                  && !browser.showsWalkthrough && !browser.profile.feedbackTipSeen, initial: true) { _, eligible in
-            if eligible { showSheet(.feedbackIntro, tab) }
-        }
         .modifier(PageTranslation(tab: tab, into: translateInto))
     }
 

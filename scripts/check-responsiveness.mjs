@@ -47,8 +47,13 @@ check("UI/NewTabView", [
 ], /^    private func viewport\b[\s\S]*?^    \}/m);
 check("UI/BrowserRootView", [
   [/capturePagePreview\s*(?:\(\s*shown:|\{)/, "Open Tabs independently of snapshots."],
-  [/await\s+\w+\.captureFeedbackSnapshot/, "Present Report a Problem independently of snapshots."],
 ]);
+const feedbackPresentation = [
+  [/\b(?:captureFeedbackSnapshot|takeSnapshot)\s*\(/, "Present Report a Problem independently of snapshots."],
+];
+check("UI/BrowserRootView", feedbackPresentation);
+// Capturing a page is allowed only after presentation, when the sender requests an attachment.
+check("UI/FeedbackSheet", feedbackPresentation, /^struct FeedbackModalView\b[\s\S]*?^\}/m);
 check("UI/SettingsView", [
   [/\b(?:String|Data)\s*\(\s*contentsOf:|BookmarkFile\.(?:read|html)\s*\(/,
     "Use asynchronous, on-demand bookmark transfers."],

@@ -101,7 +101,7 @@ struct BrowserWalkthrough: View {
             StartPageMark()
         } else if step == .feedback {
             let shown = ToolbarButton.fitting(storedButtons, room: ToolbarButton.limit + 1, testFlight: true).shown
-            let offset = min(92, width / 2 - 40)
+            let offset = min(92, max(0, width / 2 - 40))
             ZStack {
                 theme.headerMark(size: min(86, offset))
                 ToolbarButton.preview(Array(shown.suffix(3)), bar: false, scale: 1, highlight: theme)
