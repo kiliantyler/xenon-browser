@@ -515,6 +515,55 @@ final class FeedbackTests: XCTestCase {
     }
 
     @MainActor
+    func testUpgradePreservesBothPrivateReports() throws {
+        let name = "FeedbackTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let page = XenonPageContext(url: nil, isPrivate: true)
+        let first = XenonFeedbackDraft(mode: .pageProblem, notes: "First", pageContext: page)
+        let second = XenonFeedbackDraft(mode: .pageProblem, notes: "Second", pageContext: page)
+        try saveLegacyRequest(first, in: defaults)
+        let initial = XenonFeedbackStore(endpoint: nil, defaults: defaults)
+        let editor = XenonFeedbackStore(privateReportFor: nil, sharing: initial)
+        editor.resumePrivateReport()
+        XCTAssertEqual(editor.draft.requestId, first.requestId)
+        try saveLegacyRequest(second, in: defaults)
+        let regular = XenonFeedbackStore(endpoint: nil, defaults: defaults)
+        XCTAssertTrue(regular.draft.notes.isEmpty)
+        XCTAssertTrue(editor.discardLegacyReport())
+        let next = XenonFeedbackStore(privateReportFor: nil, sharing: regular)
+        next.resumePrivateReport()
+        XCTAssertEqual(next.draft.requestId, second.requestId)
+        XCTAssertEqual(next.draft.notes, second.notes)
+        XCTAssertFalse(next.hasPermission)
+        XCTAssertTrue(next.discardLegacyReport())
+        XCTAssertFalse(XenonFeedbackStore(privateReportFor: nil, sharing: regular).canResumePrivateReport)
+    }
+
+    @MainActor
+    func testDiscardRejectsALatePhotoImport() async throws {
+        let name = "FeedbackTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        let directory = FileManager.default.temporaryDirectory.appending(path: name)
+        defer {
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        try saveLegacyRequest(XenonFeedbackDraft(notes: "Pending"), in: defaults)
+        let store = XenonFeedbackStore(endpoint: nil, defaults: defaults, directory: directory)
+        let finishSelection = store.imageImporter(format: .jpeg)
+        XCTAssertTrue(store.discardLegacyReport())
+        store.open(mode: .general, pageContext: nil)
+        store.edit { $0.notes = "New report" }
+        let photo = try fixtureImage()
+        await finishSelection(photo)
+        XCTAssertTrue(store.draft.images.isEmpty)
+        XCTAssertTrue(XenonFeedbackStore(endpoint: nil, defaults: defaults, directory: directory).draft.images.isEmpty)
+        await store.imageImporter(format: .jpeg)(photo)
+        XCTAssertEqual(store.draft.images.count, 1)
+    }
+
+    @MainActor
     func testPrivateRecoveryProtectsAnApprovedRetryAcrossWindows() async throws {
         let name = "FeedbackTests.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))

@@ -513,6 +513,22 @@ public final class XenonFeedbackStore {
         }
     }
 
+    // Older builds stored one redacted private draft. Keep its exact bytes at the
+    // front so appending another recovery never invalidates an active editor.
+    private static func recoveries(in defaults: UserDefaults) -> [Data] {
+        let stored = defaults.object(forKey: recoveryKey)
+        if let single = stored as? Data { return [single] }
+        return stored as? [Data] ?? []
+    }
+
+    private static func saveRecoveries(_ copies: [Data], in defaults: UserDefaults) {
+        switch copies.count {
+        case 0: defaults.removeObject(forKey: recoveryKey)
+        case 1: defaults.set(copies[0], forKey: recoveryKey)
+        default: defaults.set(copies, forKey: recoveryKey)
+        }
+    }
+
     public nonisolated static var defaultDirectory: URL {
         URL.applicationSupportDirectory.appending(path: "XenonFeedback", directoryHint: .isDirectory)
     }
@@ -544,7 +560,11 @@ public final class XenonFeedbackStore {
         if let old = stored, old.pendingBody == nil, old.draft.pageContext?.isPrivate == true {
             if !old.draft.notes.isEmpty || !old.draft.images.isEmpty || !old.draft.problems.isEmpty,
                let recovered = try? JSONEncoder().encode(old) {
-                defaults.set(recovered, forKey: Self.recoveryKey)
+                var copies = Self.recoveries(in: defaults)
+                if !copies.contains(where: { StoredState.restore($0)?.draft.requestId == old.draft.requestId }) {
+                    copies.append(recovered)
+                    Self.saveRecoveries(copies, in: defaults)
+                }
             }
             defaults.removeObject(forKey: Self.storageKey)
             stored = nil
@@ -574,7 +594,7 @@ public final class XenonFeedbackStore {
         nowProvider = source.nowProvider
         directory = source.directory
         privateImages = [:]
-        let recovery = source.defaults.data(forKey: Self.recoveryKey)
+        let recovery = Self.recoveries(in: defaults).first
         savedRevision = recovery
         savedPrivateReport = StoredState.restore(recovery)
         refused = false
@@ -595,7 +615,7 @@ public final class XenonFeedbackStore {
     public func resumePrivateReport() {
         guard canResumePrivateReport, let savedPrivateReport else { return }
         let key = savedPrivateReport.draft.requestId as NSUUID
-        guard defaults.data(forKey: Self.recoveryKey) == savedRevision else {
+        guard Self.recoveries(in: defaults).first == savedRevision else {
             self.savedPrivateReport = nil
             error = "This saved report is no longer available."
             return
@@ -679,7 +699,8 @@ public final class XenonFeedbackStore {
 
     private var revisionMatches: Bool {
         if temporary && !resumed { return true }
-        return defaults.data(forKey: temporary ? Self.recoveryKey : Self.storageKey) == savedRevision
+        if temporary { return Self.recoveries(in: defaults).first == savedRevision }
+        return defaults.data(forKey: Self.storageKey) == savedRevision
     }
 
     private func checkRevision() -> Bool {
@@ -754,7 +775,16 @@ public final class XenonFeedbackStore {
         return true
     }
 
-    public func addImage(_ data: Data, format: FeedbackImageFormat = .jpeg) async {
+    /// Bind the whole selection before the picker or page snapshot provider suspends.
+    public func imageImporter(format: FeedbackImageFormat) -> @MainActor (Data) async -> Void {
+        let requestID = draft.requestId
+        return { [weak self] data in
+            guard let self, self.draft.requestId == requestID else { return }
+            await self.addImage(data, format: format)
+        }
+    }
+
+    func addImage(_ data: Data, format: FeedbackImageFormat = .jpeg) async {
         guard isEditable else { return }
         guard draft.images.count < XenonFeedbackDraft.maxImages else {
             imageError = "Attach up to \(XenonFeedbackDraft.maxImages) images."
@@ -906,7 +936,7 @@ public final class XenonFeedbackStore {
             removeFiles(draft.images)
         } else if resumed, let savedPrivateReport {
             Self.privateEditors.removeObject(forKey: savedPrivateReport.draft.requestId as NSUUID)
-            defaults.removeObject(forKey: Self.recoveryKey)
+            Self.saveRecoveries(Array(Self.recoveries(in: defaults).dropFirst()), in: defaults)
             removeFiles(savedPrivateReport.draft.images)
             self.savedPrivateReport = nil
         }

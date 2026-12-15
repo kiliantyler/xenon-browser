@@ -188,11 +188,12 @@ struct FeedbackComposerView: View {
         .onChange(of: pickedPhotos) { _, items in
             guard !items.isEmpty else { return }
             let batch = Array(items.prefix(remainingImageSlots))
+            let attach = store.imageImporter(format: .jpeg)
             pickedPhotos = []
             Task {
                 for item in batch {
                     if let data = try? await item.loadTransferable(type: Data.self) {
-                        await store.addImage(data, format: .jpeg)
+                        await attach(data)
                     }
                 }
             }
@@ -427,6 +428,7 @@ struct FeedbackComposerView: View {
 
     private func attachCurrentPage() {
         isAttachingPageShot = true
+        let attach = store.imageImporter(format: .png)
         Task {
             let data: Data?
             if let capturedPageSnapshot {
@@ -437,7 +439,7 @@ struct FeedbackComposerView: View {
                 data = nil
             }
             if let data {
-                await store.addImage(data, format: .png)
+                await attach(data)
             }
             isAttachingPageShot = false
         }
