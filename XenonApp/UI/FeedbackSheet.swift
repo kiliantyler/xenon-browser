@@ -19,10 +19,17 @@ struct FeedbackModalView: View {
     let snapshotProvider: (BrowserTab?) -> XenonDiagnosticsSnapshot
     @State private var mode: XenonFeedbackMode?
     @State private var capturedPageSnapshot: UIImage?
+    @State private var expanding = false
+
+    private var title: String {
+        (mode ?? initialMode) == .pageProblem ? "Report a Problem" : ToolbarButton.feedback.title
+    }
 
     var body: some View {
-        NavigationStack {
-            Group {
+        let short = PresentationDetent.height(choiceHeight)
+        let selected: PresentationDetent = mode == nil && initialMode == nil ? short : .large
+        return NavigationStack {
+            ZStack(alignment: .top) {
                 if let mode {
                     let activeStore = privateReport ?? store
                     let page = mode == .pageProblem && activeStore.draft.pageContext?.isStartPage != true ? tab : nil
@@ -37,16 +44,21 @@ struct FeedbackModalView: View {
                     topics
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .skySheet(nil, theme: theme)
+            .settingsPage(title)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     BrowserControl(title: "Close", symbol: "xmark") { dismiss() }
                 }
                 ToolbarItem(placement: .principal) {
-                    theme.sheetHeading(mode == .pageProblem ? "Report a Problem" : ToolbarButton.feedback.title)
+                    theme.sheetHeading(title)
                 }
             }
         }
-        .presentationDetents(mode == nil && initialMode == nil ? [.height(choiceHeight)] : [.large])
+        // Keep the starting detent available while the system animates to the larger one.
+        .presentationDetents(expanding ? [short, .large] : [selected], selection: .constant(selected))
+        .presentationDragIndicator(.hidden)
         .onAppear {
             if let initialMode, mode == nil { open(initialMode) }
         }
@@ -59,18 +71,16 @@ struct FeedbackModalView: View {
                     let symbol = tab.url == nil ? XenonFeedbackArea.startPageAndLibrary.symbol : ToolbarButton.siteSettings.symbol
                     let description = tab.url == nil ? "Start Page" : tab.isPrivate ? "Private Tab" : tab.displayHost
                     theme.feedbackOption("This Page", symbol: symbol, detail: description ?? "Report a page problem") {
-                        withAnimation(motion) { open(.pageProblem) }
+                        open(.pageProblem)
                     }
                 }
                 theme.feedbackOption("Xenon in General", symbol: ToolbarButton.feedback.symbol, detail: "Share an idea or report a bug") {
-                    withAnimation(motion) { open(.general) }
+                    open(.general)
                 }
             }
         }
         .scrollDisabled(!textSize.isAccessibilitySize)
         .scrollBounceBehavior(.basedOnSize)
-        .skySheet(nil, theme: theme)
-        .settingsPage(ToolbarButton.feedback.title)
     }
 
     private func open(_ choice: XenonFeedbackMode) {
@@ -87,7 +97,16 @@ struct FeedbackModalView: View {
             if let page, page.url != nil { capturedPageSnapshot = page.cachedPreview }
             store.open(mode: choice, pageContext: context)
         }
-        mode = choice
+        guard initialMode == nil, let motion else {
+            mode = choice
+            return
+        }
+        withAnimation(motion, completionCriteria: .removed) {
+            expanding = true
+            mode = choice
+        } completion: {
+            expanding = false
+        }
     }
 }
 
@@ -108,7 +127,6 @@ struct FeedbackComposerView: View {
     @State private var thumbnails: [UUID: UIImage] = [:]
 
     private var draft: XenonFeedbackDraft { store.draft }
-    private var title: String { isPageMode ? "Report a Problem" : ToolbarButton.feedback.title }
     private var isPageMode: Bool { draft.mode == .pageProblem }
     private var isPrivateTab: Bool { draft.pageContext?.isPrivate == true || tab?.isPrivate == true }
     private var remainingImageSlots: Int { max(0, XenonFeedbackDraft.maxImages - draft.images.count) }
@@ -138,8 +156,6 @@ struct FeedbackComposerView: View {
         }
         .animation(motion, value: store.confirmation != nil)
         .animation(motion, value: draft.images.map(\.id))
-        .skySheet(nil, theme: theme)
-        .settingsPage(title)
         .toolbar {
             if store.confirmation == nil {
                 ToolbarItem(placement: .confirmationAction) {
