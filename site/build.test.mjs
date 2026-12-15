@@ -307,14 +307,21 @@ test("the deployed changelog stays current when another build revises an existin
   assert.doesNotMatch(page, /testflight-build/);
 });
 
-test("a release note shows the punctuation it escapes for Markdown, without the backslash", () => {
+test("release notes preserve word boundaries and punctuation in search and on the page", () => {
   const dir = mkdtempSync(join(tmpdir(), "xenon-site-notes-"));
   after(() => rmSync(dir, { recursive: true, force: true }));
-  build(dir, { releases: [{ tag_name: "v9.9.9", body: "### New\n\n- First change.\n- Settings \\> About shows the licence, as `a\\>b` stays.\n" }] });
+  const body = [
+    "### New",
+    "- Settings · heart · Support Xenon — You can leave a **one-time tip**.",
+    "- Settings \\> About shows the licence, keeping `a\\>b`.",
+  ].join("\n");
+  build(dir, { releases: [{ tag_name: "v9.9.9", body }] });
   const page = readFileSync(join(dir, "changelog/9.9.9/index.html"), "utf8");
   const archive = readFileSync(join(dir, "changelog.html"), "utf8");
-  assert.match(archive, /data-notes="First change\.\nSettings &gt; About shows the licence, as a\\&gt;b stays\."/u);
-  assert.match(page, /Settings &gt; About shows the licence, as <code>a\\&gt;b<\/code> stays\./u);
+  assert.match(archive, /data-notes="Settings → ♡ Support Xenon You can leave a one-time tip\.\nSettings &gt; About shows the licence, keeping a\\&gt;b\."/u);
+  assert.match(archive, /class="cl-highlight">You can leave a <strong>one-time tip<\/strong>\./u);
+  assert.match(page, /Support Xenon<\/span> You can leave a <strong>one-time tip<\/strong>\./u);
+  assert.match(page, /Settings &gt; About shows the licence, keeping <code>a\\&gt;b<\/code>\./u);
 });
 
 test("parseReleaseBody orders new features first, then changed, then fixed", () => {
