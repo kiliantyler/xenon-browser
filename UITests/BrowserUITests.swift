@@ -1,0 +1,270 @@
+import XCTest
+
+// Keep the existing ceilings separate from the longer renderer-stall safety guard.
+let uiTimeout: TimeInterval = 5
+let controlTimeout: TimeInterval = 3
+
+/// Each XCTest instance owns its launch configuration and its loopback server.
+/// Configure the scenario before the first access to app (including through an action).
+@MainActor
+class BrowserUITests: XCTestCase {
+    static let fixtureScroll = 320
+    var origin: LocalPageFixture?
+    private var running: XCUIApplication?
+    private var arguments = [
+        // NSArgumentDomain reads <5b5d> as Data containing the encoded empty array.
+        "-browser.session.v1": "<5b5d>", "-browser.history.v1": "<5b5d>",
+        "-browser.bookmarks.v1": "<5b5d>", "-browser.readingList.v1": "<5b5d>",
+        "-xenon.toolbars.hide": "When scrolling down", "-xenon.toolbars.hide.open": "When scrolling down",
+        "-xenon.tabs.layout": "Stack", "-xenon.search.suggestions": "NO",
+        "-xenon.address.fillIn": "YES",
+        "-xenon.filters.checked": String(Date.distantFuture.timeIntervalSince1970),
+        "-xenon.walkthrough.seen": "YES", "-xenon.notes.owed": "NO"
+    ]
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .landscapeLeft
+    }
+
+    override func tearDown() async throws {
+        origin = nil
+        running = nil
+    }
+
+    func configure(_ overrides: [String: String], file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertNil(running, "Configure the scenario before opening the app", file: file, line: line)
+        arguments.merge(overrides) { _, value in value }
+    }
+
+    func seedLibrary(_ key: String, _ data: Data) {
+        configure([key: "<" + data.map { String(format: "%02x", $0) }.joined() + ">"])
+    }
+
+    var app: XCUIApplication {
+        if let running { return running }
+        let application = XCUIApplication()
+        launch(application)
+        return application
+    }
+
+    private func launch(_ application: XCUIApplication) {
+        application.launchArguments = arguments.sorted { $0.key < $1.key }.flatMap { [$0.key, $0.value] }
+        application.launch()
+        running = application
+    }
+
+    /// Keep the same proxy so elements queried before the restart still refer to this application.
+    func relaunchUsingSavedValue(for key: String) throws {
+        let application = try XCTUnwrap(running)
+        application.terminate()
+        _ = try XCTUnwrap(arguments.removeValue(forKey: key))
+        launch(application)
+    }
+
+    func openSettingsFromEmptyOverview() {
+        app.buttons["Tabs"].firstMatch.tap()
+        showCloseTabsShortcut(on: "New tab")
+        // However many tabs an earlier session left on the page.
+        let wording = NSPredicate(format: "label == 'Close Tab' OR label MATCHES 'Close All [0-9]+ Tabs'")
+        let closeAll = app.buttons.matching(wording).firstMatch
+        XCTAssertTrue(closeAll.waitForExistence(timeout: uiTimeout))
+        closeAll.tap()
+        closeAll.tap()
+        // No start page takes their place, and there is no tab to go back to.
+        let empty = app.staticTexts["No Tabs"]
+        XCTAssertTrue(empty.waitForExistence(timeout: uiTimeout))
+        openSettings(from: "Tab options")
+        XCTAssertTrue(app.staticTexts["Settings"].waitForExistence(timeout: uiTimeout))
+    }
+
+    func showCloseTabsShortcut(on title: String) {
+        let add = app.buttons[title].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: uiTimeout))
+        add.press(forDuration: 1)
+    }
+
+    func assertVHMatchesWindow(in page: XCUIElement, zoom: Int, file: StaticString = #filePath,
+                                       line: UInt = #line) {
+        let measured = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'VH '")).firstMatch
+        let expected = app.frame.height
+        let suffix = " at \(zoom)%"
+        let matches = NSPredicate { _, _ in
+            guard measured.exists, measured.label.hasSuffix(suffix) else { return false }
+            let raw = measured.label.dropFirst("VH ".count).dropLast(suffix.count)
+            guard let vh = Double(raw) else { return false }
+            return abs(vh - expected) <= 2
+        }
+        let settled = XCTNSPredicateExpectation(predicate: matches, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: uiTimeout), .completed, file: file, line: line)
+    }
+
+    /// Loads the scrollable fixture in a new private tab and returns its web view.
+    func openReadingFixture(path: String = "") throws -> XCUIElement {
+        let url = try readingFixture()
+        openPrivateTab()
+        // A new tab starts with its address focused.
+        openAddress(url.absoluteString + path)
+        let page = app.webViews.firstMatch
+        XCTAssertTrue(page.staticTexts["Long article"].waitForExistence(timeout: uiTimeout))
+        return page
+    }
+
+    func openPrivateTab() {
+        openTab(named: "New Private Tab")
+    }
+
+    /// Navigate by destination as the sheet height and the visible personalization options vary.
+    func openSettingsPage(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let page = app.buttons[name]
+        revealSettingsControl(page)
+        XCTAssertTrue(page.isHittable, "Settings must offer \(name)", file: file, line: line)
+        page.tap()
+    }
+
+    func revealSettingsControl(_ control: XCUIElement) {
+        // Even a slow fling can skip an entire section on a landscape phone.
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<12 where !control.exists || !control.isHittable {
+            let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.82))
+            let end = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.46))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+    }
+
+    func openSettings(from menuName: String = "Xenon menu") {
+        let menu = app.buttons[menuName]
+        XCTAssertTrue(menu.waitForExistence(timeout: uiTimeout))
+        menu.tap()
+        chooseMenuItem("Settings")
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: controlTimeout))
+    }
+
+    /// Taps a page menu item, opening the submenus named before it on the way.
+    func chooseMenuItem(_ path: String...) {
+        for name in path {
+            let item = app.buttons[name]
+            XCTAssertTrue(item.waitForExistence(timeout: uiTimeout), "The page menu must offer \(name)")
+            // Landscape phones show only the first group of page actions at a time.
+            let menu = app.collectionViews.firstMatch
+            for _ in 0..<6 where !item.isHittable && menu.exists {
+                menu.swipeUp(velocity: .slow)
+            }
+            item.tap()
+        }
+    }
+
+    func openTab(named title: String) {
+        app.buttons["Xenon menu"].tap()
+        chooseMenuItem("Tab Actions")
+        app.buttons[title].tap()
+        waitForAddressKeyboard()
+    }
+
+    func openAddress(_ address: String) {
+        let field = app.textFields.firstMatch
+        field.typeText(address)
+        // Use the resolved row for fixture setup. The completion test submits Return itself.
+        let open = app.buttons[address + ", Open Address"]
+        XCTAssertTrue(open.waitForExistence(timeout: uiTimeout))
+        guard let origin, let path = URL(string: address)?.path else { return XCTFail("Missing local origin") }
+        let sent = origin.nextResponse(for: path.isEmpty ? "/" : path)
+        open.tap()
+        // Start checking the rendered document only once its fixture actually served it.
+        let result = XCTWaiter.wait(for: [sent], timeout: uiTimeout)
+        if result != .completed {
+            let count = origin.count(path.isEmpty ? "/" : path)
+            XCTFail("Fixture response \(result), requests received: \(count), app state: \(app.state.rawValue)")
+        }
+    }
+
+    /// A page that does not scroll, with a target in each corner and one in the middle of its footer. The page
+    /// starts inset below the status band, so its bottom row stands that far up to stay on screen. The footer's
+    /// target is placed down from the top of a window-tall page, which no browser lifts clear of its address as
+    /// it does what a page pins to the bottom.
+    static let edges = ["Top left", "Top right", "Bottom left", "Bottom right", "Footer"]
+    nonisolated private static let edgesHTML = """
+        <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Edges</title>
+        <style>html,body{margin:0;height:100%;overflow:hidden}button{position:fixed;width:120px;height:44px}</style>
+        <p id="log" style="position:fixed;top:40%;width:100%;text-align:center">Nothing tapped</p>
+        <button style="top:60px;left:4px">Top left</button><button style="top:60px;right:4px">Top right</button>
+        <button style="bottom:48px;left:4px">Bottom left</button><button style="bottom:48px;right:4px">Bottom right</button>
+        <button style="top:calc(100vh - 92px);left:calc(50% - 60px)">Footer</button>
+        <script>for(const b of document.querySelectorAll('button'))b.onclick=()=>log.textContent='Tapped '+b.textContent</script>
+        """
+
+    func waitForAddress(_ address: XCUIElement, toEqual value: String) {
+        let match = NSPredicate(format: "value == %@", value)
+        wait(for: [XCTNSPredicateExpectation(predicate: match, object: address)], timeout: uiTimeout)
+    }
+
+    func waitForAddressKeyboard() {
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: uiTimeout))
+    }
+
+    func readingFixture(title: String = "Reading fixture", onlyAForm: Bool = false) throws -> URL {
+        // A real, scrollable document exercises WebKit's pan gesture and viewport.
+        let html = onlyAForm ? """
+        <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+        <main style="padding:64px 20px">
+          <input aria-label="Fixture note" type="text" value="Keep this note">
+        </main>
+        """ : """
+        <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>\(title)</title><main style="height:400vh;padding-top:20vh">
+        <p>Long article</p><p id="height"></p><p id="screen"></p><p id="vhHeight"></p><i id="vh" style="position:absolute;height:100vh"></i></main>
+        <script>function measure(){document.getElementById('height').textContent='Viewport '+Math.round(visualViewport.height)
+        document.getElementById('screen').textContent='Screen '+Math.round(document.getElementById('vh').offsetHeight-innerHeight)+' at '+Math.round(visualViewport.scale*100)+'%'
+        document.getElementById('vhHeight').textContent='VH '+Math.round(document.getElementById('vh').offsetHeight*visualViewport.scale)+' at '+Math.round(visualViewport.scale*100)+'%'}
+        if(location.pathname=='/saved'){
+          const main=document.querySelector('main');
+          main.insertAdjacentHTML('afterbegin','<p>Saved destination</p><a href="/companion">Continue</a>');
+        }
+        if(location.pathname=='/companion')document.title='Companion';
+        if(location.pathname=='/primary'){
+          const main=document.querySelector('main');
+          main.insertAdjacentHTML('beforeend','<aside style="position:fixed;top:100px;left:20px"><input aria-label="Note" value="Initial"><button>Edit note</button><p id="report"></p></aside>');
+          const note=main.querySelector('aside input'), report=document.querySelector('#report');
+          const show=()=>report.textContent=note.value+' at '+Math.round(scrollY);
+          main.querySelector('button').onclick=()=>{note.value='Edited';scrollTo(0,320);show()};
+          addEventListener('scroll', show);
+        }
+        if(location.pathname=='/pinned'||location.pathname=='/tabbar'){
+          document.body.insertAdjacentHTML('afterbegin','<header style="position:fixed;top:0;left:0;right:0;height:44px;background:#ddd">Site bar</header>');
+          document.body.insertAdjacentHTML('beforeend','<nav style="position:fixed;bottom:0;left:0;right:0;height:56px;display:flex;background:#ddd"><button style="flex:1">Shop</button><button style="flex:1">Deals</button><button style="flex:1">Account</button></nav><p id="chose" style="position:fixed;top:120px;left:20px"></p>');
+          for(const tab of document.querySelectorAll('nav button'))tab.onclick=()=>document.getElementById('chose').textContent='Chose '+tab.textContent;
+        }
+        if(location.pathname=='/tabbar')document.documentElement.style.overflow=document.body.style.overflow='hidden';
+        if(location.pathname=='/reader-scroll'){
+          const main=document.querySelector('main');
+          main.insertAdjacentHTML('afterbegin','<article><p>A long paragraph that gives Reader the prose it needs to identify and display the article.</p></article>');
+        }
+        if(location.pathname=='/safe-area'){
+          document.querySelector('meta[name=viewport]').content+=',viewport-fit=cover';
+          document.body.style.paddingTop='env(safe-area-inset-top)';
+          document.querySelector('main').style.paddingTop='calc(\(Self.fixtureScroll)px + 200px)';
+        }
+        if(location.pathname=='/reader-scroll'||location.pathname=='/safe-area'){
+          const position=document.createElement('p');
+          position.style='position:fixed;top:70px;right:16px';
+          document.body.append(position);
+          const markPosition=()=>position.textContent='Scroll position '+Math.round(scrollY);
+          addEventListener('scroll',markPosition);
+          addEventListener('load',()=>requestAnimationFrame(()=>{
+            scrollTo({top:\(Self.fixtureScroll),behavior:'instant'});
+            markPosition();
+          }),{once:true});
+        }
+        measure();visualViewport.addEventListener('resize',measure);new ResizeObserver(measure).observe(document.getElementById('vh'))</script>
+        """
+        let primary = html.replacingOccurrences(of: "<title>\(title)</title>", with: "<title>Primary fixture</title>")
+            .replacingOccurrences(of: "Long article", with: "Primary page</p><p><input value='Keep this note'>")
+        let origin = try LocalPageFixture(timeout: uiTimeout) { path in
+            if path == "/unreachable" { return nil }
+            if path == "/edges" { return ("text/html", Data(Self.edgesHTML.utf8)) }
+            return ("text/html", Data((path == "/primary" ? primary : html).utf8))
+        }
+        self.origin = origin
+        return try origin.url()
+    }
+}

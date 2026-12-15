@@ -1,0 +1,117 @@
+import XCTest
+
+final class StartPageUITests: BrowserUITests {
+    @MainActor private func openScrollableStartPage(favoriteCount: Int = 180) throws {
+        XCUIDevice.shared.orientation = .portrait
+        // Leave enough rows to scroll a full drag even in the widest iPad grid.
+        let favorites = (1...favoriteCount).map { index in
+            ["id": UUID().uuidString, "title": "Tile \(index)", "address": "https://example.test/\(index)",
+             "icon": ["mark": ["_0": "X", "colour": 0]]] as [String: Any]
+        }
+        let data = try JSONSerialization.data(withJSONObject: favorites)
+        seedLibrary("-browser.shortcuts.v1", data)
+        configure(["-xenon.start.sections": "favorites", "-xenon.tabs.opens": "Tab Overview",
+                   "-xenon.pill.bottom": "NO",
+                   "-xenon.pill.onRight": "YES", "-xenon.pill.fraction": "0.14",
+                   "-xenon.defaultBrowser.offerDone": "YES", "-xenon.support.theme": "Default"])
+        // A reconnected window can restore a website independently of the profile session.
+        openTab(named: "New Tab")
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Add favorite"].waitForExistence(timeout: uiTimeout))
+    }
+
+    @MainActor private func scrollStartPage() {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.68))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -125)),
+                    withVelocity: .slow, thenHoldForDuration: 0.3)
+    }
+
+    @MainActor func testStartPageKeepsItsAlignmentWhileScrollingPastTheToolbar() throws {
+        try openScrollableStartPage()
+        let customize = app.buttons["Customize start page"]
+        let add = app.buttons["Add favorite"]
+        let header = customize.frame
+        let before = add.frame
+        let mark = app.buttons["Make Xenon sparkle"]
+        XCTAssertTrue(mark.isHittable, "The start page mark must respond to a tap")
+        mark.tap()
+        XCTAssertEqual(customize.frame, header)
+        XCTAssertEqual(add.frame, before)
+
+        app.textFields["Address"].firstMatch.tap()
+        waitForAddressKeyboard()
+        XCTAssertEqual(add.frame, before, "Editing the address must preserve the space for the side toolbar")
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertEqual(add.frame, before, "Dismissing the keyboard must leave Favorites in place")
+
+        scrollStartPage()
+        XCTAssertLessThan(add.frame.midY, before.midY - 50)
+        XCTAssertEqual(customize.frame.midX, header.midX, accuracy: 1, "Scrolling must not move Customize sideways")
+        XCTAssertEqual(add.frame.midX, before.midX, accuracy: 1, "Favorites must keep their width while scrolling")
+    }
+
+    @MainActor func testReturningFromTheNextTabKeepsTheStartPagePosition() throws {
+        try openScrollableStartPage()
+        let add = app.buttons["Add favorite"]
+        let top = add.frame.midY
+        scrollStartPage()
+        let scrolled = add.frame.midY
+        XCTAssertLessThan(scrolled, top - 50)
+
+        let tabs = app.buttons["Tabs"].firstMatch
+        tabs.tap()
+        app.buttons["New tab"].firstMatch.tap()
+        waitForAddressKeyboard()
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertEqual(add.frame.midY, top, accuracy: 1, "A new tab starts at the top")
+        tabs.tap()
+        app.buttons["Close Start Page"].firstMatch.tap()
+        app.buttons["Start Page"].firstMatch.tap()
+        XCTAssertTrue(app.scrollViews["browser.previewGrid"].waitForNonExistence(timeout: uiTimeout))
+        XCTAssertEqual(add.frame.midY, scrolled, accuracy: 1, "The original tab must keep its scroll position")
+    }
+
+    func testTheStartPageShowsTheSectionsChosenForIt() {
+        // The choice is given to this launch alone, so it is not left behind for the next test.
+        configure(["-xenon.start.sections": "recentlyClosed"])
+        openPrivateTab()
+        let customize = app.buttons["Customize start page"]
+        XCTAssertTrue(customize.waitForExistence(timeout: uiTimeout))
+        XCTAssertFalse(app.buttons["Add favorite"].exists)
+        // Its own button opens the choice, where Favorites waits to be shown again.
+        customize.tap()
+        XCTAssertTrue(app.navigationBars["Start Page"].waitForExistence(timeout: uiTimeout))
+        XCTAssertTrue(app.buttons["Show Favorites"].exists)
+    }
+
+    func testAnUpdateOffersWhatChangedOnTheStartPageUntilTheOfferIsClosed() {
+        configure(["-xenon.notes.owed": "YES"])
+        // A restored window may still be showing an article from its own session.
+        openTab(named: "New Tab")
+        let offer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'What’s New in Xenon'")).firstMatch
+        XCTAssertTrue(offer.waitForExistence(timeout: uiTimeout))
+        app.buttons["Close What’s New"].tap()
+        XCTAssertTrue(offer.waitForNonExistence(timeout: uiTimeout))
+    }
+
+    func testTheStartPageStaysInUseWhileTheAddressHasTheKeyboard() {
+        // A new tab opens with the keyboard up, and nothing lies over its start page.
+        openPrivateTab()
+        app.buttons["Add favorite"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["URL"].waitForExistence(timeout: uiTimeout))
+    }
+
+    @MainActor func testSwitchingCollectionsEndsFavoriteReordering() throws {
+        try openScrollableStartPage(favoriteCount: 2)
+        app.buttons["Favorites"].firstMatch.tap()
+        let reorder = app.buttons["Reorder Favorites"]
+        XCTAssertTrue(reorder.waitForExistence(timeout: uiTimeout))
+        reorder.tap()
+        XCTAssertTrue(app.buttons["Done Reordering"].exists)
+        let picker = app.segmentedControls.firstMatch
+        picker.buttons["Bookmarks"].tap()
+        XCTAssertTrue(app.buttons["New Folder"].waitForExistence(timeout: controlTimeout))
+        picker.buttons["Favorites"].tap()
+        XCTAssertTrue(reorder.waitForExistence(timeout: controlTimeout), "Leaving Favorites must end reordering")
+    }
+}

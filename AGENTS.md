@@ -46,7 +46,10 @@ same rules before handoff, even if the request never mentioned styling or motion
   top-level path runs every suite until a rule in that file names it, and `scripts/ci-routing.test.cjs` covers the
   routing. Hosted CI boots no simulator, so UI tests run locally.
 
-**Validation.** Commands are in the README's [Build](README.md#build) section; use the `Xenon` scheme.
+**Validation.** Read the [native test workflow](README.md#native-test-workflow) before adding or changing tests.
+Use the `Xenon` scheme. Preview `pnpm test:affected --dry-run` or use `pnpm test:focus` while editing.
+Run `pnpm test:full` for app PRs. Inspect existing results with `pnpm test:health <bundle.xcresult>`.
+Rerun only failures with `pnpm test:failed <bundle.xcresult>` and report the original result separately.
 
 - `xcrun swift test` runs `XenonCoreTests` (`Core/Tests/XenonCoreTests`) for `Core/`.
 - `xcodebuild ... test` on an iPad simulator runs `XenonTests` and `XenonUITests` (`UITests/`) for app changes.

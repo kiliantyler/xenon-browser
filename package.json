@@ -5,7 +5,16 @@
   "scripts": {
     "app-icons": "node scripts/app-icons.cjs",
     "xcodegen": "node scripts/xcodegen.cjs",
-    "tool-updates": "node scripts/tool-updates.cjs"
+    "tool-updates": "node scripts/tool-updates.cjs",
+    "test:fast": "node scripts/xenon-tests.mjs fast",
+    "test:focus": "node scripts/xenon-tests.mjs focus",
+    "test:affected": "node scripts/xenon-tests.mjs affected",
+    "test:integration": "node scripts/xenon-tests.mjs integration",
+    "test:ui": "node scripts/xenon-tests.mjs ui",
+    "test:phone": "node scripts/xenon-tests.mjs phone",
+    "test:full": "node scripts/xenon-tests.mjs full",
+    "test:health": "node scripts/xenon-tests.mjs health",
+    "test:failed": "node scripts/xenon-tests.mjs failed"
   },
   "devDependencies": {
     "@maudecode/ci": "github:MaudeCode/.github#710cec0c04229cf653c43c6e7c5ce25ede86f8eb",

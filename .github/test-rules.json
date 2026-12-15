@@ -7,14 +7,32 @@
     "scripts",
     "site"
   ],
-  "filePattern": "(Tests[.]swift|[.]test[.][cm]js)$",
+  "filePattern": "((?:Tests|Fixture)[.]swift|[.]test[.][cm]js)$",
   "baseline": ".github/test-rules-baseline.json",
   "rules": {
     "leak-tab-layout": {
-      "paths": ["UITests/XenonUITests.swift"],
+      "paths": ["UITests/BrowserUITests.swift"],
       "multiline": true,
-      "patterns": ["func setUpWithError\\(\\)[^{}]*\\{(?:(?!\"-xenon\\.tabs\\.layout\"\\s*,\\s*\"Stack\"|app\\.launch\\(\\))[^}])*app\\.launch\\(\\)"],
-      "message": "test-audit leak: launch gesture tests in Stack regardless of the saved layout. Override it for Tiles."
+      "patterns": ["^class BrowserUITests\\b(?![\\s\\S]*\"-xenon\\.tabs\\.layout\"\\s*:\\s*\"Stack\")"],
+      "message": "test-audit leak: default the launch fixture to Stack. Override it for Tiles."
+    },
+    "heavy-ui-launch": {
+      "paths": ["UITests"],
+      "excludePaths": ["UITests/BrowserUITests.swift"],
+      "patterns": ["\\.(?:launch|terminate)\\s*\\(", "\\.launchArguments\\b"],
+      "message": "test-audit heavy: configure before first app access. Only restart through the shared persistence helper."
+    },
+    "heavy-eager-launch": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["func setUp(?:WithError)?\\(\\)[^{]*\\{[^}]*\\b(?:app\\.|launch\\()"],
+      "message": "test-audit heavy: let each scenario configure its initial launch before accessing app."
+    },
+    "ready-address-completion": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["\\b(\\w+)\\.typeText\\([^\\n]+\\n\\s*XCTAssertTrue\\(app\\.buttons\\[[^\\n]+\\.waitForExistence[^\\n]*\\n\\s*XCTAssertEqual\\(\\1\\.value"],
+      "message": "test-audit ready: wait for the field to publish the completed address before Return. A suggestion alone does not prove completion."
     },
     "host-empty-tap": {
       "paths": [
@@ -32,7 +50,7 @@
       "message": "test-audit host: identify the root Settings page by its visible heading, independent of the navigation bar implementation"
     },
     "host-settings-scroll": {
-      "paths": ["UITests/XenonUITests.swift"],
+      "paths": ["UITests"],
       "multiline": true,
       "patterns": ["func (?:openSettingsPage|revealSettingsControl)\\([^\\n]*\\{(?:(?!\\n    \\})[\\s\\S])*?\\.swipeUp\\(", "app\\.buttons\\[\"Search\"\\]\\.frame\\.minY", "app\\.switches\\[\"Include Browser Diagnostics\"\\]\\.exists"],
       "message": "test-audit host: advance the Settings list with overlapping drags so a compact window cannot skip a destination"
@@ -66,7 +84,7 @@
     "ready-start-page-offer": {
       "paths": ["UITests"],
       "multiline": true,
-      "patterns": ["app\\.launch\\(\\)(?:\\s|//[^\\n]*\\n|/\\*(?:[^*]|\\*(?!/))*\\*/)+(?:let\\s+\\w+\\s*=\\s*)?app\\.buttons[^\\n]*What’s New in Xenon"],
+      "patterns": ["(?:configure\\(\\[\"-xenon\\.notes\\.owed\"[^\\n]*\\)|app\\.launch\\(\\))(?:\\s|//[^\\n]*\\n|/\\*(?:[^*]|\\*(?!/))*\\*/)+(?:let\\s+\\w+\\s*=\\s*)?app\\.buttons[^\\n]*What’s New in Xenon"],
       "message": "test-audit ready: open a regular start tab before checking the update offer, since a scene may restore an article on launch"
     },
     "ready-reader-scroll": {
