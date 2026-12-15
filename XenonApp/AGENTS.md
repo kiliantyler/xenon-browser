@@ -75,7 +75,7 @@ gesture, label, icon, location, default, eligibility rule or behavior changes.
 | --- | --- |
 | Welcome | Start page mark and artwork, address field, page menu and reload symbols, search and swipe across the address bar to switch tabs |
 | Search | Search providers, default engine, Kagi account requirements, suggestion defaults, data sent while typing and private tab behavior |
-| Privacy | Ad and tracker blocking, site exceptions in the page menu and private browsing history |
+| Privacy | Ad and tracker blocking, site exceptions in the page menu, Answer Cookie Popups (on unless turned off in the walkthrough or Settings), and private browsing history |
 | Tabs | Tab count, overview menu, Search Tabs matching, eligibility for Default Browser and the system settings shortcut |
 | Entry and replay | First window of a new install, upgrades and incoming links, Skip, Back, Finish, Settings → About → Replay Walkthrough and Settings search |
 

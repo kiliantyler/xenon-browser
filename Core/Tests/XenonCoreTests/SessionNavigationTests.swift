@@ -21,7 +21,7 @@ extension BrowserSessionTests {
     private func checkOneTrust(inPrivateFrame: Bool) async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        fixture.defaults.set(true, forKey: BrowserTab.cookiePopupsKey)
+        // With no saved choice, both the blocker and the answering script must default to answering.
         let browser = await fixture.browser()
         await browser.prepareContentRules()
         let banner = try LocalPageFixture { path in

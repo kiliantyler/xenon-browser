@@ -128,8 +128,13 @@ struct BrowserWalkthrough: View {
                     Text("Kagi requires a paid account. Sign in from Settings → Search.").font(.footnote)
                 }
             case .privacy:
-                blockerToggle($browser.preferences.privacy.shieldLevel)
-                    .padding(16).background(theme.panel, in: .rect(cornerRadius: 22))
+                VStack(spacing: 12) {
+                    blockerToggle($browser.preferences.privacy.shieldLevel)
+                    Divider()
+                    CookiePopupToggle()
+                }
+                .multilineTextAlignment(.leading)
+                .padding(16).background(theme.panel, in: .rect(cornerRadius: 22))
                 Label("Private tabs keep visits out of History.", systemImage: "hand.raised.fill")
                     .font(.subheadline)
             case .tabs:

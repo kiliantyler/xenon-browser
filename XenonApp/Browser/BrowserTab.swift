@@ -864,6 +864,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     nonisolated static let translateIntoKey = "xenon.features.translateInto"
     nonisolated static let privateDarkPagesKey = "xenon.private.darkPages"
     nonisolated static let cookiePopupsKey = "xenon.privacy.cookiePopups"
+    nonisolated static let cookiePopupsDefault = true
 
     /// Privacy follows the tab. A desktop change belongs only to the page that used the old mode.
     enum SettingsReload {
