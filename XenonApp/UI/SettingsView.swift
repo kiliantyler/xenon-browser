@@ -15,6 +15,7 @@ struct SettingsView: View {
     @State private var query = ""
     @State private var searching = false
     @FocusState private var searchFocused: Bool
+    @State private var pageWidth: CGFloat?
     @Environment(\.browserAnimation) private var motion
     let onShowPage: () -> Void
     let onShowReleaseNotes: () -> Void
@@ -49,6 +50,7 @@ struct SettingsView: View {
                     results
                 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
             .skySheet(nil, theme: theme)
             .settingsPage("Settings")
             // Every page in this stack keeps the bar.
@@ -88,7 +90,8 @@ struct SettingsView: View {
                 .floatingBrowserControl()
                 .geometryGroup()
             }
-            .frame(maxWidth: .infinity)
+            // Before iOS 26 the bar sizes this item to its ideal width, so give it the page's.
+            .frame(width: pageWidth.map { max(0, $0 - 32) })
         }
         .ownBackground()
     }
