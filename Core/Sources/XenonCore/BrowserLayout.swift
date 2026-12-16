@@ -337,6 +337,19 @@ public struct BrowserLayout {
         return PageBottom(expanded: expanded, obscured: controls == .shown && !editing && !keyboard ? expanded : 0)
     }
 
+    /// In a scaled window the keyboard's offscreen frame can still overlap the page in window coordinates.
+    /// WebKit scrolls fixed bars against that shorter visual viewport. Keep the layout viewport inside it
+    /// until scrolling ends, then let the bottom edge expand without displacing the header.
+    public static func obscuredBottom(shown: CGFloat, page: CGRect, hiddenKeyboard: CGRect,
+                                      scrolling: Bool) -> CGFloat {
+        guard scrolling, hiddenKeyboard.minY > page.minY, hiddenKeyboard.maxY >= page.maxY,
+              hiddenKeyboard.intersects(page) else { return shown }
+        // At equality the visual viewport never resizes on release, so sites keep measuring the
+        // shorter layout. Stop at the first whole point inside the visible edge.
+        let inset = (page.maxY - hiddenKeyboard.minY).rounded(.down) + 1
+        return inset < page.height ? max(shown, inset) : shown
+    }
+
     /// How a page keeps clear of `obscured` where WebKit takes no obscured insets (before iOS 26). One that pins
     /// a bar of its own to its bottom ends `band` above the edge, and its bar with it. Any other runs to the
     /// edge behind the controls, and scrolls `inset` clear of them at its end.

@@ -358,6 +358,20 @@ struct BrowserLayoutTests {
         #expect(BrowserLayout.legacyBottom(obscured: 80, pinsItsBottom: false) == (band: 0, inset: 80))
     }
 
+    @Test func pinnedBarsUseTheVisibleHeightUntilScrollingStops() {
+        let page = CGRect(x: 0, y: 0, width: 1024, height: 768)
+        let keyboard = CGRect(x: 0, y: 756, width: 1158, height: 428)
+        func bottom(_ shown: CGFloat, moving: Bool = true, in pane: CGRect = page) -> CGFloat {
+            BrowserLayout.obscuredBottom(shown: shown, page: pane, hiddenKeyboard: keyboard, scrolling: moving)
+        }
+        #expect(bottom(76) == 76)
+        // The last moving viewport must be shorter than the visual viewport to send a resize on release.
+        #expect(bottom(0) == 13)
+        #expect(bottom(0, moving: false) == 0)
+        #expect(bottom(0, in: CGRect(x: 0, y: 0, width: 1024, height: 756)) == 0)
+        #expect(bottom(0, in: CGRect(x: 0, y: 400, width: 1024, height: 360)) == 5)
+    }
+
     @Test func aPageInsetBelowTheStatusBandIsToldHowMuchOfTheBandCoversIt() {
         func top(band: CGFloat = 0, offset: CGFloat, previous: CGFloat = 0, shown: Bool = true, clipped: Bool = false,
                  keeps: Bool) -> CGFloat {

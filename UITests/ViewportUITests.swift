@@ -105,6 +105,7 @@ final class ViewportUITests: BrowserUITests {
         // WebKit can keep the web view full-height while moving its fixed
         // header below the status area. Measure the site bar itself.
         let header = page.staticTexts["Site bar"]
+        let tabBar = page.buttons["Deals"]
         XCTAssertTrue(header.appears())
         let band = header.frame.minY
         XCTAssertGreaterThan(band, windowFrame.minY)
@@ -112,7 +113,6 @@ final class ViewportUITests: BrowserUITests {
             // 100vh stays at the window height. The visible viewport runs from the site's bar, below the band,
             // to its tab bar, above whatever the toolbars take of the bottom edge.
             assertVHMatchesWindow(in: page, zoom: 100)
-            let tabBar = page.buttons["Deals"]
             let screen = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Screen '")).firstMatch
             let scale = windowScale
             let height = app.frame.height
@@ -135,8 +135,14 @@ final class ViewportUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Show toolbars"].appears())
         XCTAssertTrue(tabs.waitForNonExistence(timeout: uiTimeout))
         XCTAssertFalse(app.textFields.firstMatch.exists)
-        XCTAssertTrue(pageSettles(at: windowFrame.minY))
+        let window = windowFrame
+        XCTAssertTrue(pageSettles(at: window.minY),
+                      "Header \(header.frame), bottom bar \(tabBar.frame), page \(page.frame), window \(window)")
         XCTAssertTrue(page.staticTexts["Screen 0 at 100%"].appears())
+        // At fractional scroll offsets accessibility can round the button's height outwards.
+        // Use the fixture's fixed height at the current window scale to locate its lower edge.
+        let barHeight = CGFloat(Self.fixtureBarHeight) * windowScale
+        tabBar.waitForFrame { abs($0.minY + barHeight - window.maxY) < 1 }
         page.swipeDown()
         XCTAssertTrue(tabs.appears())
         XCTAssertTrue(app.textFields.firstMatch.isHittable)

@@ -24,6 +24,7 @@ extension XCUIElement {
 @MainActor
 class BrowserUITests: XCTestCase {
     static let fixtureScroll = 320
+    static let fixtureBarHeight = 56
     var origin: LocalPageFixture?
     private var running: XCUIApplication?
     private var arguments = [
@@ -310,7 +311,7 @@ class BrowserUITests: XCTestCase {
         }
         if(location.pathname=='/pinned'||location.pathname=='/tabbar'){
           document.body.insertAdjacentHTML('afterbegin','<header style="position:fixed;top:0;left:0;right:0;height:44px;background:#ddd">Site bar</header>');
-          document.body.insertAdjacentHTML('beforeend','<nav style="position:fixed;bottom:0;left:0;right:0;height:56px;display:flex;background:#ddd"><button style="flex:1">Shop</button><button style="flex:1">Deals</button><button style="flex:1">Account</button></nav><p id="chose" style="position:fixed;top:120px;left:20px"></p>');
+          document.body.insertAdjacentHTML('beforeend','<nav style="position:fixed;bottom:0;left:0;right:0;height:\(Self.fixtureBarHeight)px;display:flex;background:#ddd"><button style="flex:1">Shop</button><button style="flex:1">Deals</button><button style="flex:1">Account</button></nav><p id="chose" style="position:fixed;top:120px;left:20px"></p>');
           for(const tab of document.querySelectorAll('nav button'))tab.onclick=()=>document.getElementById('chose').textContent='Chose '+tab.textContent;
         }
         if(location.pathname=='/tabbar')document.documentElement.style.overflow=document.body.style.overflow='hidden';
