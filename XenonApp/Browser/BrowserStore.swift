@@ -82,7 +82,7 @@ final class BrowserStore: ObservableObject {
                 if filtersReady, preferences.privacy.blockAds != oldValue.privacy.blockAds ||
                     preferences.privacy.blockTrackers != oldValue.privacy.blockTrackers {
                     applyFilters()
-                    Task { await filterLists.rebuild(preferences.privacy) }
+                    filterLists.rebuild(preferences.privacy)
                 }
             }
         }
@@ -724,7 +724,7 @@ final class BrowserStore: ObservableObject {
                 profile.updatePrivacy()
                 // Category changes during lookup could not schedule their own rebuild.
                 if profile.filters.isEmpty || !profile.filterLists.matchesSelection(profile.preferences.privacy) {
-                    await profile.filterLists.rebuild(profile.preferences.privacy)
+                    _ = await profile.filterLists.rebuild(profile.preferences.privacy).value
                 }
             }
         } else if profile.filtersReady, !rulesReady, privacyUpdateTask == nil {
@@ -744,7 +744,7 @@ final class BrowserStore: ObservableObject {
     func setFilter(_ source: FilterLists.Source, enabled: Bool) async {
         filterLists.setEnabled(enabled, for: source)
         profile.applyFilters()
-        await filterLists.rebuild(preferences.privacy)
+        _ = await filterLists.rebuild(preferences.privacy).value
     }
 
     deinit {

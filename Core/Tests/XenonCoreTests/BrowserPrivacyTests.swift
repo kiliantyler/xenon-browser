@@ -741,16 +741,26 @@ final class BrowserPrivacyTests: XCTestCase {
     }
 
     func testCancelledSaveKeepsReenabledTrackerProtectionWhenReplacementFails() async throws {
+        try await checkReenabledTrackers(category: false)
+    }
+
+    func testCategoryEditInvalidatesSaveBeforeQueuedRebuild() async throws {
+        try await checkReenabledTrackers(category: true)
+    }
+
+    private func checkReenabledTrackers(category: Bool) async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let trackers = fixture.directory.appending(path: "trackers.txt")
         try edition("1", rule: "/tracker.png$image").write(to: trackers)
         let optional = edition("1", rule: "/optional.png$image")
         let fetching = expectation(description: "Optional list requested")
-        let saving = expectation(description: "Saving the selection without EasyPrivacy")
-        let download = AsyncStream<Void>.makeStream()
+        let saved = PassthroughSubject<Void, Never>()
+        let ready = expectation(description: category ? "Replacement failed to compile" : "Saving without EasyPrivacy")
         let write = AsyncStream<Void>.makeStream()
-        defer { download.continuation.finish(); write.continuation.finish() }
+        defer { write.continuation.finish() }
+        let download = AsyncStream<Void>.makeStream()
+        defer { download.continuation.finish() }
         let reject = CurrentValueSubject<Bool, Never>(false)
         var first = true
         let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
@@ -764,11 +774,18 @@ final class BrowserPrivacyTests: XCTestCase {
             }
             return optional
         }, saveDownloads: { downloads, directory in
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try downloads["adguard-base"]?.write(to: directory.appending(path: "adguard-base.txt"))
-            saving.fulfill()
-            var iterator = write.stream.makeAsyncIterator()
-            _ = await iterator.next()
+            try await Task.detached {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try downloads["adguard-base"]?.write(to: directory.appending(path: "adguard-base.txt"))
+            }.value
+            if category {
+                // Deliver the edit at the save completion, without yielding to a queued rebuild.
+                saved.send()
+            } else {
+                ready.fulfill()
+                var iterator = write.stream.makeAsyncIterator()
+                _ = await iterator.next()
+            }
         }, compiler: { store, id, json in
             if reject.value { throw CocoaError(.fileWriteUnknown) }
             return try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
@@ -779,13 +796,24 @@ final class BrowserPrivacyTests: XCTestCase {
         let privacy = try XCTUnwrap(lists.sources.first { $0.id == "easyprivacy" })
         let enabling = Task { await browser.setFilter(ads, enabled: true) }
         await fulfillment(of: [fetching], timeout: 15)
-        let disabling = Task { await browser.setFilter(privacy, enabled: false) }
-        await fulfillment(of: [saving], timeout: 15)
-        reject.value = true
-        await browser.setFilter(privacy, enabled: true)
-        await disabling.value
+        if category {
+            let failure = lists.$failed.first { $0.contains(ads.id) }.sink { _ in ready.fulfill() }
+            let edit = saved.sink {
+                reject.value = true
+                browser.preferences.privacy.blockTrackers = true
+            }
+            defer { failure.cancel(); edit.cancel() }
+            browser.preferences.privacy.blockTrackers = false
+            await fulfillment(of: [ready], timeout: 15)
+        } else {
+            let disabling = Task { await browser.setFilter(privacy, enabled: false) }
+            await fulfillment(of: [ready], timeout: 15)
+            reject.value = true
+            await browser.setFilter(privacy, enabled: true)
+            await disabling.value
+            XCTAssertTrue(lists.failed.contains(privacy.id))
+        }
         await enabling.value
-        XCTAssertTrue(lists.failed.contains(privacy.id))
         try await checkBlockedImage("tracker", in: [browser.newTab()])
     }
 

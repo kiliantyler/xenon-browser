@@ -55,7 +55,7 @@ final class FilterLists: ObservableObject {
     private let store: WKContentRuleListStore?
     private let now: () -> Date
     private let fetch: (URL) async throws -> Data
-    private let saveDownloads: @Sendable ([String: Data], URL) async throws -> Void
+    private let saveDownloads: @MainActor ([String: Data], URL) async throws -> Void
     private let lookup: @MainActor (WKContentRuleListStore, String) async throws -> WKContentRuleList?
     private let removeList: @MainActor (WKContentRuleListStore, String) async throws -> Void
     private let compiler: Compiler
@@ -75,7 +75,9 @@ final class FilterLists: ObservableObject {
         store: WKContentRuleListStore? = .default(),
         now: @escaping () -> Date = { .now },
         fetch: @escaping (URL) async throws -> Data = FilterLists.download,
-        saveDownloads: @escaping @Sendable ([String: Data], URL) async throws -> Void = FilterLists.save,
+        saveDownloads: @escaping @MainActor ([String: Data], URL) async throws -> Void = {
+            try await FilterLists.save($0, in: $1)
+        },
         lookup: @escaping @MainActor (WKContentRuleListStore, String) async throws -> WKContentRuleList? = {
             try await $0.contentRuleList(forIdentifier: $1)
         },
@@ -143,7 +145,7 @@ final class FilterLists: ObservableObject {
             }
         }
         guard compiling, request == revision else { return [] }
-        return await rebuild(settings) ?? []
+        return await rebuild(settings).value ?? []
     }
 
     @discardableResult
@@ -151,7 +153,7 @@ final class FilterLists: ObservableObject {
         let checked = now().timeIntervalSince1970
         guard checked - defaults.double(forKey: Self.checkedKey) > 86_400 else { return nil }
         defaults.set(checked, forKey: Self.checkedKey)
-        return await rebuild(settings, downloading: Set(selected(settings).map(\.id)))
+        return await rebuild(settings, downloading: Set(selected(settings).map(\.id))).value
     }
 
     func activeRules(_ parts: [Part], settings: PrivacySettings) -> [WKContentRuleList] {
@@ -166,25 +168,25 @@ final class FilterLists: ObservableObject {
         pending.insert(source.id)
     }
 
-    /// Supersede pending fetches, but wait for their WebKit writes before reusing any identifiers.
+    /// Invalidate old work in the same actor turn as the edit. Only the worker waits for prior WebKit writes.
     @discardableResult
-    func rebuild(_ settings: PrivacySettings, downloading: Set<String> = []) async -> [Part]? {
+    func rebuild(_ settings: PrivacySettings, downloading: Set<String> = []) -> Task<[Part]?, Never> {
         revision += 1
         let request = revision
         let previous = operation
         previous?.cancel()
         let selection = selected(settings)
         let requested = downloading.union(pending)
-        let task = Task {
+        let task = Task<[Part]?, Never> {
             _ = await previous?.value
-            return await update(selection, downloading: requested)
+            let result = await update(selection, downloading: requested)
+            guard request == revision else { return nil }
+            operation = nil
+            pending.removeAll()
+            return result
         }
         operation = task
-        let result = await task.value
-        guard request == revision else { return nil }
-        operation = nil
-        pending.removeAll()
-        return result
+        return task
     }
 
     private func update(_ selection: [Source], downloading: Set<String>) async -> [Part]? {
