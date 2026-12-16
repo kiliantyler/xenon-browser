@@ -120,6 +120,115 @@ extension BrowserSessionTests {
         override func stopLoading() {}
     }
 
+    func testDarkPagesRespectEachDocumentsActiveScheme() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("On", forKey: BrowserTab.darkPagesKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { path in
+            let scheme = path == "/blue" ? "dark" : "light dark"
+            return ("text/html", Data("""
+                <!doctype html><meta name="theme-color" content="black">
+                <style>
+                  :root { color-scheme: \(scheme) }
+                  body { background: #06f; color: white }
+                  button { background: linear-gradient(red, blue) }
+                </style>
+                <body>Ocean <button>Waves</button>
+                <iframe srcdoc="<meta name=color-scheme content=dark><body style='background:#06f'>Sea"></iframe>
+                <iframe srcdoc="<meta name=color-scheme content=light><body style='background:white'>Sand"></iframe>
+                """.utf8))
+        }
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view, style: .light)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let blue = try local.url("/blue"), dual = try local.url("/dual")
+        func paint() async throws -> [String] {
+            let result = try await view.evaluateJavaScript("""
+                [getComputedStyle(document.body).backgroundColor, getComputedStyle(document.body).color,
+                 getComputedStyle(document.querySelector('button')).backgroundImage,
+                 ...Array.from(frames, f => f.getComputedStyle(f.document.body).backgroundColor)]
+                """)
+            return try XCTUnwrap(result as? [String])
+        }
+        let original = ["rgb(0, 102, 255)", "rgb(255, 255, 255)", "linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))"]
+        let mixed = original + ["rgb(0, 102, 255)", "rgb(24, 26, 27)"]
+        await completedNavigation(of: tab) { tab.load(blue) }
+        let first = try await paint()
+        XCTAssertEqual(first, mixed)
+        XCTAssertTrue(tab.isDarkPage)
+        XCTAssertNil(browser.site(for: blue).darkPage)
+        await completedNavigation(of: tab) { tab.reload() }
+        let reload = try await paint()
+        XCTAssertEqual(reload, mixed)
+        await completedNavigation(of: tab) { tab.load(dual) }
+        let light = try await paint()
+        XCTAssertNotEqual(light.first, original.first, "A light appearance still needs Dark Pages")
+        XCTAssertEqual(light.suffix(2), mixed.suffix(2))
+        await completedNavigation(of: tab) { tab.goBack() }
+        let back = try await paint()
+        XCTAssertEqual(back, mixed)
+        await completedNavigation(of: tab) { tab.goForward() }
+        let forward = try await paint()
+        XCTAssertEqual(forward, light)
+        tab.toggleDarkPage()
+        let off = try await paint()
+        XCTAssertEqual(off, original + ["rgb(0, 102, 255)", "rgb(255, 255, 255)"])
+        XCTAssertEqual(browser.site(for: dual).darkPage, false)
+    }
+
+    func testPrivateDarkPageReevaluatesLateStylesAndAppearance() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("Off", forKey: BrowserTab.darkPagesKey)
+        let browser = await privateDarkBrowser(fixture, blocking: false)
+        let local = try LocalPageFixture { path in
+            if path == "/theme.css" {
+                return ("text/css", Data(":root { color-scheme:light dark } .day:root { color-scheme:only light }".utf8))
+            }
+            return ("text/html", Data("<!doctype html><body style='background:white'>Article".utf8))
+        }
+        let page = try local.url()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view, style: .dark)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        await completedNavigation(of: tab) { tab.load(page) }
+        func check(_ expected: String, line: UInt = #line) async throws {
+            let color = try await view.evaluateJavaScript("getComputedStyle(document.body).backgroundColor")
+            XCTAssertEqual(color as? String, expected, line: line)
+        }
+        let themed = "rgb(24, 26, 27)", original = "rgb(255, 255, 255)"
+        try await check(themed)
+        _ = try await view.callAsyncJavaScript("""
+            const link = document.createElement('link');
+            link.rel = 'stylesheet';
+            link.href = '/theme.css';
+            await new Promise((resolve, reject) => {
+              link.onload = resolve;
+              link.onerror = reject;
+              document.head.append(link);
+            });
+            """, contentWorld: .page)
+        try await check(original)
+        _ = try await view.evaluateJavaScript("document.documentElement.className = 'day'")
+        try await check(themed)
+        _ = try await view.evaluateJavaScript("document.documentElement.className = ''")
+        try await check(original)
+        _ = try await view.evaluateJavaScript("""
+            window.light = new Promise(resolve => matchMedia('(prefers-color-scheme: light)')
+              .addEventListener('change', event => resolve(event.matches), {once: true})); true
+            """)
+        window.overrideUserInterfaceStyle = .light
+        let light = try await view.callAsyncJavaScript("return await window.light", contentWorld: .page)
+        XCTAssertEqual(light as? Bool, true)
+        try await check(themed)
+        XCTAssertTrue(tab.isDarkPage)
+        XCTAssertNil(browser.site(for: page).darkPage)
+    }
+
     func testBackRestoresTheCurrentDarkPagePreference() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

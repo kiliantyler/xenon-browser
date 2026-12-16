@@ -20,7 +20,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
           // Register before loading subresources so a toggle during load reaches this frame.
           const register = async () => {
             const active = await bridge.postMessage({id, active: true});
-            if (active !== Boolean(globalThis.DarkReader?.isEnabled())) __xenonSetDark(active);
+            __xenonSetDark(active);
           };
           register();
           addEventListener('pageshow', event => { if (event.persisted) register(); });
@@ -96,7 +96,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             };
             // A site's visible header takes precedence in both modes. Without
             // one, leave light pages to WebKit and the site's theme colour.
-            const color = visibleColor(edge) ?? (globalThis.DarkReader?.isEnabled()
+            const color = visibleColor(edge) ?? (__xenonSetDark.requested
               ? visibleColor([document.body, document.documentElement]) : null);
             // Sticky layout can briefly expose the body underneath the header.
             // Confirm a new colour on the next paint before changing the band.
@@ -129,8 +129,8 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
             if (globalThis.DarkReader?.isEnabled() && document.querySelector('.darkreader--fallback')?.textContent) return;
             themed.disconnect();
             document.removeEventListener('readystatechange', reportThemed);
-            if (!globalThis.DarkReader?.isEnabled()) return;
-            bridge.postMessage('themed');
+            // A page using its own dark scheme is already ready without a fallback.
+            if (__xenonSetDark.requested) bridge.postMessage('themed');
           };
           const themed = new MutationObserver(reportThemed);
           themed.observe(document, {childList: true, subtree: true, characterData: true});

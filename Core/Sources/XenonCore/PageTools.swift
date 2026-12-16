@@ -3,9 +3,75 @@
 public enum PageTools {
     /// Installed in WebKit's isolated client world. Leave the library dormant until the page needs it.
     public static func darkPage(engine: String) -> String { #"""
-    (globalThis.__xenonSetDark = function setDark(enabled) {
+    (apply => {
+      const appearance = matchMedia('(prefers-color-scheme: dark)');
+      function authorDark() {
+        // Ask WebKit for the cascaded root value, including cross-origin styles. Dark Reader
+        // forces dark !important and rewrites site rules. Exclude its sheets for this synchronous
+        // read only. CSSOM disabled doesn't mutate the DOM or yield a frame to the renderer.
+        const injected = [];
+        let scheme;
+        try {
+          if (globalThis.DarkReader?.isEnabled()) {
+            for (const sheet of document.styleSheets) {
+              if (!sheet.disabled && sheet.ownerNode?.classList.contains('darkreader')) {
+                injected.push(sheet);
+                sheet.disabled = true;
+              }
+            }
+          }
+          scheme = getComputedStyle(document.documentElement).colorScheme;
+        } finally {
+          for (const sheet of injected) sheet.disabled = false;
+        }
+        if (scheme === 'normal') {
+          scheme = document.querySelector('meta[name="color-scheme" i]')?.content ?? '';
+        }
+        const tokens = scheme.toLowerCase().split(/\s+/);
+        return tokens.includes('dark') && (!tokens.includes('light') || appearance.matches);
+      }
+
+      // The choice belongs to the tab. Only the need to recolor belongs to this document.
+      const refresh = () => {
+        if (setDark.requested) apply(!authorDark());
+      };
+      const source = node => node?.matches?.('style:not(.darkreader), link[rel~="stylesheet" i], meta[name="color-scheme" i]');
+      const changes = new MutationObserver(records => {
+        if (records.some(({target, type, attributeName, addedNodes, removedNodes}) => {
+          if (type === 'attributes' && target === document.documentElement)
+            return !attributeName.startsWith('data-darkreader');
+          if (type === 'characterData') return source(target.parentElement);
+          if (source(target) || (target.localName === 'meta' && attributeName === 'name') ||
+              (target.localName === 'link' && attributeName === 'rel')) return true;
+          return [...addedNodes, ...removedNodes].some(source);
+        })) refresh();
+      });
+      function setDark(requested) {
+        if (requested !== setDark.requested) {
+          setDark.requested = requested;
+          if (requested) {
+            changes.observe(document.documentElement, {attributes: true});
+            changes.observe(document, {subtree: true, childList: true, characterData: true,
+              attributeFilter: ['name', 'content', 'href', 'rel', 'media', 'disabled']});
+            appearance.addEventListener('change', refresh);
+            document.addEventListener('load', loaded, true);
+            document.addEventListener('DOMContentLoaded', refresh, {once: true});
+          } else {
+            changes.disconnect();
+            appearance.removeEventListener('change', refresh);
+            document.removeEventListener('load', loaded, true);
+            document.removeEventListener('DOMContentLoaded', refresh);
+          }
+        }
+        return apply(requested && !authorDark());
+      }
+      function loaded(event) {
+        if (source(event.target)) refresh();
+      }
+      return globalThis.__xenonSetDark = setDark;
+    })(function transform(enabled) {
       if (!enabled) {
-        setDark.restoreStyles?.();
+        transform.restoreStyles?.();
         if (globalThis.DarkReader?.isEnabled()) DarkReader.disable();
         return false;
       }
@@ -35,16 +101,16 @@ public enum PageTools {
           return value;
         }
         styles.getPropertyValue = themeProperty;
-        setDark.restoreStyles = () => {
+        transform.restoreStyles = () => {
           if (styles.getPropertyValue === themeProperty) styles.getPropertyValue = read;
-          delete setDark.restoreStyles;
+          delete transform.restoreStyles;
         };
         try {
           // Not immediateModify: it reports the document as ready from the start, so Dark Reader drops its
           // dark fallback before the site's stylesheets are themed and the page flashes white while they load.
           DarkReader.enable();
         } catch (error) {
-          setDark.restoreStyles();
+          transform.restoreStyles();
           throw error;
         }
       }
