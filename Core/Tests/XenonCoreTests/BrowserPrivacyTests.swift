@@ -566,7 +566,8 @@ final class BrowserPrivacyTests: XCTestCase {
         }
         let ads = fixture.directory.appending(path: "ads.txt")
         let trackers = fixture.directory.appending(path: "trackers.txt")
-        try edition("1", rule: "/ad.png$image").write(to: ads)
+        // The tracker must survive even when the disabled list declared it first.
+        try edition("1", rule: "/ad.png$image\n/tracker.png$image").write(to: ads)
         try edition("1", rule: "/tracker.png$image").write(to: trackers)
         let gate = AsyncStream<Void>.makeStream()
         defer { gate.continuation.finish() }

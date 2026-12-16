@@ -37,11 +37,11 @@ final class FilterLists: ObservableObject {
         var selection: [String] = []
         var missing = Set<String>()
         var identifier = ""
-        var owners: [String] = []
+        var owners: [[String]] = []
         var count: Int { owners.count }
     }
 
-    typealias Part = (source: String, list: WKContentRuleList)
+    typealias Part = (sources: [String], list: WKContentRuleList)
     typealias Compiler = @MainActor (WKContentRuleListStore, String, String) async throws -> WKContentRuleList?
     private static let choicesKey = "xenon.filters.choices"
     private static let checkedKey = "xenon.filters.checked"
@@ -133,7 +133,7 @@ final class FilterLists: ObservableObject {
 
     func activeRules(_ parts: [Part], settings: PrivacySettings) -> [WKContentRuleList] {
         let enabled = Set(selected(settings).map(\.id))
-        return parts.compactMap { enabled.contains($0.source) ? $0.list : nil }
+        return parts.compactMap { enabled.isDisjoint(with: $0.sources) ? nil : $0.list }
     }
 
     func setEnabled(_ enabled: Bool, for source: Source) {
@@ -248,9 +248,10 @@ final class FilterLists: ObservableObject {
         result.snapshot.identifier = identifierPrefix + digest(Data(identities.joined(separator: ",").utf8))
         if refreshing && result.snapshot.identifier == previous.identifier { return result }
         let owners = selection.filter { !result.snapshot.missing.contains($0.id) }
-        for (source, converted) in zip(owners, FilterListConverter.ruleLists(from: texts)) {
+        for converted in FilterListConverter.ruleLists(from: texts) {
+            let ids = converted.owners.map { owners[$0].id }
             result.rules.append(contentsOf: converted.lists)
-            result.snapshot.owners.append(contentsOf: repeatElement(source.id, count: converted.lists.count))
+            result.snapshot.owners.append(contentsOf: repeatElement(ids, count: converted.lists.count))
         }
         return result
     }
