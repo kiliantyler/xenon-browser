@@ -68,6 +68,7 @@ struct BrowserRootView: View {
         .fullScreenCover(isPresented: $browser.showsWalkthrough) {
             BrowserWalkthrough(includesFeedback: !browser.profile.feedbackTipSeen)
         }
+        .environment(\.browserWindow, BrowserWindow(size: viewportSize, folds: deviceFolds))
         .onOpenURL(perform: open)
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
             guard let url = activity.webpageURL, BrowserEntry.web(url) else { return }
@@ -311,7 +312,6 @@ struct BrowserRootView: View {
             .environment(\.showSheet) { destination, tab in
                 sheet = .init(destination: destination, tab: tab)
             }
-            .environment(\.browserWindow, BrowserWindow(size: viewportSize, folds: deviceFolds))
             .onChange(of: browser.tabs.map(\.id)) { _, ids in
                 if let sheet, sheet.destination != .tabs, !ids.contains(sheet.tab.id) { self.sheet = nil }
                 if let tab = pageFeedbackTab, !ids.contains(tab.id) {
@@ -346,7 +346,6 @@ struct BrowserRootView: View {
                     }
                 )
                 .browserPalette(settingsFromPrivate ? privateTheme : regularTheme)
-                .environment(\.browserWindow, BrowserWindow(size: viewportSize, folds: deviceFolds))
             }
         }
         .background(XenonTheme.window.ignoresSafeArea())

@@ -43,6 +43,14 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Page Zoom, in Website Settings"].appears())
     }
 
+    private func advanceToWalkthroughSearch() {
+        let next = app.buttons["Next"]
+        for title in ["Hide the toolbars", "Your tabs", "The page menu", "Search"] {
+            next.tap()
+            XCTAssertTrue(app.staticTexts[title].appears())
+        }
+    }
+
     func testTestFlightWelcomeExplainsFeedbackWithoutASecondTip() throws {
         configure(["-xenon.walkthrough.seen": "NO", "-xenon.testFlight": "YES",
                    "-xenon.feedback.tipSeen": "NO", "-xenon.pill.bottom": "NO"])
@@ -51,12 +59,82 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(lesson.appears())
         // Terminate on the lesson itself, before the first-launch tour was marked complete.
         try relaunchUsingSavedValue(for: "-xenon.feedback.tipSeen")
-        app.buttons["Next"].tap()
+        advanceToWalkthroughSearch()
         XCTAssertTrue(app.buttons["Search Engine"].appears())
         XCTAssertFalse(lesson.exists)
         app.buttons["Skip walkthrough"].tap()
         XCTAssertTrue(app.buttons["Send Feedback"].appears())
         XCTAssertFalse(app.buttons["Dismiss feedback tip"].exists)
+    }
+
+    func testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.walkthrough.seen": "NO", "-xenon.pill.bottom": "NO",
+                   "-xenon.pill.buttons": "backForward,handle,share,tabs", "-xenon.pill.onRight": "YES"],
+                  usingSavedValuesFor: ["-xenon.toolbars.hide", "-xenon.toolbars.hide.open"])
+        let welcome = app.staticTexts["Welcome to Xenon"]
+        let toolbars = app.staticTexts["Hide the toolbars"]
+        XCTAssertTrue(welcome.appears())
+        welcome.swipeLeft()
+        XCTAssertTrue(toolbars.appears(), "Swiping the welcome page should advance to Hide the toolbars")
+        toolbars.swipeRight()
+        XCTAssertTrue(welcome.appears())
+        let address = app.staticTexts["xenonbrowser.com"]
+        address.swipeLeft()
+        XCTAssertTrue(app.staticTexts["example.org"].appears())
+        XCTAssertTrue(welcome.exists)
+
+        let forward = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.21))
+        let back = app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.21))
+        forward.tap()
+        // A programmatic page change exposes its controls while they are still sliding.
+        let center = app.frame.midX
+        toolbars.waitForFrame { abs($0.midX - center) <= 1 }
+        let handle = app.buttons["Hide toolbars"]
+        let edge = handle.frame.minX
+        handle.tap()
+        let restore = app.buttons["Show toolbars"]
+        XCTAssertTrue(restore.appears())
+        XCTAssertGreaterThan(restore.frame.midX, edge, "The restore arrow belongs on the same edge as the hidden buttons")
+        restore.tap()
+        XCTAssertTrue(handle.appears())
+        let hiding = app.buttons["Hide Toolbars"]
+        let original = try XCTUnwrap(hiding.value as? String)
+        let choice = original == "Never" ? "Until tapped" : "Never"
+        hiding.tap()
+        app.buttons[choice].tap()
+        let next = app.buttons["Next"]
+        next.tap()
+        let tabs = app.staticTexts["Your tabs"]
+        XCTAssertTrue(tabs.appears())
+        back.tap()
+        XCTAssertTrue(hiding.appears())
+        XCTAssertEqual(hiding.value as? String, choice)
+        hiding.tap()
+        app.buttons[original].tap()
+        next.tap()
+        tabs.waitForFrame { abs($0.midX - center) <= 1 }
+        app.buttons["Show Tabs"].tap()
+        let sample = app.staticTexts["example.org"]
+        XCTAssertTrue(sample.appears())
+        sample.swipeLeft()
+        XCTAssertTrue(sample.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(tabs.exists)
+        next.tap()
+        app.staticTexts["The page menu"].waitForFrame { abs($0.midX - center) <= 1 }
+        app.buttons["Practice page menu"].tap()
+        let reader = app.buttons["Reader"]
+        XCTAssertTrue(reader.appears())
+        reader.tap()
+        XCTAssertTrue(reader.wait(for: \.isSelected, toEqual: true, timeout: uiTimeout))
+        next.tap()
+        XCTAssertTrue(app.staticTexts["Search"].appears())
+        next.tap()
+        XCTAssertTrue(app.staticTexts["Privacy"].appears())
+        next.tap()
+        XCTAssertTrue(app.staticTexts["You’re set"].appears())
+        forward.tap()
+        XCTAssertTrue(app.buttons["Finish walkthrough"].isHittable)
     }
 
     func testWalkthroughCanBeSkippedAndReplayedFromAbout() throws {
@@ -73,7 +151,7 @@ final class SettingsUITests: BrowserUITests {
         openSettingsPage("Replay Walkthrough")
         XCTAssertTrue(welcome.appears(within: controlTimeout))
         let next = app.buttons["Next"]
-        next.tap()
+        advanceToWalkthroughSearch()
         XCTAssertTrue(app.buttons["Search Engine"].appears(within: controlTimeout))
         next.tap()
         let blocker = app.switches["Block Ads and Trackers"].firstMatch
@@ -86,7 +164,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertNotEqual(blocker.value as? String, initial)
         blocker.tap()
         next.tap()
-        XCTAssertTrue(app.staticTexts["Find your tabs"].appears(within: controlTimeout))
+        XCTAssertTrue(app.staticTexts["You’re set"].appears(within: controlTimeout))
         app.buttons["Finish walkthrough"].tap()
         XCTAssertTrue(app.buttons["Replay Walkthrough"].appears(within: controlTimeout))
     }
@@ -95,7 +173,7 @@ final class SettingsUITests: BrowserUITests {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.walkthrough.seen": "NO"])
         let next = app.buttons["Next"]
-        next.tap()
+        advanceToWalkthroughSearch()
         XCTAssertTrue(app.buttons["Search Engine"].appears())
         next.tap()
         XCTAssertTrue(app.switches["Block Ads and Trackers"].firstMatch.appears())

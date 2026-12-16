@@ -360,11 +360,13 @@ public struct BrowserLayout {
         return keepsBarsBelowTop ? inset : min(max(-offset, 0), inset)
     }
 
+    public static let recallNubSize = CGSize(width: 22, height: 52)
+
     /// The nub hidden controls leave behind, which recalls them: a slim capsule on the side edge the buttons
     /// keep, at the height they rest at. Its 44 by 60pt touch target stays out of the rows a site's own header
     /// and bottom bar take, while the pane has the height for that.
     public static func recallNubFrame(pane: CGSize, placement: Controls) -> CGRect {
-        let size = CGSize(width: 22, height: 52)
+        let size = recallNubSize
         // A bar rests along the bottom edge, so its nub takes the lowest place its side has.
         let rest = placement.bar ? pane.height : placement.buttons.midY
         let clear = min(150, pane.height / 2)
