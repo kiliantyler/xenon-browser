@@ -281,6 +281,26 @@ final class SettingsUITests: BrowserUITests {
         tryLockedChoice("Aurora", selected: "Default", on: "Browser Theme")
     }
 
+    func testSwipingBackFromSupportReturnsToLockedTheme() {
+        openSettings()
+        openSettingsPage("Browser Theme")
+        let choice = app.buttons["Aurora"]
+        XCTAssertTrue(choice.appears())
+        XCTAssertEqual(choice.value as? String, "Locked")
+        choice.tap()
+        let welcome = app.staticTexts["Thank you!"]
+        XCTAssertTrue(welcome.appears())
+
+        // On iPad the leading edge belongs to the Settings sheet, not the screen.
+        let bar = app.navigationBars["Support Xenon"]
+        let edge = bar.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 2, dy: 150))
+        edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: bar.frame.width * 0.8, dy: 0)))
+
+        XCTAssertTrue(app.navigationBars["Browser Theme"].appears(), "Swiping back should return to Browser Theme")
+        XCTAssertTrue(choice.appears())
+        XCTAssertTrue(welcome.waitForNonExistence(timeout: uiTimeout))
+    }
+
     @MainActor func testLockedAppIconOpensSupportWithoutChangingTheIcon() {
         openSettings()
         app.buttons["App Icon"].tap()

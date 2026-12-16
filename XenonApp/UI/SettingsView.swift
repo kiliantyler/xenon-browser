@@ -1603,6 +1603,62 @@ private struct LicenseText<Notice: View>: View {
     }
 }
 
+/// Hiding the system Back button also blocks UIKit's edge swipe. Keep the native
+/// transition and its cancellation, changing only who allows it to start.
+private struct SupportBackSwipe: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) {}
+
+    final class Controller: UIViewController, UIGestureRecognizerDelegate {
+        private weak var swipe: UIGestureRecognizer?
+        private weak var previousDelegate: UIGestureRecognizerDelegate?
+        private var wasEnabled = false
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard let navigationController, navigationController.viewControllers.count > 1 else { return }
+            let recognizer: UIGestureRecognizer?
+            // In a sheet UIKit can route even a drag at the edge to the content recognizer.
+            if #available(iOS 26, *), let content = navigationController.interactiveContentPopGestureRecognizer {
+                recognizer = content
+            } else {
+                recognizer = navigationController.interactivePopGestureRecognizer
+            }
+            guard let gesture = recognizer, gesture.delegate !== self else { return }
+            swipe = gesture
+            previousDelegate = gesture.delegate
+            wasEnabled = gesture.isEnabled
+            gesture.delegate = self
+            gesture.isEnabled = true
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let container = gestureRecognizer.view else { return false }
+            let x = touch.location(in: container).x
+            let leading = container.effectiveUserInterfaceLayoutDirection == .rightToLeft
+                ? container.bounds.maxX - x : x - container.bounds.minX
+            return leading <= 20
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let navigationController, navigationController.transitionCoordinator == nil,
+                  navigationController.viewControllers.count > 1,
+                  let top = navigationController.topViewController, view.isDescendant(of: top.view),
+                  let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+            let velocity = pan.velocity(in: top.view)
+            let inward = top.view.effectiveUserInterfaceLayoutDirection == .rightToLeft ? -velocity.x : velocity.x
+            return inward > abs(velocity.y)
+        }
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            guard let swipe, swipe.delegate === self else { return }
+            swipe.delegate = previousDelegate
+            swipe.isEnabled = wasEnabled
+        }
+    }
+}
+
 private struct SupportSettings: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.purchase) private var purchase
@@ -1710,6 +1766,7 @@ private struct SupportSettings: View {
         .ignoresSafeArea(edges: .top)
         .barOverSky()
         .navigationBarBackButtonHidden()
+        .background { SupportBackSwipe().allowsHitTesting(false) }
         .toolbar {
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
             ToolbarItem(placement: .topBarLeading) {
