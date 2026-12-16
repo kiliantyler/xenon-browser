@@ -281,6 +281,38 @@ final class SettingsUITests: BrowserUITests {
         tryLockedChoice("Aurora", selected: "Default", on: "Browser Theme")
     }
 
+    func testSwipingBackFromSupportReturnsToLockedTheme() {
+        openSettings()
+        openSettingsPage("Browser Theme")
+        let choice = app.buttons["Aurora"]
+        XCTAssertTrue(choice.appears())
+        XCTAssertEqual(choice.value as? String, "Locked")
+        func swipeBack(from fraction: CGFloat, velocity: XCUIGestureVelocity) {
+            choice.tap()
+            let welcome = app.staticTexts["Thank you!"]
+            XCTAssertTrue(welcome.appears())
+            // The sheet is inset on iPad. Start relative to its own leading edge.
+            let bar = app.navigationBars["Support Xenon"]
+            let start = bar.coordinate(withNormalizedOffset: CGVector(dx: fraction, dy: 0))
+                .withOffset(CGVector(dx: 2, dy: 150))
+            let end = start.withOffset(CGVector(dx: bar.frame.width * 0.65, dy: 0))
+            if #available(iOS 26, *) {
+                start.press(forDuration: 0, thenDragTo: end, withVelocity: velocity, thenHoldForDuration: 0)
+            } else {
+                // The older system edge recognizer needs contact at the edge before the drag starts.
+                start.press(forDuration: 0.05, thenDragTo: end)
+            }
+
+            XCTAssertTrue(app.navigationBars["Browser Theme"].appears(),
+                          "Swiping back from \(fraction) of the page width should return to Browser Theme")
+            XCTAssertTrue(choice.appears())
+            XCTAssertTrue(welcome.waitForNonExistence(timeout: uiTimeout))
+        }
+
+        swipeBack(from: 0, velocity: .default)
+        if #available(iOS 26, *) { swipeBack(from: 0.25, velocity: .fast) }
+    }
+
     @MainActor func testLockedAppIconOpensSupportWithoutChangingTheIcon() {
         openSettings()
         app.buttons["App Icon"].tap()
