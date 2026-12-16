@@ -396,6 +396,7 @@ final class BrowserStore: ObservableObject {
         get { profile.owesNotes }
         set { profile.owesNotes = newValue }
     }
+    var hasPendingUpdate: Bool { owesNotes || !profile.highlights.isEmpty }
     private(set) var savingArticles: Set<UUID> {
         get { profile.savingArticles }
         set { profile.savingArticles = newValue }
@@ -691,7 +692,7 @@ final class BrowserStore: ObservableObject {
     func prepareDefaultBrowserOffer(in tab: BrowserTab, isVisible: () -> Bool) async {
         // The temporary start tab may be replaced by a restored website.
         await restoreSession?.value
-        guard !Task.isCancelled, selectedTab === tab || splitTab === tab else { return }
+        guard !Task.isCancelled, !hasPendingUpdate, selectedTab === tab || splitTab === tab else { return }
         await defaultBrowser.prepareOffer(isPrivate: tab.isPrivate, owesNotes: owesNotes, isVisible: isVisible())
     }
 

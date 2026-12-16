@@ -56,6 +56,7 @@ extension ReleaseNotes {
     public struct HighlightHistory {
         public private(set) var seen: Set<String>
         public private(set) var pending: Set<String>
+        private var offered: Set<String> = []
 
         public init(seen: [String] = [], pending: [String] = []) {
             self.seen = Set(seen)
@@ -74,12 +75,16 @@ extension ReleaseNotes {
                     seen.insert(item.id)
                 }
             }
-            return available.filter { pending.contains($0.id) }
+            let pages = available.filter { pending.contains($0.id) }
+            offered = Set(pages.map(\.id))
+            return pages
         }
 
         public mutating func dismiss() {
-            seen.formUnion(pending)
-            pending.removeAll()
+            // An older build can only acknowledge the pages it could actually offer.
+            seen.formUnion(offered)
+            pending.subtract(offered)
+            offered.removeAll()
         }
     }
 }

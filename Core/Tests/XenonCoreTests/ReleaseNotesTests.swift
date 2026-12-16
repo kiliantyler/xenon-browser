@@ -32,6 +32,11 @@ struct ReleaseNotesTests {
         history = .init()
         #expect(launch("1.2.0", from: "1.0.0") == ["answers", "tabs", "more"])
         #expect(launch("1.2.0", from: "1.2.0") == ["answers", "tabs", "more"])
+        // Roll back before dismissal. The older app can only present the first batch.
+        #expect(launch("1.1.0", from: "1.2.0") == ["answers"])
+        history.dismiss()
+        history = .init(seen: Array(history.seen), pending: Array(history.pending))
+        #expect(launch("1.2.0", from: "1.1.0") == ["tabs", "more"])
         history = .init()
         #expect(launch("1.2.0", from: nil).isEmpty)
         #expect(launch("1.2.0", from: "1.0.0").isEmpty)

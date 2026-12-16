@@ -10,6 +10,26 @@ import os
 import XenonCore
 
 extension BrowserSessionTests {
+    func testDefaultBrowserOfferWaitsForHighlightDismissal() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("0.0.0", forKey: "xenon.version")
+        fixture.defaults.set(true, forKey: "xenon.walkthrough.seen")
+        let browser = await fixture.browser()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        var opportunities = 0
+        func startPageVisible() -> Bool {
+            opportunities += 1
+            return true
+        }
+        XCTAssertTrue(browser.beginHighlights())
+        await browser.prepareDefaultBrowserOffer(in: tab, isVisible: startPageVisible)
+        XCTAssertEqual(opportunities, 0, "The upgrade still owns the start page")
+        browser.dismissHighlights()
+        await browser.prepareDefaultBrowserOffer(in: tab, isVisible: startPageVisible)
+        XCTAssertEqual(opportunities, 1)
+    }
+
     func testHighlightsWaitForOneRegularWindowAndSurviveInterruption() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
