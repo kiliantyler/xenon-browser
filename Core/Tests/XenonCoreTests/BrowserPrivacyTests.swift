@@ -699,6 +699,88 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(local.count("/optional.png?slot=/disabled"), 1)
     }
 
+    func testUnsupportedDownloadKeepsSharedEditionWhileSiblingAdvances() async throws {
+        try await checkMixedRefresh(badRule: "example.org##+js(noop)")
+    }
+
+    func testRejectedDownloadKeepsPriorEditionWhileSiblingAdvances() async throws {
+        try await checkMixedRefresh(badRule: "/partial.png$image\n##.rejected")
+    }
+
+    private func checkMixedRefresh(badRule: String) async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let directory = fixture.directory.appending(path: "Fetched")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appending(path: "easylist.txt")
+        let previous = edition("1", rule: "/shared.png$image")
+        try previous.write(to: file)
+        try previous.write(to: directory.appending(path: "easyprivacy.txt"))
+        var instant = Date(timeIntervalSince1970: 1_700_000_000)
+        let bad = edition("2", rule: badRule)
+        let good = edition("3", rule: "/shared.png$image\n/new.png$image")
+        let lists = FilterLists(defaults: fixture.defaults, directory: directory, bundled: [:],
+                                store: fixture.ruleStore, now: { instant }, fetch: { url in
+            switch url.lastPathComponent {
+            case "easylist.txt": return bad
+            case "easyprivacy.txt": return good
+            default: throw URLError(.notConnectedToInternet)
+            }
+        }, compiler: { store, id, json in
+            if json.contains(".rejected") { throw CocoaError(.fileWriteUnknown) }
+            return try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
+        })
+        _ = await lists.load()
+        instant.addTimeInterval(86_401)
+        let result = await lists.rebuild(.init(), downloading: ["easylist", "easyprivacy"])
+        let expected = ["easylist": "1", "easyprivacy": "3"]
+        XCTAssertEqual(lists.compiledVersions(), expected)
+        XCTAssertTrue(lists.failed.contains("easylist"))
+        XCTAssertFalse(lists.failed.contains("easyprivacy"))
+        let source = try XCTUnwrap(lists.sources.first { $0.id == "easylist" })
+        XCTAssertEqual(lists.edition(for: source)?.updated, instant.addingTimeInterval(-86_401))
+        XCTAssertEqual(try Data(contentsOf: file), previous)
+        let parts = try XCTUnwrap(result)
+        XCTAssertEqual(parts.map(\.sources), [["easylist", "easyprivacy"], ["easyprivacy"]])
+        let reopened = FilterLists(defaults: fixture.defaults, directory: directory, bundled: [:], store: fixture.ruleStore)
+        let restored = await reopened.load(compiling: false)
+        XCTAssertEqual(restored.map(\.sources), parts.map(\.sources))
+        XCTAssertEqual(reopened.compiledVersions(), expected)
+        XCTAssertTrue(reopened.failed.contains("easylist"))
+    }
+
+    func testColdRejectionReplacesAllOwnersWithoutActivatingPartialRules() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let directory = fixture.directory.appending(path: "Fetched")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fallback = fixture.directory.appending(path: "bundled.txt")
+        try edition("1", rule: "/fallback.png$image").write(to: fallback)
+        try edition("2", rule: "/partial.png$image\n##.rejected").write(to: directory.appending(path: "easylist.txt"))
+        try edition("3", rule: "##.rejected").write(to: directory.appending(path: "ubo-filters.txt"))
+        try edition("4", rule: "/tracker.png$image").write(to: directory.appending(path: "easyprivacy.txt"))
+        let lists = FilterLists(defaults: fixture.defaults, directory: directory, bundled: ["easylist": fallback],
+                                store: fixture.ruleStore, compiler: { store, id, json in
+            if json.contains(".rejected") { return nil }
+            return try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
+        })
+        let local = try LocalPageFixture { path in
+            if path.contains(".png") { return ("image/png", LocalPageFixture.pixel) }
+            return ("text/html", Data("<img src='/fallback.png'><img src='/partial.png'><img src='/tracker.png'>".utf8))
+        }
+        let browser = await fixture.browser(filterLists: lists)
+        await browser.prepareContentRules()
+        let tab = browser.newTab()
+        let url = try local.url("/cold")
+        await completedNavigation(of: tab) { tab.load(url); _ = tab.displayWebView() }
+        XCTAssertEqual(local.count("/partial.png"), 1)
+        XCTAssertEqual(local.count("/fallback.png"), 0)
+        XCTAssertEqual(local.count("/tracker.png"), 0)
+        XCTAssertEqual(lists.compiledVersions(), ["easylist": "1", "easyprivacy": "4"])
+        XCTAssertTrue(lists.failed.isSuperset(of: ["easylist", "ubo-filters"]))
+        XCTAssertFalse(lists.failed.contains("easyprivacy"))
+    }
+
     func testRefreshKeepsTheLastCompleteEditionAndHonorsTheForegroundInterval() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

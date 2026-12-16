@@ -36,6 +36,9 @@ final class FilterLists: ObservableObject {
         var editions: [String: Edition] = [:]
         var selection: [String] = []
         var missing = Set<String>()
+        // A failed update can still have a complete, working fallback.
+        var rejected: Set<String>?
+        var failures: Set<String> { missing.union(rejected ?? []) }
         var identifier = ""
         var owners: [[String]] = []
         var count: Int { owners.count }
@@ -46,8 +49,8 @@ final class FilterLists: ObservableObject {
     private static let choicesKey = "xenon.filters.choices"
     private static let checkedKey = "xenon.filters.checked"
     private static let shieldsKey = "xenon.filters.shields"
-    // Older compiled parts omitted exceptions shared by several sources. Rebuild from local text once.
-    private nonisolated static let identifierPrefix = "dev.kil.xenon.filters.v2."
+    // Recheck older caches that could include editions without any supported rules.
+    private nonisolated static let identifierPrefix = "dev.kil.xenon.filters.v3."
     private static let snapshotKey = "xenon.filters.snapshot"
     private let defaults: UserDefaults
     private let directory: URL
@@ -116,7 +119,7 @@ final class FilterLists: ObservableObject {
                 cached.append((saved.owners[part], list))
             }
             if cached.count == saved.count {
-                failed = saved.missing
+                failed = saved.failures
                 return cached
             }
         }
@@ -172,43 +175,77 @@ final class FilterLists: ObservableObject {
         }
         guard !Task.isCancelled else { return nil }
         let old = snapshot
-        let prepared = await Self.prepare(selection, downloaded: downloads, bundled: bundled,
-                                          directory: directory, previous: old, date: now(), refreshing: !downloading.isEmpty)
-        guard !Task.isCancelled else { return nil }
-        let next = prepared.snapshot
-        failed = next.missing
-        if !downloading.isEmpty, old.identifier == next.identifier { return nil }
-        guard next.selection.count == next.missing.count || !prepared.rules.isEmpty else {
-            failed.formUnion(next.selection)
-            return nil
-        }
-        let lists: [Part]
-        do {
-            lists = try await Self.compile(prepared, store: store, compiler: compiler)
-            try Task.checkCancellation()
-            if !prepared.accepted.isEmpty {
-                try await Self.save(prepared.accepted, in: directory)
+        let date = now()
+        var rejected: [String: Set<String>] = [:]
+        while !Task.isCancelled {
+            let prepared = await Self.prepare(selection, downloaded: downloads, bundled: bundled,
+                                              directory: directory, previous: old, date: date,
+                                              downloading: downloading, excluding: rejected)
+            guard !Task.isCancelled else { return nil }
+            let next = prepared.snapshot
+            if prepared.unchanged {
+                // The working rules are unchanged, but a failed update or recovery changes Settings.
+                publish(next)
+                return nil
             }
-        } catch {
-            if old.identifier != next.identifier { await remove(next, from: store) }
-            if !Task.isCancelled { failed.formUnion(downloading) }
-            return nil
+            var invalid = prepared.unsupported
+            var lists: [Part] = []
+            if invalid.isEmpty {
+                lists = await Self.compile(prepared, store: store, compiler: compiler)
+                if lists.count < next.count {
+                    if old.identifier != next.identifier { await remove(next, from: store) }
+                    guard !Task.isCancelled else { return nil }
+                    let owners = Set(next.owners[lists.count])
+                    // Roll back new downloads before displacing a previously working co-owner.
+                    let changed = owners.intersection(prepared.accepted.keys)
+                    invalid = changed.isEmpty ? owners : changed
+                }
+            }
+            if !invalid.isEmpty {
+                // Every retry excludes at least one edition. Regroup from text so shared rules
+                // and their exceptions reflect exactly the owners that remain.
+                for id in invalid {
+                    rejected[id, default: []].insert(next.editions[id]!.digest)
+                }
+                continue
+            }
+            if lists.isEmpty, old.count > 0, old.selection == next.selection, !rejected.isEmpty {
+                // A store-wide failure must not clear the working rules in open tabs.
+                failed = next.failures
+                return nil
+            }
+            do {
+                try Task.checkCancellation()
+                if !prepared.accepted.isEmpty {
+                    try await Self.save(prepared.accepted, in: directory)
+                }
+            } catch {
+                if old.identifier != next.identifier { await remove(next, from: store) }
+                if !Task.isCancelled { failed = next.failures.union(prepared.accepted.keys) }
+                return nil
+            }
+            publish(next)
+            if old.identifier != next.identifier { await remove(old, from: store) }
+            return lists
         }
-        snapshot = next
-        defaults.set(try? JSONEncoder().encode(next), forKey: Self.snapshotKey)
-        if old.identifier != next.identifier { await remove(old, from: store) }
-        return lists
+        return nil
     }
 
-    // Drive the batch off the UI actor. Only the asynchronous WebKit submission needs MainActor.
+    private func publish(_ next: Snapshot) {
+        failed = next.failures
+        snapshot = next
+        defaults.set(try? JSONEncoder().encode(next), forKey: Self.snapshotKey)
+    }
+
+    // The prefix length identifies the first rejected part. Never install a prefix.
     @concurrent private static func compile(
         _ prepared: Prepared, store: WKContentRuleListStore, compiler: @escaping Compiler
-    ) async throws -> [Part] {
+    ) async -> [Part] {
         var lists: [Part] = []
         for (part, json) in prepared.rules.enumerated() {
-            try Task.checkCancellation()
-            guard let list = try await compiler(store, "\(prepared.snapshot.identifier).\(part)", json)
-            else { throw CocoaError(.fileWriteUnknown) }
+            guard !Task.isCancelled,
+                  let list = try? await compiler(store, "\(prepared.snapshot.identifier).\(part)", json)
+            else { break }
             lists.append((prepared.snapshot.owners[part], list))
         }
         return lists
@@ -216,15 +253,20 @@ final class FilterLists: ObservableObject {
 
     private struct Prepared: Sendable {
         var snapshot: Snapshot
+        var unchanged = false
+        var unsupported = Set<String>()
         var accepted: [String: Data] = [:]
         var rules: [String] = []
     }
 
     @concurrent private static func prepare(
         _ selection: [Source], downloaded: [String: Data], bundled: [String: URL]?,
-        directory: URL, previous: Snapshot, date: Date, refreshing: Bool
+        directory: URL, previous: Snapshot, date: Date,
+        downloading: Set<String>, excluding rejected: [String: Set<String>]
     ) async -> Prepared {
         var result = Prepared(snapshot: Snapshot(editions: previous.editions, selection: selection.map(\.id)))
+        var failures = (previous.rejected ?? []).intersection(result.snapshot.selection).subtracting(downloading)
+        failures.formUnion(rejected.keys)
         var texts: [String] = []
         var identities: [String] = []
         for source in selection {
@@ -232,11 +274,16 @@ final class FilterLists: ObservableObject {
             let local = directory.appending(path: id + ".txt")
             let fallback = bundled == nil
                 ? Bundle.main.url(forResource: id, withExtension: "txt", subdirectory: "FilterLists") : bundled?[id]
-            let download = downloaded[id].flatMap(validText)
-            let text = download ?? (try? Data(contentsOf: local)).flatMap(validText)
-                ?? fallback.flatMap { try? Data(contentsOf: $0) }.flatMap(validText)
-            guard let text else { result.snapshot.missing.insert(id); continue }
-            let hash = digest(Data(text.utf8))
+            func candidate(_ data: Data?) -> (String, String)? {
+                guard let data, let text = validText(data) else { return nil }
+                let hash = digest(data)
+                return rejected[id]?.contains(hash) == true ? nil : (text, hash)
+            }
+            let download = candidate(downloaded[id])
+            if downloading.contains(id), download == nil { failures.insert(id) }
+            guard let (text, hash) = download ?? candidate(try? Data(contentsOf: local))
+                ?? fallback.flatMap({ candidate(try? Data(contentsOf: $0)) })
+            else { result.snapshot.missing.insert(id); continue }
             if previous.editions[id]?.digest != hash {
                 let version = FilterListConverter.version(of: text) ?? String(hash.prefix(10))
                 result.snapshot.editions[id] = Edition(version: version, updated: date, digest: hash)
@@ -246,13 +293,20 @@ final class FilterLists: ObservableObject {
             texts.append(text)
         }
         result.snapshot.identifier = identifierPrefix + digest(Data(identities.joined(separator: ",").utf8))
-        if refreshing && result.snapshot.identifier == previous.identifier { return result }
+        result.snapshot.rejected = failures
+        if !downloading.isEmpty, result.snapshot.identifier == previous.identifier,
+           result.snapshot.selection == previous.selection {
+            result.unchanged = true
+            result.snapshot.owners = previous.owners
+            return result
+        }
         let owners = selection.filter { !result.snapshot.missing.contains($0.id) }
         for converted in FilterListConverter.ruleLists(from: texts) {
             let ids = converted.owners.map { owners[$0].id }
             result.rules.append(contentsOf: converted.lists)
             result.snapshot.owners.append(contentsOf: repeatElement(ids, count: converted.lists.count))
         }
+        result.unsupported = Set(owners.map(\.id)).subtracting(result.snapshot.owners.joined())
         return result
     }
 
