@@ -59,6 +59,12 @@
       ],
       "message": "test-audit ready: use ready for the exact tab control or field, and pass submenu items through chooseMenuItem."
     },
+    "ready-menu-visibility": {
+      "paths": ["UITests/BrowserUITests.swift"],
+      "multiline": true,
+      "patterns": ["(?:where|while|if)\\s+!\\w+\\.isHittable(?:\\s*&&\\s*\\w+\\.exists)?\\s*\\{\\s*\\w+\\.swipeUp\\("],
+      "message": "test-audit ready: check clipping against the owning menu before scrolling. A visible item can still be appearing."
+    },
     "ready-close-confirmation": {
       "paths": ["UITests"],
       "multiline": true,

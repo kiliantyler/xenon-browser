@@ -192,10 +192,16 @@ class BrowserUITests: XCTestCase {
     func chooseMenuItem(_ path: String...) {
         for name in path {
             let item = ready(app.buttons[name])
-            // Landscape phones show only the first group of page actions at a time.
-            let menu = app.collectionViews.firstMatch
+            // A menu item can exist before the presentation finishes. Only scroll a clipped row.
+            let menu = app.collectionViews.containing(.button, identifier: name).firstMatch
             for _ in 0..<6 where !item.isHittable && menu.exists {
+                let visible = menu.frame.intersection(app.frame)
+                let row = item.frame
+                guard !visible.isEmpty, !row.isEmpty, row.midY >= visible.maxY else { break }
                 menu.swipeUp(velocity: .slow)
+            }
+            guard item.isHittable || item.wait(for: \.isHittable, toEqual: true, timeout: uiTimeout) else {
+                return XCTFail("Menu item never became tappable: \(name)")
             }
             item.tap()
         }
