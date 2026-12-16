@@ -1,6 +1,25 @@
 import XCTest
 
 final class EdgeToolbarUITests: BrowserUITests {
+    func testShortEditingRailScrollsToTheLastButton() throws {
+        configure(["-xenon.pill.bottom": "NO",
+                   "-xenon.pill.buttons": "tabs,handle,share,reload,bookmarks,newTab,find,newPrivateTab,history"])
+        try XCTSkipUnless(app.frame.height < 504, "Requires a pane shorter than nine editing slots")
+        let items = app.descendants(matching: .any)
+        let grip = items["Move buttons"].firstMatch
+        XCTAssertTrue(grip.appears())
+        grip.press(forDuration: 0.7)
+        let middle = items["toolbar.slot.bookmarks"].firstMatch
+        XCTAssertTrue(middle.appears())
+        let last = items["toolbar.slot.history"].firstMatch
+        XCTAssertFalse(last.exists && last.isHittable)
+        middle.swipeUp()
+        let reached = NSPredicate { _, _ in last.exists && last.isHittable }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: reached, object: nil)],
+                                      timeout: uiTimeout), .completed, "A swipe must reveal the last saved button")
+        app.buttons["Done"].tap()
+    }
+
     func testToolbarTrayScrollsFromAButtonWithoutAddingIt() {
         configure(["-xenon.pill.bottom": "NO"])
         let handle = app.descendants(matching: .any)["Move buttons"].firstMatch

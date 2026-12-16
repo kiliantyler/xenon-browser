@@ -17,8 +17,8 @@ struct ToolbarEditor<Resting: View>: View {
 
     @Namespace private var space
     @GestureState private var moving: (button: ToolbarButton, point: CGPoint)?
-    @State private var adding: (button: ToolbarButton, point: CGPoint)?
-    private var lift: (button: ToolbarButton, point: CGPoint)? { moving ?? adding }
+    @State private var pickup: (button: ToolbarButton, point: CGPoint)?
+    private var lift: (button: ToolbarButton, point: CGPoint)? { moving ?? pickup }
     @State private var scroll: CGFloat = 0
     private let side = BrowserLayout.editingSlot
     private var buttons: [ToolbarButton] { ToolbarButton.stored(stored) }
@@ -56,7 +56,7 @@ struct ToolbarEditor<Resting: View>: View {
             .offset(editing ? .zero : drag)
             .position(x: pill.midX, y: pill.midY)
             if editing, let lift {
-                let raised = adding != nil && !pill.contains(lift.point)
+                let raised = !buttons.contains(lift.button) && !pill.contains(lift.point)
                 glyph(lift.button)
                     .background(theme.panel, in: Circle())
                     .overlay { Circle().strokeBorder(theme.tint.opacity(0.45)) }
@@ -73,7 +73,7 @@ struct ToolbarEditor<Resting: View>: View {
         .frame(width: pane.width, height: pane.height)
         .coordinateSpace(name: space)
         .accessibilityAddTraits(editing ? .isModal : [])
-        .onChange(of: editing) { adding = nil; scroll = 0 }
+        .onChange(of: editing) { pickup = nil; scroll = 0 }
         .animation(motion, value: editing)
         .animation(editing ? motion : nil, value: stored)
     }
@@ -107,7 +107,7 @@ struct ToolbarEditor<Resting: View>: View {
                     ForEach(ToolbarButton.allCases.filter { $0 != .feedback && !buttons.contains($0) }) { item in
                         let enabled = ToolbarButton.canAdd(item, to: buttons)
                         let track = { (point: CGPoint?, ended: Bool) in
-                            trackTile(item, at: point, ended: ended)
+                            trackPickup(item, at: point, ended: ended)
                         }
                         VStack(spacing: 4) {
                             Image(systemName: item.symbol)
@@ -122,7 +122,7 @@ struct ToolbarEditor<Resting: View>: View {
                         .frame(maxWidth: .infinity)
                         .contentShape(Rectangle())
                         // Preserve the source frame and its recognizer while only the lifted copy is visible.
-                        .opacity(adding?.button == item ? 0 : enabled ? 1 : 0.4)
+                        .opacity(pickup?.button == item ? 0 : enabled ? 1 : 0.4)
                         .gesture(TabPan(space: space, enabled: enabled, track: track))
                         .gesture(TilePickup(space: space, enabled: enabled, track: track))
                         .accessibilityElement(children: .ignore)
@@ -141,17 +141,17 @@ struct ToolbarEditor<Resting: View>: View {
 
     /// A direct sideways drag and a stationary pickup share the same lift and drop.
     /// Only the lift animates. Subsequent locations follow the finger immediately.
-    private func trackTile(_ item: ToolbarButton, at point: CGPoint?, ended: Bool) {
+    private func trackPickup(_ item: ToolbarButton, at point: CGPoint?, ended: Bool) {
         if ended {
-            guard adding?.button == item else { return }
-            adding = nil
-            if let point, let target = index(for: item, at: point) { drop(item, at: target) }
-        } else if let point, ToolbarButton.canAdd(item, to: buttons) {
-            if adding == nil {
+            guard pickup?.button == item else { return }
+            pickup = nil
+            if let point { finishDrag(item, at: point) }
+        } else if let point, buttons.contains(item) || ToolbarButton.canAdd(item, to: buttons) {
+            if pickup == nil {
                 browser.haptics.play(.pickup)
-                withAnimation(motion?.speed(2)) { adding = (item, point) }
-            } else if adding?.button == item {
-                adding = (item, point)
+                withAnimation(motion?.speed(2)) { pickup = (item, point) }
+            } else if pickup?.button == item {
+                pickup = (item, point)
             }
         }
     }
@@ -184,7 +184,9 @@ struct ToolbarEditor<Resting: View>: View {
     }
 
     private func slot(_ item: ToolbarButton, index: Int) -> some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: motion == nil)) { time in
+        // Allow a swipe to reveal clipped slots. A hold lifts one for editing instead.
+        let overflows = CGFloat(buttons.count) * side > pane.height
+        return TimelineView(.animation(minimumInterval: 1 / 30, paused: motion == nil)) { time in
             let angle = sin(time.date.timeIntervalSinceReferenceDate * 26 + Double(index) * .pi)
             glyph(item)
                 .rotationEffect(.degrees(motion == nil ? 0 : angle * 2))
@@ -193,7 +195,10 @@ struct ToolbarEditor<Resting: View>: View {
                 }
         }
         .contentShape(Rectangle())
-        .highPriorityGesture(moveGesture(item))
+        .highPriorityGesture(moveGesture(item), isEnabled: !overflows)
+        .gesture(TilePickup(space: space, enabled: overflows) { point, ended in
+            trackPickup(item, at: point, ended: ended)
+        })
         .gesture(TapGesture().onEnded { done() }, isEnabled: item == .handle)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.title)
@@ -209,22 +214,24 @@ struct ToolbarEditor<Resting: View>: View {
     private func moveGesture(_ item: ToolbarButton) -> some Gesture {
         DragGesture(minimumDistance: 10, coordinateSpace: .named(space))
             .updating($moving) { value, state, _ in state = (item, value.location) }
-            .onEnded { value in
-                if let target = index(for: item, at: value.location) {
-                    drop(item, at: target)
-                } else if frames.tray.contains(value.location) {
-                    remove(item)
-                }
-            }
+            .onEnded { finishDrag(item, at: $0.location) }
+    }
+
+    private func finishDrag(_ item: ToolbarButton, at point: CGPoint) {
+        if let target = index(for: item, at: point) {
+            drop(item, at: target)
+        } else if buttons.contains(item), frames.tray.contains(point) {
+            remove(item)
+        }
     }
 
     private func index(for item: ToolbarButton, at point: CGPoint) -> Int? {
         let pill = frames.pill
         guard pill.contains(point) else { return nil }
         let row = (point.y - pill.minY + scroll) / side
-        let adding = !buttons.contains(item)
-        let target = Int(row + (adding ? 0.25 : 0))
-        return min(max(0, target), buttons.count - (adding ? 0 : 1))
+        let inserting = !buttons.contains(item)
+        let target = Int(row + (inserting ? 0.25 : 0))
+        return min(max(0, target), buttons.count - (inserting ? 0 : 1))
     }
 
     private func drop(_ item: ToolbarButton, at index: Int) {

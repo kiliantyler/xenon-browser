@@ -523,8 +523,8 @@ struct BrowserChrome: View {
         .overlay {
             if !hidden && !isEditing && !controls.bar && (buttonSlots > 0 || hasHandle) {
                 ToolbarEditor(stored: $storedButtons, pane: size, placement: controls, editing: customizing,
-                              drag: drag, settings: { finishCustomizing(); openSettings(.toolbars) },
-                              done: finishCustomizing) {
+                              drag: drag, settings: { confirmCustomization(); openSettings(.toolbars) },
+                              done: confirmCustomization) {
                     buttonPill(buttons, resting: pill, onRight: controls.onRight)
                         .labelStyle(.iconOnly)
                         .foregroundStyle(onStartPage ? theme.tint : Color.primary)
@@ -639,10 +639,16 @@ struct BrowserChrome: View {
         browser.haptics.play(.open)
     }
 
+    // Navigation and lifecycle changes only clean up. An explicit exit confirms the user's action.
+    private func confirmCustomization() {
+        guard customizing else { return }
+        finishCustomizing()
+        browser.haptics.play(.close)
+    }
+
     private func finishCustomizing() {
         guard customizing else { return }
         withAnimation(motion) { customizing = false }
-        browser.haptics.play(.close)
     }
 
     private var handle: some View {

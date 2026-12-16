@@ -14,6 +14,7 @@ const phone = [
   ui + "/XenonUITests/testTabsCanCloseAPageWhileItsRendererIsWaiting",
   ui + "/XenonUITests/testTypingAnAddressSuggestsASiteToOpen",
   ui + "/XenonUITests/testReturnOpensTheCompletedLocalService",
+  ui + "/EdgeToolbarUITests/testShortEditingRailScrollsToTheLastButton",
 ];
 
 // Changes to shared owners without a narrower boundary use both targets.
