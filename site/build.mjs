@@ -291,7 +291,7 @@ ${items}
   return parts.join("\n");
 }
 
-function renderChangelogIndex(releases, { hasMore = false, offline = false } = {}) {
+function renderChangelogIndex(releases, { hasMore = false } = {}) {
   const hero = `    <section class="wrap hero plain cl-hero">
       <h1>Changelog</h1>
     </section>`;
@@ -304,8 +304,8 @@ function renderChangelogIndex(releases, { hasMore = false, offline = false } = {
     }).join("");
     // releaseNote escapes the source first. Strip only the markup it adds, so the
     // attribute decodes to the same text the reader sees, including literal code.
-    const channels = [rel.storeAt && "store", rel.publicBeta && "testflight"].filter(Boolean).join(" ");
-    const search = offline ? "" : ` data-channels="${channels}" data-notes="${notes.map(text =>
+    const channels = rel.installedChannel ?? [rel.storeAt && "store", rel.publicBeta && "testflight"].filter(Boolean).join(" ");
+    const search = ` data-channels="${channels}" data-notes="${notes.map(text =>
       releaseNote(text).replace(/<[^>]+>/gu, "")
     ).join("\n")}"`;
     return `    <a class="cl-entry" id="v${esc(rel.version)}" href="${esc(rel.url)}"${search}>
@@ -319,7 +319,7 @@ function renderChangelogIndex(releases, { hasMore = false, offline = false } = {
       </span>
     </a>`;
   }).join("\n");
-  const filters = !offline && releases.length ? `
+  const filters = releases.length ? `
       <div class="cl-tools" data-default="${releases.some(r => r.latest) ? "store" : "all"}" hidden>
         <span class="cl-total" role="status"></span>
         <button class="cl-clear cl-channel" type="button" title="Show all releases" aria-label="Show all releases" hidden><span></span> ×</button>
@@ -405,6 +405,8 @@ function wrapLayout(layout, { title, description, hero, content, current, canoni
     .replace("{{hero}}", () => hero)
     .replace("{{content}}", () => content);
   const headExtras = [];
+  // Changelogs already use a dark palette, including when opened from the app bundle.
+  if (current === "changelog") headExtras.push('  <meta name="darkreader-lock">');
   if (noindex) headExtras.push('  <meta name="robots" content="noindex">');
   if (canonical) headExtras.push(`  <link rel="canonical" href="${esc(canonical)}">`);
   if (headExtras.length) {
@@ -722,12 +724,13 @@ function stylesheetAssets(css) {
   return [...assets].sort();
 }
 
-function prepareAppBundleHtml(html) {
+function prepareAppBundleHtml(html, localPaths) {
   return html
     .replace(/\s*<link rel="(?:icon|apple-touch-icon)" href="\/icon\.png">\n?/gu, "\n")
     .replace(/\s*<link rel="preload" href="\/fonts\/Unbounded\.woff2"[^>]*>\n?/gu, "\n")
-    .replace(/\s*<script src="\/site\.js" defer><\/script>\n?/gu, "\n")
-    .replace(/(<a\b[^>]*\bhref=")\/([^"]*)"/gu, `$1${SITE_ORIGIN}/$2"`);
+    // Root-relative links inherit the bundle scheme. The explicit full-history link is already HTTPS.
+    .replace(/(<a\b[^>]*\bhref=")(\/[^"]*)"/gu, (link, prefix, path) =>
+      localPaths.has(path) ? link : prefix + SITE_ORIGIN + path + '"');
 }
 
 /**
@@ -753,7 +756,7 @@ export function buildAppBundle(output, options = {}) {
   }
   const { current } = options;
   const publishedAt = current?.publishedAt || new Date().toISOString();
-  function withInstalled(body) {
+  function withInstalled(body, channel) {
     if (!current) return previous;
     if (!/^\d+\.\d+\.\d+$/u.test(current.version) || !body?.trim()) {
       throw new Error("Missing current version or release notes");
@@ -767,6 +770,7 @@ export function buildAppBundle(output, options = {}) {
     if (!installed.intro.length && !installed.sections.length) throw new Error("Empty installed notes");
     installed.latest = false;
     installed.status = "offline";
+    installed.installedChannel = channel;
     installed.badge = "Installed build" + (current.number ? " " + current.number : "");
     return [installed, ...previous.filter(rel => rel.version !== installed.version && rel.tag !== installed.tag)];
   }
@@ -775,6 +779,7 @@ export function buildAppBundle(output, options = {}) {
   const css = readFileSync(source("style.css"), "utf8");
   writeFileSync(join(output, "style.css"), css);
   cpSync(source("icon.png"), join(output, "icon.png"));
+  cpSync(source("site.js"), join(output, "site.js"));
   for (const asset of stylesheetAssets(css)) {
     const dest = join(output, asset);
     mkdirSync(dirname(dest), { recursive: true });
@@ -783,18 +788,20 @@ export function buildAppBundle(output, options = {}) {
 
   function writePages(directory, releases, count) {
     mkdirSync(directory, { recursive: true });
+    const bundled = releases.slice(0, limit);
+    const localPaths = new Set(["/changelog", ...bundled.map(rel => rel.url)]);
     const write = (name, page) => writeFileSync(join(directory, name),
-      prepareAppBundleHtml(wrapLayout(layout, { ...page, current: "changelog" })));
-    write("index.html", renderChangelogIndex(releases.slice(0, limit), { offline: true, hasMore: releases.length > limit }));
+      prepareAppBundleHtml(wrapLayout(layout, { ...page, current: "changelog" }), localPaths));
+    write("index.html", renderChangelogIndex(bundled, { hasMore: releases.length > limit }));
     for (const [i, rel] of releases.slice(0, count).entries()) {
       write(`${rel.version}.html`, renderReleasePage(rel, i, releases));
     }
   }
 
-  writePages(output, withInstalled(current?.body), limit);
+  writePages(output, withInstalled(current?.body, "store"), limit);
   // The two channels share older pages and assets. Only the installed page and its index entry differ.
   if (current?.delta !== undefined) {
-    writePages(join(output, "testflight"), withInstalled(current.delta), 1);
+    writePages(join(output, "testflight"), withInstalled(current.delta, "testflight"), 1);
   }
 }
 

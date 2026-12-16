@@ -846,14 +846,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             retryFailedNavigation(countsAsVisit: countsAsVisit)
             return
         }
-        let current = webView.url.map(Self.publicURL) ?? url
-        let bundled = current.flatMap(Self.bundledChangelogURL(for:))
         let navigation: WKNavigation?
-        if webView.url?.scheme?.lowercased() == ReleaseNotes.bundledScheme {
-            navigation = webView.reload()
-        } else if let bundled {
-            navigation = webView.load(URLRequest(url: bundled))
-        } else if webView.url != nil {
+        if webView.url != nil {
             navigation = webView.reload()
         } else if let url {
             return queueLoad(url, prefersBundled: true, countsAsVisit: countsAsVisit)
@@ -1864,16 +1858,6 @@ extension BrowserTab: WKNavigationDelegate {
             return (.cancel, preferences)
         }
         if navigationAction.targetFrame?.isMainFrame == true, scheme.hasPrefix("http") {
-            let currentHost = webView.url?.host?.lowercased()
-            let onXenonSite = currentHost == "xenonbrowser.com" || currentHost == "www.xenonbrowser.com"
-            let isSameAsCurrentBundled = webView.url?.scheme?.lowercased() == ReleaseNotes.bundledScheme
-                && webView.url.map(Self.publicURL) == Self.publicURL(url)
-            if onXenonSite, !isSameAsCurrentBundled, navigationAction.navigationType == .linkActivated,
-               !navigationAction.shouldPerformDownload,
-               let bundled = Self.bundledChangelogURL(for: url) {
-                track(webView.load(URLRequest(url: bundled)))
-                return (.cancel, preferences)
-            }
             switch navigationAction.navigationType {
             case .linkActivated:
                 followsTap = true

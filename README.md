@@ -297,6 +297,9 @@ next Apple build number. It leaves the version tag at the original commit. Teste
 previous build in TestFlight’s “What to Test”. In Xenon, What’s New shows all changes for the installed
 version on TestFlight and all changes since the preceding App Store release on the App Store. Each archive
 contains both offline pages and their indexes so the same build can be promoted without re-signing.
+The release job builds these pages from the website source at dispatch, including its stylesheet, assets
+and search script. In the app, Changelog searches the installed version and up to three previous releases.
+Older releases opens the complete history online. Reload stays on the chosen copy.
 The release and website keep showing the public build while its replacement is internal.
 A build-only update keeps the current version's What's New dismissal. Preserve the trailing TestFlight build
 comment and preceding compressed build history on the GitHub release. The last comment identifies the processed commit for the next rebuild and for public distribution.

@@ -37,7 +37,7 @@ export function packageNotes(directory, { releases, current, sources }) {
   const identity = { version, number, sha };
   writeFileSync(join(directory, "build.json"), JSON.stringify(identity));
   const hashes = files(directory);
-  for (const name of ["index.html", "testflight/index.html", "style.css", "icon.png"]) {
+  for (const name of ["index.html", "testflight/index.html", "style.css", "site.js", "icon.png"]) {
     if (!hashes[name]) throw new Error("Missing " + name);
   }
   return { ...identity, hashes };

@@ -43,6 +43,7 @@ public enum ReleaseNotes {
         components.scheme = bundledScheme
         components.host = siteHost
         components.path = page.path
+        components.percentEncodedQuery = url.query(percentEncoded: true)
         components.fragment = url.fragment
         return components.url
     }
@@ -105,6 +106,7 @@ public enum ReleaseNotes {
     private static func assetMimeType(for fileName: String) -> String? {
         switch URL(fileURLWithPath: fileName).pathExtension.lowercased() {
         case "css": "text/css; charset=utf-8"
+        case "js": "text/javascript; charset=utf-8"
         case "png": "image/png"
         case "svg": "image/svg+xml"
         case "woff2": "font/woff2"

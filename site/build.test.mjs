@@ -416,6 +416,7 @@ test("buildAppBundle caps at 4 releases, prepends the current release, copies ra
     "fonts",
     "icon.png",
     "index.html",
+    "site.js",
     "stars.svg",
     "style.css",
     "symbol.svg",
@@ -444,8 +445,9 @@ test("buildAppBundle caps at 4 releases, prepends the current release, copies ra
   assert.match(currentHtml, /<img src="\/icon\.png"/u);
   assert.doesNotMatch(currentHtml, /<link rel="(?:icon|apple-touch-icon)" href="\/icon\.png">/u);
   assert.doesNotMatch(currentHtml, /<link rel="preload" href="\/fonts\/Unbounded\.woff2"/u);
-  assert.doesNotMatch(currentHtml, /<script src="\/site\.js"/u);
-  assert.doesNotMatch(currentHtml, /<a\b[^>]*\bhref="\/(?!\/)/u);
+  assert.match(currentHtml, /<script src="\/site\.js" defer>/u);
+  assert.match(currentHtml, /class="cl-back" href="\/changelog"/u);
+  assert.match(currentHtml, /href="\/changelog\/1\.3\.0"/u);
   assert.match(currentHtml, /href="https:\/\/xenonbrowser\.com\/privacy"/u);
   assert.match(currentHtml, /href="https:\/\/xenonbrowser\.com\/faq"/u);
 
@@ -455,10 +457,14 @@ test("buildAppBundle caps at 4 releases, prepends the current release, copies ra
 
   // The index lists the 4 bundled releases and links to older releases online.
   const indexHtml = readFileSync(join(dir, "index.html"), "utf8");
-  assert.match(indexHtml, /id="v1\.4\.0"/u);
+  assert.match(indexHtml, /popovertarget="cl-filter"/u);
+  assert.match(indexHtml, /data-notes="Read What's New offline\.\nRestore tab position\."/u);
+  assert.match(indexHtml, /<script src="\/site\.js" defer>/u);
+  assert.match(indexHtml, /href="\/changelog" aria-current="page">Changelog/u);
+  assert.match(indexHtml, /id="v1\.4\.0" href="\/changelog\/1\.4\.0"/u);
   assert.match(indexHtml, /id="v1\.1\.0"/u);
   assert.doesNotMatch(indexHtml, /id="v1\.0\.0"/u);
-  assert.match(indexHtml, /Older releases on xenonbrowser\.com/u);
+  assert.match(indexHtml, /href="https:\/\/xenonbrowser\.com\/changelog">Older releases on xenonbrowser\.com/u);
 });
 
 test("support page injects HTTPS intake origin and privacy policy documents feedback intake", () => {
