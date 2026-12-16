@@ -7,6 +7,42 @@ import XenonCore
 /// credentials or caches with other tabs, even for two windows on the same site.
 @MainActor
 final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
+    // WebKit implements style.colorScheme as a named property, with no setter on the
+    // prototype. Rule edits don't mutate a DOM node. Compare the declaration at the
+    // end of the page's editing turn, returning the original WebKit object throughout.
+    // The page can only request a fresh read. The decision and bridge stay isolated.
+    private static let ruleChanges = WKUserScript(source: #"""
+    (() => {
+      const proto = CSSStyleRule.prototype;
+      const style = Object.getOwnPropertyDescriptor(proto, 'style');
+      if (!style?.get || !style.configurable) return;
+      const pending = new Map();
+      function check() {
+        let changed = false;
+        for (const [declaration, before] of pending) {
+          if (declaration.colorScheme !== before) { changed = true; break; }
+        }
+        pending.clear();
+        if (changed) document.dispatchEvent(new Event('__xenonSchemeChanged'));
+      }
+      function readStyle() {
+        const declaration = style.get.call(this);
+        if (!pending.size) queueMicrotask(check);
+        if (!pending.has(declaration)) pending.set(declaration, declaration.colorScheme);
+        return declaration;
+      }
+      document.addEventListener('__xenonWatchScheme', () => {
+        if (Object.getOwnPropertyDescriptor(proto, 'style')?.get === style.get)
+          Object.defineProperty(proto, 'style', {...style, get: readStyle});
+      });
+      document.addEventListener('__xenonUnwatchScheme', () => {
+        pending.clear();
+        if (Object.getOwnPropertyDescriptor(proto, 'style')?.get === readStyle)
+          Object.defineProperty(proto, 'style', style);
+      });
+    })();
+    """#, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
+
     private static let source = Task.detached {
         guard let file = Bundle.main.url(forResource: "darkreader", withExtension: "js"),
               let engine = try? String(contentsOf: file, encoding: .utf8) else { return "" }
@@ -235,6 +271,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         guard let library else { return }
         // Navigation policy can still become a download or fail. Only commit changes the active bridge.
         installed = enabled
+        controller.addUserScript(Self.ruleChanges)
         controller.addUserScript(library)
         if enabled {
             controller.addUserScript(WKUserScript(source: "__xenonSetDark(true)", injectionTime: .atDocumentStart,

@@ -54,11 +54,15 @@ public enum PageTools {
             changes.observe(document, {subtree: true, childList: true, characterData: true,
               attributeFilter: ['name', 'content', 'href', 'rel', 'media', 'disabled']});
             appearance.addEventListener('change', refresh);
+            document.addEventListener('__xenonSchemeChanged', refresh);
+            document.dispatchEvent(new Event('__xenonWatchScheme'));
             document.addEventListener('load', loaded, true);
             document.addEventListener('DOMContentLoaded', refresh, {once: true});
           } else {
             changes.disconnect();
             appearance.removeEventListener('change', refresh);
+            document.removeEventListener('__xenonSchemeChanged', refresh);
+            document.dispatchEvent(new Event('__xenonUnwatchScheme'));
             document.removeEventListener('load', loaded, true);
             document.removeEventListener('DOMContentLoaded', refresh);
           }

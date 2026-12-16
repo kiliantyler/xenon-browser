@@ -213,6 +213,15 @@ extension BrowserSessionTests {
             });
             """, contentWorld: .page)
         try await check(original)
+        // Editing a live rule changes the cascade without a DOM mutation or a link load.
+        for (scheme, expected) in [("light", themed), ("light dark", original)] {
+            _ = try await view.callAsyncJavaScript("""
+                const sheet = document.querySelector('link').sheet;
+                sheet.cssRules[0].style.colorScheme = scheme;
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                """, arguments: ["scheme": scheme], contentWorld: .page)
+            try await check(expected)
+        }
         _ = try await view.evaluateJavaScript("document.documentElement.className = 'day'")
         try await check(themed)
         _ = try await view.evaluateJavaScript("document.documentElement.className = ''")
