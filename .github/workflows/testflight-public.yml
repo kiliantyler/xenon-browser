@@ -18,7 +18,7 @@ permissions:
 # Resolve the processed build only after any publication has recorded it.
 concurrency:
   group: release
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   public:

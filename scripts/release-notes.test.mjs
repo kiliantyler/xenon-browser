@@ -1,7 +1,11 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { formatReleaseNotes, parseCommitSubject } from "./release-notes.mjs";
+import { formatReleaseNotes, generateReleaseNotes, parseCommitSubject } from "./release-notes.mjs";
 
 test("parseCommitSubject keeps app feat/fix/perf commits and drops non-app or internal commits", () => {
   assert.deepEqual(
@@ -55,4 +59,40 @@ test("formatReleaseNotes groups user-facing app changes and links full changelog
       "",
     ].join("\n")
   );
+});
+
+test("a release candidate includes surviving changes since the actual store build across skipped tags", () => {
+  const dir = mkdtempSync(join(tmpdir(), "xenon-range-"));
+  const root = process.cwd();
+  try {
+    process.chdir(dir);
+    const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+    git("init", "-q");
+    mkdirSync(join(dir, "changelog.d"));
+    const add = (n, summary) => writeFileSync(join(dir, "changelog.d", "XEN-" + n + ".json"),
+      JSON.stringify({ entries: [{ category: "Added", summary }] }));
+    const commit = () => {
+      git("add", ".");
+      git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "-c", "commit.gpgSign=false",
+        "commit", "-qm", "feat(app): release fixture");
+      return git("rev-parse", "HEAD");
+    };
+    add(1, "Already shipped.");
+    git("tag", "v1.4.0", commit());
+    add(2, "Shipped by rebuild.");
+    const store = commit();
+    add(3, "Save tabs.");
+    add(4, "Removed before launch.");
+    const beta = commit();
+    git("tag", "v1.4.1", beta);
+    rmSync(join(dir, "changelog.d/XEN-4.json"));
+    add(5, "Save tabs.");
+    add(6, "Restore windows.");
+    const sha = commit();
+    const notes = generateReleaseNotes({ tag: "v1.5.0", sha, store });
+    assert.equal(notes.trim(), "### New\n\n- Save tabs.\n- Restore windows.");
+  } finally {
+    process.chdir(root);
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

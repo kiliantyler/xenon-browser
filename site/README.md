@@ -27,14 +27,46 @@ Everything in `src/` that is not a page is served as it is:
 build, serves `dist/` with clean URLs and adds the security headers, including a content security policy that allows
 only this site's own scripts, styles, images, media and fonts. It skips a build
 (`node build.mjs --ignore`) when a push does not change `site/` and the changelog it serves already lists every
-release, so that the release workflow's deploy hook, which builds whatever commit leads `main`, still publishes a
-new release's notes.
+release with the same notes, distribution, selected build and publication date.
 
-On Vercel (`VERCEL=1`) or with `FETCH_RELEASES=1`, `build.mjs` fetches published GitHub Releases for
-`xenonbrowser/browser` (falling back to `src/releases.json` offline) and generates static changelog pages at
-`/changelog`, `/changelog/<version>`, `/changelog/latest`, and `/changelog/index.json` (with `/changelog/v<version>`
-redirecting to `/changelog/<version>`). `.github/workflows/release.yml` calls `secrets.VERCEL_DEPLOY_HOOK_URL` right
-after creating each GitHub release so every shipped version publishes automatically.
+On Vercel (`VERCEL=1`) or with `FETCH_RELEASES=1`, a failed GitHub read fails the build. Local previews use
+`src/releases.json`. Each version has a permanent `/changelog/<version>` page. The archive and
+`/changelog/index.json` distinguish pending, active TestFlight, historical TestFlight and App Store versions.
+Before launch, `latest` is null and there is no `/changelog/latest`. After launch that URL shows the current
+store release. Use `?channel=all` to include pending builds or `?channel=testflight` for public beta history.
+
+## Distribution rollout
+
+Run this checklist only with rollout approval. Leave TestFlight Public and App Store submission manual.
+The two archive paths use the same numbered build receipt. Signing requires an up-to-date store history.
+The hidden `xenon-builds:v1` comment stores compressed immutable notes per build and the observed milestones.
+The trailing `testflight-build` comment tracks the latest processed rebuild. Preserve both comments.
+The web receiver has no Apple or release-writing credentials.
+
+1. Check the protected `testflight` environment has the existing `APP_STORE_CONNECT_KEY_ID`,
+   `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_PRIVATE_KEY` and `VERCEL_DEPLOY_HOOK_URL` references.
+   Confirm the US storefront serves Xenon and the external Public group's invitation matches the site.
+   Before launch a missing store listing is expected. A selected version waiting for storefront propagation retries.
+2. Dispatch **Reconcile distribution** on main with dry run enabled and `backfill` set to `[]`.
+   Review the plan against the tags, processed uploads and attached Apple builds. The import matches upload
+   filenames to source commits and excludes internal variants. For intermediate builds and historical dates
+   supply a reviewed JSON array of records with `tag`, `sha`, `number` (string), and where applicable
+   `store` (previous shipped SHA), `publicAt` and `storeAt` (UTC dates). Use confirmed distribution evidence,
+   never the date of beta review or upload. A historical store date requires Apple's matching replaced build.
+   Resolve every uncertainty before applying the same inputs with dry run disabled. Repeat the preview to
+   verify no changes. A blank backfill input leaves unmapped legacy releases untouched.
+3. Set Vercel production secrets `APPLE_WEBHOOK_SECRET` and `CHANGELOG_DISPATCH_TOKEN` using the secret
+   manager. Restrict dispatch to this repository with Actions write and no contents write. Configure
+   [signed Apple notifications](https://developer.apple.com/documentation/appstoreconnectapi/configuring-webhook-notifications)
+   for Xenon at `https://xenonbrowser.com/api/apple` for `BUILD_BETA_DETAIL_EXTERNAL_BUILD_STATE_UPDATED`
+   and `APP_STORE_VERSION_APP_VERSION_STATE_UPDATED`. Verify a signed delivery triggers the workflow on main.
+   Check invalid signatures and unrelated notifications trigger no run.
+4. In GitHub Scheduler schedule `distribution.yml` on main daily with `dry_run=false` and no backfill.
+   Confirm a repeat run writes nothing and skips the hook. A stale served manifest retries deployment even
+   when the GitHub update already succeeded. Verify the served JSON, the archive, individual pages and
+   Latest against Apple. Check the Public link only appears for an available beta.
+5. To pause observation, disable webhook delivery and the schedule. Retain version tags, build records and
+   signed binaries. Correct disputed mappings from verified evidence before resuming.
 
 Update the privacy policy, and its date, in the same change as any app change to what leaves the device.
 

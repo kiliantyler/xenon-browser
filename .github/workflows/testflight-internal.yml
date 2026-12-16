@@ -150,7 +150,6 @@ jobs:
       ref: ${{ needs.prepare.outputs.sha }}
       version: ${{ needs.prepare.outputs.version }}
       tag: ${{ needs.prepare.outputs.tag }}
-      prerelease: true
       notes-markdown: ${{ needs.prepare.outputs.notes-markdown }}
       whats-new: ${{ needs.prepare.outputs.whats-new }}
       internal-only: true

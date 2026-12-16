@@ -3,6 +3,7 @@
 // so website (site/), CI (.github/), tooling, and internal build/docs commits never appear in app changelogs.
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
 import { REPO } from "../site/repository.mjs";
 
 const APP_PATHS = ["XenonApp", "Core", "Config"];
@@ -89,7 +90,28 @@ export function findPreviousTag(ref, currentTag) {
   return tags[0] || null;
 }
 
-export function generateReleaseNotes({ tag, sha, prevTag } = {}) {
+// Compare the two shipped trees, not the intervening tags or their rendered
+// notes. Deleted (reverted) fragments disappear and repeated summaries collapse.
+export function generateReleaseNotes({ tag, sha, prevTag, store } = {}) {
+  if (store !== undefined) {
+    // Preflight's commit-subject fallback runs before setup-ci installs packages.
+    const notes = createRequire(import.meta.url)("@maudecode/ci/lib/notes.js");
+    if (!/^[0-9a-f]{40}$/u.test(sha) || git(["rev-parse", "--is-shallow-repository"]) !== "false") {
+      throw new Error("A complete release commit and history are required");
+    }
+    if (store) git(["merge-base", "--is-ancestor", store, sha]);
+    const paths = store
+      ? git(["diff", "--name-only", "--no-renames", "--diff-filter=A", store, sha, "--", "changelog.d"])
+      : git(["ls-tree", "-r", "--name-only", sha, "--", "changelog.d"]);
+    const entries = new Map();
+    for (const path of paths.split("\n").filter(name => /^changelog\.d\/[^/]+\.json$/u.test(name))
+      .sort((a, b) => a.localeCompare(b, "en", { numeric: true }))) {
+      for (const entry of notes.parseFragment(path, git(["show", sha + ":" + path]))) {
+        entries.set(entry.summary, entry);
+      }
+    }
+    return notes.format([...entries.values()]).markdown || "Maintenance and stability improvements.";
+  }
   const ref = sha || tag || "HEAD";
   const resolvedPrev = prevTag !== undefined ? prevTag : findPreviousTag(ref, tag);
   const range = resolvedPrev ? `${resolvedPrev}..${ref}` : ref;

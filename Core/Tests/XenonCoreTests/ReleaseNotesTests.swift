@@ -16,6 +16,26 @@ struct ReleaseNotesTests {
         #expect(ReleaseNotes.page("0.3.0").absoluteString == "https://xenonbrowser.com/changelog/0.3.0")
     }
 
+    @Test func reloadingOneVersionAlwaysReadsTheInstalledBuild() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let publicPage = ReleaseNotes.page("1.5.0")
+        let publicBuild = root.appending(path: "1")
+        let internalBuild = root.appending(path: "2")
+        let original = Data("<h1>Save tabs</h1>".utf8)
+        let revised = Data("<h1>Save and pin tabs</h1>".utf8)
+        for (directory, notes) in [(publicBuild, original), (internalBuild, revised)] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try notes.write(to: directory.appending(path: "1.5.0.html"))
+        }
+
+        let page = try #require(ReleaseNotes.bundledURL(for: publicPage, in: publicBuild))
+        #expect(ReleaseNotes.bundledResource(for: page, in: publicBuild)?.data == original)
+        #expect(ReleaseNotes.bundledResource(for: page, in: internalBuild)?.data == revised)
+        let reload = try #require(ReleaseNotes.bundledURL(for: ReleaseNotes.publicURL(for: page), in: publicBuild))
+        #expect(ReleaseNotes.bundledResource(for: reload, in: publicBuild)?.data == original)
+    }
+
     @Test func bundledURLMapsExistingChangelogPagesAndRoundTripsToPublicURL() throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: "xenon-changelog-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir.appending(path: "fonts"), withIntermediateDirectories: true)

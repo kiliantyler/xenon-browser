@@ -35,7 +35,11 @@
   const tools = document.querySelector(".cl-tools");
   if (tools && "showPopover" in HTMLElement.prototype) {
     const input = tools.querySelector("input");
-    const clear = tools.querySelector(".cl-clear");
+    const clear = tools.querySelector(".cl-query");
+    const channel = tools.querySelector("select");
+    const reset = tools.querySelector(".cl-channel");
+    const selected = new URLSearchParams(location.search).get("channel");
+    channel.value = [...channel.options].some(option => option.value === selected) ? selected : tools.dataset.default;
     const total = tools.querySelector(".cl-total");
     const entries = [...document.querySelectorAll(".cl-entry")].map(link => ({
       link,
@@ -48,31 +52,44 @@
       const value = input.value.trim();
       const match = value.toLowerCase();
       const url = new URL(location.href);
+      if (channel.value === tools.dataset.default) url.searchParams.delete("channel");
+      else url.searchParams.set("channel", channel.value);
       if (value) url.searchParams.set("q", value);
       else url.searchParams.delete("q");
       history.replaceState(null, "", url);
       let count = 0;
       for (const entry of entries) {
         const note = match && entry.notes.find(line => line.toLowerCase().includes(match));
-        entry.link.hidden = !note && !entry.text.includes(match);
+        const included = channel.value === "all" || entry.link.dataset.channels.split(" ").includes(channel.value);
+        entry.link.hidden = !included || (!note && !entry.text.includes(match));
         if (entry.link.hidden) continue;
         count++;
         entry.highlight.textContent = note || entry.original;
         const target = new URL(entry.link.href);
-        if (note) target.searchParams.set("q", value);
-        else target.searchParams.delete("q");
+        target.search = url.search;
         entry.link.href = target.href;
       }
       total.textContent = count ? count + (count === 1 ? " release" : " releases") : "No matching releases";
+      reset.hidden = channel.value === "all";
+      reset.querySelector("span").textContent = channel.selectedOptions[0].text;
       clear.hidden = !value;
       clear.querySelector("span").textContent = value;
     }
     tools.hidden = false;
+    channel.addEventListener("change", filterReleases);
+    reset.addEventListener("click", () => {
+      channel.value = "all";
+      filterReleases();
+      tools.querySelector("[popovertarget]").focus();
+    });
     input.value = query;
     filterReleases();
     input.addEventListener("input", filterReleases);
     input.addEventListener("keydown", event => {
-      if (event.key === "Enter") input.closest("[popover]").hidePopover();
+      if (event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        input.closest("[popover]").hidePopover();
+      }
     });
     clear.addEventListener("click", () => {
       input.value = "";
@@ -82,11 +99,10 @@
   }
 
   const release = document.querySelector(".cl-single");
+  if (release && location.search) {
+    for (const link of document.querySelectorAll(".cl-back, .cl-pager-link")) link.search = location.search;
+  }
   if (release && query) {
-    const back = document.querySelector(".cl-back");
-    const archive = new URL(back.href);
-    archive.searchParams.set("q", query);
-    back.href = archive.href;
     for (const item of release.querySelectorAll(".cl-list li")) {
       if (item.textContent.toLowerCase().includes(query.toLowerCase())) {
         item.classList.add("cl-match");

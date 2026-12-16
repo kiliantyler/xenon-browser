@@ -1,0 +1,43 @@
+name: Reconcile distribution
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview without updating GitHub or Vercel
+        type: boolean
+        default: true
+      backfill:
+        description: Optional reviewed historical mappings as a JSON array
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+concurrency:
+  group: release
+  queue: max
+
+jobs:
+  reconcile:
+    if: github.ref == 'refs/heads/main'
+    environment: testflight
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci
+      - name: Check Apple, update release history and verify the served manifest
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          BACKFILL: ${{ inputs.backfill }}
+          GITHUB_TOKEN: ${{ github.token }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        run: node scripts/distribution.mjs reconcile
