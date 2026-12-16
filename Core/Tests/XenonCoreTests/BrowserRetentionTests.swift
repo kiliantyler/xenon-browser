@@ -91,6 +91,7 @@ final class BrowserRetentionTests: XCTestCase {
         let day = Date(timeIntervalSince1970: 1_700_000_000)
         let url = try XCTUnwrap(URL(string: "https://visit.example/"))
         try fixture.write([HistoryEntry(title: "Visit", url: url, lastVisitedAt: day)], key: "browser.history.v1")
+        try fixture.write(["saved search"], key: "browser.searches.v1")
         let browser = await fixture.browser()
         var impacts: [BrowserHaptics.Impact] = []
         browser.haptics.output = { impacts.append($0) }
@@ -103,9 +104,54 @@ final class BrowserRetentionTests: XCTestCase {
         XCTAssertTrue(impacts.isEmpty, "An empty range changes nothing")
         browser.clearHistory(in: day..<Date.distantFuture)
         XCTAssertTrue(browser.history.isEmpty)
-        browser.clearHistory()
         XCTAssertEqual(impacts.map(\.style), [.light])
+        impacts.removeAll()
+        browser.clearHistory()
+        XCTAssertTrue(browser.pastSearches.isEmpty)
+        XCTAssertEqual(impacts.count, 1, "Clearing saved searches in the Library confirms immediately")
+        browser.clearHistory()
+        XCTAssertEqual(impacts.count, 1, "Repeating an empty clear is silent")
         await browser.noteLeaving().value
+    }
+
+    @available(iOS 26.0, *)
+    func testCombinedClearConfirmsOnlyAfterWebsiteDataRemoval() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let visit = HistoryEntry(title: "Visit", url: URL(string: "https://visit.example/")!)
+        try fixture.write([visit], key: "browser.history.v1")
+        let data = WKWebsiteDataStore.nonPersistent()
+        let browser = await fixture.browser(data: data)
+        let other = fixture.launch(sceneID: "other", sharing: browser)
+        await other.finishRestoration()
+        var impacts: [BrowserHaptics.Impact] = []
+        browser.haptics.output = { impacts.append($0) }
+        other.haptics.output = { _ in XCTFail("Only the initiating window should confirm") }
+
+        let site = try cookie("one", domain: "first.test")
+        await data.httpCookieStore.setCookie(site)
+        XCTAssertEqual(browser.history, [visit])
+        // Run through the first suspension. WebKit cannot deliver its completion on main
+        // until this test yields the actor below.
+        let clearing = Task.immediate { @MainActor in await browser.clearHistoryAndWebsiteData() }
+        XCTAssertTrue(other.history.isEmpty)
+        XCTAssertTrue(impacts.isEmpty, "History must not confirm while WebKit removal is pending")
+        fixture.defaults.set(BrowserHaptics.Strength.strong.rawValue, forKey: BrowserHaptics.Strength.key)
+        await clearing.value
+        XCTAssertEqual(impacts.map(\.intensity), [0.75])
+        let remaining = await data.httpCookieStore.allCookies()
+        XCTAssertTrue(remaining.isEmpty)
+
+        impacts.removeAll()
+        await browser.clearHistoryAndWebsiteData()
+        XCTAssertTrue(impacts.isEmpty, "An empty clear should stay silent")
+        await data.httpCookieStore.setCookie(site)
+        await browser.clearHistoryAndWebsiteData()
+        XCTAssertEqual(impacts.count, 1, "Website data alone should confirm once")
+        fixture.defaults.set(BrowserHaptics.Strength.off.rawValue, forKey: BrowserHaptics.Strength.key)
+        await data.httpCookieStore.setCookie(site)
+        await browser.clearHistoryAndWebsiteData()
+        XCTAssertEqual(impacts.count, 1)
     }
 
     func testHistoryClearRevokesAnotherWindowsPendingRemovalUndo() async throws {

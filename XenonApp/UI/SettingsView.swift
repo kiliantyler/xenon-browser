@@ -537,8 +537,7 @@ private struct PrivacySettings: View {
             Button("Clear History and Website Data", role: .destructive) {
                 isClearing = true
                 Task {
-                    browser.clearHistory()
-                    await browser.clearWebsiteData()
+                    await browser.clearHistoryAndWebsiteData()
                     isClearing = false
                 }
             }
