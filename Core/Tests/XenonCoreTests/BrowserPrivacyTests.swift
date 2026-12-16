@@ -557,6 +557,44 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(filters.compiledVersions().count, 8)
     }
 
+    func testAdOptOutKeepsTrackersBlockedWithoutWaitingForCompilation() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { path in
+            if path.contains(".png") { return ("image/png", LocalPageFixture.pixel) }
+            return ("text/html", Data("<img src='/ad.png?slot=\(path)'><img src='/tracker.png?slot=\(path)'>".utf8))
+        }
+        let ads = fixture.directory.appending(path: "ads.txt")
+        let trackers = fixture.directory.appending(path: "trackers.txt")
+        try edition("1", rule: "/ad.png$image").write(to: ads)
+        try edition("1", rule: "/tracker.png$image").write(to: trackers)
+        let gate = AsyncStream<Void>.makeStream()
+        defer { gate.continuation.finish() }
+        let hold = CurrentValueSubject<Bool, Never>(false)
+        let filters = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
+                                  bundled: ["easylist": ads, "easyprivacy": trackers], store: fixture.ruleStore,
+                                  compiler: { store, id, json in
+            if hold.value {
+                var iterator = gate.stream.makeAsyncIterator()
+                _ = await iterator.next()
+                throw CocoaError(.fileWriteUnknown)
+            }
+            return try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
+        })
+        let browser = await fixture.browser(filterLists: filters)
+        await browser.prepareContentRules()
+        let tab = browser.newTab()
+        let before = try local.url("/before")
+        await completedNavigation(of: tab) { tab.load(before); _ = tab.displayWebView() }
+        XCTAssertEqual(local.count("/ad.png?slot=/before"), 0)
+        hold.value = true
+        browser.preferences.privacy.blockAds = false
+        let after = try local.url("/after")
+        await completedNavigation(of: tab) { tab.load(after) }
+        XCTAssertEqual(local.count("/ad.png?slot=/after"), 1)
+        XCTAssertEqual(local.count("/tracker.png?slot=/after"), 0)
+    }
+
     func testOptionalListChangesApplyAfterDownloadAndPersistAcrossLaunches() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

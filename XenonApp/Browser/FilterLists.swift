@@ -37,9 +37,11 @@ final class FilterLists: ObservableObject {
         var selection: [String] = []
         var missing = Set<String>()
         var identifier = ""
-        var count = 0
+        var owners: [String] = []
+        var count: Int { owners.count }
     }
 
+    typealias Part = (source: String, list: WKContentRuleList)
     typealias Compiler = @MainActor (WKContentRuleListStore, String, String) async throws -> WKContentRuleList?
     private static let choicesKey = "xenon.filters.choices"
     private static let checkedKey = "xenon.filters.checked"
@@ -58,7 +60,7 @@ final class FilterLists: ObservableObject {
     @Published private var snapshot: Snapshot
     @Published private var choices: [String: Bool]
     private var revision = 0
-    private var operation: Task<[WKContentRuleList]?, Never>?
+    private var operation: Task<[Part]?, Never>?
 
     init(
         defaults: UserDefaults = .standard,
@@ -94,7 +96,7 @@ final class FilterLists: ObservableObject {
     }
 
     /// Restore the last complete selection before navigation. Missing lists compile while pages load.
-    func load(compiling: Bool = true, settings: PrivacySettings = .init()) async -> [WKContentRuleList] {
+    func load(compiling: Bool = true, settings: PrivacySettings = .init()) async -> [Part] {
         guard let store else { return [] }
         if sources.isEmpty {
             sources = await Task.detached(priority: .utility) {
@@ -106,10 +108,10 @@ final class FilterLists: ObservableObject {
         let selection = selected(settings)
         let saved = snapshot
         if saved.selection == selection.map(\.id), saved.count > 0 {
-            var cached: [WKContentRuleList] = []
+            var cached: [Part] = []
             for part in 0..<saved.count {
                 guard let list = try? await store.contentRuleList(forIdentifier: "\(saved.identifier).\(part)") else { break }
-                cached.append(list)
+                cached.append((saved.owners[part], list))
             }
             if cached.count == saved.count {
                 failed = saved.missing
@@ -120,23 +122,27 @@ final class FilterLists: ObservableObject {
         return await rebuild(settings) ?? []
     }
 
-    func refresh(settings: PrivacySettings = .init()) async -> [WKContentRuleList]? {
+    func refresh(settings: PrivacySettings = .init()) async -> [Part]? {
         let checked = now().timeIntervalSince1970
         guard checked - defaults.double(forKey: Self.checkedKey) > 86_400 else { return nil }
         defaults.set(checked, forKey: Self.checkedKey)
         return await rebuild(settings, downloading: Set(selected(settings).map(\.id)))
     }
 
-    func setEnabled(_ enabled: Bool, for source: Source, settings: PrivacySettings) async -> [WKContentRuleList]? {
+    func activeRules(_ parts: [Part], settings: PrivacySettings) -> [WKContentRuleList] {
+        let enabled = Set(selected(settings).map(\.id))
+        return parts.compactMap { enabled.contains($0.source) ? $0.list : nil }
+    }
+
+    func setEnabled(_ enabled: Bool, for source: Source) {
         choices[source.id] = enabled
         defaults.set(choices, forKey: Self.choicesKey)
         failed.remove(source.id)
         pending.insert(source.id)
-        return await rebuild(settings)
     }
 
     /// Supersede pending fetches, but wait for their WebKit writes before reusing any identifiers.
-    func rebuild(_ settings: PrivacySettings, downloading: Set<String> = []) async -> [WKContentRuleList]? {
+    func rebuild(_ settings: PrivacySettings, downloading: Set<String> = []) async -> [Part]? {
         revision += 1
         let request = revision
         let previous = operation
@@ -155,7 +161,7 @@ final class FilterLists: ObservableObject {
         return result
     }
 
-    private func update(_ selection: [Source], downloading: Set<String>) async -> [WKContentRuleList]? {
+    private func update(_ selection: [Source], downloading: Set<String>) async -> [Part]? {
         guard !Task.isCancelled, let store else { return nil }
         var downloads: [String: Data] = [:]
         for source in selection where downloading.contains(source.id) {
@@ -174,7 +180,7 @@ final class FilterLists: ObservableObject {
             failed.formUnion(next.selection)
             return nil
         }
-        let lists: [WKContentRuleList]
+        let lists: [Part]
         do {
             lists = try await Self.compile(prepared, store: store, compiler: compiler)
             try Task.checkCancellation()
@@ -195,13 +201,13 @@ final class FilterLists: ObservableObject {
     // Drive the batch off the UI actor. Only the asynchronous WebKit submission needs MainActor.
     @concurrent private static func compile(
         _ prepared: Prepared, store: WKContentRuleListStore, compiler: @escaping Compiler
-    ) async throws -> [WKContentRuleList] {
-        var lists: [WKContentRuleList] = []
+    ) async throws -> [Part] {
+        var lists: [Part] = []
         for (part, json) in prepared.rules.enumerated() {
             try Task.checkCancellation()
             guard let list = try await compiler(store, "\(prepared.snapshot.identifier).\(part)", json)
             else { throw CocoaError(.fileWriteUnknown) }
-            lists.append(list)
+            lists.append((prepared.snapshot.owners[part], list))
         }
         return lists
     }
@@ -239,8 +245,11 @@ final class FilterLists: ObservableObject {
         }
         result.snapshot.identifier = "dev.kil.xenon.filters." + digest(Data(identities.joined(separator: ",").utf8))
         if refreshing && result.snapshot.identifier == previous.identifier { return result }
-        result.rules = FilterListConverter.ruleLists(from: texts.joined(separator: "\n")).lists
-        result.snapshot.count = result.rules.count
+        let owners = selection.filter { !result.snapshot.missing.contains($0.id) }
+        for (source, converted) in zip(owners, FilterListConverter.ruleLists(from: texts)) {
+            result.rules.append(contentsOf: converted.lists)
+            result.snapshot.owners.append(contentsOf: repeatElement(source.id, count: converted.lists.count))
+        }
         return result
     }
 

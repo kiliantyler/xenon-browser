@@ -13,8 +13,17 @@ public enum FilterListConverter {
     ///
     /// An exception only undoes the blocks of its own list, so every list of blocks ends with all of them.
     public static func ruleLists(from text: String, limit: Int = 50_000) -> RuleLists {
-        var blocks: [Rule] = [], exceptions: [Rule] = [], hides: [Rule] = [], skipped = 0
+        ruleLists(from: [text], limit: limit)[0]
+    }
+
+    /// Keep each source detachable. Only the first enabled source spends a rule on a shared filter.
+    public static func ruleLists(from sources: [String], limit: Int = 50_000) -> [RuleLists] {
         var seen = Set<String>()
+        return sources.map { convert($0, limit: limit, seen: &seen) }
+    }
+
+    private static func convert(_ text: String, limit: Int, seen: inout Set<String>) -> RuleLists {
+        var blocks: [Rule] = [], exceptions: [Rule] = [], hides: [Rule] = [], skipped = 0
         for line in text.split(whereSeparator: \.isNewline) {
             let filter = line.trimmingCharacters(in: .whitespaces)
             if filter.isEmpty || filter.hasPrefix("!") || filter.hasPrefix("[") { continue }

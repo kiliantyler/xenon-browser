@@ -81,6 +81,7 @@ final class BrowserStore: ObservableObject {
                 if preferences.privacy != oldValue.privacy { updatePrivacy() }
                 if filtersReady, preferences.privacy.blockAds != oldValue.privacy.blockAds ||
                     preferences.privacy.blockTrackers != oldValue.privacy.blockTrackers {
+                    applyFilters()
                     Task { installFilters(await filterLists.rebuild(preferences.privacy)) }
                 }
             }
@@ -116,7 +117,8 @@ final class BrowserStore: ObservableObject {
         let filterLists: FilterLists
         var initialFiltersTask: Task<Void, Never>?
         var filtersReady = false
-        var filters: [WKContentRuleList] = []
+        var filters: [FilterLists.Part] = []
+        private(set) var activeFilters: [WKContentRuleList] = []
         let handLink: @MainActor (URL, LinkApp?) async -> Bool
         let authenticateOwner: @MainActor (String) async -> Bool
 
@@ -262,10 +264,16 @@ final class BrowserStore: ObservableObject {
             }
         }
 
-        func installFilters(_ changed: [WKContentRuleList]?) {
+        func installFilters(_ changed: [FilterLists.Part]?) {
             guard let changed else { return }
             filters = changed
-            for window in windows.allObjects where window.rulesReady && window.privacyUpdateTask == nil {
+            applyFilters()
+        }
+
+        // Drop disabled sources immediately, even while a replacement is being compiled or after a failed update.
+        func applyFilters() {
+            activeFilters = filterLists.activeRules(filters, settings: preferences.privacy)
+            for window in windows.allObjects where window.rulesReady {
                 window.applyPrivacyToTabs()
             }
         }
@@ -656,7 +664,7 @@ final class BrowserStore: ObservableObject {
     func prepareContentRules() async {
         if profile.initialFiltersTask == nil {
             profile.initialFiltersTask = Task { [profile] in
-                profile.filters = await profile.filterLists.load(compiling: false, settings: profile.preferences.privacy)
+                profile.installFilters(await profile.filterLists.load(compiling: false, settings: profile.preferences.privacy))
                 profile.filtersReady = true
                 profile.updatePrivacy()
                 if profile.filters.isEmpty {
@@ -678,7 +686,9 @@ final class BrowserStore: ObservableObject {
     }
 
     func setFilter(_ source: FilterLists.Source, enabled: Bool) async {
-        profile.installFilters(await filterLists.setEnabled(enabled, for: source, settings: preferences.privacy))
+        filterLists.setEnabled(enabled, for: source)
+        profile.applyFilters()
+        profile.installFilters(await filterLists.rebuild(preferences.privacy))
     }
 
     deinit {
@@ -1943,7 +1953,7 @@ final class BrowserStore: ObservableObject {
         let privacy = preferences.privacy
         tab.configurePrivacy(
             ruleList: blocks ? currentRuleList : nil,
-            filters: !blocks || privacy.shieldLevel == .off ? [] : profile.filters,
+            filters: !blocks || privacy.shieldLevel == .off ? [] : profile.activeFilters,
             settings: privacy
         )
     }
