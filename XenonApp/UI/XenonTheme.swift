@@ -482,6 +482,10 @@ struct BrowserControl: View {
 }
 
 extension BrowserControl {
+    init(confirming title: String, symbol: String = "trash", action: @escaping () -> Void) {
+        self.init(title: title, symbol: symbol, feedback: .actionOwned, action: action)
+    }
+
     init(dismissing title: String, symbol: String = "xmark", action: @escaping () -> Void) {
         self.init(title: title, symbol: symbol, feedback: .silent, action: action)
     }

@@ -462,12 +462,12 @@ struct LibraryList: View {
         }
         if kind == .history && !browser.history.isEmpty {
             ToolbarItem(placement: placement) {
-                BrowserControl(title: "Clear history", symbol: "trash") { clearing = true }
+                BrowserControl(confirming: "Clear history") { clearing = true }
             }
         }
         if kind == .bookmarks && folder.count < 64 {
             ToolbarItem(placement: placement) {
-                BrowserControl(title: "New Folder", symbol: "folder.badge.plus") {
+                BrowserControl(confirming: "New Folder", symbol: "folder.badge.plus") {
                     folderName = ""
                     renaming = nil
                     naming = true
@@ -477,7 +477,7 @@ struct LibraryList: View {
         if kind == .recentlyClosed {
             if !browser.recentlyClosed.isEmpty {
                 ToolbarItem(placement: placement) {
-                    BrowserControl(title: "Clear All", symbol: "trash") { confirmsClear = true }
+                    BrowserControl(confirming: "Clear All") { confirmsClear = true }
                 }
             }
         } else {

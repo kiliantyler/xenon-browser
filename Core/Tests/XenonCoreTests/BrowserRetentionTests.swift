@@ -85,6 +85,29 @@ final class BrowserRetentionTests: XCTestCase {
         }
     }
 
+    func testClearConfirmsOnlyAfterRemovingHistory() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let day = Date(timeIntervalSince1970: 1_700_000_000)
+        let url = try XCTUnwrap(URL(string: "https://visit.example/"))
+        try fixture.write([HistoryEntry(title: "Visit", url: url, lastVisitedAt: day)], key: "browser.history.v1")
+        let browser = await fixture.browser()
+        var impacts: [BrowserHaptics.Impact] = []
+        browser.haptics.output = { impacts.append($0) }
+        var presented = false
+        let clear = BrowserControl(confirming: "Clear history") { presented = true }
+        clear.activation(using: browser.haptics)()
+        XCTAssertTrue(presented)
+        XCTAssertTrue(impacts.isEmpty, "Opening the confirmation must stay quiet")
+        browser.clearHistory(in: Date.distantPast..<day)
+        XCTAssertTrue(impacts.isEmpty, "An empty range changes nothing")
+        browser.clearHistory(in: day..<Date.distantFuture)
+        XCTAssertTrue(browser.history.isEmpty)
+        browser.clearHistory()
+        XCTAssertEqual(impacts.map(\.style), [.light])
+        await browser.noteLeaving().value
+    }
+
     func testHistoryClearRevokesAnotherWindowsPendingRemovalUndo() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

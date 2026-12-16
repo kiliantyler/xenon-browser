@@ -11,7 +11,7 @@ final class BrowserHaptics {
 
     enum Feedback { case automatic, actionOwned, silent }
     enum Event {
-        case tap, open, close, swipeOrBulkClose, pin, libraryChange, reopen
+        case tap, open, close, swipeOrBulkClose, pin, libraryChange, reopen, discard
         case pull(BrowserLayout.PullStage)
     }
 
@@ -63,7 +63,7 @@ final class BrowserHaptics {
         let style: UIImpactFeedbackGenerator.FeedbackStyle
         let level: Level
         switch event {
-        case .tap, .open, .pin, .libraryChange, .reopen: (style, level) = (.light, .light)
+        case .tap, .open, .pin, .libraryChange, .reopen, .discard: (style, level) = (.light, .light)
         case .close: (style, level) = (.soft, .light)
         case .swipeOrBulkClose: (style, level) = (.medium, .medium)
         case .pull(.resting): return

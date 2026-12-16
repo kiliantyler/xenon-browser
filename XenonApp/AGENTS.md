@@ -78,6 +78,8 @@ BrowserControl(title: "Close tab", symbol: "xmark", feedback: .actionOwned) { br
 BrowserControl(title: "Reload", symbol: "arrow.clockwise", feedback: .silent, action: tab.reloadOrStop)
 ```
 
+Use `BrowserControl(confirming: "Clear history") { clearing = true }` to open a confirmation.
+Its successful action owns the feedback. Opening or cancelling the dialog stays quiet.
 Use `BrowserControl(dismissing: "Cancel") { dismiss() }` when simply leaving a sheet, cancelling,
 clearing a field or dismissing a notice. Keep typing, scrolling, page navigation, automatic changes,
 imports and system feedback silent.

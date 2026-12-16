@@ -948,8 +948,10 @@ final class BrowserStore: ObservableObject {
     }
 
     func clearClosed() {
+        let changed = !recentlyClosed.isEmpty || !undoTabs.isEmpty
         undoTabs.removeAll()
         removeClosed(Set(recentlyClosed.map(\.id)))
+        if changed { haptics.play(.discard) }
     }
 
     func reopen(_ closed: ClosedTab, in tab: BrowserTab? = nil) {
@@ -1482,6 +1484,7 @@ final class BrowserStore: ObservableObject {
             folders.append(path)
         }
         persist(folders, key: Keys.folders)
+        haptics.play(.libraryChange)
     }
 
     private func preparedBookmarks(_ pages: [Bookmark], folders paths: [Bookmark.Path]) async
@@ -1737,9 +1740,12 @@ final class BrowserStore: ObservableObject {
         profile.invalidateHistory()
         if profile.hydrateLibrary != nil, id == nil { profile.removedDates.append(range) }
         let old = history.first { $0.id == id }
+        var removedVisits = false
         history = history.compactMap { entry in
             if let id, entry.id != id { return entry }
-            return entry.excluding(range)
+            let remaining = entry.excluding(range)
+            if remaining?.visitCount != entry.visitCount { removedVisits = true }
+            return remaining
         }.sorted { $0.lastVisitedAt > $1.lastVisitedAt }
         notice = nil
         if let old {
@@ -1757,9 +1763,11 @@ final class BrowserStore: ObservableObject {
         }
         persist(history, key: Keys.history)
         protectChanges()
+        if removedVisits { haptics.play(.discard) }
     }
 
     func clearHistory() {
+        let changed = !history.isEmpty || !pastSearches.isEmpty
         notice = nil
         profile.invalidateHistory()
         if profile.hydrateLibrary != nil { profile.clearedHistory = true }
@@ -1769,6 +1777,7 @@ final class BrowserStore: ObservableObject {
         persist(pastSearches, key: Keys.searches)
         siteIcons.clear()
         protectChanges()
+        if changed { haptics.play(.discard) }
     }
 
     func websiteData() async -> [WKWebsiteDataRecord] {
