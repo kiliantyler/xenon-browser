@@ -36,6 +36,11 @@ jobs:
       - uses: ./.github/actions/setup-ios
       - name: Enforce browser responsiveness
         run: node scripts/check-responsiveness.mjs
+      - name: Test built-app verification on disposable bundles
+        run: |
+          node --test --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=junit --test-reporter-destination="$RUNNER_TEMP/third-party.xml" scripts/third-party.test.mjs
+          pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP/third-party.xml"
       - name: Run the Swift package tests on macOS
         # Swift Testing writes its JUnit report beside the XCTest one, as xenon-core-swift-testing.xml.
         run: |
