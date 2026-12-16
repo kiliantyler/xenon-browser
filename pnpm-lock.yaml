@@ -184,6 +184,9 @@ importers:
       darkreader:
         specifier: 4.9.135
         version: 4.9.135
+      playwright-core:
+        specifier: 1.64.1
+        version: 1.64.1
       public-suffix-list:
         specifier: github:publicsuffix/list#52389f110536e0a394bb64e93ed532183506f2da
         version: https://codeload.github.com/publicsuffix/list/tar.gz/52389f110536e0a394bb64e93ed532183506f2da
@@ -230,6 +233,11 @@ packages:
   malevic@0.20.3:
     resolution: {integrity: sha512-DzUDSf5MkW0Bjrk7l5j6hIN4uxMRGLKmblKvZ84Nu3V5bwAu4tzYX7Mds5HM5Vk1oZaTIeEPFbHaUU1YSWwOnw==}
 
+  playwright-core@1.64.1:
+    resolution: {integrity: sha512-BC4s8y6SEVA6Q1rSxZTto8hI1KUI3xXlHGZgvGqP4IqPdI/a6FX9H29IDNz7vKo9l21b6LfYosScPL6M3xxyDQ==}
+    engines: {node: '>=20'}
+    hasBin: true
+
   public-suffix-list@https://codeload.github.com/publicsuffix/list/tar.gz/52389f110536e0a394bb64e93ed532183506f2da:
     resolution: {gitHosted: true, integrity: sha512-tZc22SvGRKCq1bGqy5vsUC2COxApWf3/CNhD89BcxnGISUaaYEqhfY1t8cdkPyYhJnjldkr2woS0VX69XPXzFA==, tarball: https://codeload.github.com/publicsuffix/list/tar.gz/52389f110536e0a394bb64e93ed532183506f2da}
     version: 0.0.0
@@ -260,6 +268,8 @@ snapshots:
       '@rollup/rollup-win32-x64-msvc': 4.66.0
 
   malevic@0.20.3: {}
+
+  playwright-core@1.64.1: {}
 
   public-suffix-list@https://codeload.github.com/publicsuffix/list/tar.gz/52389f110536e0a394bb64e93ed532183506f2da: {}
 

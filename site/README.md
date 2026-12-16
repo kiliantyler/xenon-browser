@@ -5,9 +5,12 @@ WebGL script (`duo3d.js`): `build.mjs` wraps each page in `src/` in `src/layout.
 
 ```sh
 pnpm install --frozen-lockfile
+pnpm exec playwright-core install chromium-headless-shell
 node site/build.mjs
 node --test site/build.test.mjs
 ```
+
+On Linux, add `--with-deps` to `playwright-core install` so Chromium's system libraries are present for the browser reflow audit.
 
 Everything in `src/` that is not a page is served as it is:
 

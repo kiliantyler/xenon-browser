@@ -1,11 +1,11 @@
-import { after, test } from "node:test";
+import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, statSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, relative } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { tmpdir } from "node:os";
-import { defineDesignCheckConfig, runSourceAudit } from "@xenonbrowser/design/check";
+import { defineDesignCheckConfig, launchPinnedBrowser, runBrowserAudit, runSourceAudit, VIEWPORT_MATRIX } from "@xenonbrowser/design/check";
 
 import { build, buildAppBundle, normalizeIntakeOrigin, parseReleaseBody, siteChanged, wantsBuild } from "./build.mjs";
 import { message as supportMessage, send as sendSupportReport } from "./src/support.js";
@@ -50,6 +50,9 @@ const launchEnv = { ...stripeLinks, XENON_SYNC_LAUNCH: "1", XENON_SYNC_DESKTOP: 
 const launchOutput = mkdtempSync(join(tmpdir(), "xenon-site-launch-"));
 build(launchOutput, { env: launchEnv, syncClients: syncListings });
 after(() => rmSync(launchOutput, { recursive: true, force: true }));
+const appBundle = mkdtempSync(join(tmpdir(), "xenon-app-bundle-"));
+buildAppBundle(appBundle);
+after(() => rmSync(appBundle, { recursive: true, force: true }));
 const variants = [["prelaunch", output], ["launch", launchOutput]];
 const readFrom = (root, file) => readFileSync(join(root, file), "utf8");
 
@@ -209,11 +212,8 @@ test("Xenon Sync lists only verified, enabled apps and extensions with clean HTT
 // The pinned @xenonbrowser/design package supplies the tokens, the Unbounded font and the X artwork. Its shared audit
 // fails on hardcoded brand colours, duplicate fonts or logos, missing notices, changed package files and broken local
 // asset URLs, nested ones included.
-test("the site and the app's offline changelog pass the shared design audit", (t) => {
-  const bundle = mkdtempSync(join(tmpdir(), "xenon-app-bundle-"));
-  t.after(() => rmSync(bundle, { recursive: true, force: true }));
-  buildAppBundle(bundle);
-  for (const root of [output, launchOutput, bundle]) {
+test("the site and the app's offline changelog pass the shared design audit", () => {
+  for (const root of [output, launchOutput, appBundle]) {
     const { findings } = runSourceAudit(defineDesignCheckConfig({
       consumer: "xenonbrowser/browser",
       targets: [],
@@ -221,6 +221,59 @@ test("the site and the app's offline changelog pass the shared design audit", (t
     }));
     // Vercel's clean URLs serve page links such as /privacy from privacy.html.
     assert.deepEqual(findings.filter((finding) => !/ in <a>$/u.test(finding.message)), [], root);
+  }
+});
+
+// WCAG 1.4.4 / 1.4.10: every page reflows at 200% root font size across @xenonbrowser/design's VIEWPORT_MATRIX and
+// the iPhone Duo Safari 27.1 viewports without horizontal scrolling.
+const DUO_SAFARI_VIEWPORTS = [
+  { id: "duo-safari-outer-portrait", width: 382, height: 580, deviceScaleFactor: 2, hasTouch: true, isMobile: true, category: "duo" },
+  { id: "duo-safari-outer-landscape", width: 594, height: 368, deviceScaleFactor: 2, hasTouch: true, isMobile: true, category: "duo" },
+  { id: "duo-safari-inner-portrait", width: 669, height: 867, deviceScaleFactor: 2, hasTouch: true, isMobile: true, category: "duo" },
+  { id: "duo-safari-inner-landscape", width: 951, height: 585, deviceScaleFactor: 2, hasTouch: true, isMobile: true, category: "duo" },
+  { id: "duo-safari-split-view", width: 385, height: 571, deviceScaleFactor: 2, hasTouch: true, isMobile: true, category: "duo" },
+];
+const REFLOW_VIEWPORTS = [...VIEWPORT_MATRIX, ...DUO_SAFARI_VIEWPORTS];
+
+describe("built pages reflow at 200% text without horizontal overflow", () => {
+  let sharedBrowser;
+  before(async () => {
+    sharedBrowser = await launchPinnedBrowser();
+  });
+  after(async () => {
+    await sharedBrowser?.close();
+  });
+
+  async function assertLargeTextReflow(label, rootDir, entryPath) {
+    const { findings } = await runBrowserAudit(defineDesignCheckConfig({
+      consumer: "xenonbrowser/browser",
+      targets: [{
+        id: `${label}:${entryPath}`,
+        kind: "static",
+        rootDir,
+        entryPath,
+        profiles: ["marketing"],
+        viewports: REFLOW_VIEWPORTS,
+        modes: ["large-text"],
+        allowRootRelative: true,
+      }],
+    }), { sharedBrowser });
+    const overflows = findings
+      .filter((finding) => finding.rule === "layout-overflow")
+      .map((finding) => `${finding.target} @ ${finding.viewport}: ${finding.message}`);
+    assert.deepEqual(overflows, []);
+    // Navigating between viewports can abort an in-flight <video preload="auto"> range request on index.html;
+    // the per-page asset check above already verifies every /shots/ file exists in the build.
+    const unexpected = findings.filter(
+      (finding) => !(finding.rule === "broken-runtime-asset" && /\.mp4: net::ERR_ABORTED$/u.test(finding.message)),
+    );
+    assert.deepEqual(unexpected, []);
+  }
+
+  for (const [label, rootDir] of [["prelaunch", output], ["launch", launchOutput], ["app-bundle", appBundle]]) {
+    for (const entryPath of collectHtml(rootDir)) {
+      test(`${label} ${entryPath}`, () => assertLargeTextReflow(label, rootDir, entryPath));
+    }
   }
 });
 
