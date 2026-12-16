@@ -1701,7 +1701,7 @@ final class BrowserStore: ObservableObject {
     func resetSite(for tab: BrowserTab) {
         guard let host = normalizedHost(tab.url?.host) else { return }
         forgetSite(host)
-        if shieldExceptions.contains(host) { toggleShields(for: tab) }
+        if shieldExceptions.contains(host) { toggleShields(for: tab, feedback: .silent) }
     }
 
     func shieldsAreEnabled(for url: URL?) -> Bool {
@@ -1710,8 +1710,9 @@ final class BrowserStore: ObservableObject {
         return !isExcepted(host)
     }
 
-    func toggleShields(for tab: BrowserTab) {
+    func toggleShields(for tab: BrowserTab, feedback: BrowserHaptics.Feedback = .actionOwned) {
         guard let host = normalizedHost(tab.url?.host) else { return }
+        let wasEnabled = shieldsAreEnabled(for: tab.url)
         if shieldExceptions.contains(host) {
             shieldExceptions.remove(host)
         } else {
@@ -1720,6 +1721,10 @@ final class BrowserStore: ObservableObject {
         persist(Array(shieldExceptions).sorted(), key: Keys.shieldExceptions)
         tab.loadedWebView?.stopLoading()
         profile.updatePrivacy(reload: tab)
+        // A parent domain's exception can still cover this site.
+        if feedback == .actionOwned, allowsBlocking(in: tab), wasEnabled != shieldsAreEnabled(for: tab.url) {
+            haptics.play(.tap)
+        }
     }
 
     func refreshPrivacy() {
@@ -2027,10 +2032,12 @@ final class BrowserStore: ObservableObject {
         for tab in tabs { configure(tab) }
     }
 
+    private func allowsBlocking(in tab: BrowserTab) -> Bool {
+        !tab.isPrivate || (defaults.object(forKey: Self.privateBlockingKey) as? Bool ?? true)
+    }
+
     private func configure(_ tab: BrowserTab) {
-        // Private tabs can browse without the content blocker.
-        let blocksInPrivate = defaults.object(forKey: Self.privateBlockingKey) as? Bool ?? true
-        let blocks = !(tab.isPrivate && !blocksInPrivate)
+        let blocks = allowsBlocking(in: tab)
         let privacy = preferences.privacy
         tab.configurePrivacy(
             ruleList: blocks ? currentRuleList : nil,

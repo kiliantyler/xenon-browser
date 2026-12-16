@@ -321,6 +321,65 @@ final class BrowserPrivacyTests: XCTestCase {
         withExtendedLifetime(observer) {}
     }
 
+    func testContentBlockersIgnoreHostlessPopupWithoutFeedbackOrReload() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let source = try XCTUnwrap(browser.selectedTab)
+        let blank = try XCTUnwrap(URL(string: "about:blank"))
+        let view = try XCTUnwrap(source.onOpenWindow?(source.displayWebView().configuration, blank, nil))
+        let popup = try XCTUnwrap(browser.selectedTab)
+        XCTAssertEqual(popup.url, blank)
+        var loads = 0
+        let observer = view.publisher(for: \.isLoading, options: [.new]).sink { if $0 { loads += 1 } }
+        defer { observer.cancel() }
+        var impacts: [BrowserHaptics.Impact] = []
+        browser.haptics.output = { impacts.append($0) }
+        browser.haptics.toolbarAction(.contentBlockers) { browser.toggleShields(for: popup) }()
+        await browser.prepareContentRules()
+        XCTAssertTrue(browser.shieldExceptions.isEmpty)
+        XCTAssertEqual(loads, 0)
+        XCTAssertEqual(impacts.count, 0, "A hostless page cannot change blocking")
+    }
+
+    func testContentBlockersConfirmOnlyEffectiveChangesInTheirWindow() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let other = fixture.launch(sceneID: "other", sharing: browser)
+        await other.finishRestoration()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let site = try XCTUnwrap(URL(string: "https://example.test/"))
+        tab.url = site
+        var local: [BrowserHaptics.Impact] = [], remote: [BrowserHaptics.Impact] = []
+        browser.haptics.output = { local.append($0) }
+        other.haptics.output = { remote.append($0) }
+        let toggle = browser.haptics.toolbarAction(.contentBlockers) { browser.toggleShields(for: tab) }
+        toggle()
+        XCTAssertEqual(browser.shieldExceptions, ["example.test"])
+        XCTAssertEqual(local.count, 1)
+        tab.url = try XCTUnwrap(URL(string: "https://sub.example.test/"))
+        toggle()
+        XCTAssertFalse(browser.shieldsAreEnabled(for: tab.url))
+        XCTAssertEqual(local.count, 1, "The parent exception still applies")
+        browser.resetSite(for: tab)
+        XCTAssertEqual(browser.shieldExceptions, ["example.test"])
+        tab.url = site
+        fixture.defaults.set("Strong", forKey: BrowserHaptics.Strength.key)
+        browser.toggleShields(for: tab) // Page menu
+        XCTAssertTrue(browser.shieldExceptions.isEmpty)
+        XCTAssertEqual(local.count, 2)
+        XCTAssertGreaterThan(try XCTUnwrap(local.last).intensity, try XCTUnwrap(local.first).intensity)
+        fixture.defaults.set("Off", forKey: BrowserHaptics.Strength.key)
+        toggle()
+        XCTAssertEqual(browser.shieldExceptions, ["example.test"])
+        XCTAssertEqual(local.count, 2)
+        XCTAssertTrue(remote.isEmpty)
+        await browser.noteLeaving().value
+        await other.noteLeaving().value
+    }
+
     func testLocalRulesReachFirstAndLazyPagesAndFollowSiteAndPrivateSettings() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
