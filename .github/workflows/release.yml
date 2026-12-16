@@ -118,6 +118,7 @@ jobs:
     needs: [preflight, freeze, ios]
     # A skipped ios job means CI already passed the suite on this commit; a failed one stops the release.
     if: ${{ !failure() && !cancelled() }}
+    permissions: { contents: write } # Private archive receipts
     uses: ./.github/workflows/ios-publish.yml
     with:
       ref: ${{ needs.preflight.outputs.sha }}

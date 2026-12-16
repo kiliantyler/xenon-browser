@@ -7,10 +7,10 @@ on:
     outputs:
       record:
         description: Verified archive notes and identity
-        value: ${{ jobs.publish.outputs.record }}
+        value: ${{ jobs.receipt.outputs.record }}
       build-number:
         description: Processed TestFlight build number
-        value: ${{ jobs.publish.outputs.build-number }}
+        value: ${{ jobs.receipt.outputs.build-number }}
     inputs:
       ref:
         description: Full commit SHA to archive and upload.
@@ -48,33 +48,41 @@ on:
 permissions:
   contents: read
 
+# Keep numbering, reservation and upload serialized across both callers.
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
 jobs:
-  publish:
-    outputs:
-      record: ${{ steps.bundle.outputs.record }}
-      build-number: ${{ steps.number.outputs.build-number }}
-    name: Publish to TestFlight
-    runs-on: xcode-27
-    timeout-minutes: 90
+  receipt:
+    name: Reserve and verify archive notes
+    permissions: { contents: write }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     environment: testflight
-    concurrency:
-      group: testflight
-      cancel-in-progress: false
+    outputs:
+      record: ${{ steps.prepare.outputs.record }}
+      receipt: ${{ steps.prepare.outputs.receipt }}
+      build-number: ${{ steps.prepare.outputs.build-number }}
+      version: ${{ steps.prepare.outputs.version }}
+      attempt: ${{ steps.prepare.outputs.attempt }}
     env:
       BUNDLE_ID: dev.kil.xenon
+      VARIANT: ${{ inputs.internal-only && 'internal' || '' }}
+      TAG: ${{ inputs.tag }}
+      SHA: ${{ inputs.ref }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Require a main dispatch and a commit in its history
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$SHA" "$GITHUB_SHA"
       - uses: ./.github/actions/setup-ci
-      - if: inputs.verify-project
-        uses: ./.github/actions/setup-ios
-      - if: ${{ !inputs.verify-project }}
-        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90
-        with:
-          xcode-version: '27.2'
       - name: Select the Apple marketing version
         # App Store Connect takes only numeric versions, so v1.2.0-rc.1 ships as 1.2.0.
         env:
@@ -86,74 +94,39 @@ jobs:
           bundle-id: ${{ env.BUNDLE_ID }}
           version: ${{ env.VERSION }}
           commit: ${{ inputs.ref }}
-          variant: ${{ inputs.internal-only && 'internal' || '' }}
+          variant: ${{ env.VARIANT }}
           app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
-      - id: bundle
+      - id: prepare
         name: Prepare and check the installed build's changelog
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
-          SHA: ${{ inputs.ref }}
+          UPLOADED: ${{ steps.number.outputs.uploaded }}
+          WHATS_NEW: ${{ inputs.whats-new }}
           BUILD: ${{ steps.number.outputs.build-number }}
           NOTES: ${{ inputs.notes-markdown }}
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
         run: node scripts/archive-notes.mjs prepare
-      - id: signing
-        uses: MaudeCode/.github/actions/ios-signing@670bbc2104ff9f662316716be4d6f25d2067db5d
-        with:
-          bundle-ids: |
-            ${{ env.BUNDLE_ID }}
-            ${{ env.BUNDLE_ID }}.OpenLink
-            ${{ env.BUNDLE_ID }}.SaveBookmark
-            ${{ env.BUNDLE_ID }}.SaveReading
-            ${{ env.BUNDLE_ID }}.Widgets
-          internal-testing-only: ${{ inputs.internal-only }}
-          certificate-p12-base64: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
-          certificate-password: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
-          app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
-      # APP_PROFILE_SPECIFIER reaches only the Xenon target (project.yml); the XenonCore framework takes no profile.
-      # Actions evaluates this env even when an earlier failure skips the step, so default profiles to keep the real
-      # error the only one in the run.
-      - name: Archive Xenon
-        env:
-          TEAM: ${{ steps.signing.outputs.team-id }}
-          APP_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles || '{}')[env.BUNDLE_ID] }}
-          OpenLink_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles || '{}')[format('{0}.OpenLink', env.BUNDLE_ID)] }}
-          SaveBookmark_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles || '{}')[format('{0}.SaveBookmark', env.BUNDLE_ID)] }}
-          SaveReading_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles || '{}')[format('{0}.SaveReading', env.BUNDLE_ID)] }}
-          Widgets_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles || '{}')[format('{0}.Widgets', env.BUNDLE_ID)] }}
-          BUILD: ${{ steps.number.outputs.build-number }}
-        run: |
-          xcodebuild archive -project Xenon.xcodeproj -scheme Xenon -configuration Release \
-            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Xenon.xcarchive" \
-            DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" \
-            APP_PROFILE_SPECIFIER="$APP_PROFILE" \
-            OpenLink_PROFILE_SPECIFIER="$OpenLink_PROFILE" \
-            SaveBookmark_PROFILE_SPECIFIER="$SaveBookmark_PROFILE" \
-            SaveReading_PROFILE_SPECIFIER="$SaveReading_PROFILE" \
-            Widgets_PROFILE_SPECIFIER="$Widgets_PROFILE" \
-            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD"
-      - name: Verify the signed archive against the pre-signing receipt
-        env:
-          SHA: ${{ inputs.ref }}
-        run: node scripts/archive-notes.mjs verify
-      - uses: MaudeCode/.github/actions/ios-publish@670bbc2104ff9f662316716be4d6f25d2067db5d
-        with:
-          archive: ${{ runner.temp }}/Xenon.xcarchive
-          export-options: ${{ steps.signing.outputs.export-options }}
-          bundle-id: ${{ env.BUNDLE_ID }}
-          version: ${{ env.VERSION }}
-          build-number: ${{ steps.number.outputs.build-number }}
-          commit: ${{ steps.number.outputs.commit }}
-          variant: ${{ inputs.internal-only && 'internal' || '' }}
-          upload: true
-          whats-new: ${{ inputs.whats-new }}
-          app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+
+  publish:
+    needs: receipt
+    permissions: { contents: read }
+    uses: ./.github/workflows/testflight-archive.yml
+    with:
+      ref: ${{ inputs.ref }}
+      tag: ${{ inputs.tag }}
+      version: ${{ needs.receipt.outputs.version }}
+      build-number: ${{ needs.receipt.outputs.build-number }}
+      attempt: ${{ needs.receipt.outputs.attempt }}
+      internal-only: ${{ inputs.internal-only }}
+      verify-project: ${{ inputs.verify-project }}
+    secrets:
+      ARCHIVE_RECEIPT: ${{ needs.receipt.outputs.receipt }}
+      IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
+      IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+      APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}

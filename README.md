@@ -300,6 +300,18 @@ A build-only update keeps the current version's What's New dismissal. Preserve t
 comment and preceding compressed build history on the GitHub release. The last comment identifies the processed commit for the next rebuild and for public distribution.
 If a job fails after upload, rerun the failed jobs before starting another build.
 
+Before signing, a job running only the main workflow revision reserves the receipt, note inputs and tester text as a
+create-only asset on the unpublished `xenon-archive-receipts-<version>` draft. Keep these drafts private.
+Never publish, edit or delete them. The app build has read-only repository access. It receives the receipt as
+a workflow secret and verifies the signed archive against it before upload. Internal and release builds
+use separate assets. A retry restores the original HTML and reads static resources from the original
+workflow commit even if the site or App Store history has changed. If the job stopped before Apple
+received the upload and the store base changed, the workflow keeps the old receipt and advances to a
+fresh build number for the same commit. Receipt tooling comes from the main dispatch revision, so the
+selected app commit can predate the tooling. Missing or conflicting evidence stops the retry.
+For uploads made before receipts existed, use the original run if its inputs can still be verified.
+Never reconstruct a missing receipt from current notes.
+
 A released build reaches internal testers automatically. Sending a shipped version to public testers is a separate
 dispatch: run the TestFlight Public workflow with its tag, or press "Make public" for that version on GitHub Scheduler's
 Releases page. It adds the build to the external `Public` TestFlight group and submits it for Beta App Review; public

@@ -1,0 +1,122 @@
+name: Archive selected TestFlight source
+
+# The receipt crosses this boundary as a masked secret, never a public artifact.
+on:
+  workflow_call:
+    inputs:
+      ref: { required: true, type: string }
+      tag: { required: true, type: string }
+      version: { required: true, type: string }
+      build-number: { required: true, type: string }
+      attempt: { required: true, type: string }
+      internal-only: { required: true, type: boolean }
+      verify-project: { required: true, type: boolean }
+    secrets:
+      ARCHIVE_RECEIPT: { required: true }
+      IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64: { required: false }
+      IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: { required: false }
+      APP_STORE_CONNECT_KEY_ID: { required: false }
+      APP_STORE_CONNECT_ISSUER_ID: { required: false }
+      APP_STORE_CONNECT_PRIVATE_KEY: { required: false }
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    name: Publish to TestFlight
+    runs-on: xcode-27
+    timeout-minutes: 90
+    environment: testflight
+    env:
+      VERSION: ${{ inputs.version }}
+      BUILD: ${{ inputs.build-number }}
+      BUNDLE_ID: dev.kil.xenon
+      VARIANT: ${{ inputs.internal-only && 'internal' || '' }}
+      TAG: ${{ inputs.tag }}
+      SHA: ${{ inputs.ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci
+      - name: Keep the workflow's receipt tools separate from the app revision
+        run: |
+          mkdir .release-tools
+          git archive "$GITHUB_SHA" scripts site | tar -x -C .release-tools
+          mv node_modules .release-tools/
+          git switch --detach "$SHA"
+          pnpm install --frozen-lockfile
+      - if: inputs.verify-project
+        uses: ./.github/actions/setup-ios
+      - if: ${{ !inputs.verify-project }}
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90
+        with:
+          xcode-version: '27.2'
+      - name: Restore the reserved pages before signing
+        env:
+          ARCHIVE_RECEIPT: ${{ secrets.ARCHIVE_RECEIPT }}
+          RESERVED_ATTEMPT: ${{ inputs.attempt }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: node .release-tools/scripts/archive-notes.mjs restore
+      - id: signing
+        uses: MaudeCode/.github/actions/ios-signing@670bbc2104ff9f662316716be4d6f25d2067db5d
+        with:
+          bundle-ids: |
+            ${{ env.BUNDLE_ID }}
+            ${{ env.BUNDLE_ID }}.OpenLink
+            ${{ env.BUNDLE_ID }}.SaveBookmark
+            ${{ env.BUNDLE_ID }}.SaveReading
+            ${{ env.BUNDLE_ID }}.Widgets
+          internal-testing-only: ${{ inputs.internal-only }}
+          certificate-p12-base64: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
+          certificate-password: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+          app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+      # APP_PROFILE_SPECIFIER reaches only the Xenon target (project.yml); the XenonCore framework takes no profile.
+      # Actions evaluates this env even when an earlier failure skips the step, so default profiles to keep the real
+      # error the only one in the run.
+      - name: Archive Xenon
+        env:
+          TEAM: ${{ steps.signing.outputs.team-id }}
+          APP_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles || '{}')[env.BUNDLE_ID] }}
+          OpenLink_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles || '{}')[format('{0}.OpenLink', env.BUNDLE_ID)] }}
+          SaveBookmark_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles || '{}')[format('{0}.SaveBookmark', env.BUNDLE_ID)] }}
+          SaveReading_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles || '{}')[format('{0}.SaveReading', env.BUNDLE_ID)] }}
+          Widgets_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles || '{}')[format('{0}.Widgets', env.BUNDLE_ID)] }}
+        run: |
+          xcodebuild archive -project Xenon.xcodeproj -scheme Xenon -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Xenon.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" \
+            APP_PROFILE_SPECIFIER="$APP_PROFILE" \
+            OpenLink_PROFILE_SPECIFIER="$OpenLink_PROFILE" \
+            SaveBookmark_PROFILE_SPECIFIER="$SaveBookmark_PROFILE" \
+            SaveReading_PROFILE_SPECIFIER="$SaveReading_PROFILE" \
+            Widgets_PROFILE_SPECIFIER="$Widgets_PROFILE" \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD"
+      - id: verify
+        name: Verify the signed archive against the reserved receipt
+        env:
+          ARCHIVE_RECEIPT: ${{ secrets.ARCHIVE_RECEIPT }}
+        run: |
+          node .release-tools/scripts/archive-notes.mjs verify
+          grep -qx 'verified=true' "$GITHUB_OUTPUT"
+      - uses: MaudeCode/.github/actions/ios-publish@670bbc2104ff9f662316716be4d6f25d2067db5d
+        with:
+          archive: ${{ runner.temp }}/Xenon.xcarchive
+          export-options: ${{ steps.signing.outputs.export-options }}
+          bundle-id: ${{ env.BUNDLE_ID }}
+          version: ${{ env.VERSION }}
+          build-number: ${{ inputs.build-number }}
+          commit: ${{ inputs.ref }}
+          variant: ${{ env.VARIANT }}
+          upload: true
+          whats-new: ${{ steps.verify.outputs.whats-new }}
+          app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}

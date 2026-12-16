@@ -28,6 +28,7 @@ concurrency:
 jobs:
   prepare:
     name: Prepare Internal Build
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: testflight
@@ -145,6 +146,7 @@ jobs:
     name: Publish Internal TestFlight Build
     needs: prepare
     if: needs.prepare.outputs.should-upload == 'true'
+    permissions: { contents: write } # Private archive receipts
     uses: ./.github/workflows/ios-publish.yml
     with:
       ref: ${{ needs.prepare.outputs.sha }}

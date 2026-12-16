@@ -85,6 +85,11 @@ test("selectInternalBuild skips non-app changes after a release tag and picks ne
     const explicit = selectInternalBuild({ cwd: dir, shaInput: siteSha.slice(0, 7) });
     assert.equal(explicit.hasChanges, true);
     assert.equal(explicit.sha, siteSha);
+
+    git(["switch", "-q", "-c", "unmerged"]);
+    const unmerged = commit("XenonApp/App.swift", "v3", "feat: unmerged change");
+    git(["switch", "-q", "main"]);
+    assert.throws(() => selectInternalBuild({ cwd: dir, shaInput: unmerged }), /not on main/u);
   });
 });
 
