@@ -95,6 +95,79 @@ struct AddressResolutionTests {
         #expect(result?.kind == .search(query: "999.999.999.999", engine: .standard))
     }
 
+    private static var listURL: URL? {
+        #if SWIFT_PACKAGE
+        URL(filePath: #filePath).appending(path: "../../../../node_modules/public-suffix-list/public_suffix_list.dat").standardized
+        #else
+        Bundle.main.url(forResource: "public_suffix_list", withExtension: "dat")
+        #endif
+    }
+
+    #if SWIFT_PACKAGE
+    private static let installed = PublicSuffixList.Source { listURL }
+    #endif
+
+    private func readyResolver() async throws -> BrowserAddressResolver {
+        var resolver = BrowserAddressResolver(searchEngine: .duckDuckGo)
+        #if SWIFT_PACKAGE
+        resolver.suffixes = Self.installed
+        #endif
+        await resolver.suffixes.loading.value
+        _ = try #require(resolver.suffixes.current)
+        return resolver
+    }
+
+    @Test func resolutionDoesNotWaitForTheList() async {
+        let gate = AsyncStream<URL>.makeStream()
+        var resolver = BrowserAddressResolver()
+        resolver.suffixes = PublicSuffixList.Source {
+            var iterator = gate.stream.makeAsyncIterator()
+            return await iterator.next()
+        }
+        #expect(resolver.resolveDetailed("notes.txt")?.kind == .direct)
+        if let url = Self.listURL { gate.continuation.yield(url) }
+        gate.continuation.finish()
+        await resolver.suffixes.loading.value
+        #expect(resolver.resolveDetailed("notes.txt")?.kind == .search(query: "notes.txt", engine: .standard))
+    }
+
+    @Test func resolversShareTheParsedList() async throws {
+        let first = try await readyResolver()
+        let second = try await readyResolver()
+        #expect(first.suffixes.current === second.suffixes.current)
+    }
+
+    // publicsuffix/list tests/test_psl.txt, including the exception below each wildcard.
+    @Test(arguments: [
+        ("www.example.com", "com"), ("a.b.example.uk.com", "uk.com"), ("foo.github.io", "github.io"),
+        ("b.test.ck", "test.ck"), ("www.www.ck", "ck"),
+        ("b.c.kobe.jp", "c.kobe.jp"), ("www.city.kobe.jp", "kobe.jp"),
+    ])
+    func longestListedSuffix(_ host: String, _ suffix: String) async throws {
+        let resolver = try await readyResolver()
+        #expect(resolver.suffixes.current?.suffix(of: host) == Substring(suffix))
+    }
+
+    @Test(arguments: [
+        "example.com", "bbc.co.uk", "foo.github.io", "xn--85x722f.xn--fiqs8s", "example.zip",
+        "nas.local", "router.lan:8080", "router.lan", "nas.home.arpa", "build.internal", "site.localhost",
+        "localhost", "localhost:3000", "build:8080", "build.corp:8080", "192.168.1.1", "[::1]",
+        "http://build.corp", "https://notes.txt"
+    ])
+    func knownOrExplicitAddressesStayDirect(_ input: String) async throws {
+        let resolver = try await readyResolver()
+        #expect(resolver.resolveDetailed(input)?.kind == .direct)
+    }
+
+    @Test(arguments: ["notes.txt", "index.js", "main.swift", "config.json"])
+    func fileNamesUseSelectedSearchEngine(_ input: String) async throws {
+        let resolver = try await readyResolver()
+        let result = try #require(resolver.resolveDetailed(input))
+        #expect(result.kind == .search(query: input, engine: .duckDuckGo))
+        #expect(result.url.host == "duckduckgo.com")
+        #expect(URLComponents(url: result.url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value == input)
+    }
+
     @Test func wordsAndEmailsBecomeSearches() throws {
         let resolver = BrowserAddressResolver(searchEngine: .duckDuckGo)
         let words = try #require(resolver.resolveDetailed("xenon browser ios"))

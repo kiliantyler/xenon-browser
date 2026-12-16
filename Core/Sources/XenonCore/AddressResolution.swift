@@ -517,6 +517,7 @@ public struct ResolvedAddress: Equatable, Sendable {
 public struct BrowserAddressResolver: Sendable {
     public let searchEngine: SearchEngine
     public let bangResolver: BangResolver
+    var suffixes = PublicSuffixList.bundled
 
     public init(
         searchEngine: SearchEngine = .standard,
@@ -536,13 +537,14 @@ public struct BrowserAddressResolver: Sendable {
     }
 
     public func resolve(_ input: String, preferences: BrowserPreferences) -> URL? {
-        BrowserAddressResolver(
-            searchEngine: preferences.searchEngine,
-            bangResolver: bangResolver
-        ).resolve(input)
+        resolveDetailed(input, searchEngine: preferences.searchEngine)?.url
     }
 
     public func resolveDetailed(_ input: String) -> ResolvedAddress? {
+        resolveDetailed(input, searchEngine: searchEngine)
+    }
+
+    private func resolveDetailed(_ input: String, searchEngine: SearchEngine) -> ResolvedAddress? {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
@@ -553,7 +555,7 @@ public struct BrowserAddressResolver: Sendable {
             )
         }
 
-        if let url = Self.directURL(from: trimmed) {
+        if let url = directURL(from: trimmed) {
             return ResolvedAddress(url: url, kind: .direct)
         }
 
@@ -564,7 +566,7 @@ public struct BrowserAddressResolver: Sendable {
         )
     }
 
-    private static func directURL(from input: String) -> URL? {
+    private func directURL(from input: String) -> URL? {
         guard !input.contains(where: { $0.isWhitespace }) else { return nil }
 
         if input.caseInsensitiveCompare("about:blank") == .orderedSame {
@@ -590,13 +592,13 @@ public struct BrowserAddressResolver: Sendable {
         guard !prefix.contains("@"),
               let components = URLComponents(string: "https://\(input)"),
               let host = components.host,
-              looksLikeHost(host) else {
+              looksLikeHost(host, hasPort: components.port != nil) else {
             return nil
         }
         return components.url
     }
 
-    private static func looksLikeHost(_ host: String) -> Bool {
+    private func looksLikeHost(_ host: String, hasPort: Bool) -> Bool {
         let normalized = host.lowercased()
         if normalized == "localhost" { return true }
         if normalized.contains(":") { return true } // IPv6 literal
@@ -610,17 +612,19 @@ public struct BrowserAddressResolver: Sendable {
             return true
         }
 
-        guard labels.count >= 2,
-              let topLevelDomain = labels.last,
-              topLevelDomain.count >= 2,
-              topLevelDomain.contains(where: \Character.isLetter) else {
-            return false
+        guard labels.allSatisfy({ label in
+            !label.isEmpty && label.first != "-" && label.last != "-"
+                && label.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" }
+        }) else { return false }
+
+        if hasPort { return true }
+        guard labels.count >= 2, let ending = labels.last else { return false }
+        guard let list = suffixes.current else {
+            return ending.count >= 2 && ending.contains(where: \Character.isLetter)
         }
-        return labels.allSatisfy { label in
-            guard !label.isEmpty,
-                  label.first != "-",
-                  label.last != "-" else { return false }
-            return label.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" }
+        switch ending {
+        case "local", "lan", "internal", "localhost": return true
+        default: return normalized.isHost(within: "home.arpa") || list.suffix(of: normalized) != nil
         }
     }
 }

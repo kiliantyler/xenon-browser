@@ -89,7 +89,7 @@ check("Browser/BrowserTab", [
   [/takeSnapshot|UIGraphicsImageRenderer|\.pngData|\.jpegData/,
     "Hold the page being left with a view snapshot, never an image prepared during navigation."],
 ], /^    private func holdPage\b[\s\S]*?\bclock\.sleep\(for: \.milliseconds[\s\S]*?^    \}/m);
-// Trust evaluation and certificate parsing block, so the Connection panel only reaches them in a detached task.
+// Resource reads, bulk parsing and trust evaluation belong in detached tasks.
 // A call counts as detached when any block enclosing it opens straight after `Task.detached(...)`.
 const outsideDetachedTask = call => ({
   exec(text) {
@@ -104,6 +104,10 @@ const outsideDetachedTask = call => ({
     return null;
   },
 });
+check("Core/Sources/XenonCore/PublicSuffixList", [
+  [outsideDetachedTask("String(contentsOf:"), "Read the bundled suffix list off the main actor."],
+  [outsideDetachedTask("PublicSuffixList("), "Parse the suffix list in the detached loading task."],
+]);
 check("UI/ConnectionPanel", [
   [outsideDetachedTask("ServerCertificates.evaluate("), "Evaluate a page's certificates in a detached task."],
   [/\bCertificateSummary\s*\(\s*der:|\bSecTrust(?:Evaluate|CopyCertificateChain)/,

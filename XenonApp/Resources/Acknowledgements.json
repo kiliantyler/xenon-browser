@@ -54,6 +54,15 @@
     "licenseFile": "LICENSE"
   },
   {
+    "id": "public-suffix-list",
+    "name": "Public Suffix List",
+    "use": "Recognizing website addresses in the address bar",
+    "copyright": "© Public Suffix List contributors",
+    "url": "https://github.com/publicsuffix/list",
+    "license": "Mozilla Public License 2.0 (MPL 2.0)",
+    "licenseFile": "Licenses/MPL-2.0.json"
+  },
+  {
     "id": "darkreader",
     "name": "Dark Reader",
     "use": "Dark Pages",

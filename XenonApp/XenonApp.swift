@@ -16,6 +16,7 @@ struct XenonApp: App {
     private static let testing = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
     init() {
+        PublicSuffixList.preload()
         FeedbackDiagnosticStore.startCollection()
         if !Self.testing { SupportStore.shared.start() }
     }

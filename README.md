@@ -48,10 +48,10 @@ open Xenon.xcodeproj
 ```
 
 Run the frozen install before Xcode builds and Swift package tests, including after a dependency change.
-Xcode bundles Dark Reader, Consent-O-Matic, its offline rules and the license texts from the frozen install.
-To update Consent-O-Matic, change the Git commit in `package.json` and run `pnpm install`. Xenon uses the source
-modules directly, so `pnpm-workspace.yaml` excludes the extension's build tools. The hoisted layout keeps package
-files at the paths declared to Xcode's script sandbox.
+Xcode bundles the Public Suffix List, Dark Reader, Consent-O-Matic, its offline rules and license texts from the
+frozen install. To update the Public Suffix List or Consent-O-Matic, change its Git commit in `package.json` and
+run `pnpm install`. Xenon uses the extension's source modules directly, so `pnpm-workspace.yaml` excludes its
+build tools. The hoisted layout keeps package files at the paths declared to Xcode's script sandbox.
 
 To credit a component in Settings › About › Acknowledgements, add it to `XenonApp/Resources/Acknowledgements.json`
 and list the files to copy from its package in `scripts/third-party.json`. Run `pnpm xcodegen generate` to update

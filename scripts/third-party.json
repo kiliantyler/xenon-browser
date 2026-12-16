@@ -1,6 +1,13 @@
 {
   "packages": [
     {
+      "package": "public-suffix-list",
+      "destination": ".",
+      "files": [
+        "public_suffix_list.dat"
+      ]
+    },
+    {
       "package": "darkreader",
       "destination": ".",
       "files": [
@@ -21,7 +28,8 @@
         "licenses/Apache-2.0.json",
         "licenses/CC0-1.0.json",
         "licenses/GPL-3.0-or-later.json",
-        "licenses/MIT.json"
+        "licenses/MIT.json",
+        "licenses/MPL-2.0.json"
       ]
     },
     {
