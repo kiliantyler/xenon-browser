@@ -83,6 +83,27 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Replay Walkthrough"].appears())
     }
 
+    func testHighlightsPageBySwipeAndSideTap() {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()",
+                   "-xenon.highlights.pending": "()"])
+        let first = app.staticTexts["Skip the cookie banner"]
+        let second = app.staticTexts["Search your tabs"]
+        XCTAssertTrue(first.appears())
+        let page = app.scrollViews.containing(.staticText, identifier: "Skip the cookie banner").firstMatch
+        let right = page.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.18))
+        right.tap()
+        XCTAssertTrue(second.appears(), "Tapping the trailing edge should advance")
+        let nextPage = app.scrollViews.containing(.staticText, identifier: "Search your tabs").firstMatch
+        nextPage.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.18)).tap()
+        XCTAssertTrue(first.appears(), "Tapping the leading edge should go back")
+        first.swipeLeft()
+        XCTAssertTrue(second.appears(), "Swiping left should advance")
+        second.swipeRight()
+        XCTAssertTrue(first.appears(), "Swiping right should go back")
+        app.buttons["Close What’s New"].tap()
+    }
+
     func testHighlightEditPersistsInPrivacySettings() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()",

@@ -13,13 +13,15 @@ struct BrowserWalkthrough: View {
     @AppStorage(ToolbarOptions.rightKey) private var onRight = true
     private let highlights: [ReleaseNotes.Highlight]
     let feedbackOnly: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.layoutDirection) private var direction
+    @State private var controlBounds: [Step: CGRect] = [:]
     @State private var step: Step
     // Keep the step list stable while this presentation records that the lesson was seen.
     @State private var includesFeedback: Bool
 
     static func highlights(_ items: [ReleaseNotes.Highlight]) -> some View {
         BrowserWalkthrough(highlights: items)
-            .presentationDetents([.height(570), .large])
     }
 
     init(feedbackOnly: Bool = false, includesFeedback: Bool = true, highlights: [ReleaseNotes.Highlight] = []) {
@@ -62,29 +64,66 @@ struct BrowserWalkthrough: View {
     }
 
     var body: some View {
+        if highlights.isEmpty {
+            content
+        } else {
+            content.presentationDetents(typeSize >= .xxLarge ? [.large] : [.height(570), .large])
+        }
+    }
+
+    private var content: some View {
         GeometryReader { space in
             let compact = space.size.height < (feedbackOnly ? 380 : 470) && space.size.width > 540
             let artworkWidth = compact ? space.size.width * 0.36 : nil
             let ratio = highlights.isEmpty ? (feedbackOnly ? 0.5 : 0.37) : 0.29
             let height = compact ? space.size.height : min(360, max(148, space.size.height * ratio))
             let layout = compact ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-            layout {
-                illustration(width: artworkWidth ?? space.size.width)
-                    .frame(maxWidth: .infinity)
-                    .frame(width: artworkWidth, height: height)
-                VStack(spacing: 0) {
-                    ScrollView {
-                        lesson
-                            .frame(maxWidth: 440)
-                            .frame(maxWidth: .infinity)
-                            .padding(.horizontal, 22)
-                            .padding(.vertical, 12)
+            let page = { (item: Step) in
+                layout {
+                    illustration(item, width: artworkWidth ?? space.size.width)
+                        .frame(maxWidth: .infinity)
+                        .frame(width: artworkWidth, height: height)
+                    VStack(spacing: 0) {
+                        ScrollView {
+                            lesson(item)
+                                .frame(maxWidth: 440)
+                                .frame(maxWidth: .infinity)
+                                .padding(.horizontal, 22)
+                                .padding(.vertical, 12)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .id(item)
+                        if !feedbackOnly && highlights.isEmpty { navigation }
                     }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .id(step)
-                    if !feedbackOnly { navigation }
+                    .padding(.top, compact ? 48 : 0)
                 }
-                .padding(.top, compact ? 48 : 0)
+            }
+            Group {
+                if highlights.isEmpty {
+                    page(step)
+                } else {
+                    VStack(spacing: 0) {
+                        TabView(selection: $step) {
+                            ForEach(steps, id: \.self) { item in
+                                page(item)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .coordinateSpace(name: item)
+                                    .contentShape(Rectangle())
+                                    .gesture(PageTap { point in
+                                        guard step == item, controlBounds[item]?.contains(point) != true else { return }
+                                        let fraction = point.x / space.size.width
+                                        let position = direction == .rightToLeft ? 1 - fraction : fraction
+                                        if position < 0.25 { move(-1) }
+                                        if position > 0.75 { move(1) }
+                                    })
+                                    .accessibilityHidden(item != step)
+                                    .tag(item)
+                            }
+                        }
+                        .tabViewStyle(.page(indexDisplayMode: .never))
+                        navigation
+                    }
+                }
             }
             .animation(motion, value: step)
             .background(alignment: .top) {
@@ -116,7 +155,7 @@ struct BrowserWalkthrough: View {
         return feedbackOnly ? "Dismiss feedback tip" : "Skip walkthrough"
     }
 
-    @ViewBuilder private func illustration(width: CGFloat) -> some View {
+    @ViewBuilder private func illustration(_ step: Step, width: CGFloat) -> some View {
         if case .highlight(let item) = step {
             preview(item.preview)
                 .frame(maxWidth: 270)
@@ -186,7 +225,7 @@ struct BrowserWalkthrough: View {
         .id(kind)
     }
 
-    private var lesson: some View {
+    private func lesson(_ step: Step) -> some View {
         VStack(spacing: 14) {
             if !highlights.isEmpty {
                 Text("What’s New").font(.subheadline.bold()).foregroundStyle(theme.tint)
@@ -204,6 +243,9 @@ struct BrowserWalkthrough: View {
                     CookiePopupToggle()
                         .multilineTextAlignment(.leading)
                         .padding(16).background(theme.panel, in: .rect(cornerRadius: 22))
+                        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(step)) }) {
+                            controlBounds[step] = $0
+                        }
                 case nil: EmptyView()
                 }
             case .welcome:
@@ -260,13 +302,48 @@ struct BrowserWalkthrough: View {
         .multilineTextAlignment(.center)
     }
 
+    // A SwiftUI tap on the entire page can cancel a native switch before its value changes.
+    // Observe the tap without taking it away from controls or vertical scrolling.
+    private struct PageTap: UIGestureRecognizerRepresentable {
+        let action: (CGPoint) -> Void
+
+        final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+            func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+                var view = touch.view
+                while let current = view {
+                    if current is UIControl { return false }
+                    view = current.superview
+                }
+                return true
+            }
+        }
+
+        func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+        func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer {
+            let tap = UITapGestureRecognizer()
+            tap.delegate = context.coordinator
+            tap.cancelsTouchesInView = false
+            return tap
+        }
+
+        func handleUIGestureRecognizerAction(_ tap: UITapGestureRecognizer, context: Context) {
+            action(context.converter.localLocation)
+        }
+    }
+
+    private func move(_ delta: Int) {
+        guard let index = steps.firstIndex(of: step), steps.indices.contains(index + delta) else { return }
+        step = steps[index + delta]
+    }
+
     private var navigation: some View {
         let index = steps.firstIndex(of: step) ?? 0
         let last = index == steps.count - 1
         let finish = highlights.isEmpty ? "Finish walkthrough" : "Finish What’s New"
         return HStack {
             BrowserControl(title: "Back", symbol: "chevron.backward", feedback: .silent) {
-                step = steps[max(0, index - 1)]
+                move(-1)
             }
             .floatingBrowserControl(in: Circle())
             .padding(6)
@@ -285,7 +362,7 @@ struct BrowserWalkthrough: View {
             Spacer()
             BrowserControl(title: last ? finish : "Next",
                            symbol: last ? "checkmark" : "arrow.forward", feedback: .silent) {
-                if index + 1 < steps.count { step = steps[index + 1] } else { dismiss() }
+                if last { dismiss() } else { move(1) }
             }
             .foregroundStyle(.white)
             .padding(6)
