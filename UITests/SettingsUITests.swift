@@ -287,18 +287,25 @@ final class SettingsUITests: BrowserUITests {
         let choice = app.buttons["Aurora"]
         XCTAssertTrue(choice.appears())
         XCTAssertEqual(choice.value as? String, "Locked")
-        choice.tap()
-        let welcome = app.staticTexts["Thank you!"]
-        XCTAssertTrue(welcome.appears())
+        // Both gestures start relative to the Settings sheet, which is inset on iPad.
+        func swipeBack(from fraction: CGFloat) {
+            choice.tap()
+            let welcome = app.staticTexts["Thank you!"]
+            XCTAssertTrue(welcome.appears())
+            let bar = app.navigationBars["Support Xenon"]
+            let start = bar.coordinate(withNormalizedOffset: CGVector(dx: fraction, dy: 0))
+                .withOffset(CGVector(dx: 2, dy: 150))
+            let end = start.withOffset(CGVector(dx: bar.frame.width * 0.65, dy: 0))
+            start.press(forDuration: 0.05, thenDragTo: end)
 
-        // On iPad the leading edge belongs to the Settings sheet, not the screen.
-        let bar = app.navigationBars["Support Xenon"]
-        let edge = bar.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 2, dy: 150))
-        edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: bar.frame.width * 0.8, dy: 0)))
+            XCTAssertTrue(app.navigationBars["Browser Theme"].appears(),
+                          "Swiping back from \(fraction) of the page width should return to Browser Theme")
+            XCTAssertTrue(choice.appears())
+            XCTAssertTrue(welcome.waitForNonExistence(timeout: uiTimeout))
+        }
 
-        XCTAssertTrue(app.navigationBars["Browser Theme"].appears(), "Swiping back should return to Browser Theme")
-        XCTAssertTrue(choice.appears())
-        XCTAssertTrue(welcome.waitForNonExistence(timeout: uiTimeout))
+        swipeBack(from: 0)
+        if #available(iOS 26, *) { swipeBack(from: 0.25) }
     }
 
     @MainActor func testLockedAppIconOpensSupportWithoutChangingTheIcon() {

@@ -1603,7 +1603,7 @@ private struct LicenseText<Notice: View>: View {
     }
 }
 
-/// Hiding the system Back button also blocks UIKit's edge swipe. Keep the native
+/// Hiding the system Back button also blocks UIKit's back swipe. Keep the native
 /// transition and its cancellation, changing only who allows it to start.
 private struct SupportBackSwipe: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> Controller { Controller() }
@@ -1618,7 +1618,7 @@ private struct SupportBackSwipe: UIViewControllerRepresentable {
             super.viewDidAppear(animated)
             guard let navigationController, navigationController.viewControllers.count > 1 else { return }
             let recognizer: UIGestureRecognizer?
-            // In a sheet UIKit can route even a drag at the edge to the content recognizer.
+            // Match the other Settings pages. Since iOS 26 a swipe can start anywhere in the page.
             if #available(iOS 26, *), let content = navigationController.interactiveContentPopGestureRecognizer {
                 recognizer = content
             } else {
@@ -1630,14 +1630,6 @@ private struct SupportBackSwipe: UIViewControllerRepresentable {
             wasEnabled = gesture.isEnabled
             gesture.delegate = self
             gesture.isEnabled = true
-        }
-
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            guard let container = gestureRecognizer.view else { return false }
-            let x = touch.location(in: container).x
-            let leading = container.effectiveUserInterfaceLayoutDirection == .rightToLeft
-                ? container.bounds.maxX - x : x - container.bounds.minX
-            return leading <= 20
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
