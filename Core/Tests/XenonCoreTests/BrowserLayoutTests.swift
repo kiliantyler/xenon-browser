@@ -323,14 +323,15 @@ struct BrowserLayoutTests {
         let cover = CGSize(width: 466, height: 562), open = CGSize(width: 951, height: 600)
         func bottom(_ pane: CGSize = cover, addressAtTop: Bool = false, atBottom: Bool = false, aside: Bool = false,
                     slots: Int = 4, safeBottom: CGFloat = 34, previous: CGFloat = 0,
-                    controls: ControlsVisibility = .shown, editing: Bool = false) -> BrowserLayout.PageBottom {
+                    controls: ControlsVisibility = .shown, editing: Bool = false,
+                    hidden: HiddenToolbars = .edgeTab) -> BrowserLayout.PageBottom {
             let placement = BrowserLayout.controls(pane: pane, lane: nil, addressAtTop: addressAtTop,
                                                    safeBottom: safeBottom, atBottom: atBottom, beside: true,
                                                    onRight: true, fraction: 1, handle: !atBottom,
                                                    aside: aside) { room, _ in min(room, slots) }
             return BrowserLayout.pageBottom(pane: pane, placement: placement, hasButtons: slots > 0,
                                             safeBottom: safeBottom, previousExpanded: previous, controls: controls,
-                                            editing: editing)
+                                            editing: editing, hidden: hidden)
         }
         // The address dips 10pt into the home indicator's 34pt, and a page's bar stops 8pt above it.
         #expect(bottom() == BrowserLayout.PageBottom(expanded: 80, obscured: 80))
@@ -344,9 +345,15 @@ struct BrowserLayoutTests {
         // An address at the top, or moved aside to it, leaves the bottom edge to the page.
         #expect(bottom(addressAtTop: true) == .none)
         #expect(bottom(aside: true) == .none)
-        // Hidden controls take nothing now. The small viewport still ends where they return to.
+        // Only a bottom host pill reserves space. The small viewport still ends where the controls return.
         for hidden in [ControlsVisibility.tucked, .away] {
             #expect(bottom(controls: hidden) == BrowserLayout.PageBottom(expanded: 80, obscured: 0))
+            let pill = bottom(controls: hidden, hidden: .addressPill)
+            #expect(pill == BrowserLayout.PageBottom(expanded: 80, obscured: 64))
+            #expect(BrowserLayout.legacyBottom(obscured: pill.obscured, pinsItsBottom: true) == (band: 64, inset: 0))
+            #expect(bottom(atBottom: true, controls: hidden, hidden: .addressPill).obscured == 64)
+            #expect(bottom(aside: true, controls: hidden, hidden: .addressPill).obscured == 0)
+            #expect(bottom(safeBottom: 336, controls: hidden, hidden: .addressPill).obscured == 0)
         }
         // The keyboard's 336pt are WebKit's to clear, as is the address while it is typed into: the page gives
         // up nothing on top of that, and its small viewport stays what it was before the keyboard came up.
@@ -381,25 +388,37 @@ struct BrowserLayoutTests {
         #expect(top(band: 20, offset: 400, previous: 59, clipped: true, keeps: true) == 59)
     }
 
+    @Test func hiddenToolbarPreferencesRecoverFromMissingOrOutOfRangeValues() {
+        #expect(HiddenToolbars(stored: nil) == .edgeTab)
+        #expect(HiddenToolbars(stored: "Other") == .edgeTab)
+        #expect(HiddenToolbars(stored: "Address Pill") == .addressPill)
+        #expect(HiddenToolbars.defaultSize == CGSize(width: 22, height: 52))
+        let small = HiddenToolbars.size(width: 0, height: 20)
+        #expect(small == CGSize(width: 16, height: 36))
+        #expect(BrowserLayout.recallTarget(for: small) == CGSize(width: 44, height: 60))
+        #expect(HiddenToolbars.size(width: 60, height: 160) == CGSize(width: 40, height: 120))
+    }
+
     @Test(arguments: [CGSize(width: 390, height: 763), CGSize(width: 466, height: 562),
-                      CGSize(width: 951, height: 600), CGSize(width: 1180, height: 776)])
-    func theNubThatRecallsHiddenControlsKeepsTheirEdgeClearOfAPagesOwnBars(pane: CGSize) {
+                      CGSize(width: 951, height: 600), CGSize(width: 1180, height: 776)],
+                     [HiddenToolbars.defaultSize, CGSize(width: 40, height: 120)])
+    func theNubThatRecallsHiddenControlsKeepsTheirEdgeClearOfAPagesOwnBars(pane: CGSize, size: CGSize) {
         func nub(_ pane: CGSize, onRight: Bool, atBottom: Bool, fraction: CGFloat,
                  aside: Bool = false) -> (frame: CGRect, pill: CGRect) {
             let placement = BrowserLayout.controls(pane: pane, lane: nil, addressAtTop: false, safeBottom: 34,
                                                    atBottom: atBottom, beside: true, onRight: onRight,
                                                    fraction: fraction, handle: !atBottom, aside: aside) { room, _ in min(room, 4) }
-            return (BrowserLayout.recallNubFrame(pane: pane, placement: placement), placement.buttons)
+            return (BrowserLayout.recallNubFrame(pane: pane, placement: placement, size: size), placement.buttons)
         }
         for onRight in [true, false] {
             // A pill at either end of its travel, and a bar along the bottom edge.
             for (atBottom, fraction) in [(false, CGFloat(0)), (false, 1), (true, 1)] {
                 let frame = nub(pane, onRight: onRight, atBottom: atBottom, fraction: fraction).frame
-                #expect(frame.size == CGSize(width: 22, height: 52))
+                #expect(frame.size == size)
                 #expect(onRight ? frame.maxX == pane.width - 6 : frame.minX == 6)
-                // Its 44 by 60pt touch target leaves a site's header and bottom tab bar their rows.
-                #expect(frame.midY - 30 >= 120)
-                #expect(frame.midY + 30 <= pane.height - 120)
+                let half = BrowserLayout.recallTarget(for: size).height / 2
+                #expect(frame.midY - half >= 120)
+                #expect(frame.midY + half <= pane.height - 120)
             }
             // A pill resting between those rows leaves its nub at its own height.
             let resting = nub(pane, onRight: onRight, atBottom: false, fraction: 0.5)

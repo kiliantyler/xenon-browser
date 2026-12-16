@@ -34,19 +34,46 @@ enum ToolbarOptions {
     static let standardKeyboardKey = "xenon.address.standardKeyboard"
 }
 
+/// The global choice is shared by Settings, each pane and walkthrough practice.
+struct HiddenToolbarPreferences: DynamicProperty {
+    @AppStorage(HiddenToolbars.key) var stored = HiddenToolbars.edgeTab.rawValue
+    @AppStorage(HiddenToolbars.widthKey) var width = Double(HiddenToolbars.defaultSize.width)
+    @AppStorage(HiddenToolbars.heightKey) var height = Double(HiddenToolbars.defaultSize.height)
+
+    var style: HiddenToolbars { HiddenToolbars(stored: stored) }
+    var size: CGSize { HiddenToolbars.size(width: width, height: height) }
+}
+
 extension BrowserControl {
-    static func showToolbars(onRight: Bool, isPrivate: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                if isPrivate { Image(systemName: "hand.raised.fill").imageScale(.small) }
-                Image(systemName: onRight ? "chevron.compact.left" : "chevron.compact.right")
+    static func showToolbars(onRight: Bool, size: CGSize, host: String? = nil, isPrivate: Bool = false,
+                             action: @escaping () -> Void) -> some View {
+        let target = BrowserLayout.recallTarget(for: size)
+        return Button(action: action) {
+            Group {
+                if let host {
+                    HStack(spacing: 5) {
+                        if isPrivate { Image(systemName: "hand.raised.fill") }
+                        Text(host).lineLimit(1).truncationMode(.middle)
+                    }
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 22)
+                    .frame(height: HiddenToolbars.pillHeight)
+                    .floatingBrowserControl()
+                    .frame(minWidth: 44, minHeight: 44)
+                } else {
+                    VStack(spacing: 4) {
+                        if isPrivate { Image(systemName: "hand.raised.fill").imageScale(.small) }
+                        Image(systemName: onRight ? "chevron.compact.left" : "chevron.compact.right")
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .minimumScaleFactor(0.6)
+                    .foregroundStyle(.secondary)
+                    .frame(width: size.width, height: size.height)
+                    .floatingBrowserControl()
+                    .frame(width: target.width, height: target.height)
+                }
             }
-            .font(.footnote.weight(.semibold))
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .foregroundStyle(.secondary)
-            .frame(width: BrowserLayout.recallNubSize.width, height: BrowserLayout.recallNubSize.height)
-            .floatingBrowserControl()
-            .frame(width: 44, height: 60)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -310,6 +337,7 @@ struct BrowserChrome: View {
     let openPageFeedback: () -> Void
     let openSettings: () -> Void
 
+    private var recall = HiddenToolbarPreferences()
     @AppStorage(ToolbarOptions.rightKey) private var storedRight = true
     @AppStorage(ToolbarOptions.bottomKey) private var atBottom = false
     @AppStorage(ToolbarOptions.besideKey) private var beside = true
@@ -376,7 +404,7 @@ struct BrowserChrome: View {
                                             && buttons.contains(.feedback))
         let bottom = BrowserLayout.pageBottom(
             pane: size, placement: controls, hasButtons: buttonSlots > 0, safeBottom: safeBottom,
-            previousExpanded: tab.pageBottom.expanded, controls: tab.controls, editing: isEditing)
+            previousExpanded: tab.pageBottom.expanded, controls: tab.controls, editing: isEditing, hidden: recall.style)
         // A page behind the address while it is typed in keeps clear of the field.
         let controlsEdge = atTop ? VerticalEdge.top : .bottom
         let controlsHeight = alone.minY < 0 ? 0 : BrowserLayout.addressHeight + 12
@@ -403,16 +431,24 @@ struct BrowserChrome: View {
                     .offset(y: band / 2)
                     .transition(.opacity)
             }
-            if hidden {
-                // Hidden, the controls leave a slim nub on the buttons' edge, clear of the page's own bars. A tap,
-                // or a pull toward the page, brings them back. Put down along the edge or across on the other
-                // one, the nub stays there, and the buttons come out where it stands. It shows no host: a page
-                // that goes anywhere new brings the toolbars, and the address, back.
-                let nub = BrowserLayout.recallNubFrame(pane: size, placement: controls)
+            if hidden && recall.style == .addressPill {
+                BrowserControl.showToolbars(onRight: controls.onRight, size: recall.size,
+                                            host: tab.displayHost ?? "Start Page", isPrivate: tab.isPrivate,
+                                            action: browser.haptics.action { tab.controls = .shown })
+                    .frame(maxWidth: alone.width)
+                    .accessibilityValue(tab.displayHost ?? "")
+                    .accessibilityAction(named: asideTitle) {
+                        tab.controlsAside.toggle()
+                        browser.haptics.play(.tap)
+                    }
+                    .help("Show toolbars")
+                    .position(x: controls.recallPillCenter.x, y: controls.recallPillCenter.y + band)
+                    .transition(.opacity)
+            } else if hidden {
+                let nub = BrowserLayout.recallNubFrame(pane: size, placement: controls, size: recall.size)
                 let inward: CGFloat = controls.onRight ? -1 : 1
-                BrowserControl.showToolbars(onRight: controls.onRight, isPrivate: tab.isPrivate) {
-                    tab.controls = .shown
-                }
+                BrowserControl.showToolbars(onRight: controls.onRight, size: nub.size, isPrivate: tab.isPrivate,
+                                            action: browser.haptics.action { tab.controls = .shown })
                 // The nub follows the finger, though not off its own edge.
                 .offset(x: inward * max(inward * drag.width, 0), y: drag.height)
                 .highPriorityGesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
@@ -425,13 +461,14 @@ struct BrowserChrome: View {
                             putDown(buttonsAt: drop)
                         } else if inward * move.width > 24 {
                             tab.controls = .shown
+                            browser.haptics.play(.tap)
                         }
                     })
                 .accessibilityValue(tab.displayHost ?? "")
                 .accessibilityActions { moveActions }
                 .help("Show toolbars. Drag to move the buttons.")
                 .position(x: nub.midX, y: nub.midY + band)
-                .transition(.offset(x: -inward * 44).combined(with: .opacity))
+                .transition(.offset(x: -inward * BrowserLayout.recallTarget(for: nub.size).width).combined(with: .opacity))
             } else {
                 addressPill
                     .frame(width: address.width, height: address.height)
@@ -493,6 +530,7 @@ struct BrowserChrome: View {
         }
         .offset(y: -band)
         .animation(motion, value: hidden)
+        .animation(motion, value: recall.style)
         .animation(motion, value: isEditing)
         // What is typed takes the start page's place, and gives it back, without a jump.
         .animation(motion?.speed(2), value: typed.isEmpty)
