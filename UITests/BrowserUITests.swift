@@ -32,6 +32,7 @@ class BrowserUITests: XCTestCase {
         "-browser.bookmarks.v1": "<5b5d>", "-browser.readingList.v1": "<5b5d>",
         "-browser.sites.v1": "<7b7d>", "-browser.shieldExceptions.v1": "<5b5d>",
         "-xenon.toolbars.hide": "When scrolling down", "-xenon.toolbars.hide.open": "When scrolling down",
+        "-xenon.toolbars.hidden": "Edge Tab", "-xenon.toolbars.width": "22", "-xenon.toolbars.height": "52",
         "-xenon.tabs.layout": "Stack", "-xenon.search.suggestions": "NO",
         "-xenon.address.fillIn": "YES",
         "-xenon.filters.checked": String(Date.distantFuture.timeIntervalSince1970),

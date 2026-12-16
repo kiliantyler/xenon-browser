@@ -141,7 +141,9 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .startPage: [("Start Page Sections", ["favorites", "recently closed"]), ("Background", ["wallpaper"]), ("Artwork", ["glow"])]
         case .toolbars: [("Toolbar Buttons", ["pill", "toolbar"]), ("Toolbar Position", ["toolbar", "left", "right"]),
                          ("Page Menu", ["toolbar"]), ("Address", ["toolbar", "top", "bottom"]),
-                         ("Hide Toolbars", ["toolbar", "scrolling"]), ("Move Buttons Clear of Camera", ["toolbar"]),
+                         ("Hide Toolbars", ["toolbar", "scrolling"]), ("Hidden Toolbars", ["edge tab", "address pill"]),
+                         ("Edge Tab Width", ["toolbar"]), ("Edge Tab Height", ["toolbar"]),
+                         ("Move Buttons Clear of Camera", ["toolbar"]),
                          ("Show Tabs Opens", ["toolbar"]), ("Tab Layout", ["stack", "tiles", "overview"])]
         case .haptics: [("Haptic Strength", ["vibration"]), ("Try Haptics", [])]
         case .websiteSettings: [("Dark Pages", []), ("Page Zoom", ["zoom", "text size"]), ("Scroll Bounce", []),

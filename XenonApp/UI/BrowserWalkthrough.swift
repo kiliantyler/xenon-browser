@@ -14,6 +14,7 @@ struct BrowserWalkthrough: View {
     @AppStorage(ToolbarOptions.bottomKey) private var atBottom = false
     @Environment(\.browserWindow) private var window
     @Environment(\.layoutDirection) private var direction
+    private var recall = HiddenToolbarPreferences()
     @State private var swipeStart: Step?
     @State private var paging = false
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -94,13 +95,14 @@ struct BrowserWalkthrough: View {
     private var hasHandle: Bool { !atBottom && ToolbarButton.named(storedButtons).contains(.handle) }
 
     private func detail(_ item: Step) -> String {
+        let restore = recall.style == .edgeTab ? "side arrow" : "address pill"
         let hide = atBottom ? "Swipe the buttons down" : hasHandle ? "Tap the handle" : "Swipe the buttons off the edge"
         return switch item {
         case .highlight(let page): page.detail
         case .welcome: "Type a search or site in the address bar. Swipe across it to switch tabs."
         case .feedback: "Tap the speech bubble in the side toolbar to report a problem or share an idea."
         case .toolbars:
-            "\(hide) or scroll down to hide the toolbars. Tap the side arrow to bring them back."
+            "\(hide) or scroll down to hide the toolbars. Tap the \(restore) to bring them back."
         case .tabs: "Tap the tab count to see your tabs and swipe one away to close it. Private tabs keep visits out of History."
         case .menu: "Tap the menu to read, find, translate or share a page. You can also save it for later or change this site’s settings."
         case .search: "Choose where your searches go."
@@ -354,7 +356,7 @@ struct BrowserWalkthrough: View {
                 }
             case .welcome, .toolbars, .tabs, .menu, .moveButtons:
                 PracticeBrowser(lesson: item, active: item == step, bar: atBottom, onRight: onRight,
-                                hasHandle: hasHandle || (item == .moveButtons && !atBottom))
+                                hasHandle: hasHandle || (item == .moveButtons && !atBottom), recall: recall)
                     .frame(maxWidth: 334)
                 if item == .toolbars {
                     pickerRow("Hide Toolbars", ToolbarHidingPicker(compact: window.layout == .compact))
@@ -516,6 +518,7 @@ struct BrowserWalkthrough: View {
         let bar: Bool
         let onRight: Bool
         let hasHandle: Bool
+        let recall: HiddenToolbarPreferences
 
         @State private var alternate = false
         @State private var hidden = false
@@ -656,12 +659,13 @@ struct BrowserWalkthrough: View {
             let layout = bar ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
             return Group {
                 if hidden {
-                    // Keep the button's accessibility frame on the arrow, not the whole practice area.
+                    let pill = recall.style == .addressPill
                     HStack(spacing: 0) {
-                        if trailing { Spacer() }
-                        BrowserControl.showToolbars(onRight: onRight, action: browser.haptics.action { hidden = false })
+                        if pill || trailing { Spacer() }
+                        BrowserControl.showToolbars(onRight: onRight, size: recall.size, host: pill ? host : nil,
+                                                    action: browser.haptics.action { hidden = false })
                             .help("Show toolbars")
-                        if !trailing { Spacer() }
+                        if pill || !trailing { Spacer() }
                     }
                     .accessibilityElement(children: .contain)
                 } else {

@@ -10,6 +10,11 @@
   "filePattern": "((?:Tests|Fixture)[.]swift|[.]test[.][cm]js)$",
   "baseline": ".github/test-rules-baseline.json",
   "rules": {
+    "ready-stepped-slider-endpoint": {
+      "paths": ["UITests"],
+      "patterns": ["\\.adjust\\(toNormalizedSliderPosition:\\s*(?:0|1)(?:\\.0+)?\\s*\\)"],
+      "message": "test-audit ready: reveal the entire slider, drag the thumb to the track end and verify the selected value before checking its effect."
+    },
     "leak-cookie-override": {
       "paths": ["UITests"],
       "multiline": true,

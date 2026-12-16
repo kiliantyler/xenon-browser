@@ -149,6 +149,7 @@ final class SettingsUITests: BrowserUITests {
     func testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.walkthrough.seen": "NO", "-xenon.pill.bottom": "NO",
+                   "-xenon.toolbars.height": "80",
                    "-xenon.pill.buttons": "backForward,handle,share,tabs", "-xenon.pill.onRight": "YES"],
                   usingSavedValuesFor: ["-xenon.toolbars.hide", "-xenon.toolbars.hide.open"])
         let welcome = app.staticTexts["Welcome to Xenon"]
@@ -173,7 +174,7 @@ final class SettingsUITests: BrowserUITests {
         let edge = handle.frame.minX
         handle.tap()
         let restore = app.buttons["Show toolbars"]
-        XCTAssertTrue(restore.appears())
+        restore.waitForFrame { abs($0.height - 88) <= 1 }
         XCTAssertGreaterThan(restore.frame.midX, edge, "The restore arrow belongs on the same edge as the hidden buttons")
         restore.tap()
         XCTAssertTrue(handle.appears())

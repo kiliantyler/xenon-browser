@@ -150,6 +150,43 @@ final class EdgeToolbarUITests: BrowserUITests {
         try assertHiddenToolbarsLeaveAnEdgeNub(["-xenon.pill.onRight": "YES", "-xenon.pill.fraction": "1"], aside: true)
     }
 
+    func testHiddenToolbarsSwitchBetweenTheHostPillAndASizedEdgeTab() throws {
+        configure(["-xenon.address.open": "Bottom", "-xenon.address.folded": "Bottom"],
+                  usingSavedValuesFor: ["-xenon.toolbars.hidden", "-xenon.toolbars.width", "-xenon.toolbars.height"])
+        let page = try openTabBarFixture(["-xenon.pill.bottom": "NO"])
+        func choose(_ style: String) {
+            openSettings()
+            openSettingsPage("Toolbars")
+            let picker = app.buttons["Hidden Toolbars"]
+            revealSettingsControl(picker)
+            XCTAssertTrue(picker.isHittable, "Layout must offer Hidden Toolbars")
+            picker.tap()
+            app.buttons[style].tap()
+            if style == "Edge Tab" {
+                // A clipped track can report hittable. Expose both thumbs and drag past the last step.
+                revealSettingsControl(app.sliders["Edge Tab Height"])
+                for (name, maximum) in [("Edge Tab Width", 40), ("Edge Tab Height", 120)] {
+                    let slider = app.sliders[name]
+                    let start = slider.coordinate(withNormalizedOffset: CGVector(dx: slider.normalizedSliderPosition, dy: 0.5))
+                    let end = slider.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+                    start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+                    XCTAssertEqual(slider.value as? String, "\(maximum) points")
+                }
+            }
+            app.navigationBars["Toolbars"].buttons.firstMatch.tap()
+            app.buttons["Done"].tap()
+        }
+        choose("Address Pill")
+        let pill = try hideToolbarsWithTheHandle { $0.width > 62 && abs($0.height - 44) <= 1 }
+        XCTAssertEqual(pill.value as? String, "127.0.0.1")
+        XCTAssertTrue(pill.label.contains("Private Browsing"))
+        page.buttons["Deals"].waitForFrame { $0.maxY <= pill.frame.minY }
+        assertTheSitesTabsTakeTaps(in: page)
+        pill.tap()
+        choose("Edge Tab")
+        _ = try hideToolbarsWithTheHandle { abs($0.width - 62) <= 1 && abs($0.height - 128) <= 1 }
+    }
+
     func testPullingTheEdgeNubInwardBringsTheToolbarsBack() throws {
         _ = try openTabBarFixture(["-xenon.pill.bottom": "NO", "-xenon.pill.onRight": "YES", "-xenon.pill.fraction": "1"])
         let nub = try hideToolbarsWithTheHandle()
@@ -282,13 +319,15 @@ final class EdgeToolbarUITests: BrowserUITests {
     }
 
     /// Sends the toolbars away with the pill's handle, as on a page that does not scroll, and returns what recalls them.
-    private func hideToolbarsWithTheHandle() throws -> XCUIElement {
+    private func hideToolbarsWithTheHandle(
+        matching frame: @escaping (CGRect) -> Bool = { abs($0.width - 44) <= 1 && abs($0.height - 60) <= 1 }
+    ) throws -> XCUIElement {
         let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
         XCTAssertTrue(handle.appears())
         handle.tap()
         let nub = app.buttons["Show toolbars"]
         // During the transition the accessibility frame can still span most of the window.
-        nub.waitForFrame { abs($0.width - 44) <= 1 && abs($0.height - 60) <= 1 }
+        nub.waitForFrame(frame)
         return nub
     }
 }

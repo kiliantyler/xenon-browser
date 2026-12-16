@@ -773,6 +773,11 @@ struct TabLayoutPicker: View {
 }
 
 private struct ToolbarSettings: View {
+    @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.browserAnimation) private var motion
+    @AppStorage(ToolbarHiding.key) private var hideFolded = ToolbarHiding.onScroll.rawValue
+    @AppStorage(ToolbarHiding.openKey) private var hideOpen = ToolbarHiding.onScroll.rawValue
+    private var recall = HiddenToolbarPreferences()
     @Environment(\.browserWindow) private var window
     @AppStorage(ToolbarOptions.rightKey) private var onRight = true
     @AppStorage(ToolbarOptions.bottomKey) private var atBottom = false
@@ -795,12 +800,40 @@ private struct ToolbarSettings: View {
         }
     }
 
+    private var canHide: Bool { (compact ? hideFolded : hideOpen) != ToolbarHiding.never.rawValue }
+
+    private func dimension(_ title: String, _ value: Binding<Double>, in range: ClosedRange<Double>) -> some View {
+        VStack(alignment: .leading) {
+            LabeledContent(title, value: "\(Int(value.wrappedValue)) pt").monospacedDigit()
+                .accessibilityHidden(true)
+            Slider(value: Binding { value.wrappedValue } set: { next in
+                guard next != value.wrappedValue else { return }
+                value.wrappedValue = next
+                browser.haptics.play(.tap)
+            }, in: range, step: 2) { Text(title) }
+            .accessibilityIdentifier(title)
+            .accessibilityValue("\(Int(value.wrappedValue)) points")
+        }
+    }
+
     var body: some View {
-        Form {
-            Section {
+        GeometryReader { proxy in
+            VStack(spacing: 0) {
                 ToolbarPreview(window: layout == window.layout ? window.size : layout.sample(folds: window.folds),
-                               addressAtTop: (compact ? foldedAddress : openAddress) == AddressPosition.choices[0])
+                               addressAtTop: (compact ? foldedAddress : openAddress) == AddressPosition.choices[0],
+                               hidden: canHide ? recall.style : nil, size: recall.size,
+                               height: min(220, proxy.size.height * 0.32))
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
+                options
             }
+        }
+        .animation(motion, value: canHide)
+        .animation(motion, value: recall.style)
+    }
+
+    private var options: some View {
+        Form {
             Section {
                 NavigationLink("Toolbar Buttons") {
                     ToolbarButtonSettings().settingsPage("Toolbar Buttons")
@@ -817,6 +850,18 @@ private struct ToolbarSettings: View {
                 .pickerStyle(.segmented)
                 choice("Address", compact ? $foldedAddress : $openAddress, AddressPosition.choices)
                 ToolbarHidingPicker(compact: compact)
+                if canHide {
+                    choice("Hidden Toolbars", Binding { recall.style.rawValue } set: { recall.stored = $0 },
+                           HiddenToolbars.allCases.map(\.rawValue))
+                        .accessibilityIdentifier("Hidden Toolbars")
+                        .accessibilityValue(recall.style.rawValue)
+                    if recall.style == .edgeTab {
+                        dimension("Edge Tab Width", Binding { recall.size.width } set: { recall.width = $0 },
+                                  in: HiddenToolbars.widths)
+                        dimension("Edge Tab Height", Binding { recall.size.height } set: { recall.height = $0 },
+                                  in: HiddenToolbars.heights)
+                    }
+                }
                 Toggle("Move Buttons Clear of Camera", isOn: compact ? $clearsCameraFolded : $clearsCameraOpen)
                 if !compact {
                     Toggle("Address Beside Buttons", isOn: $beside).disabled(!atBottom)
@@ -845,6 +890,9 @@ private struct ToolbarPreview: View {
     @Environment(\.browserAnimation) private var motion
     let window: CGSize
     let addressAtTop: Bool
+    let hidden: HiddenToolbars?
+    let size: CGSize
+    let height: CGFloat
     @AppStorage(ToolbarOptions.rightKey) private var onRight = true
     @AppStorage(ToolbarOptions.bottomKey) private var atBottom = false
     @AppStorage(ToolbarOptions.besideKey) private var beside = true
@@ -863,25 +911,17 @@ private struct ToolbarPreview: View {
         let shown = controls.bar ? fit.shown.filter { $0 != .handle } : fit.shown
         VStack(alignment: .leading, spacing: 10) {
             GeometryReader { proxy in
-                let scale = min(proxy.size.width / window.width, proxy.size.height / window.height)
-                ZStack(alignment: .topLeading) {
-                    RoundedRectangle(cornerRadius: 14).fill(theme.canvas)
-                        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(theme.ink.opacity(0.18)) }
-                        .frame(width: window.width * scale, height: window.height * scale)
-                    Capsule().fill(theme.panel).overlay { Capsule().strokeBorder(theme.ink.opacity(0.2)) }
-                        .overlay { Text("example.com").font(.caption2).lineLimit(1).padding(.horizontal, 4) }
-                        .frame(width: controls.address.width * scale, height: controls.address.height * scale)
-                        .offset(x: controls.address.minX * scale, y: controls.address.minY * scale)
-                    ToolbarButton.preview(shown, bar: controls.bar, scale: scale)
-                        .frame(width: controls.buttons.width * scale, height: controls.buttons.height * scale)
-                        .foregroundStyle(theme.tint)
-                        .background(theme.panel, in: Capsule())
-                        .overlay { Capsule().strokeBorder(theme.ink.opacity(0.2)) }
-                        .offset(x: controls.buttons.minX * scale, y: controls.buttons.minY * scale)
+                let width = hidden == nil ? proxy.size.width : (proxy.size.width - 12) / 2
+                let scale = max(0, min(width / window.width, proxy.size.height / window.height))
+                HStack(spacing: 12) {
+                    previewWindow(controls, shown: shown, scale: scale, style: nil)
+                    if let hidden {
+                        previewWindow(controls, shown: shown, scale: scale, style: hidden)
+                    }
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height)
             }
-            .frame(height: 220)
+            .frame(height: height)
             .animation(motion, value: controls)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Toolbar preview")
@@ -893,10 +933,49 @@ private struct ToolbarPreview: View {
         }
     }
 
+    private func previewWindow(_ controls: BrowserLayout.Controls, shown: [ToolbarButton],
+                               scale: CGFloat, style: HiddenToolbars?) -> some View {
+        ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: 14).fill(theme.canvas)
+                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(theme.ink.opacity(0.18)) }
+            if let style {
+                let nub = BrowserLayout.recallNubFrame(pane: window, placement: controls, size: size)
+                let pill = style == .addressPill
+                let center = pill ? controls.recallPillCenter : CGPoint(x: nub.midX, y: nub.midY)
+                BrowserControl.showToolbars(onRight: controls.onRight, size: nub.size, host: pill ? "example.com" : nil) {}
+                    .fixedSize()
+                    .background {
+                        if !pill {
+                            Capsule().fill(theme.tint).frame(width: size.width, height: size.height)
+                        }
+                    }
+                    .scaleEffect(scale)
+                    .position(x: center.x * scale, y: center.y * scale)
+                    .allowsHitTesting(false)
+            } else {
+                Capsule().fill(theme.panel).overlay { Capsule().strokeBorder(theme.ink.opacity(0.2)) }
+                    .overlay { Text("example.com").font(.caption2).lineLimit(1).padding(.horizontal, 4) }
+                    .frame(width: controls.address.width * scale, height: controls.address.height * scale)
+                    .offset(x: controls.address.minX * scale, y: controls.address.minY * scale)
+                ToolbarButton.preview(shown, bar: controls.bar, scale: scale)
+                    .frame(width: controls.buttons.width * scale, height: controls.buttons.height * scale)
+                    .foregroundStyle(theme.tint)
+                    .background(theme.panel, in: Capsule())
+                    .overlay { Capsule().strokeBorder(theme.ink.opacity(0.2)) }
+                    .offset(x: controls.buttons.minX * scale, y: controls.buttons.minY * scale)
+            }
+        }
+        .frame(width: window.width * scale, height: window.height * scale)
+    }
+
     private func summary(_ shown: [ToolbarButton], bar: Bool) -> String {
         let place = bar ? "Bottom bar" : (onRight ? "Right edge" : "Left edge")
-        return [place, "Address at the " + (addressAtTop ? "top" : "bottom"),
-                shown.map(\.title).formatted()].joined(separator: ", ")
+        var parts = [place, "Address at the " + (addressAtTop ? "top" : "bottom"), shown.map(\.title).formatted()]
+        if let hidden {
+            parts.append(hidden.rawValue)
+            if hidden == .edgeTab { parts.append("\(Int(size.width)) by \(Int(size.height)) points") }
+        }
+        return parts.joined(separator: ", ")
     }
 }
 

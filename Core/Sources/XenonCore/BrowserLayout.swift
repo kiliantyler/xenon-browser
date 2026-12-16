@@ -193,6 +193,12 @@ public struct BrowserLayout {
         public func bottomReach(in pane: CGSize, hasButtons: Bool) -> CGFloat {
             max(addressAtTop ? 0 : pane.height - address.minY, hasButtons && bar ? pane.height - buttons.minY : 0)
         }
+
+        /// With the buttons gone, the host rests on the address's own row, even above a stacked bar.
+        public var recallPillCenter: CGPoint {
+            CGPoint(x: alone.midX, y: addressAtTop ? alone.minY + HiddenToolbars.pillHeight / 2
+                                                  : alone.maxY - HiddenToolbars.pillHeight / 2)
+        }
     }
 
     /// The edge the address takes: its own, or the other end while the controls are moved aside.
@@ -329,12 +335,23 @@ public struct BrowserLayout {
     /// controls take stays `previousExpanded`, what it was before the keyboard came up.
     public static func pageBottom(pane: CGSize, placement: Controls, hasButtons: Bool, safeBottom: CGFloat,
                                   previousExpanded: CGFloat, controls: ControlsVisibility,
-                                  editing: Bool) -> PageBottom {
+                                  editing: Bool, hidden: HiddenToolbars = .edgeTab) -> PageBottom {
         let keyboard = safeBottom > 40
         let reach = placement.bottomReach(in: pane, hasButtons: hasButtons)
         // A page's bar stands as far above the controls as one row of them stands above another.
         let expanded = keyboard ? previousExpanded : reach > 0 ? reach + 8 + safeBottom : 0
-        return PageBottom(expanded: expanded, obscured: controls == .shown && !editing && !keyboard ? expanded : 0)
+        let obscured: CGFloat
+        if keyboard || editing {
+            obscured = 0
+        } else if controls == .shown {
+            obscured = expanded
+        } else if hidden == .addressPill && !placement.addressAtTop {
+            // The usual 8pt gap also clears the extra 7pt of the pill's 44pt tap target.
+            obscured = pane.height - placement.recallPillCenter.y + HiddenToolbars.pillHeight / 2 + 8 + safeBottom
+        } else {
+            obscured = 0
+        }
+        return PageBottom(expanded: expanded, obscured: obscured)
     }
 
     /// How a page keeps clear of `obscured` where WebKit takes no obscured insets (before iOS 26). One that pins
@@ -360,16 +377,17 @@ public struct BrowserLayout {
         return keepsBarsBelowTop ? inset : min(max(-offset, 0), inset)
     }
 
-    public static let recallNubSize = CGSize(width: 22, height: 52)
+    public static func recallTarget(for size: CGSize) -> CGSize {
+        CGSize(width: max(44, size.width + 22), height: max(60, size.height + 8))
+    }
 
     /// The nub hidden controls leave behind, which recalls them: a slim capsule on the side edge the buttons
-    /// keep, at the height they rest at. Its 44 by 60pt touch target stays out of the rows a site's own header
+    /// keep, at the height they rest at. Its touch target stays out of the rows a site's own header
     /// and bottom bar take, while the pane has the height for that.
-    public static func recallNubFrame(pane: CGSize, placement: Controls) -> CGRect {
-        let size = recallNubSize
+    public static func recallNubFrame(pane: CGSize, placement: Controls, size: CGSize) -> CGRect {
         // A bar rests along the bottom edge, so its nub takes the lowest place its side has.
         let rest = placement.bar ? pane.height : placement.buttons.midY
-        let clear = min(150, pane.height / 2)
+        let clear = min(120 + recallTarget(for: size).height / 2, pane.height / 2)
         let midY = min(max(rest, clear), pane.height - clear)
         return CGRect(x: placement.onRight ? pane.width - size.width - 6 : 6, y: midY - size.height / 2,
                       width: size.width, height: size.height)
@@ -450,6 +468,29 @@ public enum ControlsVisibility: Equatable, Sendable {
     case away
 
     public var scrolledUp: ControlsVisibility { self == .tucked ? .shown : self }
+}
+
+/// What remains when the toolbars hide. Both layouts share the same choice and dimensions.
+public enum HiddenToolbars: String, CaseIterable, Sendable {
+    case edgeTab = "Edge Tab"
+    case addressPill = "Address Pill"
+
+    public static let key = "xenon.toolbars.hidden"
+    public static let widthKey = "xenon.toolbars.width"
+    public static let heightKey = "xenon.toolbars.height"
+    public static let widths = 16.0...40.0
+    public static let heights = 36.0...120.0
+    public static let pillHeight: CGFloat = 30
+    public static let defaultSize = CGSize(width: 22, height: 52)
+
+    public init(stored: String?) {
+        self = stored.flatMap(Self.init(rawValue:)) ?? .edgeTab
+    }
+
+    public static func size(width: Double, height: Double) -> CGSize {
+        CGSize(width: min(widths.upperBound, max(widths.lowerBound, width)),
+               height: min(heights.upperBound, max(heights.lowerBound, height)))
+    }
 }
 
 /// The Hide Toolbars setting. Raw values are both the stored and the displayed choice.
