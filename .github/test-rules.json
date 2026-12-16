@@ -65,6 +65,18 @@
       "patterns": ["(?:where|while|if)\\s+!\\w+\\.isHittable(?:\\s*&&\\s*\\w+\\.exists)?\\s*\\{\\s*\\w+\\.swipeUp\\("],
       "message": "test-audit ready: check clipping against the owning menu before scrolling. A visible item can still be appearing."
     },
+    "ready-stack-swipe": {
+      "paths": ["UITests/TabOverviewUITests.swift"],
+      "multiline": true,
+      "patterns": ["\\.swipe(?:Right|Left)\\(\\)\\s+XCTAssertTrue\\(\\w+\\.appears\\(\\)\\)\\s+(?:XCTAssertEqual\\(\\w+\\.frame\\.midX|pullPastFirstCard\\()"],
+      "message": "test-audit ready: wait for the destination card to reach the center before checking its position or starting another gesture."
+    },
+    "ready-menu-scope": {
+      "paths": ["UITests/BrowserUITests.swift"],
+      "multiline": true,
+      "patterns": ["func chooseMenuItem\\([^\\n]*\\{(?:(?!\\n    \\})[\\s\\S])*?app\\.buttons\\["],
+      "message": "test-audit ready: query the menu's own buttons. A toolbar control behind the menu can have the same label."
+    },
     "ready-close-confirmation": {
       "paths": ["UITests"],
       "multiline": true,

@@ -191,9 +191,10 @@ class BrowserUITests: XCTestCase {
     /// Taps a page menu item, opening the submenus named before it on the way.
     func chooseMenuItem(_ path: String...) {
         for name in path {
-            let item = ready(app.buttons[name])
-            // A menu item can exist before the presentation finishes. Only scroll a clipped row.
+            // A toolbar button behind the menu can have the same label.
             let menu = app.collectionViews.containing(.button, identifier: name).firstMatch
+            let item = ready(menu.buttons[name])
+            // A menu item can exist before the presentation finishes. Only scroll a clipped row.
             for _ in 0..<6 where !item.isHittable && menu.exists {
                 let visible = menu.frame.intersection(app.frame)
                 let row = item.frame
