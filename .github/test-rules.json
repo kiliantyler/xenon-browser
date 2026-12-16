@@ -139,6 +139,16 @@
       "patterns": ["_\\s*=\\s*\\w+\\.displayWebView\\(\\)(?:(?!\\n    \\}|\\bshowing\\()[\\s\\S])*?\\.siteDataRecords\\("],
       "message": "test-audit host: keep the participating web views in visible windows through the site data fetch and clear."
     },
+    "host-window-centers": {
+      "paths": ["UITests/TabOverviewUITests.swift"],
+      "patterns": ["\\bapp\\.frame\\.midX"],
+      "message": "test-audit host: compare visible cards and notices with the displayed window center."
+    },
+    "host-scaled-frames": {
+      "paths": ["UITests/ViewportUITests.swift", "UITests/StartPageUITests.swift"],
+      "patterns": ["page\\.frame\\.(?:minY|maxY|height), app\\.frame\\.", "article\\.frame\\.minY \\+ offset", "app\\.frame\\.height - \\(tabBar\\.frame", "customize\\.frame\\.midX, header\\.midX"],
+      "message": "test-audit host: convert between screen and layout points before comparing a viewport, CSS distance or offscreen control."
+    },
     "host-page-edges": {
       "paths": ["UITests/EdgeToolbarUITests.swift"],
       "patterns": ["\\bnub\\.coordinate\\(withNormalizedOffset:.*\\.tap\\(", "deals\\.frame\\.maxY\\s*-\\s*(?:self\\.)?app\\.frame\\.maxY"],

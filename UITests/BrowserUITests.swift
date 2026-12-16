@@ -121,6 +121,11 @@ class BrowserUITests: XCTestCase {
         ready(dialog.buttons[title].firstMatch).tap()
     }
 
+    // XCTest reports the application in layout points, but visible descendants in
+    // display coordinates. A scaled iPad window can have margins on either axis.
+    var windowFrame: CGRect { app.windows.firstMatch.frame }
+    var windowScale: CGFloat { windowFrame.width / app.frame.width }
+
     func assertVHMatchesWindow(in page: XCUIElement, zoom: Int, file: StaticString = #filePath,
                                        line: UInt = #line) {
         let measured = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'VH '")).firstMatch

@@ -6,9 +6,9 @@ final class ViewportUITests: BrowserUITests {
         let address = app.textFields.firstMatch
         // The page starts below the status band and runs to the window's far edge, behind the address. Only
         // its own fixed bars stop short of the address.
-        XCTAssertEqual(page.frame.minY, app.frame.minY, accuracy: 1)
-        XCTAssertEqual(page.frame.height, app.frame.height, accuracy: 1)
-        XCTAssertEqual(page.frame.maxY, app.frame.maxY, accuracy: 1)
+        XCTAssertEqual(page.frame.minY, windowFrame.minY, accuracy: 1)
+        XCTAssertEqual(page.frame.height, windowFrame.height, accuracy: 1)
+        XCTAssertEqual(page.frame.maxY, windowFrame.maxY, accuracy: 1)
         XCTAssertTrue(page.frame.contains(CGPoint(x: address.frame.midX, y: address.frame.midY)))
         app.buttons["Xenon menu"].tap()
         app.buttons["Page Zoom"].tap()
@@ -41,13 +41,13 @@ final class ViewportUITests: BrowserUITests {
         // window and keeps its frame and `100vh` unchanged when the toolbars tuck.
         configure(["-xenon.toolbars.clearCamera.open": "YES"])
         let page = try openReadingFixture()
-        XCTAssertEqual(page.frame.minY, app.frame.minY, accuracy: 1)
-        XCTAssertEqual(page.frame.height, app.frame.height, accuracy: 1)
+        XCTAssertEqual(page.frame.minY, windowFrame.minY, accuracy: 1)
+        XCTAssertEqual(page.frame.height, windowFrame.height, accuracy: 1)
         assertVHMatchesWindow(in: page, zoom: 100)
         page.swipeUp()
         XCTAssertTrue(app.buttons["Show toolbars"].appears())
-        XCTAssertEqual(page.frame.minY, app.frame.minY, accuracy: 1)
-        XCTAssertEqual(page.frame.height, app.frame.height, accuracy: 1)
+        XCTAssertEqual(page.frame.minY, windowFrame.minY, accuracy: 1)
+        XCTAssertEqual(page.frame.height, windowFrame.height, accuracy: 1)
         assertVHMatchesWindow(in: page, zoom: 100)
     }
 
@@ -77,9 +77,10 @@ final class ViewportUITests: BrowserUITests {
         let article = page.staticTexts["Long article"]
         let scroll = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Scroll position '")).firstMatch
         // Remove the actual scroll distance from the on-screen movement, including any deceleration.
+        let scale = windowScale
         func articleTop() throws -> CGFloat {
             let offset = try XCTUnwrap(Double(scroll.label.dropFirst("Scroll position ".count)))
-            return article.frame.minY + offset
+            return article.frame.minY / scale + offset
         }
         // At the very top JS reports zero even while the native scroll view is inset.
         XCTAssertTrue(page.staticTexts["Scroll position \(Self.fixtureScroll)"].appears())
@@ -106,15 +107,17 @@ final class ViewportUITests: BrowserUITests {
         let header = page.staticTexts["Site bar"]
         XCTAssertTrue(header.appears())
         let band = header.frame.minY
-        XCTAssertGreaterThan(band, app.frame.minY)
+        XCTAssertGreaterThan(band, windowFrame.minY)
         if #available(iOS 26, *) {
             // 100vh stays at the window height. The visible viewport runs from the site's bar, below the band,
             // to its tab bar, above whatever the toolbars take of the bottom edge.
             assertVHMatchesWindow(in: page, zoom: 100)
             let tabBar = page.buttons["Deals"]
             let screen = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Screen '")).firstMatch
+            let scale = windowScale
+            let height = app.frame.height
             let spansTheBars = NSPredicate { _, _ in
-                let covered = Int((self.app.frame.height - (tabBar.frame.maxY - header.frame.minY)).rounded())
+                let covered = Int((height - (tabBar.frame.maxY - header.frame.minY) / scale).rounded())
                 return screen.exists && screen.label == "Screen \(covered) at 100%"
             }
             XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: spansTheBars, object: nil)],
@@ -132,7 +135,7 @@ final class ViewportUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Show toolbars"].appears())
         XCTAssertTrue(tabs.waitForNonExistence(timeout: uiTimeout))
         XCTAssertFalse(app.textFields.firstMatch.exists)
-        XCTAssertTrue(pageSettles(at: app.frame.minY))
+        XCTAssertTrue(pageSettles(at: windowFrame.minY))
         XCTAssertTrue(page.staticTexts["Screen 0 at 100%"].appears())
         page.swipeDown()
         XCTAssertTrue(tabs.appears())
