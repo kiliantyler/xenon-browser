@@ -22,6 +22,12 @@
       "patterns": ["func test\\w*Highlight\\w*\\([^\\n]*(?:(?!\\n    (?:private )?func )[\\s\\S])*?\\.switches\\.firstMatch\\.tap\\("],
       "message": "test-audit ready: tap the current switch thumb in the pager and wait for its new value."
     },
+    "leak-update-sheet": {
+      "paths": ["UITests/BrowserUITests.swift"],
+      "multiline": true,
+      "patterns": ["^class BrowserUITests\\b(?![\\s\\S]*\"-xenon\\.highlights\\.pending\"\\s*:\\s*\"\\(\\)\")", "^class BrowserUITests\\b(?![\\s\\S]*\"-xenon\\.version\"\\s*:.*CFBundleShortVersionString)"],
+      "message": "test-audit leak: start ordinary UI tests at the current version with no pending update sheet."
+    },
     "leak-tab-layout": {
       "paths": ["UITests/BrowserUITests.swift"],
       "multiline": true,

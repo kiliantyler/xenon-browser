@@ -62,7 +62,7 @@ final class SettingsUITests: BrowserUITests {
     func testUpgradeHighlightsRespectAnOptOutAndReplayFromAbout() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()",
-                   "-xenon.highlights.pending": "()", "-xenon.privacy.cookiePopups": "NO"])
+                   "-xenon.privacy.cookiePopups": "NO"])
         let answers = app.switches["Answer Cookie Popups"].firstMatch
         XCTAssertTrue(answers.appears(), "The upgrade must offer the live switch without a tap")
         XCTAssertEqual(answers.value as? String, "0")
@@ -85,8 +85,7 @@ final class SettingsUITests: BrowserUITests {
 
     func testHighlightsPageBySwipeAndSideTap() {
         XCUIDevice.shared.orientation = .portrait
-        configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()",
-                   "-xenon.highlights.pending": "()"])
+        configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()"])
         let first = app.staticTexts["Skip the cookie banner"]
         let second = app.staticTexts["Search your tabs"]
         XCTAssertTrue(first.appears())
@@ -106,8 +105,7 @@ final class SettingsUITests: BrowserUITests {
 
     func testHighlightEditPersistsInPrivacySettings() throws {
         XCUIDevice.shared.orientation = .portrait
-        configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()",
-                   "-xenon.highlights.pending": "()"])
+        configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()"])
         let answers = app.switches["Answer Cookie Popups"].firstMatch
         XCTAssertTrue(answers.appears(), "The upgrade must offer the live switch without a tap")
         let original = try XCTUnwrap(answers.value as? String)
