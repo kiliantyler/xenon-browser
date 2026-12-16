@@ -110,9 +110,9 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(answers.appears(), "The upgrade must offer the live switch without a tap")
         let original = try XCTUnwrap(answers.value as? String)
         func changeChoice(from value: String) {
-            // Tap the native thumb. The center sits on the seam between the thumb and track.
-            let thumb = CGVector(dx: value == "1" ? 0.75 : 0.25, dy: 0.5)
-            answers.switches.firstMatch.coordinate(withNormalizedOffset: thumb).tap()
+            // Tap the open end of the track, clear of the draggable thumb.
+            let track = CGVector(dx: value == "1" ? 0.25 : 0.75, dy: 0.5)
+            answers.switches.firstMatch.coordinate(withNormalizedOffset: track).tap()
             let toggled = NSPredicate(format: "value == %@", value == "1" ? "0" : "1")
             let settled = XCTNSPredicateExpectation(predicate: toggled, object: answers)
             XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: uiTimeout), .completed)
