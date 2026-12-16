@@ -96,7 +96,8 @@ class BrowserUITests: XCTestCase {
         // No start page takes their place, and there is no tab to go back to.
         let empty = app.staticTexts["No Tabs"]
         XCTAssertTrue(empty.appears())
-        openSettings(from: "Tab options")
+        chooseTabOption("Settings")
+        XCTAssertTrue(app.buttons["Done"].appears(within: controlTimeout))
         XCTAssertTrue(app.staticTexts["Settings"].appears())
     }
 
@@ -182,8 +183,14 @@ class BrowserUITests: XCTestCase {
         }
     }
 
-    func openSettings(from menuName: String = "Xenon menu") {
-        ready(app.buttons[menuName]).tap()
+    // The overview presents its own popover. Only its submenus use the native collection.
+    func chooseTabOption(_ name: String) {
+        ready(app.buttons["Tab options"]).tap()
+        ready(app.buttons[name]).tap()
+    }
+
+    func openSettings() {
+        ready(app.buttons["Xenon menu"]).tap()
         chooseMenuItem("Settings")
         XCTAssertTrue(app.buttons["Done"].appears(within: controlTimeout))
     }

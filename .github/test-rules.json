@@ -77,6 +77,12 @@
       "patterns": ["func chooseMenuItem\\([^\\n]*\\{(?:(?!\\n    \\})[\\s\\S])*?app\\.buttons\\["],
       "message": "test-audit ready: query the menu's own buttons. A toolbar control behind the menu can have the same label."
     },
+    "ready-tab-popover": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["openSettings\\(from: \"Tab options\"\\)", "chooseMenuItem\\(\"(?:Search Tabs|Tab Actions\", \"Select Tabs)\"\\)"],
+      "message": "test-audit ready: open the overview's custom popover with chooseTabOption before querying a native submenu."
+    },
     "ready-close-confirmation": {
       "paths": ["UITests"],
       "multiline": true,

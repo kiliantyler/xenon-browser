@@ -120,8 +120,7 @@ final class TabOverviewUITests: BrowserUITests {
         openPrivateTab()
         app.buttons["Cancel"].firstMatch.tap()
         app.buttons["Tabs"].firstMatch.tap()
-        app.buttons["Tab options"].tap()
-        chooseMenuItem("Search Tabs")
+        chooseTabOption("Search Tabs")
         waitForAddressKeyboard()
         let field = app.textFields["Search tabs"].firstMatch
         field.typeText("start")
@@ -142,14 +141,12 @@ final class TabOverviewUITests: BrowserUITests {
         openPrivateTab()
         app.buttons["Cancel"].firstMatch.tap()
         app.buttons["Tabs"].firstMatch.tap()
-        let options = app.buttons["Tab options"]
-        XCTAssertTrue(options.appears())
-        options.tap()
-        chooseMenuItem("Tab Actions", "Select Tabs")
+        chooseTabOption("Tab Actions")
+        chooseMenuItem("Select Tabs")
         let card = app.buttons["Private tab, Start Page"].firstMatch
         XCTAssertTrue(card.appears())
         card.tap()
-        options.tap()
+        app.buttons["Tab options"].tap()
         chooseMenuItem("Close 1 Tab")
         XCTAssertTrue(card.waitForNonExistence(timeout: uiTimeout))
         XCTAssertTrue(app.buttons["New private tab"].isHittable)
