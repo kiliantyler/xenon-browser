@@ -1,12 +1,14 @@
 // Both release trains run this in the selected source checkout, after numbering
 // and before signing. Keep the receipt outside the archive until verification.
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { hash, randomUUID } from "node:crypto";
 import { appendFileSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
+import { uploadReceipt } from "./upload-receipts.mjs";
 import { buildAppBundle, fetchReleases } from "../site/build.mjs";
-import { storeBase } from "./distribution.mjs";
+import { bundleId as xenonBundleId, storeBase } from "./distribution.mjs";
 import { releaseSources } from "../site/repository.mjs";
 import { generateReleaseNotes } from "./release-notes.mjs";
 
@@ -15,15 +17,14 @@ function files(directory) {
   for (const path of readdirSync(directory, { recursive: true, withFileTypes: true })) {
     if (!path.isFile() || path.name === "README.md") continue;
     const file = join(path.parentPath, path.name);
-    result[file.slice(directory.length + 1)] = createHash("sha256").update(readFileSync(file)).digest("hex");
+    result[file.slice(directory.length + 1)] = hash("sha256", readFileSync(file));
   }
   return result;
 }
 
 export function packageNotes(directory, { releases, current, sources }) {
-  const { tag, version, sha, number, notes } = current;
-  if (!/^\d+(?:\.\d+)*$/u.test(number) || !/^[a-f0-9]{40}$/u.test(sha) ||
-      tag.split("-")[0] !== "v" + version) throw new Error("Invalid archive identity");
+  const { version, sha, number, notes } = current;
+  validateBuild(current);
   buildAppBundle(directory, { releases, current: { ...current, body: notes }, sources });
   const installed = readFileSync(join(directory, version + ".html"), "utf8");
   if (!installed.includes("Installed build " + number + "<") || !installed.includes("Xenon " + version + "</h1>")) {
@@ -49,26 +50,94 @@ export function verifyPackage(directory, receipt, { version, number, sha }) {
   }
 }
 
+function validateBuild({ version, number, sha, tag }) {
+  if (!/^\d+\.\d+\.\d+$/u.test(version) || !/^\d+(?:\.\d+)*$/u.test(number) ||
+      !/^[a-f0-9]{40}$/u.test(sha) || tag.split("-")[0] !== "v" + version) throw new Error("Invalid archive identity");
+}
+
+function uploadIdentity({ bundleId, platform, variant, version, number, sha, tag }) {
+  validateBuild({ version, number, sha, tag });
+  if (bundleId !== xenonBundleId || platform !== "IOS" || !["", "internal"].includes(variant)) {
+    throw new Error("Invalid upload identity");
+  }
+  return { bundleId, platform, variant, version, number, sha, tag };
+}
+
+function inputDigest({ proof, ...inputs }) {
+  // The same HTML can come from different store bases, deltas or tester text.
+  return hash("sha256", JSON.stringify(inputs));
+}
+
+function verifyInputs(archive, identity) {
+  const { current, releases, sources, publishedAt, whatsNew, proof } = archive;
+  if (!isDeepStrictEqual(archive.identity, identity) || !Array.isArray(releases) || !Array.isArray(sources) ||
+      !Number.isFinite(Date.parse(publishedAt)) || typeof whatsNew !== "string" ||
+      !current.delta?.trim() || !current.notes?.trim() ||
+      !["tag", "version", "number", "sha"].every(k => current[k] === identity[k]) ||
+      (current.store !== null && !/^[a-f0-9]{40}$/u.test(current.store)) || proof?.inputs !== inputDigest(archive)) {
+    throw new Error("Conflicting archive receipt inputs");
+  }
+}
+
+export async function prepareNotes(directory, input, context) {
+  const identity = uploadIdentity(input);
+  const saved = await uploadReceipt(identity, context);
+  if (!saved && input.uploaded) throw new Error("Missing archive receipt for existing upload");
+  const published = context.releases.filter(r => !r.draft);
+  const store = input.uploaded ? saved.current.store : await storeBase(published, context.api, context.lookup);
+  let archive = saved;
+  if (saved) {
+    verifyInputs(saved, identity);
+    if (store !== saved.current.store) throw new Error("Store base changed before upload");
+  } else {
+    const { tag, version, number, sha, delta, whatsNew } = input;
+    const releases = published.map(({ tag_name, body, published_at, html_url }) => ({ tag_name, body, published_at, html_url }));
+    const notes = generateReleaseNotes({ sha, store });
+    const current = { tag, version, number, sha, store, notes, delta };
+    archive = { identity, current, releases, sources: context.sources ?? releaseSources(false),
+      publishedAt: new Date().toISOString(), whatsNew };
+  }
+  const { current, releases, publishedAt, sources } = archive;
+  // The offline page includes its date and adjacent releases. Render against
+  // the original snapshot and compare every byte with the signed build.
+  const proof = packageNotes(directory, { releases, current: { ...current, publishedAt }, sources });
+  if (!saved) {
+    archive.proof = { ...proof, inputs: inputDigest(archive) };
+    verifyInputs(archive, identity);
+  }
+  verifyPackage(directory, archive.proof, current);
+  return archive;
+}
+
+export async function verifyArchive(directory, archive, input, context) {
+  const identity = uploadIdentity(input);
+  verifyInputs(archive, identity);
+  verifyPackage(directory, archive.proof, identity);
+  const stored = await uploadReceipt(identity, context, input.uploaded ? undefined : archive);
+  if (!isDeepStrictEqual(stored, archive)) throw new Error("Archive receipt changed before upload");
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { VERSION: version, BUILD: number, SHA: sha, TAG: tag, NOTES: delta, RUNNER_TEMP: temp } = process.env;
+  const { VERSION: version, BUILD: number, SHA: sha, TAG: tag, NOTES: delta, RUNNER_TEMP: temp,
+    BUNDLE_ID: bundleId, VARIANT: variant, UPLOADED: uploaded, WHATS_NEW: whatsNew } = process.env;
   const receipt = join(temp, "notes-receipt.json");
   if (execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim() !== sha) throw new Error("Wrong source commit");
+  if (!["true", "false"].includes(uploaded)) throw new Error("Missing Apple upload status");
+  const input = { bundleId, platform: "IOS", variant, version, number, sha, tag, uploaded: uploaded === "true" };
+  const releases = await fetchReleases();
   if (process.argv[2] === "verify") {
     const app = join(temp, "Xenon.xcarchive/Products/Applications/Xenon.app");
     const read = key => execFileSync("plutil", ["-extract", key, "raw", join(app, "Info.plist")], { encoding: "utf8" }).trim();
-    verifyPackage(join(app, "Changelog"), JSON.parse(readFileSync(receipt)), {
-      version: read("CFBundleShortVersionString"), number: read("CFBundleVersion"), sha,
-    });
-  } else {
-    const releases = (await fetchReleases()).filter(r => !r.draft);
-    const store = await storeBase(releases);
-    const notes = generateReleaseNotes({ sha, store });
-    if (!delta?.trim()) throw new Error("Missing version notes");
-    const current = { tag, version, number, sha, store, notes, delta };
-    const directory = "XenonApp/Resources/Changelog";
-    const proof = packageNotes(directory, { releases, current, sources: releaseSources(false) });
-    verifyPackage(directory, proof, current);
-    writeFileSync(receipt, JSON.stringify(proof));
-    appendFileSync(process.env.GITHUB_OUTPUT, "record=" + Buffer.from(JSON.stringify(current)).toString("base64") + "\n");
-  }
+    const archive = JSON.parse(readFileSync(receipt));
+    await verifyArchive(join(app, "Changelog"), archive, {
+      ...input, bundleId: read("CFBundleIdentifier"), version: read("CFBundleShortVersionString"), number: read("CFBundleVersion"),
+    }, { releases });
+    const delimiter = randomUUID();
+    const record = variant ? "" : Buffer.from(JSON.stringify(archive.current)).toString("base64");
+    appendFileSync(process.env.GITHUB_OUTPUT,
+      `verified=true\nrecord=${record}\nwhats-new<<${delimiter}\n${archive.whatsNew}\n${delimiter}\n`);
+  } else if (process.argv[2] === "prepare") {
+    const archive = await prepareNotes("XenonApp/Resources/Changelog", { ...input, delta, whatsNew }, { releases });
+    writeFileSync(receipt, JSON.stringify(archive));
+  } else throw new Error("Unknown archive operation");
 }

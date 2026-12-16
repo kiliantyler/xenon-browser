@@ -300,6 +300,12 @@ A build-only update keeps the current version's What's New dismissal. Preserve t
 comment and preceding compressed build history on the GitHub release. The last comment identifies the processed commit for the next rebuild and for public distribution.
 If a job fails after upload, rerun the failed jobs before starting another build.
 
+Before upload, the shared job saves the verified archive receipt, its note inputs and tester text as a
+create-only asset on the unpublished `xenon-archive-receipts-<version>` draft. Keep these drafts private.
+Never publish, edit or delete them. Internal and release builds use separate assets. A retry restores
+the original pages even if another version has since reached the store. Missing or conflicting evidence
+stops the retry. Recover the original receipt before retrying. Never reconstruct it from current notes.
+
 A released build reaches internal testers automatically. Sending a shipped version to public testers is a separate
 dispatch: run the TestFlight Public workflow with its tag, or press "Make public" for that version on GitHub Scheduler's
 Releases page. It adds the build to the external `Public` TestFlight group and submits it for Beta App Review; public

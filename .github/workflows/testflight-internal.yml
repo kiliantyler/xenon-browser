@@ -145,6 +145,7 @@ jobs:
     name: Publish Internal TestFlight Build
     needs: prepare
     if: needs.prepare.outputs.should-upload == 'true'
+    permissions: { contents: write } # Private archive receipts
     uses: ./.github/workflows/ios-publish.yml
     with:
       ref: ${{ needs.prepare.outputs.sha }}

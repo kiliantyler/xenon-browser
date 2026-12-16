@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { hash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { packageNotes, verifyPackage } from "./archive-notes.mjs";
+import { packageNotes, prepareNotes, verifyArchive, verifyPackage } from "./archive-notes.mjs";
 import { deployIfChanged, reconcile, storeBase, publish } from "./distribution.mjs";
 import { history, publication } from "../site/distribution.mjs";
 import { build } from "../site/build.mjs";
@@ -68,6 +69,143 @@ function appleFixture() {
     currentVersionReleaseDate: "2026-01-10T00:00:00Z" }] });
   return { api, lookup, state };
 }
+
+function uploadFixture(t) {
+  const cwd = process.cwd();
+  const repo = scratch(t);
+  process.chdir(repo);
+  t.after(() => process.chdir(cwd));
+  const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
+  git("init", "-q");
+  mkdirSync("changelog.d");
+  function commit(id, summary) {
+    writeFileSync("changelog.d/XEN-" + id + ".json", JSON.stringify({ entries: [{ category: "Added", summary }] }));
+    git("add", ".");
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "-c", "commit.gpgSign=false",
+      "commit", "-qm", summary);
+    return git("rev-parse", "HEAD");
+  }
+  const base = commit(1, "Save tabs.");
+  const sha = commit(2, "Restore windows.");
+  const identity = { bundleId: "dev.kil.xenon", platform: "IOS", variant: "", tag: "v1.6.0", version: "1.6.0",
+    number: "1", sha, delta: first.delta, whatsNew: "Restore windows.", uploaded: false };
+  const releases = [];
+  const assets = [];
+  const request = async (url, { method, body }) => {
+    const { pathname, searchParams } = new URL(url);
+    if (method === "POST" && pathname.endsWith("/releases")) {
+      const draft = { id: 17, ...JSON.parse(body) };
+      assert.equal(draft.draft, true);
+      releases.push(draft);
+      return Response.json(draft, { status: 201 });
+    }
+    if (pathname.endsWith("/releases/17/assets")) {
+      if (method === "GET") return Response.json(assets.map(a => a.meta));
+      const name = searchParams.get("name");
+      assert.ok(!assets.some(a => a.meta.name === name));
+      const meta = { id: assets.length + 1, name, state: "uploaded", digest: "sha256:" + hash("sha256", body) };
+      assets.push({ meta, body });
+      return Response.json(meta, { status: 201 });
+    }
+    assert.equal(method, "GET");
+    assert.match(pathname, /\/releases\/assets\/\d+$/u);
+    return new Response(assets[Number(pathname.split("/").at(-1)) - 1].body);
+  };
+  const context = { ...appleFixture(), releases, request, token: "fixture", sources: [] };
+  const prepare = async (options = {}) => {
+    const directory = scratch(t);
+    const input = { ...identity, ...options };
+    const archive = await prepareNotes(directory, input, context);
+    await verifyArchive(directory, JSON.parse(JSON.stringify(archive)), input, context);
+    return { ...archive, page: readFileSync(join(directory, "1.6.0.html"), "utf8") };
+  };
+  function promote() {
+    context.state.store = true;
+    releases.push({ tag_name: first.tag, ...publication([{ ...first, sha: base, storeAt: "2026-01-10T00:00:00Z" }]) });
+  }
+  return { prepare, promote, assets, releases, commit, sha, base };
+}
+
+test("publication retries after a store promotion keep the uploaded page and notes", async t => {
+  const { prepare, promote, sha } = uploadFixture(t);
+  const original = await prepare();
+  assert.match(original.page, /Save tabs\.[\s\S]*Restore windows\./u);
+  let offline = true;
+  let release;
+  const github = async (method, path, body) => {
+    if (path === "/git/ref/tags/v1.6.0") return { status: 200, data: { object: { type: "commit", sha } } };
+    if (method === "GET") return { status: release ? 200 : 404, data: release };
+    if (offline) return { status: 503 };
+    release = { id: 20, ...body };
+    return { status: 201, data: release };
+  };
+  await assert.rejects(publish(github, original.current), /HTTP 503/u);
+  promote();
+  offline = false;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const retry = await prepare({ uploaded: true, delta: "New delta", whatsNew: "New text" });
+    await publish(github, retry.current);
+    assert.deepEqual(history(release), [original.current]);
+    assert.equal(retry.page, original.page);
+    assert.deepEqual(retry.proof, original.proof);
+    assert.equal(retry.whatsNew, "Restore windows.");
+  }
+});
+
+test("a receipt saved before an interrupted upload cannot bypass the first upload store check", async t => {
+  const { prepare, promote } = uploadFixture(t);
+  const saved = await prepare();
+  assert.deepEqual((await prepare()).proof, saved.proof);
+  promote();
+  await assert.rejects(prepare(), /Store base changed before upload/u);
+});
+
+test("internal receipts stay separate from formal uploads and same-version rebuilds", async t => {
+  const { prepare, assets, promote, commit, base } = uploadFixture(t);
+  await prepare({ variant: "internal", delta: "Internal only" });
+  await assert.rejects(prepare({ uploaded: true }), /Missing archive receipt/u);
+  const formal = await prepare();
+  promote();
+  const sha = commit(3, "Pin tabs.");
+  const rebuild = await prepare({ sha, number: "2", delta: second.delta });
+  assert.equal(rebuild.current.store, base);
+  assert.doesNotMatch(rebuild.page, /Save tabs\./u);
+  assert.match(rebuild.page, /Pin tabs\./u);
+  assert.deepEqual((await prepare({ uploaded: true, sha, number: "2" })).current, rebuild.current);
+  assert.deepEqual((await prepare({ uploaded: true })).current, formal.current);
+  assert.equal((await prepare({ uploaded: true, variant: "internal" })).current.delta, "Internal only");
+  assert.equal(assets.length, 3);
+});
+
+test("a reused upload refuses ambiguous or conflicting evidence before publication", async t => {
+  const { prepare, assets, releases } = uploadFixture(t);
+  await prepare();
+  const retry = () => prepare({ uploaded: true });
+  releases.push({ ...releases[0], id: 18 });
+  await assert.rejects(retry(), /one private receipt draft/u);
+  releases.pop();
+  const [asset] = assets;
+  assets.push(asset);
+  await assert.rejects(retry(), /Ambiguous archive receipt/u);
+  assets.pop();
+  const receipt = JSON.parse(asset.body);
+  const originalHash = receipt.proof.hashes["1.6.0.html"];
+  receipt.proof.hashes["1.6.0.html"] = "0".repeat(64);
+  asset.body = JSON.stringify(receipt);
+  await assert.rejects(retry(), /Cannot verify archive receipt/u);
+  asset.meta.digest = "sha256:" + hash("sha256", asset.body);
+  await assert.rejects(retry(), /1\.6\.0\.html/u);
+  receipt.proof.hashes["1.6.0.html"] = originalHash;
+  receipt.current.store = first.sha;
+  asset.body = JSON.stringify(receipt);
+  asset.meta.digest = "sha256:" + hash("sha256", asset.body);
+  await assert.rejects(retry(), /Conflicting archive receipt/u);
+  receipt.current.store = null;
+  receipt.identity.variant = "internal";
+  asset.body = JSON.stringify(receipt);
+  asset.meta.digest = "sha256:" + hash("sha256", asset.body);
+  await assert.rejects(retry(), /Conflicting archive receipt/u);
+});
 
 test("only verified distribution selects a build and delayed or repeated events preserve store history", async () => {
   const { api, lookup, state } = appleFixture();
@@ -145,6 +283,7 @@ test("a normal tag starts as a prerelease and rebuilding advances only its TestF
   Object.assign(release, publication([{ ...first, publicAt: "2026-01-01T00:00:00Z", active: true }]));
   await publish(github, second, first.sha);
   await publish(github, second, first.sha);
+  await assert.rejects(publish(github, { ...second, notes: first.notes }, first.sha), /Conflicting published archive/u);
   assert.deepEqual(writes, [["POST", "/releases"], ["PATCH", "/releases/8"]]);
   assert.ok(release.body.startsWith(first.delta));
   assert.deepEqual(history(release).map(b => b.sha), [first.sha, second.sha]);

@@ -46,12 +46,12 @@ on:
         type: boolean
 
 permissions:
-  contents: read
+  contents: write # Store verified receipts on a private draft before upload.
 
 jobs:
   publish:
     outputs:
-      record: ${{ steps.bundle.outputs.record }}
+      record: ${{ steps.verify.outputs.record }}
       build-number: ${{ steps.number.outputs.build-number }}
     name: Publish to TestFlight
     runs-on: xcode-27
@@ -62,6 +62,9 @@ jobs:
       cancel-in-progress: false
     env:
       BUNDLE_ID: dev.kil.xenon
+      VARIANT: ${{ inputs.internal-only && 'internal' || '' }}
+      TAG: ${{ inputs.tag }}
+      SHA: ${{ inputs.ref }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,16 +89,15 @@ jobs:
           bundle-id: ${{ env.BUNDLE_ID }}
           version: ${{ env.VERSION }}
           commit: ${{ inputs.ref }}
-          variant: ${{ inputs.internal-only && 'internal' || '' }}
+          variant: ${{ env.VARIANT }}
           app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
-      - id: bundle
-        name: Prepare and check the installed build's changelog
+      - name: Prepare and check the installed build's changelog
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
-          SHA: ${{ inputs.ref }}
+          UPLOADED: ${{ steps.number.outputs.uploaded }}
+          WHATS_NEW: ${{ inputs.whats-new }}
           BUILD: ${{ steps.number.outputs.build-number }}
           NOTES: ${{ inputs.notes-markdown }}
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
@@ -139,10 +141,16 @@ jobs:
             SaveReading_PROFILE_SPECIFIER="$SaveReading_PROFILE" \
             Widgets_PROFILE_SPECIFIER="$Widgets_PROFILE" \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD"
-      - name: Verify the signed archive against the pre-signing receipt
+      - id: verify
+        name: Verify the signed archive and retain its receipt before upload
         env:
-          SHA: ${{ inputs.ref }}
-        run: node scripts/archive-notes.mjs verify
+          GITHUB_TOKEN: ${{ github.token }}
+          BUILD: ${{ steps.number.outputs.build-number }}
+          UPLOADED: ${{ steps.number.outputs.uploaded }}
+        run: |
+          node scripts/archive-notes.mjs verify
+          # An older checkout must not silently skip persistence.
+          grep -qx 'verified=true' "$GITHUB_OUTPUT"
       - uses: MaudeCode/.github/actions/ios-publish@670bbc2104ff9f662316716be4d6f25d2067db5d
         with:
           archive: ${{ runner.temp }}/Xenon.xcarchive
@@ -151,9 +159,9 @@ jobs:
           version: ${{ env.VERSION }}
           build-number: ${{ steps.number.outputs.build-number }}
           commit: ${{ steps.number.outputs.commit }}
-          variant: ${{ inputs.internal-only && 'internal' || '' }}
+          variant: ${{ env.VARIANT }}
           upload: true
-          whats-new: ${{ inputs.whats-new }}
+          whats-new: ${{ steps.verify.outputs.whats-new }}
           app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}

@@ -9,7 +9,7 @@ import { REPO } from "../site/repository.mjs";
 import { history, publication } from "../site/distribution.mjs";
 import { generateReleaseNotes } from "./release-notes.mjs";
 
-const bundleId = "dev.kil.xenon";
+export const bundleId = "dev.kil.xenon";
 const { list } = ios;
 
 async function writeRelease(api, release, changes) {
@@ -31,7 +31,12 @@ export async function publish(api, record, previous) {
   const release = existing.status === 200 ? existing.data : { tag_name: tag };
   const builds = history(release);
   const known = builds.find(b => b.number === number);
-  if (known?.sha === sha) return;
+  if (known?.sha === sha) {
+    if (["tag", "version", "store", "notes", "delta"].some(k => known[k] !== record[k])) {
+      throw new Error("Conflicting published archive for " + tag);
+    }
+    return;
+  }
   if (known || (previous ? previous !== builds.at(-1)?.sha : release.id)) {
     throw new Error("Build history changed or needs verified backfill for " + tag);
   }
