@@ -19,12 +19,12 @@ const source = (name) => fileURLToPath(new URL(`src/${name}`, import.meta.url));
 // before installing dependencies.
 const DESIGN_DIR = "vendor/xenon-design";
 const DESIGN_FILES = { styles: "src/styles", assets: "src/assets", "NOTICE.md": "NOTICE.md" };
-const designRoot = () => dirname(createRequire(import.meta.url).resolve("@xenonbrowser/design/package.json"));
+export const designRoot = () => dirname(createRequire(import.meta.url).resolve("@xenonbrowser/design/package.json"));
 
 /** The installed package file served at `name` (such as vendor/xenon-design/styles/tokens.css), if it is one. */
-export function designFile(name) {
+export function designFile(name, root = designRoot) {
   const [top, ...rest] = name.startsWith(`${DESIGN_DIR}/`) ? name.slice(DESIGN_DIR.length + 1).split("/") : [];
-  return Object.hasOwn(DESIGN_FILES, top ?? "") ? join(designRoot(), DESIGN_FILES[top], ...rest) : undefined;
+  return Object.hasOwn(DESIGN_FILES, top ?? "") ? join(root(), DESIGN_FILES[top], ...rest) : undefined;
 }
 
 function copyDesign(output) {

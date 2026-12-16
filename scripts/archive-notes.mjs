@@ -2,14 +2,15 @@
 // restores the pages and checks the signed archive against the same proof.
 import { execFileSync } from "node:child_process";
 import { hash, randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import ios from "@maudecode/ci/lib/ios.js";
 import { uploadReceipt } from "./upload-receipts.mjs";
-import { buildAppBundle, designFile, fetchReleases } from "../site/build.mjs";
+import { buildAppBundle, designFile, designRoot, fetchReleases } from "../site/build.mjs";
 import { appleClient, bundleId as xenonBundleId, storeBase } from "./distribution.mjs";
 import { releaseSources } from "../site/repository.mjs";
 import { generateReleaseNotes } from "./release-notes.mjs";
@@ -136,7 +137,22 @@ export function decodeReceipt(encoded, identity) {
   return archive;
 }
 
+// The design package is not in Git. Restore the version the renderer pinned: the release tools may have a newer one.
+export function designAt(renderer) {
+  const site = JSON.parse(execFileSync("git", ["show", renderer + ":site/package.json"], { cwd: import.meta.dirname }));
+  const pin = site.dependencies["@xenonbrowser/design"];
+  if (!/^\d+\.\d+\.\d+$/u.test(pin)) throw new Error("Invalid design pin: " + pin);
+  const root = designRoot();
+  if (JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version === pin) return root;
+  const temp = mkdtempSync(join(tmpdir(), "xenon-design-"));
+  const [{ filename }] = JSON.parse(execFileSync("npm", ["pack", "--json", "--pack-destination", temp,
+    "@xenonbrowser/design@" + pin], { cwd: temp, encoding: "utf8" }));
+  execFileSync("tar", ["-xzf", join(temp, filename), "-C", temp]);
+  return join(temp, "package");
+}
+
 export function restoreNotes(directory, archive, identity) {
+  let design;
   mkdirSync(directory, { recursive: true });
   for (const entry of readdirSync(directory)) {
     if (entry !== "README.md") rmSync(join(directory, entry), { recursive: true, force: true });
@@ -145,9 +161,9 @@ export function restoreNotes(directory, archive, identity) {
     if (!name.split("/").every(part => /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/u.test(part))) {
       throw new Error("Invalid archive resource path");
     }
-    // The design package is not in Git. Its pinned version supplies the same bytes, which verifyPackage checks.
-    const design = designFile(name);
-    const bytes = archive.pages[name] ?? (design ? readFileSync(design) : execFileSync("git",
+    // verifyPackage checks the design bytes against the receipt like every other resource.
+    const shared = designFile(name, () => design ??= designAt(archive.renderer));
+    const bytes = archive.pages[name] ?? (shared ? readFileSync(shared) : execFileSync("git",
       ["show", archive.renderer + ":site/src/" + name], { cwd: import.meta.dirname, maxBuffer: 16 * 1024 * 1024 }));
     const path = join(directory, name);
     mkdirSync(dirname(path), { recursive: true });
