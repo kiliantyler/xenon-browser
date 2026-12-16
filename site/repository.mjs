@@ -8,19 +8,18 @@ export const REPO = "xenonbrowser/browser";
 
 // Read each fragment as added, even if later releases edit or remove the file.
 // Only first-parent merge subjects ending in a PR number establish ownership.
-export function releaseSources(online) {
+export function releaseSources(online, head = "HEAD") {
   let cwd = fileURLToPath(new URL(".", import.meta.url));
   let scratch;
   const git = (args, input) => execFileSync("git", args, {
     cwd, input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], timeout: 30000, maxBuffer: 16 * 1024 * 1024,
   });
   try {
-    let head = "HEAD";
     if (git(["rev-parse", "--is-shallow-repository"]).trim() === "true") {
       if (!online) return [];
       // The site and archive jobs may have just one commit. Fetch commit/tree
       // metadata and then the required blobs in one batch, outside the checkout.
-      head = git(["rev-parse", "HEAD"]).trim();
+      head = git(["rev-parse", head]).trim();
       scratch = mkdtempSync(join(tmpdir(), "xenon-notes-"));
       cwd = scratch;
       git(["init", "--bare", "--quiet"]);

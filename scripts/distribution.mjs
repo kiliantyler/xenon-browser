@@ -54,7 +54,7 @@ async function xenonApp(api) {
   return apps[0].id;
 }
 
-function appleClient() {
+export function appleClient() {
   return ios.appStoreConnect({ keyId: process.env.APP_STORE_CONNECT_KEY_ID,
     issuerId: process.env.APP_STORE_CONNECT_ISSUER_ID, privateKey: process.env.APP_STORE_CONNECT_PRIVATE_KEY });
 }

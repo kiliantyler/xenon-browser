@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { packageNotes, prepareNotes, verifyArchive, verifyPackage } from "./archive-notes.mjs";
+import { decodeReceipt, encodeReceipt, packageNotes, prepareNotes, restoreNotes, verifyPackage } from "./archive-notes.mjs";
 import { deployIfChanged, reconcile, storeBase, publish } from "./distribution.mjs";
 import { history, publication } from "../site/distribution.mjs";
 import { build } from "../site/build.mjs";
@@ -116,8 +116,12 @@ function uploadFixture(t) {
     const directory = scratch(t);
     const input = { ...identity, ...options };
     const archive = await prepareNotes(directory, input, context);
-    await verifyArchive(directory, JSON.parse(JSON.stringify(archive)), { ...input, number: archive.current.number }, context);
-    return { ...archive, page: readFileSync(join(directory, "1.6.0.html"), "utf8") };
+    const selected = { ...input, number: archive.current.number };
+    const installed = scratch(t);
+    assert.ok(assets.length > 0, "Receipt must be durable before the read-only build starts");
+    restoreNotes(installed, decodeReceipt(encodeReceipt(archive), selected), selected);
+    verifyPackage(installed, archive.proof, selected);
+    return { ...archive, page: readFileSync(join(installed, "1.6.0.html"), "utf8") };
   };
   function promote() {
     context.state.store = true;
