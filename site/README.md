@@ -109,6 +109,31 @@ The web receiver has no Apple or release-writing credentials.
 
 Update the privacy policy, and its date, in the same change as any app change to what leaves the device.
 
+## Xenon Sync launch
+
+`/sync` explains Xenon Accounts, the recovery kit, export and deletion, and links self-hosters to the canonical
+[Xenon Sync installation guide](https://github.com/xenonbrowser/sync/blob/main/docs/installation.md), which owns every
+command and storage option. Until launch the site builds without it: no `/sync` page, navigation link, or Sync
+sections in the privacy policy and support page, so the shipping disclosures stay as they are.
+
+| Vercel build environment variable | Effect |
+| --- | --- |
+| `XENON_SYNC_LAUNCH=1` | Builds `/sync`, its header and footer links, and the Sync sections of `/privacy` and `/support` |
+| `XENON_SYNC_DESKTOP=1` | Lists verified desktop extensions on `/sync` |
+| `XENON_SYNC_PHONE=1` | Lists verified iPhone and iPad apps on `/sync` |
+
+Template blocks between `<!--launch-->` and `<!--/launch-->` appear only in the launch build, and
+`<!--prelaunch-->` blocks only before it. `src/sync-clients.json` lists each app and extension with its `status`
+(`pending`, `verified` or `rejected`), store `url`, verified `syncs` and `setup` steps. A listing is public only when
+it is verified, its URL is HTTPS with no query or fragment, and its kind's variable is set. Every listing starts
+pending; mark one verified only after its package is checked against the Sync compatibility matrix.
+Once Xenon Accounts accept sign-ups, keep `XENON_SYNC_LAUNCH=1` for as long as any account or backup exists:
+unsetting it also removes the Sync sections of the privacy policy. To withdraw a listing, mark it `pending` or unset its
+kind's variable instead.
+
+Changing only these variables needs a redeploy with **Use project's Ignore Build Step** cleared, as for
+[website tips](#website-tips).
+
 ## Website tips
 
 The hearts in the website header and footer open `/contribute`. The static build includes only the choices with

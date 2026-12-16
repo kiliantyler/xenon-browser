@@ -1,6 +1,6 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, statSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, relative } from "node:path";
 import { deflateRawSync } from "node:zlib";
@@ -35,29 +35,176 @@ build(output, { env: stripeLinks });
 const pages = collectHtml(output);
 after(() => rmSync(output, { recursive: true, force: true }));
 
-// The privacy policy says this site loads nothing from other sites.
-for (const page of pages) {
-  test(`${page} loads every script, style and image from this site`, () => {
-    const loads = [
-      ...read(page).matchAll(/<(?:script|img|iframe|video|audio|source)\b[^>]*\bsrc="([^"]*)"/gu),
-      ...read(page).matchAll(/<(?:source|img|video)\b[^>]*\b(?:srcset|poster)="([^"]*)"/gu),
-      ...read(page).matchAll(/<link\b[^>]*\bhref="([^"]*)"/gu),
-      ...read("style.css").matchAll(/url\(\s*["']?([^"')]*)/gu),
-      ...read("style.css").matchAll(/@import\s+["']([^"']*)/gu),
-    ]
-      .filter((match) => !/\brel="canonical"/u.test(match[0]))
-      .map((match) => match[1]);
-    assert.ok(loads.length > 0);
-    for (const url of loads) {
-      assert.match(url, /^\/(?!\/)/u, url);
-      if (url.startsWith("/shots/")) assert.ok(existsSync(join(output, url)), `Missing ${url} on ${page}`);
-    }
-  });
+// The Xenon Sync launch variant, with desktop listings enabled. Only the verified listing with a clean HTTPS URL is
+// public; the phone listing stays hidden because phone listings are not enabled.
+const syncListings = [
+  { id: "verified", kind: "desktop", name: "Firefox", status: "verified", url: "https://addons.example/xenon-sync", syncs: ["bookmarks", "tabs"], setup: ["Install the extension."] },
+  { id: "pending", kind: "desktop", name: "Pending Browser", status: "pending", url: "https://pending.example/xenon-sync" },
+  { id: "rejected", kind: "desktop", name: "Rejected Browser", status: "rejected", url: "https://rejected.example/xenon-sync" },
+  { id: "missing", kind: "desktop", name: "Missing Browser", status: "verified", url: null },
+  { id: "tracked", kind: "desktop", name: "Tracked Browser", status: "verified", url: "https://tracked.example/xenon-sync?ref=site" },
+  { id: "empty-query", kind: "desktop", name: "Empty Query Browser", status: "verified", url: "https://empty.example/xenon-sync?" },
+  { id: "phone", kind: "phone", name: "Xenon Browser", status: "verified", url: "https://apps.example/xenon" },
+];
+const launchEnv = { ...stripeLinks, XENON_SYNC_LAUNCH: "1", XENON_SYNC_DESKTOP: "1" };
+const launchOutput = mkdtempSync(join(tmpdir(), "xenon-site-launch-"));
+build(launchOutput, { env: launchEnv, syncClients: syncListings });
+after(() => rmSync(launchOutput, { recursive: true, force: true }));
+const variants = [["prelaunch", output], ["launch", launchOutput]];
+const readFrom = (root, file) => readFileSync(join(root, file), "utf8");
 
-  test(`${page} fills every placeholder in the layout`, () => {
-    assert.doesNotMatch(read(page), /\{\{\w+\}\}/u);
-  });
+// The privacy policy says this site loads nothing from other sites.
+for (const [variant, root] of variants) {
+  for (const page of collectHtml(root)) {
+    test(`${variant} ${page} loads every script, style and image from this site`, () => {
+      const html = readFrom(root, page);
+      const css = readFrom(root, "style.css");
+      const loads = [
+        ...html.matchAll(/<(?:script|img|iframe|video|audio|source)\b[^>]*\bsrc="([^"]*)"/gu),
+        ...html.matchAll(/<(?:source|img|video)\b[^>]*\b(?:srcset|poster)="([^"]*)"/gu),
+        ...html.matchAll(/<link\b[^>]*\bhref="([^"]*)"/gu),
+        ...css.matchAll(/url\(\s*["']?([^"')]*)/gu),
+        ...css.matchAll(/@import\s+["']([^"']*)/gu),
+      ]
+        .filter((match) => !/\brel="canonical"/u.test(match[0]))
+        .map((match) => match[1]);
+      assert.ok(loads.length > 0);
+      for (const url of loads) {
+        assert.match(url, /^\/(?!\/)/u, url);
+        if (url.startsWith("/shots/")) assert.ok(existsSync(join(root, url)), `Missing ${url} on ${page}`);
+      }
+    });
+
+    test(`${variant} ${page} fills every placeholder in the layout`, () => {
+      assert.doesNotMatch(readFrom(root, page), /\{\{\w+\}\}|<!--\/?(?:pre)?launch-->/u);
+    });
+  }
 }
+
+// Every link within the site reaches a built page, and every fragment an element on it, in both variants.
+test("site links and fragments resolve in the prelaunch and launch builds", () => {
+  for (const [variant, root] of variants) {
+    for (const page of collectHtml(root)) {
+      const html = readFrom(root, page);
+      for (const [, href] of html.matchAll(/<a\b[^>]*\bhref="((?:\/(?!\/)|#)[^"]*)"/gu)) {
+        const [path, fragment] = href.split("#");
+        const file = !path ? page
+          : [`${path.slice(1)}.html`, join(path.slice(1), "index.html"), path.slice(1)]
+            .find((name) => existsSync(join(root, name)) && statSync(join(root, name)).isFile());
+        assert.ok(file, `${variant} ${page}: ${href}`);
+        if (fragment) assert.match(readFrom(root, file), new RegExp(`\\bid="${fragment}"`, "u"), `${variant} ${page}: ${href}`);
+      }
+    }
+  }
+});
+
+const SYNC_DOCS = "https://github.com/xenonbrowser/sync/blob/main/docs";
+const main = (html) => html.split("<main>")[1].split("</main>")[0];
+const launchPage = (name) => {
+  assert.ok(existsSync(join(launchOutput, name)), `The launch builds ${name}`);
+  return readFrom(launchOutput, name);
+};
+
+test("before the Xenon Sync launch the site keeps its shipping disclosures and links to no Sync page", () => {
+  assert.ok(!pages.includes("sync.html"));
+  for (const page of pages) {
+    assert.doesNotMatch(read(page), /href="\/sync|account\.xenonbrowser\.com|status\.xenonbrowser\.com|github\.com\/xenonbrowser\/sync/u, page);
+  }
+  const privacy = read("privacy.html");
+  assert.match(privacy, /<time datetime="2026-12-15">Updated 15 December 2026<\/time>/u);
+  assert.match(privacy, /Xenon Browser has no account/u);
+  assert.doesNotMatch(privacy, /id="sync"/u);
+});
+
+test("the Xenon Sync launch adds /sync to the navigation and explains accounts, recovery and the service's view", () => {
+  const sync = launchPage("sync.html");
+  const privacy = launchPage("privacy.html");
+  for (const page of collectHtml(launchOutput)) {
+    const html = readFrom(launchOutput, page);
+    assert.match(html.split("<header")[1].split("</header>")[0], /href="\/sync"/u, page);
+    assert.match(html.split("<footer")[1].split("</footer>")[0], /href="\/sync"/u, page);
+  }
+  assert.match(sync, /<a href="\/sync" aria-current="page">Sync<\/a>/u);
+  for (const [label, href] of [["Open Xenon Account", "https://account.xenonbrowser.com"], ["Xenon Sync service status", "https://status.xenonbrowser.com"]]) {
+    assert.match(sync, new RegExp(`<a class="icon-link" href="${href}" aria-label="${label}" title="[^"]+">\\s*<svg`, "u"));
+  }
+
+  // One inventory wording, and a newer policy date than the shipping one.
+  const inventory = /A Xenon Account syncs ([^.]+)\./u;
+  assert.equal(main(sync).match(inventory)?.[1], main(privacy).match(inventory)?.[1]);
+  assert.match(privacy, /<time datetime="2026-12-16">Updated 16 December 2026<\/time>/u);
+  assert.doesNotMatch(privacy, /Xenon Browser has no account|Nothing leaves your device/u);
+  for (const disclosure of [/keyed fingerprint/u, /passkey/u, /Encryption hides content, not activity/u, /Convex/u,
+    /Resend/u, /PostHog, rounded down to tens/u, /expire after 35 days/u, /Feedback reports, optional diagnostics, App Store purchases and website tips are separate/u,
+    /This site has no sign-in/u]) {
+    assert.match(main(privacy), disclosure);
+  }
+  assert.match(main(sync), /If you lose every connected browser and your recovery kit, your synced data can’t be recovered/u);
+  assert.match(main(sync), /Xenon Accounts and Sync are free/u);
+
+  // Nothing on the launch site tracks a reader or carries an account session into a link.
+  for (const page of collectHtml(launchOutput)) {
+    const html = readFrom(launchOutput, page);
+    for (const [, href] of html.matchAll(/href="(https:[^"]+)"/gu)) {
+      if (!href.startsWith("https://buy.stripe.com/")) assert.doesNotMatch(href, /[?]/u, `${page}: ${href}`);
+    }
+    assert.doesNotMatch(html, /<iframe|<form\b(?![^>]*class="report-form")/u, page);
+  }
+});
+
+test("the launch links Sync and support to the canonical self-hosting guide without a Xenon Account", () => {
+  const sync = main(launchPage("sync.html"));
+  const support = main(launchPage("support.html"));
+  for (const href of [
+    `${SYNC_DOCS}/installation.md#quick-start-one-container-with-sqlite`,
+    `${SYNC_DOCS}/installation.md#a-docker-compose-with-prebuilt-images-recommended`,
+    `${SYNC_DOCS}/installation.md#updating-and-backups`,
+    `${SYNC_DOCS}/installation.md#the-servers-address`,
+    `${SYNC_DOCS}/deployment.md#file-storage`,
+    `${SYNC_DOCS}/deployment.md#moving-an-installation`,
+    `${SYNC_DOCS}/troubleshooting.md`,
+  ]) {
+    assert.ok(sync.includes(`href="${href}"`), href);
+  }
+  // The quick start leads, ahead of the PostgreSQL path.
+  assert.ok(sync.indexOf("#quick-start-one-container-with-sqlite") < sync.indexOf("#a-docker-compose-with-prebuilt-images"));
+  for (const href of ["/sync#self-host", `${SYNC_DOCS}/installation.md`, `${SYNC_DOCS}/troubleshooting.md`]) {
+    assert.ok(support.includes(`href="${href}"`), href);
+  }
+  assert.match(sync, /<h2 id="self-host">Self-host Xenon Sync<\/h2>/u);
+  assert.match(sync, /needs no Xenon Account/u);
+  assert.match(support, /needs no Xenon Account/u);
+  assert.match(sync, /one HTTPS address with no path/u);
+  assert.match(sync, /never moves your synced data/u);
+  assert.doesNotMatch(sync + support, /(?:requires?|needs?) an? Xenon Account|data (?:moves|migrates|transfers)/iu);
+});
+
+test("Xenon Sync lists only verified, enabled apps and extensions with clean HTTPS links", (t) => {
+  const listed = (html) => Array.from(main(html).matchAll(/<h4>([^<]+)<\/h4>/gu), ([, name]) => name);
+
+  // Desktop preview: only the verified listing with a clean URL. Phone listings are not enabled.
+  const sync = launchPage("sync.html");
+  assert.deepEqual(listed(sync), ["Firefox"]);
+  assert.match(sync, /<a class="icon-link" href="https:\/\/addons\.example\/xenon-sync" aria-label="Get Xenon Sync for Firefox" title="Get Xenon Sync for Firefox">/u);
+  assert.match(sync, /Syncs bookmarks, tabs\./u);
+  // Safari drops list semantics from a list without markers unless the role is explicit.
+  assert.match(sync, /<ul class="sync-clients" role="list">/u);
+  assert.doesNotMatch(sync, /iPhone and iPad|pending\.example|rejected\.example|tracked\.example|empty\.example|apps\.example/u);
+
+  const build2 = (env, syncClients) => {
+    const dir = mkdtempSync(join(tmpdir(), "xenon-site-sync-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    build(dir, { env: { XENON_SYNC_LAUNCH: "1", ...env }, syncClients });
+    assert.ok(existsSync(join(dir, "sync.html")), "The launch builds /sync");
+    return readFrom(dir, "sync.html");
+  };
+  // Phone listings appear only when enabled on their own.
+  assert.deepEqual(listed(build2({ XENON_SYNC_PHONE: "1" }, syncListings)), ["Xenon Browser"]);
+  // Accounts only: the shipped fixture publishes no app or extension, even with every kind enabled.
+  const accountsOnly = build2({ XENON_SYNC_DESKTOP: "1", XENON_SYNC_PHONE: "1" });
+  assert.deepEqual(listed(accountsOnly), []);
+  assert.match(accountsOnly, /No Xenon Sync apps or extensions are available yet/u);
+});
 
 // The pinned @xenonbrowser/design package supplies the tokens, the Unbounded font and the X artwork. Its shared audit
 // fails on hardcoded brand colours, duplicate fonts or logos, missing notices, changed package files and broken local
@@ -66,7 +213,7 @@ test("the site and the app's offline changelog pass the shared design audit", (t
   const bundle = mkdtempSync(join(tmpdir(), "xenon-app-bundle-"));
   t.after(() => rmSync(bundle, { recursive: true, force: true }));
   buildAppBundle(bundle);
-  for (const root of [output, bundle]) {
+  for (const root of [output, launchOutput, bundle]) {
     const { findings } = runSourceAudit(defineDesignCheckConfig({
       consumer: "xenonbrowser/browser",
       targets: [],
@@ -83,8 +230,8 @@ function checkouts(html) {
 }
 
 test("the header and footer offer the same support and GitHub icons on every page", () => {
-  for (const page of pages) {
-    const html = read(page);
+  for (const [root, page] of variants.flatMap(([, root]) => collectHtml(root).map((page) => [root, page]))) {
+    const html = readFrom(root, page);
     for (const region of ["header", "footer"]) {
       const content = html.split(`<${region}`)[1].split(`</${region}>`)[0];
       const links = [...content.matchAll(/<a\b([^>]+)>([\s\S]*?)<\/a>/gu)];

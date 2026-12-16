@@ -56,7 +56,70 @@ const pages = {
     description: "Get help with Xenon Browser, troubleshoot content blocking, or report a broken page.",
     current: "support",
   },
+  "sync.html": {
+    title: "Xenon Sync · Xenon Browser",
+    description: "Set up Xenon Sync with a free Xenon Account or your own server, keep a recovery kit, and see what the service can read.",
+    current: "sync",
+    launch: true,
+  },
 };
+
+// Xenon Sync launch. Before launch (the default) the site is built without /sync, its navigation and the Sync sections
+// of other pages. XENON_SYNC_LAUNCH=1 builds the launch variant: templates keep <!--launch-->…<!--/launch--> blocks and
+// drop <!--prelaunch-->…<!--/prelaunch--> ones, and the other way round before launch.
+const syncLaunched = (env) => env.XENON_SYNC_LAUNCH === "1";
+const applyLaunch = (html, launched) =>
+  html.replace(/<!--(pre)?launch-->\n?([\s\S]*?)<!--\/\1launch-->\n?/gu, (_, pre, body) => (Boolean(pre) !== launched ? body : ""));
+
+// One wording for what a Xenon Account syncs, shared by /sync and the privacy policy.
+const SYNC_INVENTORY = "bookmarks, open tabs, settings, sync rules, restore points and tabs you send between devices";
+// The canonical self-hosting guide and operator documentation live with the server, so commands and storage options
+// never drift here.
+const SYNC_DOCS = "https://github.com/xenonbrowser/sync/blob/main/docs";
+
+// Apps and extensions come from src/sync-clients.json. A listing is public only when it is verified, has an HTTPS URL
+// without a query or fragment, and its kind is enabled for this build. XSYNC-46 checks the file against the packages.
+const SYNC_CLIENT_KINDS = [
+  { kind: "desktop", flag: "XENON_SYNC_DESKTOP", heading: "Desktop browsers" },
+  { kind: "phone", flag: "XENON_SYNC_PHONE", heading: "iPhone and iPad" },
+];
+const DOWNLOAD_ICON = `<svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 20h14"/></svg>`;
+
+function publicListingUrl(value) {
+  try {
+    const url = new URL(value);
+    // An empty query or fragment ("…?" or "…#") leaves search and hash empty but keeps its delimiter in href.
+    return url.protocol === "https:" && !/[?#]/u.test(url.href) && !url.username && !url.password ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
+function renderSyncClients(clients, env) {
+  const groups = SYNC_CLIENT_KINDS.filter(({ flag }) => env[flag] === "1").map(({ kind, heading }) => {
+    const rows = clients
+      .filter((client) => client.kind === kind && client.status === "verified" && publicListingUrl(client.url))
+      .map((client) => {
+        const syncs = client.syncs?.length ? `\n              <p>Syncs ${esc(client.syncs.join(", "))}.</p>` : "";
+        const setup = client.setup?.length
+          ? `\n              <ol>${client.setup.map((step) => `<li>${esc(step)}</li>`).join("")}</ol>` : "";
+        const label = `Get Xenon Sync for ${esc(client.name)}`;
+        return `          <li>
+            <div>
+              <h4>${esc(client.name)}</h4>${syncs}${setup}
+            </div>
+            <a class="icon-link" href="${esc(publicListingUrl(client.url))}" aria-label="${label}" title="${label}">${DOWNLOAD_ICON}</a>
+          </li>`;
+      });
+    return rows.length ? `        <h3>${heading}</h3>\n        <ul class="sync-clients" role="list">\n${rows.join("\n")}\n        </ul>` : "";
+  }).filter(Boolean);
+  return groups.length ? groups.join("\n")
+    : "        <p>No Xenon Sync apps or extensions are available yet. You can create an account now and connect browsers once they are listed here.</p>";
+}
+
+function loadSyncClients() {
+  return JSON.parse(readFileSync(source("sync-clients.json"), "utf8")).clients;
+}
 
 function esc(value) {
   return String(value ?? "")
@@ -490,7 +553,7 @@ export function normalizeIntakeOrigin(value) {
   }
 }
 
-function renderLayout(contributions = false) {
+function renderLayout(contributions = false, launched = false) {
   const iconLink = (href, label, title, path) => `<a class="icon-link" href="${href}" aria-label="${label}" title="${title}">
             <svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">${path}</svg>
           </a>`;
@@ -498,7 +561,7 @@ function renderLayout(contributions = false) {
     '<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M12 21 3.5 12.4C-1.5 6.7 6.2-.6 12 5.7 17.8-.6 25.5 6.7 20.5 12.4Z"/>') : "";
   const github = iconLink(`https://github.com/${REPO}`, "Xenon Browser on GitHub", "GitHub repository",
     '<path fill="currentColor" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/>');
-  return template("layout.html").replaceAll("{{contributionLink}}", heart).replaceAll("{{githubLink}}", github);
+  return applyLaunch(template("layout.html"), launched).replaceAll("{{contributionLink}}", heart).replaceAll("{{githubLink}}", github);
 }
 
 const EXTERNAL_ARROW = `<svg class="arrow" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M4.5 11.5 11.5 4.5M6 4.5h5.5V10"/></svg>`;
@@ -679,22 +742,27 @@ ${stats}
 
 export function build(output, options = {}) {
   rmSync(output, { recursive: true, force: true });
-  // Everything in src/ except HTML templates and raw releases.json is served as it is.
+  // Everything in src/ except HTML templates and the raw releases.json and sync-clients.json is served as it is.
   cpSync(source(""), output, {
     recursive: true,
-    filter: (path) => !path.endsWith(".html") && !path.endsWith("/releases.json"),
+    filter: (path) => !path.endsWith(".html") && !/\/(?:releases|sync-clients)\.json$/u.test(path),
   });
   copyDesign(output);
 
   const env = options.env ?? process.env;
+  const launched = syncLaunched(env);
   const intakeOrigin = normalizeIntakeOrigin(options.intakeOrigin ?? env.XENON_INTAKE_ORIGIN ?? "");
   const contributions = renderContributionPage(env);
-  const layout = renderLayout(Boolean(contributions));
+  const layout = renderLayout(Boolean(contributions), launched);
   if (contributions) {
     writeFileSync(join(output, "contribute.html"), wrapLayout(layout, contributions));
   }
   for (const [file, page] of Object.entries(pages)) {
-    const raw = template(file)
+    if (page.launch && !launched) continue;
+    const raw = applyLaunch(template(file), launched)
+      .replaceAll("{{syncInventory}}", SYNC_INVENTORY)
+      .replaceAll("{{syncDocs}}", SYNC_DOCS)
+      .replace("{{syncClients}}", () => renderSyncClients(options.syncClients ?? loadSyncClients(), env))
       .replaceAll("{{intakeOrigin}}", esc(intakeOrigin))
       .replaceAll("{{websiteTips}}", contributions
         ? '<p><a href="/contribute">Website tips</a> use Stripe. They are separate from Apple purchases and don’t unlock anything in the app.</p>'

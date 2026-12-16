@@ -1,0 +1,80 @@
+    <section class="wrap hero plain">
+      <h1>Xenon Sync</h1>
+      <p class="lead">Keep your browsers in step. Everything you sync is encrypted on your devices before it leaves them. Sync is free and optional, and you can run your own server.</p>
+      <div class="icon-links sync-actions">
+        <a class="icon-link" href="https://account.xenonbrowser.com" aria-label="Open Xenon Account" title="Open Xenon Account">
+          <svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7.5 8a7.5 7.5 0 0 1 15 0"/></svg>
+        </a>
+        <a class="icon-link" href="https://status.xenonbrowser.com" aria-label="Xenon Sync service status" title="Service status">
+          <svg class="ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3 12h4l2.5-6 5 12 2.5-6h4"/></svg>
+        </a>
+      </div>
+    </section>
+<!--main-->
+    <div class="wrap prose">
+      <section aria-labelledby="account">
+        <h2 id="account">Create an account</h2>
+        <ol>
+          <li>Create a Xenon Account at <a href="https://account.xenonbrowser.com">account.xenonbrowser.com</a> with a passkey. No password or email address is needed.</li>
+          <li>Optionally add an email address to sign in with a code when a passkey isn’t at hand.</li>
+          <li>Connect your first browser from the list below. It creates your encryption key and your <a href="#recovery">recovery kit</a>.</li>
+          <li>Approve each further browser from one you have already connected.</li>
+        </ol>
+      </section>
+
+      <section aria-labelledby="apps">
+        <h2 id="apps">Apps and extensions</h2>
+{{syncClients}}
+      </section>
+
+      <section aria-labelledby="data">
+        <h2 id="data">What syncs</h2>
+        <p>A Xenon Account syncs {{syncInventory}}. It never syncs browsing history. Each browser chooses which of these it syncs.</p>
+        <p>A <a href="#self-host">self-hosted server</a> can also sync history and tab groups.</p>
+      </section>
+
+      <section aria-labelledby="free">
+        <h2 id="free">Free</h2>
+        <p>Xenon Accounts and Sync are free. Xenon Supporter and website tips are separate and change nothing in Sync.</p>
+      </section>
+
+      <section aria-labelledby="recovery">
+        <h2 id="recovery">Recovery kit</h2>
+        <p>Your first connected browser creates a recovery kit with a recovery code. Print or save it somewhere only you can reach. It unlocks your synced data, so keep it as private as a password.</p>
+        <p>Use the kit to connect a browser when none of your connected browsers is available. You still sign in first, with a passkey or an email code. Creating a new kit replaces the old one, which stops working.</p>
+        <p>Xenon can’t read your synced data or reset your encryption. If you lose every connected browser and your recovery kit, your synced data can’t be recovered. You can delete the account and start again.</p>
+      </section>
+
+      <section aria-labelledby="export">
+        <h2 id="export">Export and deletion</h2>
+        <p>Export your data or delete your account at <a href="https://account.xenonbrowser.com">account.xenonbrowser.com</a>. Deletion stops every sign-in and device at once, then erases the account’s records. Backups keep a copy until they expire after 35 days. <a href="/privacy#sync">What the service keeps</a></p>
+      </section>
+
+      <section aria-labelledby="self-host">
+        <h2 id="self-host">Self-host Xenon Sync</h2>
+        <p>Run your own Xenon Sync server to keep your synced data on hardware you control. It needs no Xenon Account and never contacts the Xenon Account service.</p>
+        <ul>
+          <li><a href="{{syncDocs}}/installation.md#quick-start-one-container-with-sqlite">Quick start</a>: one container with SQLite and its files on a single volume.</li>
+          <li><a href="{{syncDocs}}/installation.md#a-docker-compose-with-prebuilt-images-recommended">PostgreSQL with Docker Compose</a>: the existing setup with prebuilt images.</li>
+          <li><a href="{{syncDocs}}/installation.md#updating-and-backups">Existing installations</a>: updates, backups and restore.</li>
+          <li><a href="{{syncDocs}}/deployment.md#file-storage">File storage</a> and <a href="{{syncDocs}}/deployment.md#moving-an-installation">moving an installation</a> to another database or file store.</li>
+          <li><a href="{{syncDocs}}/deployment.md">Operator documentation</a>: configuration, backups, upgrades and account removal.</li>
+        </ul>
+        <h3>Your server’s address</h3>
+        <p>Browsers connect to one HTTPS address with no path, such as <code>https://sync.example.com</code>. It must serve the Xenon Sync API and its WebSocket, use a certificate browsers trust, and never redirect to another address. <a href="{{syncDocs}}/installation.md#the-servers-address">Check your server’s address</a> from another computer before you connect a browser.</p>
+        <h3>Accounts on your server</h3>
+        <p>Your server has its own accounts, with an email address, password and recovery code. They are separate from Xenon Accounts.</p>
+        <p>Changing a browser from a Xenon Account to your server, or from one server address to another, never moves your synced data. Each service keeps its own copy. To move a server’s data, follow <a href="{{syncDocs}}/deployment.md#moving-an-installation">moving an installation</a>.</p>
+      </section>
+
+      <section aria-labelledby="troubleshooting">
+        <h2 id="troubleshooting">Troubleshooting</h2>
+        <ul>
+          <li><strong>Sync or sign-in stopped working.</strong> Check the <a href="https://status.xenonbrowser.com">service status</a>.</li>
+          <li><strong>Lost your passkey.</strong> Sign in with another saved passkey, or with an email code if you added an email address.</li>
+          <li><strong>No connected browser left.</strong> Sign in, then connect a browser with your recovery kit.</li>
+          <li><strong>Your own server.</strong> See <a href="{{syncDocs}}/troubleshooting.md">self-hosting troubleshooting</a>.</li>
+          <li><strong>Anything else.</strong> <a href="/support#send-report">Send a report</a>. Reports never need an account.</li>
+        </ul>
+      </section>
+    </div>
