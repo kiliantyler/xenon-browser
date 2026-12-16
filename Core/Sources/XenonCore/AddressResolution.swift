@@ -518,13 +518,16 @@ public struct BrowserAddressResolver: Sendable {
     public let searchEngine: SearchEngine
     public let bangResolver: BangResolver
     var suffixes = PublicSuffixList.bundled
+    private var savedLink = false
 
     public init(
         searchEngine: SearchEngine = .standard,
-        shortcuts: [BangShortcut] = BangShortcut.defaults
+        shortcuts: [BangShortcut] = BangShortcut.defaults,
+        savedLink: Bool = false
     ) {
         self.searchEngine = searchEngine
         self.bangResolver = BangResolver(shortcuts: shortcuts)
+        self.savedLink = savedLink
     }
 
     public init(searchEngine: SearchEngine = .standard, bangResolver: BangResolver) {
@@ -617,9 +620,11 @@ public struct BrowserAddressResolver: Sendable {
                 && label.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" }
         }) else { return false }
 
-        if hasPort { return true }
+        // Persisted text represents both sites and searches. Keep the original
+        // interpretation independent of launch timing and future list updates.
+        if !savedLink && hasPort { return true }
         guard labels.count >= 2, let ending = labels.last else { return false }
-        guard let list = suffixes.current else {
+        guard !savedLink, let list = suffixes.current else {
             return ending.count >= 2 && ending.contains(where: \Character.isLetter)
         }
         switch ending {
@@ -629,13 +634,13 @@ public struct BrowserAddressResolver: Sendable {
     }
 }
 
-/// Convenience namespace for UI code that does not need to retain a resolver.
+/// Stable destinations for saved favorites, including those that store a query.
 public enum AddressResolver {
     public static func resolve(
         _ input: String,
         preferences: BrowserPreferences = BrowserPreferences()
     ) -> URL? {
-        BrowserAddressResolver(searchEngine: preferences.searchEngine).resolve(input)
+        BrowserAddressResolver(searchEngine: preferences.searchEngine, savedLink: true).resolve(input)
     }
 }
 

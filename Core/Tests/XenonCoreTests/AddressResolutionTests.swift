@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 @testable import XenonCore
 
@@ -104,15 +105,19 @@ struct AddressResolutionTests {
     }
 
     #if SWIFT_PACKAGE
-    private static let installed = PublicSuffixList.Source { listURL }
+    private static let installed = PublicSuffixList.Source()
+    private static let loading = installed.load { listURL }
     #endif
 
     private func readyResolver() async throws -> BrowserAddressResolver {
-        var resolver = BrowserAddressResolver(searchEngine: .duckDuckGo)
         #if SWIFT_PACKAGE
+        var resolver = BrowserAddressResolver(searchEngine: .duckDuckGo)
         resolver.suffixes = Self.installed
+        await Self.loading.value
+        #else
+        let resolver = BrowserAddressResolver(searchEngine: .duckDuckGo)
+        await PublicSuffixList.loading.value
         #endif
-        await resolver.suffixes.loading.value
         _ = try #require(resolver.suffixes.current)
         return resolver
     }
@@ -120,16 +125,32 @@ struct AddressResolutionTests {
     @Test func resolutionDoesNotWaitForTheList() async {
         let gate = AsyncStream<URL>.makeStream()
         var resolver = BrowserAddressResolver()
-        resolver.suffixes = PublicSuffixList.Source {
+        resolver.suffixes = PublicSuffixList.Source()
+        let loading = resolver.suffixes.load {
             var iterator = gate.stream.makeAsyncIterator()
             return await iterator.next()
         }
-        #expect(resolver.resolveDetailed("notes.txt")?.kind == .direct)
-        if let url = Self.listURL { gate.continuation.yield(url) }
-        gate.continuation.finish()
-        await resolver.suffixes.loading.value
+        await confirmation("Refresh the displayed address suggestion when the list arrives") { refresh in
+            let kind = withObservationTracking {
+                resolver.resolveDetailed("notes.txt")?.kind
+            } onChange: { refresh() }
+            #expect(kind == .direct)
+            if let url = Self.listURL { gate.continuation.yield(url) }
+            gate.continuation.finish()
+            await loading.value
+        }
         #expect(resolver.resolveDetailed("notes.txt")?.kind == .search(query: "notes.txt", engine: .standard))
     }
+
+    #if !SWIFT_PACKAGE
+    @Test func savedSitesKeepTheirDestinationAfterLaunch() async throws {
+        let resolver = try await readyResolver()
+        let site = "intranet.corp"
+        #expect(resolver.resolveDetailed(site)?.kind == .search(query: site, engine: .duckDuckGo))
+        #expect(AddressResolver.resolve(site)?.absoluteString == "https://intranet.corp")
+        #expect(AddressResolver.resolve("planets:8080")?.host == "duckduckgo.com")
+    }
+    #endif
 
     @Test func resolversShareTheParsedList() async throws {
         let first = try await readyResolver()

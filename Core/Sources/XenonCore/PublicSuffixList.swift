@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import os
 
 /// Only listed suffixes count here. The PSL's implicit "*" for unknown endings
@@ -31,27 +32,32 @@ public final class PublicSuffixList: Sendable {
 
     /// The shared task starts once at launch. A resolver created during the read
     /// sees the result on its next lookup without ever waiting for the task.
-    static let bundled = Source {
+    static let bundled = Source()
+    static let loading = bundled.load {
         Bundle.main.url(forResource: "public_suffix_list", withExtension: "dat")
     }
 
-    public static func preload() { _ = bundled }
+    public static func preload() { _ = loading }
 
-    struct Source: Sendable {
-        private let published: OSAllocatedUnfairLock<PublicSuffixList?>
-        let loading: Task<Void, Never>
+    @Observable final class Source: Sendable {
+        private let published = OSAllocatedUnfairLock<PublicSuffixList?>(initialState: nil)
 
-        init(resource: @escaping @Sendable () async -> URL?) {
-            let published = OSAllocatedUnfairLock<PublicSuffixList?>(initialState: nil)
-            self.published = published
-            loading = Task.detached {
+        var current: PublicSuffixList? {
+            access(keyPath: \.current)
+            return published.withLock { $0 }
+        }
+
+        func load(resource: @escaping @Sendable () async -> URL?) -> Task<Void, Never> {
+            Task.detached {
                 guard let url = await resource(),
                       let text = try? String(contentsOf: url, encoding: .utf8) else { return }
                 let list = PublicSuffixList(text)
-                published.withLock { $0 = list }
+                await MainActor.run {
+                    self.withMutation(keyPath: \.current) {
+                        self.published.withLock { $0 = list }
+                    }
+                }
             }
         }
-
-        var current: PublicSuffixList? { published.withLock { $0 } }
     }
 }

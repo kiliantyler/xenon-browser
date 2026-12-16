@@ -1263,8 +1263,8 @@ final class BrowserStore: ObservableObject {
         tabs.filter { $0.id != tab.id && $0.isPrivate == tab.isPrivate && $0.url != nil && !isLocked($0) }
     }
 
-    func navigate(_ input: String, in tab: BrowserTab) {
-        let resolver = BrowserAddressResolver(searchEngine: preferences.searchEngine)
+    func navigate(_ input: String, in tab: BrowserTab, savedLink: Bool = false) {
+        let resolver = BrowserAddressResolver(searchEngine: preferences.searchEngine, savedLink: savedLink)
         guard let resolved = resolver.resolveDetailed(input) else { return }
         var searchQuery: String?
         if case .search(let query, _) = resolved.kind {
