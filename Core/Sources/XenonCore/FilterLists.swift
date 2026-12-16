@@ -14,9 +14,11 @@ public enum FilterListConverter {
     /// An exception only undoes the blocks of its own list, so every list of blocks ends with all of them.
     public static func ruleLists(from text: String, limit: Int = 50_000) -> RuleLists {
         var blocks: [Rule] = [], exceptions: [Rule] = [], hides: [Rule] = [], skipped = 0
+        var seen = Set<String>()
         for line in text.split(whereSeparator: \.isNewline) {
             let filter = line.trimmingCharacters(in: .whitespaces)
             if filter.isEmpty || filter.hasPrefix("!") || filter.hasPrefix("[") { continue }
+            guard seen.insert(filter).inserted else { continue }
             guard filter.utf8.allSatisfy((0x20..<0x7F).contains), let rule = rule(for: filter) else {
                 skipped += 1
                 continue

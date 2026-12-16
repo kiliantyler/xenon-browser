@@ -103,17 +103,13 @@ public enum ContentBlockerRuleError: Error, Equatable, Sendable {
     case invalidUTF8
 }
 
-/// Generates rules accepted by WKContentRuleListStore. The built-in set is a
-/// compact privacy baseline, which blocks alone until the maintained filter
-/// lists (`FilterListConverter`) are compiled, and beside them after. Rules are
-/// deterministic so compiled lists can be cached by a settings hash.
+/// Xenon-specific privacy switches operate independently of downloaded filter lists.
 public enum ContentBlockerRuleGenerator {
     public static func makeJSON(
         settings: PrivacySettings,
-        exceptions: [String] = [],
-        hideCookieBanners: Bool = true
+        exceptions: [String] = []
     ) throws -> String {
-        let object = rules(settings: settings, exceptions: exceptions, hideCookieBanners: hideCookieBanners)
+        let object = rules(settings: settings, exceptions: exceptions)
         guard JSONSerialization.isValidJSONObject(object) else {
             throw ContentBlockerRuleError.invalidJSONObject
         }
@@ -140,45 +136,12 @@ public enum ContentBlockerRuleGenerator {
 
     private static func rules(
         settings: PrivacySettings,
-        exceptions: [String],
-        hideCookieBanners: Bool
+        exceptions: [String]
     ) -> [[String: Any]] {
         guard settings.shieldLevel != .off else { return [] }
         var result: [[String: Any]] = []
 
-        if settings.blockAds {
-            result.append(contentsOf: blockingRules(
-                domains: [
-                    "doubleclick.net", "googlesyndication.com", "googleadservices.com",
-                    "adnxs.com", "amazon-adsystem.com", "adsrvr.org", "criteo.com",
-                    "taboola.com", "outbrain.com"
-                ],
-                resourceTypes: ["image", "style-sheet", "script", "font", "media", "raw", "popup", "svg-document"]
-            ))
-            // Consent-O-Matic checks visibility before it opens a banner and saves the choices.
-            if hideCookieBanners {
-                result.append(cssHidingRule(
-                    selector: "#onetrust-banner-sdk, #onetrust-consent-sdk, .qc-cmp2-container, .fc-consent-root, .didomi-popup-container, .truste_overlay, .cookie-consent-banner"
-                ))
-            }
-            // A blocked ad leaves the room its page kept for it, which reads as a page that loaded scrolled down.
-            // ponytail: the common slot names only; a maintained filter list is the upgrade.
-            result.append(cssHidingRule(
-                selector: #".ad-wrapper, .ad-container, .ad-slot, .ad-banner, .adsbygoogle, [id^="div-gpt-ad"], [id^="google_ads_iframe"], [data-component="ad-slot"]"#
-            ))
-        }
-
-        if settings.blockTrackers {
-            result.append(contentsOf: blockingRules(
-                domains: [
-                    "google-analytics.com", "googletagmanager.com", "scorecardresearch.com",
-                    "segment.io", "mixpanel.com", "hotjar.com", "fullstory.com",
-                    "clarity.ms", "branch.io"
-                ],
-                resourceTypes: ["image", "script", "raw"]
-            ))
-        }
-
+        // Fingerprint protection and aggressive social-widget blocking have their own user controls.
         if settings.blockFingerprinting {
             result.append(contentsOf: blockingRules(
                 domains: ["fingerprint.com", "fingerprintjs.com", "fpjs.io", "deviceatlas.com"],
@@ -237,15 +200,6 @@ public enum ContentBlockerRuleGenerator {
         return ["trigger": trigger, "action": ["type": action]]
     }
 
-    private static func cssHidingRule(selector: String) -> [String: Any] {
-        [
-            "trigger": ["url-filter": ".*"],
-            "action": ["type": "css-display-none", "selector": selector]
-        ]
-    }
-
-    /// WebKit's content-blocker regex dialect intentionally does not support
-    /// alternation, so domain groups must be emitted as separate rules.
     private static func blockingRules(
         domains: [String],
         resourceTypes: [String]

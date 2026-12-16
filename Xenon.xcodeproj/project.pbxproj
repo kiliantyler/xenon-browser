@@ -20,7 +20,6 @@
 		120AA9F3AFE53E5DFAF0EB0B /* DefaultBrowserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E609CE533210797FF5BF9C1 /* DefaultBrowserTests.swift */; };
 		13AC240E6D5D6E10B1CD8A85 /* OpenLink.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F7F381BC7751320342EE2F70 /* OpenLink.xcassets */; };
 		180BA733875C53A216C14A81 /* FilterLists.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AB86CE5732F5B25E24E009F /* FilterLists.swift */; };
-		1978FB998D12FAC9BB2C0F1F /* easylist.txt in Resources */ = {isa = PBXBuildFile; fileRef = D1BAFB0AEC950F1F6AB5B63C /* easylist.txt */; };
 		1BFBEC285FF074A229E38393 /* AlloyIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 0B736DF670E925F0BFCEBD13 /* AlloyIcon.icon */; };
 		1E3A2C9BE628FE2ED96E5B13 /* BrowserEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A5C48CE280130C73C116F8D /* BrowserEntry.swift */; };
 		20430B7CFF449D17CC585E8B /* BrowserChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD83C8B006DA242DB8F87650 /* BrowserChrome.swift */; };
@@ -119,7 +118,6 @@
 		C5C7A1EB201ECCF736212F6B /* XenonCore.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 171C47177ECD124EF560C3B3 /* XenonCore.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		CBD75485141DBFE38A3A0517 /* AddressResolutionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A2F07DDD5F88A1D74A04A6D /* AddressResolutionTests.swift */; };
 		CC6A1FC02046B5830593AA01 /* BrowserMenusTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30A26CBC88FB2AF99ACC5192 /* BrowserMenusTests.swift */; };
-		CCA71AD70C6E044DAFA81BAA /* easyprivacy.txt in Resources */ = {isa = PBXBuildFile; fileRef = 7AE58A52D9BE6DE050BCCDB7 /* easyprivacy.txt */; };
 		CD739DAA4120F85D0E6546EA /* NavigationFailureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B6E18C929DB7C3952A6F595 /* NavigationFailureTests.swift */; };
 		CDCD776AFBAB3C5065270749 /* Support.storekit in Resources */ = {isa = PBXBuildFile; fileRef = 8D159E8F6D7C83D1923FF98C /* Support.storekit */; };
 		CDEC8C05069E2A1A72F07C55 /* AcknowledgementsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E22A156A822CBBEDDEE2BD59 /* AcknowledgementsTests.swift */; };
@@ -326,7 +324,6 @@
 		7888A08140BDAE60C8D26E89 /* Widgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Widgets.swift; sourceTree = "<group>"; };
 		78E34B494B2F7CDD6B8B2A08 /* AppIcons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIcons.swift; sourceTree = "<group>"; };
 		7A2F07DDD5F88A1D74A04A6D /* AddressResolutionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddressResolutionTests.swift; sourceTree = "<group>"; };
-		7AE58A52D9BE6DE050BCCDB7 /* easyprivacy.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = easyprivacy.txt; sourceTree = "<group>"; };
 		7B001ABFF41FFA2910C9F496 /* EclipseIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = EclipseIcon.icon; sourceTree = "<group>"; };
 		7B1886E63925BDB812154EDC /* XenonApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XenonApp.swift; sourceTree = "<group>"; };
 		7BDA622CD5C7D31C974C9064 /* SaveReading.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = SaveReading.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -371,7 +368,6 @@
 		CCCF21B148E69A16EF1B44FD /* BrowserRetentionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserRetentionTests.swift; sourceTree = "<group>"; };
 		CD261F929C711A67BF3EEBA1 /* DefaultBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DefaultBrowser.swift; sourceTree = "<group>"; };
 		CD83C8B006DA242DB8F87650 /* BrowserChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserChrome.swift; sourceTree = "<group>"; };
-		D1BAFB0AEC950F1F6AB5B63C /* easylist.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = easylist.txt; sourceTree = "<group>"; };
 		D1F2521878A6DE87CD9E01D6 /* LICENSE */ = {isa = PBXFileReference; path = LICENSE; sourceTree = "<group>"; };
 		D5B8B155CB05BFAC44BC8D25 /* LocalPageFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalPageFixture.swift; sourceTree = "<group>"; };
 		DAAC1FAA06560DAAE03E5B4C /* ReleaseNotesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseNotesTests.swift; sourceTree = "<group>"; };
@@ -477,15 +473,6 @@
 			path = Config;
 			sourceTree = "<group>";
 		};
-		34C6CC606B97F8715B01E17A /* FilterLists */ = {
-			isa = PBXGroup;
-			children = (
-				D1BAFB0AEC950F1F6AB5B63C /* easylist.txt */,
-				7AE58A52D9BE6DE050BCCDB7 /* easyprivacy.txt */,
-			);
-			path = FilterLists;
-			sourceTree = "<group>";
-		};
 		46F4F3544124FA070B8F30F4 /* XenonApp */ = {
 			isa = PBXGroup;
 			children = (
@@ -528,7 +515,6 @@
 				0A489174BA356C3A4F901B46 /* SpectrumIcon.icon */,
 				A4CB1F76C64B9C9EC0302F0B /* VoltIcon.icon */,
 				78268DB8F2CA66AA2F514A1C /* XeIcon.icon */,
-				34C6CC606B97F8715B01E17A /* FilterLists */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -912,8 +898,6 @@
 				BF05066B39E0B1D50784DC0B /* SpectrumIcon.icon in Resources */,
 				E0080E325ED13A8F01EC10A4 /* VoltIcon.icon in Resources */,
 				5AC5982702A7596440200475 /* XeIcon.icon in Resources */,
-				1978FB998D12FAC9BB2C0F1F /* easylist.txt in Resources */,
-				CCA71AD70C6E044DAFA81BAA /* easyprivacy.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -981,6 +965,24 @@
 			outputFileListPaths = (
 			);
 			outputPaths = (
+				"$(SRCROOT)/.build/FilterLists",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/FilterLists/catalog.json",
+				"$(SRCROOT)/.build/FilterLists/easylist.txt",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/FilterLists/easylist.txt",
+				"$(SRCROOT)/.build/FilterLists/adguard-mobile.txt",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/FilterLists/adguard-mobile.txt",
+				"$(SRCROOT)/.build/FilterLists/ubo-filters.txt",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/FilterLists/ubo-filters.txt",
+				"$(SRCROOT)/.build/FilterLists/easyprivacy.txt",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/FilterLists/easyprivacy.txt",
+				"$(SRCROOT)/.build/FilterLists/ubo-privacy.txt",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/FilterLists/ubo-privacy.txt",
+				"$(SRCROOT)/.build/FilterLists/ubo-badware.txt",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/FilterLists/ubo-badware.txt",
+				"$(SRCROOT)/.build/FilterLists/ubo-cookies.txt",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/FilterLists/ubo-cookies.txt",
+				"$(SRCROOT)/.build/FilterLists/ubo-other.txt",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/FilterLists/ubo-other.txt",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/darkreader.js",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Licenses/LICENSE",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Licenses/Apache-2.0.json",

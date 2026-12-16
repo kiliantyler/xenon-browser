@@ -18,6 +18,42 @@
     "licenseFile": "Licenses/GPL-3.0-or-later.json"
   },
   {
+    "id": "adguard",
+    "name": "AdGuard",
+    "use": "Ad, tracking and annoyance filters",
+    "copyright": "© Adguard Software Ltd.",
+    "url": "https://github.com/AdguardTeam/AdguardFilters",
+    "license": "GNU General Public License v3",
+    "licenseFile": "LICENSE"
+  },
+  {
+    "id": "ublock",
+    "name": "uBlock Origin",
+    "use": "Ad, privacy, badware and annoyance filters",
+    "copyright": "© The uBlock Origin contributors",
+    "url": "https://github.com/uBlockOrigin/uAssets",
+    "license": "GNU General Public License v3",
+    "licenseFile": "LICENSE"
+  },
+  {
+    "id": "fanboy",
+    "name": "Fanboy",
+    "use": "Annoyance filters",
+    "copyright": "© Fanboy and the EasyList authors",
+    "url": "https://www.fanboy.co.nz/",
+    "license": "GNU General Public License v3 or later, or Creative Commons Attribution-ShareAlike 3.0 or later",
+    "licenseFile": "LICENSE"
+  },
+  {
+    "id": "hagezi",
+    "name": "HaGeZi",
+    "use": "Pro mini filter list",
+    "copyright": "© HaGeZi and contributors",
+    "url": "https://github.com/hagezi/dns-blocklists",
+    "license": "GNU General Public License v3",
+    "licenseFile": "LICENSE"
+  },
+  {
     "id": "darkreader",
     "name": "Dark Reader",
     "use": "Dark Pages",

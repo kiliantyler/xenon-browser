@@ -66,6 +66,17 @@ struct FilterListTests {
         #expect(FilterListConverter.version(of: "[Adblock Plus 2.0]\n! Version: 202612100130\n! Title: EasyList") == "202612100130")
     }
 
+    @Test func overlappingListsSpendOneRulePerSharedFilter() throws {
+        let ads = "||ads.example^\n##.sponsor\n||only-ads.example^"
+        let mobile = "  ||ads.example^  \n##.sponsor\n||only-mobile.example^"
+        let made = FilterListConverter.ruleLists(from: [ads, mobile].joined(separator: "\n"))
+        let rules = try made.lists.flatMap { try self.rules($0) }
+        let patterns = rules.compactMap { $0["trigger"]?["url-filter"] as? String }
+        #expect(patterns.filter { $0.contains("ads\\.example") && !$0.contains("only-") }.count == 1)
+        #expect(rules.filter { $0["action"]?["selector"] as? String == ".sponsor" }.count == 1)
+        #expect(patterns.filter { $0.contains("only-") }.count == 2)
+    }
+
     @Test func aLongListIsSplitUnderWebKitsLimitWithTheExceptionsInEveryPart() throws {
         let filters = (1...5).map { "||ads\($0).example^" } + ["@@||ads1.example/ok^", "##.one", "##.two", "##.three"]
         let made = FilterListConverter.ruleLists(from: filters.joined(separator: "\n"), limit: 3)

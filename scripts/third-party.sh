@@ -13,7 +13,7 @@ missing() {
 }
 
 index=0
-while package=$(manifest "$index.package" 2>/dev/null); do
+while package=$(manifest "packages.$index.package" 2>/dev/null); do
     root=node_modules/$package
     pin=$(/usr/bin/plutil -extract "devDependencies.$package" raw package.json)
     [ -s "$root/package.json" ] || missing "$root"
@@ -21,12 +21,12 @@ while package=$(manifest "$index.package" 2>/dev/null); do
         github:*) ;; # The frozen lockfile pins the commit and tarball integrity, not an npm version.
         *) [ "$(/usr/bin/plutil -extract version raw "$root/package.json")" = "$pin" ] || missing "$root" ;;
     esac
-    destination="$2/$(manifest "$index.destination")"
+    destination="$2/$(manifest "packages.$index.destination")"
     if [ "$1" = --copy ]; then mkdir -p "$destination"; fi
     n=0
-    count=$(manifest "$index.files")
+    count=$(manifest "packages.$index.files")
     while [ "$n" -lt "$count" ]; do
-        file=$(manifest "$index.files.$n")
+        file=$(manifest "packages.$index.files.$n")
         [ -s "$root/$file" ] || missing "$root/$file"
         if [ "$1" = --copy ]; then
             cp "$root/$file" "$destination/"
@@ -39,6 +39,50 @@ while package=$(manifest "$index.package" 2>/dev/null); do
     index=$((index + 1))
 done
 [ "$index" -gt 0 ] || missing scripts/third-party.json
+# The default lists ship offline. Runtime and build read the same catalog.
+valid_list() {
+    [ -s "$1" ] && LC_ALL=C awk '
+        NR == 1 && !/^(\[Adblock[^]]*\]|! (Title|Checksum): .+)/ { exit }
+        /^[[:space:]]*[^![:space:][]/ { rule = 1; exit }
+        END { exit !rule }
+    ' "$1"
+}
+
+bundle_filters() {
+    resources="$2/FilterLists"
+    cache=.build/FilterLists
+    if [ "$1" = --copy ]; then
+        mkdir -p "$cache" "$resources"
+        /usr/bin/plutil -extract filters json -o "$resources/catalog.json" scripts/third-party.json
+    fi
+    count=$(manifest filters)
+    index=0
+    while [ "$index" -lt "$count" ]; do
+        key=filters.$index
+        index=$((index + 1))
+        [ "$(manifest "$key.defaultOn")" = true ] || continue
+        id=$(manifest "$key.id")
+        name=$(manifest "$key.name")
+        file="$resources/$id.txt"
+        if [ "$1" = --copy ]; then
+            candidate=$(mktemp "${TEMP_DIR:-$cache}/$id.XXXXXX")
+            if curl -q -fsSL --proto '=https' --max-time 30 -o "$candidate" "$(manifest "$key.address")" &&
+                valid_list "$candidate"; then
+                mv "$candidate" "$cache/$id.txt"
+            else
+                rm -f "$candidate"
+                if ! valid_list "$cache/$id.txt"; then
+                    echo "error: $name has no valid download or cached copy" >&2
+                    exit 1
+                fi
+                echo "warning: Using cached $name" >&2
+            fi
+            cp "$cache/$id.txt" "$file"
+        fi
+        valid_list "$file" || { echo "error: Invalid bundled $name" >&2; exit 1; }
+    done
+}
+bundle_filters "$@"
 if [ "$1" = --copy ]; then exit 0; fi
 
 cmp LICENSE "$2/LICENSE"
