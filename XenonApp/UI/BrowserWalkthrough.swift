@@ -83,7 +83,7 @@ struct BrowserWalkthrough: View {
                     .ignoresSafeArea()
             }
             .overlay(alignment: .topTrailing) {
-                BrowserControl(title: feedbackOnly ? "Dismiss feedback tip" : "Skip walkthrough", symbol: "xmark") {
+                BrowserControl(dismissing: feedbackOnly ? "Dismiss feedback tip" : "Skip walkthrough") {
                     browser.profile.acknowledgeFeedbackTip()
                     dismiss()
                 }

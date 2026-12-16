@@ -463,7 +463,7 @@ struct FavoriteEditor: View {
             .settingsPage(bookmark != nil ? "Edit Bookmark" : isNew ? "Add favorite" : "Edit Favorite")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    BrowserControl(title: "Close", symbol: "xmark") { dismiss() }
+                    BrowserControl(dismissing: "Close") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(isNew ? "Add" : "Save", action: keep).disabled(kept == nil || photos.loading || (bookmark != nil && destination == nil))
@@ -749,7 +749,7 @@ struct StartCard: View {
         .help(title)
         .overlay(alignment: .trailing) {
             if let dismiss {
-                BrowserControl(title: dismiss.title, symbol: "xmark", action: dismiss.action)
+                BrowserControl(dismissing: dismiss.title, action: dismiss.action)
                     .foregroundStyle(.secondary)
                     .padding(.trailing, 4)
             }

@@ -273,7 +273,7 @@ struct BrowserRootView: View {
                                 .settingsPage("Downloads")
                                 .toolbar {
                                     ToolbarItem(placement: .confirmationAction) {
-                                        BrowserControl(title: "Close", symbol: "xmark") { sheet = nil }
+                                        BrowserControl(dismissing: "Close") { sheet = nil }
                                     }
                                 }
                         }
@@ -288,7 +288,7 @@ struct BrowserRootView: View {
                                 .settingsPage("Start Page")
                                 .toolbar {
                                     ToolbarItem(placement: .confirmationAction) {
-                                        BrowserControl(title: "Done", symbol: "checkmark") { sheet = nil }
+                                        BrowserControl(dismissing: "Done", symbol: "checkmark") { sheet = nil }
                                     }
                                 }
                         }

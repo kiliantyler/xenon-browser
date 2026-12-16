@@ -324,7 +324,7 @@ extension BrowserSessionTests {
         let control = BrowserControl(title: "Done", symbol: "checkmark") { activations += 1 }
         let tap = control.activation(using: haptics)
         let toolbar = haptics.toolbarAction(.settings) { activations += 1 }
-        let silent = haptics.action(.silent) { activations += 1 }
+        let silent = BrowserControl(dismissing: "Cancel") { activations += 1 }.activation(using: haptics)
         tap()
         let initial = try XCTUnwrap(impacts.first)
         var previous: [CGFloat] = []

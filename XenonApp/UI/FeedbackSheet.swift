@@ -61,7 +61,7 @@ struct FeedbackModalView: View {
             .settingsPage(title, usesSheetRail: true)
             .toolbar {
                 ToolbarItem(placement: bottomRail ? .bottomBar : .cancellationAction) {
-                    BrowserControl(title: "Close", symbol: "xmark") { dismiss() }
+                    BrowserControl(dismissing: "Close") { dismiss() }
                 }
                 .sheetRail()
                 ToolbarItem(placement: .principal) {

@@ -922,7 +922,7 @@ struct AddressField<Leading: View>: View {
                 // The trailing slot keeps its width, so the domain stays centred in the pill.
                 Group {
                     if isEditing && !text.isEmpty {
-                        BrowserControl(title: "Clear address", symbol: "xmark.circle.fill") { text = "" }
+                        BrowserControl(dismissing: "Clear address", symbol: "xmark.circle.fill") { text = "" }
                     } else if !isEditing && tab.url != nil {
                         BrowserControl(title: tab.isLoading ? "Stop loading" : "Reload",
                                        symbol: tab.isLoading ? "xmark" : "arrow.clockwise", feedback: .silent, action: tab.reloadOrStop)
@@ -938,7 +938,7 @@ struct AddressField<Leading: View>: View {
             .floatingBrowserControl()
             .geometryGroup()
             if isEditing {
-                BrowserControl(title: "Cancel", symbol: "xmark") {
+                BrowserControl(dismissing: "Cancel") {
                     isEditing = false
                     isFocused = false
                 }

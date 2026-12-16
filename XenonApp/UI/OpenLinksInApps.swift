@@ -105,7 +105,7 @@ struct PagePromptCard: View {
                 icon()
                 VStack(alignment: .leading, spacing: 2, content: message)
                 Spacer(minLength: 0)
-                BrowserControl(title: "Close", symbol: "xmark", action: close)
+                BrowserControl(dismissing: "Close", action: close)
                     .padding(-10)
             }
             if !failed {

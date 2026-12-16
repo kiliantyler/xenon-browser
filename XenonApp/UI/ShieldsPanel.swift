@@ -97,7 +97,7 @@ struct SiteSettingsPanel: View {
             .settingsPage("Website Settings")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    BrowserControl(title: "Close", symbol: "xmark") { dismiss() }
+                    BrowserControl(dismissing: "Close") { dismiss() }
                 }
             }
         }

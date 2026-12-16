@@ -78,13 +78,14 @@ struct SettingsView: View {
                 }
                 HStack(spacing: 4) {
                     BrowserControl(title: searching ? "Close search" : "Search Settings",
-                                   symbol: searching ? "xmark" : "magnifyingglass") {
+                                   symbol: searching ? "xmark" : "magnifyingglass",
+                                   feedback: searching ? .silent : .automatic) {
                         withAnimation(motion) {
                             searching.toggle()
                             if !searching { query = "" }
                         }
                     }
-                    BrowserControl(title: "Done", symbol: "checkmark") { dismiss() }
+                    BrowserControl(dismissing: "Done", symbol: "checkmark") { dismiss() }
                 }
                 .padding(.horizontal, 4)
                 .foregroundStyle(theme.ink)
@@ -620,7 +621,7 @@ private struct ImportExportSettings: View {
             }
             .disabled(transfer != nil)
             if let transfer {
-                BrowserControl(title: "Cancel transfer", symbol: "xmark.circle") { transfer.cancel() }
+                BrowserControl(dismissing: "Cancel transfer", symbol: "xmark.circle") { transfer.cancel() }
             }
         }
         .onDisappear { transfer?.cancel() }
@@ -1680,7 +1681,7 @@ private struct SupportSettings: View {
         .toolbar {
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
             ToolbarItem(placement: .topBarLeading) {
-                BrowserControl(title: "Back to Settings", symbol: "chevron.backward") { dismiss() }
+                BrowserControl(dismissing: "Back to Settings", symbol: "chevron.backward") { dismiss() }
                     .foregroundStyle(.white)
                     .background(.black.opacity(0.36), in: Circle())
                     .overlay { Circle().strokeBorder(.white.opacity(0.3)).allowsHitTesting(false) }

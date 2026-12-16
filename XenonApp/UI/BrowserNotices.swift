@@ -39,26 +39,26 @@ struct BrowserNotices: View {
         if tab.readerUnavailable {
             NoticePill(symbol: "doc.plaintext") {
                 Text("Reader isn’t available for this page.")
-                BrowserControl(title: "Dismiss Reader notice", symbol: "xmark") { tab.readerUnavailable = false }
+                BrowserControl(dismissing: "Dismiss Reader notice") { tab.readerUnavailable = false }
             }
         } else {
             switch tab.translation {
             case .translating:
                 NoticePill(symbol: nil) {
                     Text("Translating page")
-                    BrowserControl(title: "Cancel Translation", symbol: "xmark", action: tab.toggleTranslation)
+                    BrowserControl(dismissing: "Cancel Translation", action: tab.toggleTranslation)
                 }
             case .translated(_, showsNotice: true):
                 NoticePill(symbol: "checkmark") {
                     Text("Page translated")
                     BrowserControl(title: "Show Original", symbol: "arrow.uturn.backward", action: tab.toggleTranslation)
-                    BrowserControl(title: "Dismiss Translation notice", symbol: "xmark", action: tab.dismissTranslationNotice)
+                    BrowserControl(dismissing: "Dismiss Translation notice", action: tab.dismissTranslationNotice)
                 }
             case .failed:
                 NoticePill(symbol: "exclamationmark") {
                     Text("Couldn’t translate page")
                     BrowserControl(title: "Retry Translation", symbol: "arrow.clockwise", feedback: .silent, action: tab.toggleTranslation)
-                    BrowserControl(title: "Dismiss Translation notice", symbol: "xmark", action: tab.dismissTranslationNotice)
+                    BrowserControl(dismissing: "Dismiss Translation notice", action: tab.dismissTranslationNotice)
                 }
             default:
                 EmptyView()
@@ -74,7 +74,7 @@ struct BrowserNotices: View {
                 showSheet(.downloads, tab)
             })) {
                 Text(completed.lastPathComponent).lineLimit(1).truncationMode(.middle)
-                BrowserControl(title: "Dismiss", symbol: "xmark") {
+                BrowserControl(dismissing: "Dismiss") {
                     if downloads.completed == completed { downloads.completed = nil }
                 }
             }
@@ -104,7 +104,7 @@ struct LibraryNotice: View {
                         browser.notice = nil
                         notice.perform(browser)
                     }
-                    BrowserControl(title: "Dismiss", symbol: "xmark") {
+                    BrowserControl(dismissing: "Dismiss") {
                         if browser.notice?.id == notice.id { browser.notice = nil }
                     }
                 }

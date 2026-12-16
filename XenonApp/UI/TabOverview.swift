@@ -784,7 +784,7 @@ private struct TabSearch: View {
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                     .focused($focused)
-                BrowserControl(title: "End tab search", symbol: "xmark") { tools.search = nil }
+                BrowserControl(dismissing: "End tab search") { tools.search = nil }
             }
             .padding(.leading, 16)
             .floatingBrowserControl()
@@ -1310,7 +1310,7 @@ struct TabList: View {
                         browser.newTab(in: page)
                         close()
                     }
-                    BrowserControl(title: "Close", symbol: "xmark", action: close)
+                    BrowserControl(dismissing: "Close", action: close)
                 }
             }
         }

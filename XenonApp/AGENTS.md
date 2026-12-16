@@ -73,12 +73,14 @@ the point it succeeds. A custom gesture reports a semantic event at commitment. 
 press state or model changes to infer a tap. Keep animation independent.
 
 ```swift
-BrowserControl(title: "Done", symbol: "checkmark") { dismiss() }
+BrowserControl(title: "Add favorite", symbol: "plus") { adding = true }
 BrowserControl(title: "Close tab", symbol: "xmark", feedback: .actionOwned) { browser.close(tab) }
 BrowserControl(title: "Reload", symbol: "arrow.clockwise", feedback: .silent, action: tab.reloadOrStop)
 ```
 
-Keep typing, scrolling, page navigation, automatic changes, imports and system feedback silent.
+Use `BrowserControl(dismissing: "Cancel") { dismiss() }` when simply leaving a sheet, cancelling,
+clearing a field or dismissing a notice. Keep typing, scrolling, page navigation, automatic changes,
+imports and system feedback silent.
 Check each new or changed interaction for one confirmation on success, none on cancellation or failure,
 and none with Haptic Strength off. Explain any nonstandard omission in the PR.
 

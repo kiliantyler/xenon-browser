@@ -433,7 +433,7 @@ struct SheetSearchField: View {
                 .submitLabel(.search)
                 .onSubmit(submit)
             if !query.isEmpty {
-                BrowserControl(title: "Clear search", symbol: "xmark.circle.fill") { query = "" }
+                BrowserControl(dismissing: "Clear search", symbol: "xmark.circle.fill") { query = "" }
                     .foregroundStyle(.secondary)
             }
         }
@@ -478,6 +478,12 @@ struct BrowserControl: View {
                     .accessibilityHidden(true)
             }
         }
+    }
+}
+
+extension BrowserControl {
+    init(dismissing title: String, symbol: String = "xmark", action: @escaping () -> Void) {
+        self.init(title: title, symbol: symbol, feedback: .silent, action: action)
     }
 }
 
