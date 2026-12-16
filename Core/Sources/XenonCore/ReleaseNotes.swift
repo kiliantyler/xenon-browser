@@ -61,14 +61,18 @@ public enum ReleaseNotes {
 
     /// Resolves a `xenon-bundled://xenonbrowser.com/...` request to its bundled HTML or static asset bytes
     /// inside `directory`.
-    public static func bundledResource(for url: URL, in directory: URL) -> BundledResource? {
+    public static func bundledResource(for url: URL, in directory: URL, isTestFlight: Bool = false) -> BundledResource? {
         guard url.scheme?.lowercased() == bundledScheme,
               url.host?.lowercased() == siteHost else { return nil }
 
         let parts = url.pathComponents.filter { $0 != "/" }
         if parts.first == "changelog" {
-            guard let page = bundledPage(for: url),
-                  let data = try? Data(contentsOf: directory.appending(path: page.fileName)) else { return nil }
+            guard let page = bundledPage(for: url) else { return nil }
+            // Only the installed version and the index have TestFlight overrides.
+            let beta = directory.appending(path: "testflight").appending(path: page.fileName)
+            let file = isTestFlight && FileManager.default.fileExists(atPath: beta.path)
+                ? beta : directory.appending(path: page.fileName)
+            guard let data = try? Data(contentsOf: file) else { return nil }
             return BundledResource(data: data, mimeType: "text/html; charset=utf-8")
         }
 

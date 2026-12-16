@@ -2065,6 +2065,7 @@ extension BrowserTab: WKUIDelegate {
 private final class BundledChangelogSchemeHandler: NSObject, WKURLSchemeHandler {
     private let tabShortID: String
     private let isPrivate: Bool
+    private var requests: [ObjectIdentifier: Task<Void, Never>] = [:]
 
     init(tabShortID: String, isPrivate: Bool) {
         self.tabShortID = tabShortID
@@ -2072,9 +2073,23 @@ private final class BundledChangelogSchemeHandler: NSObject, WKURLSchemeHandler 
     }
 
     func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
-        guard let url = urlSchemeTask.request.url,
-              let directory = Bundle.main.url(forResource: "Changelog", withExtension: nil),
-              let resource = ReleaseNotes.bundledResource(for: url, in: directory),
+        let id = ObjectIdentifier(urlSchemeTask)
+        let url = urlSchemeTask.request.url
+        requests[id] = Task {
+            defer { requests[id] = nil }
+            let isTestFlight = await BrowserApplication.testFlight.value
+            guard !Task.isCancelled else { return }
+            let resource = await Task.detached { () -> ReleaseNotes.BundledResource? in
+                guard let url, let directory = Bundle.main.url(forResource: "Changelog", withExtension: nil) else { return nil }
+                return ReleaseNotes.bundledResource(for: url, in: directory, isTestFlight: isTestFlight)
+            }.value
+            guard !Task.isCancelled else { return }
+            respond(to: urlSchemeTask, with: resource)
+        }
+    }
+
+    private func respond(to urlSchemeTask: any WKURLSchemeTask, with resource: ReleaseNotes.BundledResource?) {
+        guard let url = urlSchemeTask.request.url, let resource,
               let response = HTTPURLResponse(
                   url: url,
                   statusCode: 200,
@@ -2096,7 +2111,9 @@ private final class BundledChangelogSchemeHandler: NSObject, WKURLSchemeHandler 
         urlSchemeTask.didFinish()
     }
 
-    func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {}
+    func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {
+        requests.removeValue(forKey: ObjectIdentifier(urlSchemeTask))?.cancel()
+    }
 }
 
 private extension String {

@@ -20,7 +20,7 @@ function scratch(t) {
   return dir;
 }
 
-test("installed copies retain their own cumulative notes and reject stale archive resources", t => {
+test("installed copies keep version notes for TestFlight and cumulative notes for the App Store", t => {
   const one = scratch(t);
   const two = scratch(t);
   const releases = [{ tag_name: first.tag, ...publication([first]) }];
@@ -30,6 +30,13 @@ test("installed copies retain their own cumulative notes and reject stale archiv
   assert.match(page(one), /Installed build 1[\s\S]*Save tabs\.[\s\S]*Restore windows\./u);
   assert.doesNotMatch(page(one), /Pin tabs/u);
   assert.match(page(two), /Installed build 2[\s\S]*Pin tabs/u);
+  assert.ok(receipt.hashes["testflight/1.5.0.html"], "missing signed TestFlight version page");
+  const beta = join(one, "testflight");
+  for (const html of [page(beta), readFileSync(join(beta, "index.html"), "utf8")]) {
+    assert.match(html, /Restore windows\./u);
+    assert.doesNotMatch(html, /Save tabs\./u);
+  }
+  assert.match(page(join(two, "testflight")), /Installed build 2[\s\S]*Pin tabs/u);
   verifyPackage(one, receipt, first);
   assert.throws(() => verifyPackage(one, receipt, second), /mismatch/u);
   writeFileSync(join(one, "1.5.0.html"), page(two));

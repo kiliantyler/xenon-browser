@@ -40,12 +40,15 @@ final class BrowserApplication: NSObject, UIApplicationDelegate {
         Self.profile.downloads.reconnect()
         // The same binary can move from TestFlight to the App Store. Resolve each launch without delaying it.
         Task {
-            if await Self.showsTestFlightFeedback() { Self.profile.isTestFlight = true }
+            Self.profile.isTestFlight = await Self.testFlight.value
         }
         return true
     }
 
-    nonisolated private static func showsTestFlightFeedback() async -> Bool {
+    // A restored What's New tab can request its page before the profile has been updated.
+    static let testFlight = Task { await detectTestFlight() }
+
+    nonisolated private static func detectTestFlight() async -> Bool {
         #if XENON_DEV && XENON_PREVIEW_FEEDBACK
         return true
         #else

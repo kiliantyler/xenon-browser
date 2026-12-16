@@ -30,10 +30,16 @@ struct ReleaseNotesTests {
         }
 
         let page = try #require(ReleaseNotes.bundledURL(for: publicPage, in: publicBuild))
+        let beta = publicBuild.appending(path: "testflight")
+        try FileManager.default.createDirectory(at: beta, withIntermediateDirectories: true)
+        let versionOnly = Data("<h1>Pin tabs</h1>".utf8)
+        try versionOnly.write(to: beta.appending(path: "1.5.0.html"))
+        #expect(ReleaseNotes.bundledResource(for: page, in: publicBuild, isTestFlight: true)?.data == versionOnly)
         #expect(ReleaseNotes.bundledResource(for: page, in: publicBuild)?.data == original)
         #expect(ReleaseNotes.bundledResource(for: page, in: internalBuild)?.data == revised)
         let reload = try #require(ReleaseNotes.bundledURL(for: ReleaseNotes.publicURL(for: page), in: publicBuild))
         #expect(ReleaseNotes.bundledResource(for: reload, in: publicBuild)?.data == original)
+        #expect(ReleaseNotes.bundledResource(for: reload, in: publicBuild, isTestFlight: true)?.data == versionOnly)
     }
 
     @Test func bundledURLMapsExistingChangelogPagesAndRoundTripsToPublicURL() throws {
@@ -70,6 +76,12 @@ struct ReleaseNotesTests {
 
         #expect(ReleaseNotes.bundledResource(for: bundledVersion, in: dir) == .init(data: versionHTML, mimeType: "text/html; charset=utf-8"))
         #expect(ReleaseNotes.bundledResource(for: bundledIndex, in: dir) == .init(data: indexHTML, mimeType: "text/html; charset=utf-8"))
+        let beta = dir.appending(path: "testflight")
+        try FileManager.default.createDirectory(at: beta, withIntermediateDirectories: true)
+        let preview = Data("<h1>One change</h1>".utf8)
+        try preview.write(to: beta.appending(path: "index.html"))
+        #expect(ReleaseNotes.bundledResource(for: bundledIndex, in: dir, isTestFlight: true)?.data == preview)
+        #expect(ReleaseNotes.bundledResource(for: bundledVersion, in: dir, isTestFlight: true)?.data == versionHTML)
         #expect(ReleaseNotes.bundledResource(for: URL(string: "xenon-bundled://xenonbrowser.com/style.css")!, in: dir) == .init(data: css, mimeType: "text/css; charset=utf-8"))
         #expect(ReleaseNotes.bundledResource(for: URL(string: "xenon-bundled://xenonbrowser.com/icon.png")!, in: dir) == .init(data: icon, mimeType: "image/png"))
         #expect(ReleaseNotes.bundledResource(for: URL(string: "xenon-bundled://xenonbrowser.com/stars.svg")!, in: dir) == .init(data: stars, mimeType: "image/svg+xml"))

@@ -745,33 +745,32 @@ export function buildAppBundle(output, options = {}) {
   }
 
   const links = sourceLinks(options.sources);
-  let allReleases = normalizeReleases(options.releases ?? loadFallbackReleases(), links);
-  if (options.current) {
-    if (!/^\d+\.\d+\.\d+$/u.test(options.current.version) || !options.current.body?.trim()) {
-      throw new Error("Missing current version or release notes");
-    }
-    const current = normalizeReleases([
-      {
-        version: options.current.version,
-        tag_name: options.current.tag || `v${normalizeVersion(options.current.version)}`,
-        published_at: options.current.publishedAt || new Date().toISOString(),
-        prerelease: Boolean(options.current.prerelease),
-        body: options.current.body ?? "",
-      },
-    ], links)[0];
-    if (!current.intro.length && !current.sections.length) throw new Error("Empty installed notes");
-    allReleases = [current, ...allReleases.filter(rel => rel.version !== current.version && rel.tag !== current.tag)];
-  }
-
-  for (const release of allReleases) {
+  const previous = normalizeReleases(options.releases ?? loadFallbackReleases(), links);
+  for (const release of previous) {
     release.latest = false;
     release.badge = undefined;
     release.status = "offline";
   }
-  if (options.current) {
-    allReleases[0].badge = "Installed build" + (options.current.number ? " " + options.current.number : "");
+  const { current } = options;
+  const publishedAt = current?.publishedAt || new Date().toISOString();
+  function withInstalled(body) {
+    if (!current) return previous;
+    if (!/^\d+\.\d+\.\d+$/u.test(current.version) || !body?.trim()) {
+      throw new Error("Missing current version or release notes");
+    }
+    const [installed] = normalizeReleases([{
+      version: current.version,
+      tag_name: current.tag || `v${normalizeVersion(current.version)}`,
+      published_at: publishedAt,
+      body,
+    }], links);
+    if (!installed.intro.length && !installed.sections.length) throw new Error("Empty installed notes");
+    installed.latest = false;
+    installed.status = "offline";
+    installed.badge = "Installed build" + (current.number ? " " + current.number : "");
+    return [installed, ...previous.filter(rel => rel.version !== installed.version && rel.tag !== installed.tag)];
   }
-  const bundled = allReleases.slice(0, limit);
+
   const layout = renderLayout();
   const css = readFileSync(source("style.css"), "utf8");
   writeFileSync(join(output, "style.css"), css);
@@ -782,19 +781,20 @@ export function buildAppBundle(output, options = {}) {
     cpSync(source(asset), dest);
   }
 
-  const indexPage = renderChangelogIndex(bundled, { offline: true, hasMore: allReleases.length > bundled.length });
-  writeFileSync(
-    join(output, "index.html"),
-    prepareAppBundleHtml(wrapLayout(layout, { ...indexPage, current: "changelog" }))
-  );
+  function writePages(directory, releases, count) {
+    mkdirSync(directory, { recursive: true });
+    const write = (name, page) => writeFileSync(join(directory, name),
+      prepareAppBundleHtml(wrapLayout(layout, { ...page, current: "changelog" })));
+    write("index.html", renderChangelogIndex(releases.slice(0, limit), { offline: true, hasMore: releases.length > limit }));
+    for (const [i, rel] of releases.slice(0, count).entries()) {
+      write(`${rel.version}.html`, renderReleasePage(rel, i, releases));
+    }
+  }
 
-  for (let i = 0; i < bundled.length; i++) {
-    const rel = bundled[i];
-    const page = renderReleasePage(rel, i, allReleases);
-    writeFileSync(
-      join(output, `${rel.version}.html`),
-      prepareAppBundleHtml(wrapLayout(layout, { ...page, current: "changelog" }))
-    );
+  writePages(output, withInstalled(current?.body), limit);
+  // The two channels share older pages and assets. Only the installed page and its index entry differ.
+  if (current?.delta !== undefined) {
+    writePages(join(output, "testflight"), withInstalled(current.delta), 1);
   }
 }
 

@@ -28,14 +28,16 @@ export function packageNotes(directory, { releases, current, sources }) {
   const { version, sha, number, notes } = current;
   validateBuild(current);
   buildAppBundle(directory, { releases, current: { ...current, body: notes }, sources });
-  const installed = readFileSync(join(directory, version + ".html"), "utf8");
-  if (!installed.includes("Installed build " + number + "<") || !installed.includes("Xenon " + version + "</h1>")) {
-    throw new Error("Current archive page does not match the selected build");
+  for (const folder of [directory, join(directory, "testflight")]) {
+    const installed = readFileSync(join(folder, version + ".html"), "utf8");
+    if (!installed.includes("Installed build " + number + "<") || !installed.includes("Xenon " + version + "</h1>")) {
+      throw new Error("Current archive page does not match the selected build");
+    }
   }
   const identity = { version, number, sha };
   writeFileSync(join(directory, "build.json"), JSON.stringify(identity));
   const hashes = files(directory);
-  for (const name of ["index.html", version + ".html", "style.css", "icon.png"]) {
+  for (const name of ["index.html", "testflight/index.html", "style.css", "icon.png"]) {
     if (!hashes[name]) throw new Error("Missing " + name);
   }
   return { ...identity, hashes };
