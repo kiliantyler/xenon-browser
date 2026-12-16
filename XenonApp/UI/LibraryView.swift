@@ -34,9 +34,10 @@ extension View {
         modifier(PageActions(title: title, url: url, tab: tab, bookmark: bookmark, finish: finish))
     }
 
-    func favoriteActions(_ favorite: QuickLink, tab: BrowserTab?, finish: @escaping () -> Void = {}) -> some View {
+    func favoriteActions(_ favorite: QuickLink, tab: BrowserTab?, startTile: Bool = false,
+                         finish: @escaping () -> Void = {}) -> some View {
         modifier(PageActions(title: favorite.title, url: AddressResolver.resolve(favorite.address),
-                             tab: tab, favorite: favorite, finish: finish))
+                             tab: tab, favorite: favorite, startTile: startTile, finish: finish))
     }
 }
 
@@ -47,63 +48,14 @@ private struct PageActions: ViewModifier {
     let url: URL?
     let tab: BrowserTab?
     var favorite: QuickLink?
+    var startTile = false
     var bookmark: Bookmark?
     var reading: Bookmark?
     let finish: () -> Void
     @State private var editing = false
 
     @ViewBuilder func body(content: Content) -> some View {
-        let row = content.contextMenu {
-            if let url {
-                Button("Open in New Tab", systemImage: "plus.square.on.square") {
-                    browser.newTab(isPrivate: tab?.isPrivate ?? false, url: url)
-                    finish()
-                }
-                Button("Copy Link", systemImage: "doc.on.doc") { UIPasteboard.general.url = url }
-                ShareLink(item: url)
-                Divider()
-                if favorite == nil {
-                    let saved = browser.isFavorite(url)
-                    Button(saved ? "Remove from Favorites" : "Add to Favorites",
-                           systemImage: saved ? "star.slash" : "star") { browser.toggleFavorite(title, url) }
-                }
-                if !browser.isBookmarked(url) {
-                    Button("Add Bookmark", systemImage: "bookmark") { browser.toggleBookmark(title, url) }
-                }
-                if !browser.isInReadingList(url) {
-                    Button("Add to Reading List", systemImage: "eyeglasses") { browser.toggleReadingList(title, url) }
-                }
-            }
-            if let reading {
-                let read = reading.readAt != nil
-                Button(read ? "Mark Unread" : "Mark Read", systemImage: read ? "circle" : "checkmark.circle") {
-                    browser.markRead(reading, read: !read)
-                }
-                if reading.offlineCopy != nil {
-                    Button("Remove Offline Copy", systemImage: "minus.circle") { browser.removeCopy(reading) }
-                } else {
-                    Button(browser.failedArticles.contains(reading.id) ? "Retry Offline Save" : "Save Offline",
-                           systemImage: "arrow.down.circle") { Task { await browser.saveOffline(reading) } }
-                        .disabled(browser.savingArticles.contains(reading.id))
-                }
-                Button("Remove from Reading List", systemImage: "trash", role: .destructive) {
-                    browser.removeReading(reading)
-                }
-            }
-            if let bookmark {
-                Button("Edit Bookmark", systemImage: "pencil") { editing = true }
-                Button("Remove Bookmark", systemImage: "bookmark.slash", role: .destructive) {
-                    browser.removeBookmark(bookmark)
-                }
-            }
-            if let favorite {
-                Button("Edit Favorite", systemImage: "pencil") { editing = true }
-                moves(favorite)
-                Button("Remove from Favorites", systemImage: "star.slash", role: .destructive) {
-                    browser.removeShortcut(favorite)
-                }
-            }
-        }
+        let row = menu(on: content)
         if let favorite {
             row
                 .accessibilityActions { moves(favorite) }
@@ -117,6 +69,82 @@ private struct PageActions: ViewModifier {
             }
         } else {
             row
+        }
+    }
+
+    @ViewBuilder private func menu(on content: Content) -> some View {
+        if startTile, let favorite {
+            content.contextMenu(menuItems: actions) {
+                // The grid snapshot clips the caption at the system preview’s rounded corners.
+                StartTile(title: title) { FavoriteIcon(favorite: favorite, fetches: false) }
+                    .frame(maxWidth: 200)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 10)
+            }
+        } else {
+            content.contextMenu(menuItems: actions)
+        }
+    }
+
+    @ViewBuilder private func linkActions(_ url: URL) -> some View {
+        Button("Open in New Tab", systemImage: "plus.square.on.square") {
+            browser.newTab(isPrivate: tab?.isPrivate ?? false, url: url)
+            finish()
+        }
+        Button("Copy Link", systemImage: "doc.on.doc") { UIPasteboard.general.url = url }
+        ShareLink(item: url)
+    }
+
+    @ViewBuilder private func actions() -> some View {
+        if let url {
+            // Leave room for moves and the system footer without changing the Library menu.
+            if startTile {
+                ControlGroup { linkActions(url) }
+                    .controlGroupStyle(.compactMenu)
+            } else {
+                linkActions(url)
+            }
+            Divider()
+            if favorite == nil {
+                let saved = browser.isFavorite(url)
+                Button(saved ? "Remove from Favorites" : "Add to Favorites",
+                       systemImage: saved ? "star.slash" : "star") { browser.toggleFavorite(title, url) }
+            }
+            if !browser.isBookmarked(url) {
+                Button("Add Bookmark", systemImage: "bookmark") { browser.toggleBookmark(title, url) }
+            }
+            if !browser.isInReadingList(url) {
+                Button("Add to Reading List", systemImage: "eyeglasses") { browser.toggleReadingList(title, url) }
+            }
+        }
+        if let reading {
+            let read = reading.readAt != nil
+            Button(read ? "Mark Unread" : "Mark Read", systemImage: read ? "circle" : "checkmark.circle") {
+                browser.markRead(reading, read: !read)
+            }
+            if reading.offlineCopy != nil {
+                Button("Remove Offline Copy", systemImage: "minus.circle") { browser.removeCopy(reading) }
+            } else {
+                Button(browser.failedArticles.contains(reading.id) ? "Retry Offline Save" : "Save Offline",
+                       systemImage: "arrow.down.circle") { Task { await browser.saveOffline(reading) } }
+                    .disabled(browser.savingArticles.contains(reading.id))
+            }
+            Button("Remove from Reading List", systemImage: "trash", role: .destructive) {
+                browser.removeReading(reading)
+            }
+        }
+        if let bookmark {
+            Button("Edit Bookmark", systemImage: "pencil") { editing = true }
+            Button("Remove Bookmark", systemImage: "bookmark.slash", role: .destructive) {
+                browser.removeBookmark(bookmark)
+            }
+        }
+        if let favorite {
+            Button("Edit Favorite", systemImage: "pencil") { editing = true }
+            moves(favorite)
+            Button("Remove from Favorites", systemImage: "star.slash", role: .destructive) {
+                browser.removeShortcut(favorite)
+            }
         }
     }
 

@@ -316,7 +316,7 @@ struct NewTabView: View {
                         }
                     }
                     .help(favorite.title)
-                    .favoriteActions(favorite, tab: tab)
+                    .favoriteActions(favorite, tab: tab, startTile: true)
                     .draggable(favorite.id.uuidString) {
                         FavoriteIcon(favorite: favorite, fetches: false)
                     }
