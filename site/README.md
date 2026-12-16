@@ -127,6 +127,10 @@ Template blocks between `<!--launch-->` and `<!--/launch-->` appear only in the 
 (`pending`, `verified` or `rejected`), store `url`, verified `syncs` and `setup` steps. A listing is public only when
 it is verified, its URL is HTTPS with no query or fragment, and its kind's variable is set. Every listing starts
 pending; mark one verified only after its package is checked against the Sync compatibility matrix.
+Once Xenon Accounts accept sign-ups, keep `XENON_SYNC_LAUNCH=1` for as long as any account or backup exists:
+unsetting it also removes the Sync sections of the privacy policy. To withdraw a listing, mark it `pending` or unset its
+kind's variable instead.
+
 Changing only these variables needs a redeploy with **Use project's Ignore Build Step** cleared, as for
 [website tips](#website-tips).
 

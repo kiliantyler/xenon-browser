@@ -88,7 +88,8 @@ const DOWNLOAD_ICON = `<svg class="ic" viewBox="0 0 24 24" width="18" height="18
 function publicListingUrl(value) {
   try {
     const url = new URL(value);
-    return url.protocol === "https:" && !url.search && !url.hash && !url.username && !url.password ? url.href : "";
+    // An empty query or fragment ("…?" or "…#") leaves search and hash empty but keeps its delimiter in href.
+    return url.protocol === "https:" && !/[?#]/u.test(url.href) && !url.username && !url.password ? url.href : "";
   } catch {
     return "";
   }
@@ -110,7 +111,7 @@ function renderSyncClients(clients, env) {
             <a class="icon-link" href="${esc(publicListingUrl(client.url))}" aria-label="${label}" title="${label}">${DOWNLOAD_ICON}</a>
           </li>`;
       });
-    return rows.length ? `        <h3>${heading}</h3>\n        <ul class="sync-clients">\n${rows.join("\n")}\n        </ul>` : "";
+    return rows.length ? `        <h3>${heading}</h3>\n        <ul class="sync-clients" role="list">\n${rows.join("\n")}\n        </ul>` : "";
   }).filter(Boolean);
   return groups.length ? groups.join("\n")
     : "        <p>No Xenon Sync apps or extensions are available yet. You can create an account now and connect browsers once they are listed here.</p>";

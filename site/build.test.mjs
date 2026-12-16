@@ -43,6 +43,7 @@ const syncListings = [
   { id: "rejected", kind: "desktop", name: "Rejected Browser", status: "rejected", url: "https://rejected.example/xenon-sync" },
   { id: "missing", kind: "desktop", name: "Missing Browser", status: "verified", url: null },
   { id: "tracked", kind: "desktop", name: "Tracked Browser", status: "verified", url: "https://tracked.example/xenon-sync?ref=site" },
+  { id: "empty-query", kind: "desktop", name: "Empty Query Browser", status: "verified", url: "https://empty.example/xenon-sync?" },
   { id: "phone", kind: "phone", name: "Xenon Browser", status: "verified", url: "https://apps.example/xenon" },
 ];
 const launchEnv = { ...stripeLinks, XENON_SYNC_LAUNCH: "1", XENON_SYNC_DESKTOP: "1" };
@@ -186,7 +187,9 @@ test("Xenon Sync lists only verified, enabled apps and extensions with clean HTT
   assert.deepEqual(listed(sync), ["Firefox"]);
   assert.match(sync, /<a class="icon-link" href="https:\/\/addons\.example\/xenon-sync" aria-label="Get Xenon Sync for Firefox" title="Get Xenon Sync for Firefox">/u);
   assert.match(sync, /Syncs bookmarks, tabs\./u);
-  assert.doesNotMatch(sync, /iPhone and iPad|pending\.example|rejected\.example|tracked\.example|apps\.example/u);
+  // Safari drops list semantics from a list without markers unless the role is explicit.
+  assert.match(sync, /<ul class="sync-clients" role="list">/u);
+  assert.doesNotMatch(sync, /iPhone and iPad|pending\.example|rejected\.example|tracked\.example|empty\.example|apps\.example/u);
 
   const build2 = (env, syncClients) => {
     const dir = mkdtempSync(join(tmpdir(), "xenon-site-sync-"));
