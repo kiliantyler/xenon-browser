@@ -309,7 +309,7 @@ struct NewTabView: View {
             let tile: CGFloat = typeSize.isAccessibilitySize ? 132 : 68
             LazyVGrid(columns: [GridItem(.adaptive(minimum: tile, maximum: tile * 1.4))], alignment: .leading, spacing: 14) {
                 ForEach(browser.shortcuts) { favorite in
-                    Button { browser.navigate(favorite.address, in: tab) } label: {
+                    Button { browser.navigate(favorite.address, in: tab, savedLink: true) } label: {
                         StartTile(title: favorite.title) {
                             FavoriteIcon(favorite: favorite, fetches: fetchesIcons)
                                 .shadow(color: theme.secondary.opacity(0.15), radius: 5, y: 3)
@@ -501,18 +501,19 @@ struct FavoriteEditor: View {
 
     private func keep() {
         guard let kept else { return }
-        if var page = bookmark, let destination {
+        if var page = bookmark {
+            guard let destination else { return }
             page.title = kept.title
             page.url = destination
             browser.keepBookmark(page)
-        } else if bookmark == nil {
+        } else {
             browser.keepShortcut(kept)
         }
         dismiss()
     }
 
     private var destination: URL? {
-        guard let resolved = BrowserAddressResolver().resolveDetailed(favorite.address), resolved.kind == .direct,
+        guard let resolved = BrowserAddressResolver(savedLink: true).resolveDetailed(favorite.address), resolved.kind == .direct,
               ["http", "https"].contains(resolved.url.scheme?.lowercased() ?? ""),
               !browser.bookmarks.contains(where: { $0.id != bookmark?.id && $0.url == resolved.url }) else { return nil }
         return resolved.url

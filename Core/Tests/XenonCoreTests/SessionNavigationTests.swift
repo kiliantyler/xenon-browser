@@ -99,8 +99,10 @@ extension BrowserSessionTests {
         let local = try LocalPageFixture { _ in ("text/html", Data("<title>Site</title>".utf8)) }
         let page = try local.url()
         let regular = try XCTUnwrap(browser.selectedTab), incognito = browser.newTab(isPrivate: true)
+        var windows: [UIWindow] = []
+        defer { windows.forEach { $0.isHidden = true; $0.rootViewController = nil } }
         for tab in [regular, incognito] {
-            _ = tab.displayWebView()
+            windows.append(try showing(tab.displayWebView()))
             await completedNavigation(of: tab) { tab.load(page) }
         }
         let cookie = try XCTUnwrap(HTTPCookie(properties: [.domain: "127.0.0.1", .path: "/", .name: "visit", .value: "1"]))

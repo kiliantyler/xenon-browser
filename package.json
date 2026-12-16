@@ -21,6 +21,7 @@
     "@maudecode/ci": "github:MaudeCode/.github#3e379810a1269406aab0b5452d232e2b43fd81b9",
     "consent-o-matic": "github:cavi-au/Consent-O-Matic#8ca8500d26434c586039e126ad091e1bfccd205d",
     "darkreader": "4.9.135",
+    "public-suffix-list": "github:publicsuffix/list#52389f110536e0a394bb64e93ed532183506f2da",
     "spdx-license-list": "6.12.0"
   }
 }

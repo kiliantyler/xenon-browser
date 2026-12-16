@@ -71,9 +71,9 @@ struct AddressSuggestionsPage: View {
             .accessibilityAddTraits(.isHeader)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if let address {
+                if address != nil {
                     LibraryRow(title: Text(start), detail: "Open Address", symbol: "arrow.up.forward") {
-                        choose { tab.load(address) }
+                        choose { browser.navigate(start, in: tab) }
                     }
                     .frame(minHeight: 50)
                 }
@@ -104,7 +104,11 @@ struct AddressSuggestionsPage: View {
                     ForEach(searches, id: \.query) { search in
                         HStack(spacing: 0) {
                             Button {
-                                choose { browser.navigate(search.query, in: tab) }
+                                choose {
+                                    // Only the user's own input can invoke a bang or navigate.
+                                    if search.query == start { browser.navigate(start, in: tab) }
+                                    else { browser.search(search.query, in: tab) }
+                                }
                             } label: {
                                 HStack(spacing: 12) {
                                     Image(systemName: search.past ? "clock.arrow.circlepath" : "magnifyingglass")
@@ -247,7 +251,8 @@ struct AddressSuggestionsPage: View {
         let recalled = pastSearches
             ? AddressSuggestions.matches(typed, in: browser.suggestedActivity(in: tab).searches, limit: 2) { [$0] } : []
         var found = leadingWithTyped ? [(query: start, past: false)] : []
-        for query in recalled + provider where !found.contains(where: { $0.query.caseInsensitiveCompare(query) == .orderedSame }) {
+        for query in recalled + provider where query.caseInsensitiveCompare(start) != .orderedSame
+            && !found.contains(where: { $0.query.caseInsensitiveCompare(query) == .orderedSame }) {
             found.append((query, recalled.contains(query)))
         }
         return Array(found.prefix(6))
