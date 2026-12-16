@@ -56,13 +56,18 @@ struct ToolbarEditor<Resting: View>: View {
             .offset(editing ? .zero : drag)
             .position(x: pill.midX, y: pill.midY)
             if editing, let lift {
+                let raised = adding != nil && !pill.contains(lift.point)
                 glyph(lift.button)
                     .background(theme.panel, in: Circle())
-                    .shadow(radius: 5, y: 2)
+                    .overlay { Circle().strokeBorder(theme.tint.opacity(0.45)) }
+                    .shadow(color: theme.ink.opacity(0.28), radius: 8, y: 6)
+                    .scaleEffect(raised && motion != nil ? 1.16 : 1)
+                    .offset(y: raised ? -36 : 0)
+                    .animation(motion?.speed(2), value: raised)
                     .position(lift.point)
+                    .transition(motion == nil ? .identity : .scale(scale: 0.8).combined(with: .opacity))
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
-                    .transaction { $0.animation = nil }
             }
         }
         .frame(width: pane.width, height: pane.height)
@@ -101,6 +106,9 @@ struct ToolbarEditor<Resting: View>: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 82), spacing: 6, alignment: .top)], spacing: 12) {
                     ForEach(ToolbarButton.allCases.filter { $0 != .feedback && !buttons.contains($0) }) { item in
                         let enabled = ToolbarButton.canAdd(item, to: buttons)
+                        let track = { (point: CGPoint?, ended: Bool) in
+                            trackTile(item, at: point, ended: ended)
+                        }
                         VStack(spacing: 4) {
                             Image(systemName: item.symbol)
                                 .font(.title2.weight(.medium))
@@ -115,15 +123,8 @@ struct ToolbarEditor<Resting: View>: View {
                         .contentShape(Rectangle())
                         // Preserve the source frame and its recognizer while only the lifted copy is visible.
                         .opacity(adding?.button == item ? 0 : enabled ? 1 : 0.4)
-                        .gesture(TabPan(space: space, enabled: enabled) { point, ended in
-                            guard enabled else { return }
-                            if ended {
-                                adding = nil
-                                if let point, let target = index(for: item, at: point) { drop(item, at: target) }
-                            } else if let point {
-                                adding = (item, point)
-                            }
-                        })
+                        .gesture(TabPan(space: space, enabled: enabled, track: track))
+                        .gesture(TilePickup(space: space, enabled: enabled, track: track))
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(item.title)
                         .accessibilityIdentifier("toolbar.tray." + item.rawValue)
@@ -134,6 +135,23 @@ struct ToolbarEditor<Resting: View>: View {
                 .padding(.horizontal, 10)
                 .padding(.top, 4)
                 .padding(.bottom, 18)
+            }
+        }
+    }
+
+    /// A direct sideways drag and a stationary pickup share the same lift and drop.
+    /// Only the lift animates. Subsequent locations follow the finger immediately.
+    private func trackTile(_ item: ToolbarButton, at point: CGPoint?, ended: Bool) {
+        if ended {
+            guard adding?.button == item else { return }
+            adding = nil
+            if let point, let target = index(for: item, at: point) { drop(item, at: target) }
+        } else if let point, ToolbarButton.canAdd(item, to: buttons) {
+            if adding == nil {
+                browser.haptics.play(.pickup)
+                withAnimation(motion?.speed(2)) { adding = (item, point) }
+            } else if adding?.button == item {
+                adding = (item, point)
             }
         }
     }
@@ -222,6 +240,34 @@ struct ToolbarEditor<Resting: View>: View {
         guard order != ToolbarButton.store(buttons) else { return }
         stored = order
         browser.haptics.play(.tap)
+    }
+}
+
+/// Unlike TabPan, a stationary pickup begins before the first point of movement.
+/// A scroll that starts first cancels this recognizer without lifting anything.
+private struct TilePickup: UIGestureRecognizerRepresentable {
+    let space: Namespace.ID
+    let enabled: Bool
+    let track: (CGPoint?, Bool) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let hold = UILongPressGestureRecognizer()
+        hold.minimumPressDuration = 0.22
+        hold.allowableMovement = 10
+        return hold
+    }
+
+    func updateUIGestureRecognizer(_ hold: UILongPressGestureRecognizer, context: Context) {
+        hold.isEnabled = enabled
+    }
+
+    func handleUIGestureRecognizerAction(_ hold: UILongPressGestureRecognizer, context: Context) {
+        switch hold.state {
+        case .began, .changed, .ended:
+            track(context.converter.location(in: .named(space)), hold.state == .ended)
+        case .cancelled: track(nil, true)
+        default: break
+        }
     }
 }
 
