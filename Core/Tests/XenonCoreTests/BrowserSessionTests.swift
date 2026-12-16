@@ -12,6 +12,47 @@ import XenonCore
 
 @MainActor
 final class BrowserSessionTests: XCTestCase {
+    func testSkySheetColorsThePresentationBelowItsContent() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.overrideUserInterfaceStyle = .dark
+        let appeared = expectation(description: "Sheet appeared")
+        let host = UIHostingController(rootView: Color.black.sheet(isPresented: .constant(true)) {
+            // Expose the presentation surface without trying to catch a frame of the opening spring.
+            Color.clear.skySheet(nil, theme: .standard)
+                .frame(height: 120).clipped()
+                .onAppear { appeared.fulfill() }
+        })
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            host.dismiss(animated: false)
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        await fulfillment(of: [appeared], timeout: 15)
+        let sheet = try XCTUnwrap(host.presentedViewController)
+        if let transition = sheet.transitionCoordinator {
+            let finished = expectation(description: "Presentation finished")
+            if transition.animate(alongsideTransition: nil, completion: { _ in finished.fulfill() }) {
+                await fulfillment(of: [finished], timeout: 15)
+            }
+        }
+        let container = try XCTUnwrap(sheet.presentationController?.containerView)
+        let frame = sheet.view.convert(sheet.view.bounds, to: container)
+        let sample = CGPoint(x: frame.midX, y: frame.maxY - 12)
+        let pixel = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                            space: CGColorSpaceCreateDeviceRGB(),
+                                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        UIGraphicsPushContext(pixel)
+        defer { UIGraphicsPopContext() }
+        pixel.translateBy(x: -sample.x, y: -sample.y)
+        XCTAssertTrue(container.drawHierarchy(in: container.bounds, afterScreenUpdates: true))
+        let rgba = try XCTUnwrap(pixel.data).assumingMemoryBound(to: UInt8.self)
+        // Default's dark canvas blends navy paper into mist. System gray has nearly equal channels.
+        XCTAssertGreaterThan(Int(rgba[2]) - Int(rgba[0]), 25, "Expected navy below the sheet content, got RGB \(rgba[0]), \(rgba[1]), \(rgba[2])")
+    }
+
     func testReconnectedWindowKeepsItsStartPageDeadlineUnlessALinkArrived() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

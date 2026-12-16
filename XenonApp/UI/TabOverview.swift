@@ -1307,6 +1307,7 @@ struct TabList: View {
             }
         }
         .browserPalette(theme)
+        .sheetSurface(theme)
         .presentationDetents([.medium, .large])
     }
 }
