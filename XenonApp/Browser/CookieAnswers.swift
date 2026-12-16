@@ -32,7 +32,17 @@ extension PageTools {
           ConsentEngine.generalSettings = {hideInsteadOfPIP: true};
           ConsentEngine.debugValues = {skipHideMethod: true};
           const declined = Object.fromEntries(Object.keys(GDPRConfig.defaultValues).map(key => [key, false]));
-          ConsentEngine.singleton = new ConsentEngine(rules, declined, () => {});
+          // The engine marks a match as tried before checking visibility. Leave hidden
+          // banners to its normal five-second scan without restarting the deadline.
+          class VisibleConsentEngine extends ConsentEngine {
+            findCMP() {
+              return super.findCMP().filter(cmp => {
+                try { return cmp.isShowing(); }
+                catch { return false; } // An incomplete banner must not block other matches.
+              });
+            }
+          }
+          ConsentEngine.singleton = new VisibleConsentEngine(rules, declined, () => {});
         })();
         """
     }

@@ -71,6 +71,92 @@ extension BrowserSessionTests {
         XCTAssertEqual(banner.submissions("/saved"), ["POST [true,false,false,false,false]"])
     }
 
+    func testOneTrustAnswersOnceWhenTheBannerAppearsAfterInitialRetries() async throws {
+        let actions = try await delayedOneTrust(reveal: true)
+        XCTAssertEqual(actions, ["open", "save required only"])
+    }
+
+    func testHiddenOneTrustBannerStopsScanning() async throws {
+        let actions = try await delayedOneTrust(reveal: false)
+        XCTAssertEqual(actions, [])
+    }
+
+    private func delayedOneTrust(reveal: Bool) async throws -> [String] {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let local = try LocalPageFixture { path in
+            if path == "/" { return ("text/html", Data("<title>Start</title>".utf8)) }
+            return ("text/html", Data("""
+                <!doctype html><div class="js-consent-banner" hidden>
+                  <button class="js-cookie-settings">Choices</button>
+                  <section hidden><div class="s-modal--body">
+                    <input type="checkbox" checked disabled>Required
+                    <div class="grid ai-center"><span class="grid--cell">Performance Cookies</span>
+                      <input type="checkbox" checked></div>
+                    <button class="js-consent-save">Save</button>
+                  </div></section>
+                </div><output></output>
+                <script>
+                const panel = document.querySelector('section');
+                const record = action => document.querySelector('output').append(action + ',');
+                document.querySelector('.js-cookie-settings').onclick = () => {
+                  record(panel.parentElement.hidden ? 'opened while hidden' : 'open');
+                  panel.id = 'onetrust-banner-sdk';
+                  panel.hidden = false;
+                };
+                // Leave the banner in place so an unwanted second attempt is observable.
+                document.querySelector('.js-consent-save').onclick = () => {
+                  const [required, optional] = panel.querySelectorAll('input');
+                  record(required.checked && !optional.checked ? 'save required only' : 'wrong choices');
+                };
+                </script>
+                """.utf8))
+        }
+        defer { withExtendedLifetime(local) {} }
+        let url = try local.url()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        await completedNavigation(of: tab) { tab.load(url) }
+        // Install the clock before the next document's consent script, in its isolated world only.
+        let world = WKContentWorld.world(name: "XenonConsent")
+        view.configuration.userContentController.addUserScript(WKUserScript(source: """
+            const timers = new Map();
+            let now = 0, next = 0;
+            window.setTimeout = (run, delay = 0, repeat = false) => {
+              timers.set(++next, {run, at: now + Number(delay), repeat, delay: Number(delay)});
+              return next;
+            };
+            window.setInterval = (run, delay) => setTimeout(run, delay, true);
+            window.clearTimeout = window.clearInterval = id => timers.delete(id);
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
+        await completedNavigation(of: tab) { tab.load(url.appendingPathComponent("banner")) }
+        let result = try await view.callAsyncJavaScript("""
+            if (!timers.size) throw Error('Consent scan did not start');
+            const banner = document.querySelector('.js-consent-banner');
+            if (reveal) setTimeout(() => banner.hidden = false, 3000);
+            // A task boundary drains promises and mutation callbacks before advancing again.
+            const channel = new MessageChannel();
+            for (let step = 0; timers.size && step < 100; step++) {
+              const [id, timer] = [...timers].sort((a, b) => a[1].at - b[1].at)[0];
+              now = timer.at;
+              if (!reveal && now > 5000) throw Error('Hidden banner extended the scan');
+              if (timer.repeat) timer.at += timer.delay;
+              else timers.delete(id);
+              timer.run();
+              await new Promise(done => { channel.port1.onmessage = done; channel.port2.postMessage(null); });
+            }
+            banner.toggleAttribute('hidden');
+            await Promise.resolve();
+            if (timers.size) throw Error('Consent scan still active');
+            return document.querySelector('output').textContent.split(',').filter(Boolean);
+            """, arguments: ["reveal": reveal], contentWorld: world)
+        return try XCTUnwrap(result as? [String])
+    }
+
     func testDisablingCookieAnswersRemovesTheScriptOnNextNavigation() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
