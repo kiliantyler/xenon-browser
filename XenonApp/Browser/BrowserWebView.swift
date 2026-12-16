@@ -34,7 +34,13 @@ struct BrowserWebView: UIViewRepresentable {
         host.tabShortID = tab.shortID
         host.clipsToBounds = true
         host.addSubview(webView)
-        if #available(iOS 26, *) { host.addSubview(host.cover) }
+        if #available(iOS 26, *) {
+            host.addSubview(host.cover)
+            for event in [UIResponder.keyboardWillHideNotification, UIResponder.keyboardWillShowNotification] {
+                NotificationCenter.default.addObserver(host, selector: #selector(PageHost.keyboardChanged),
+                                                       name: event, object: nil)
+            }
+        }
         return host
     }
 
@@ -142,6 +148,19 @@ struct BrowserWebView: UIViewRepresentable {
         /// Whether WebKit has yet to seat the page that just took the web view, which it does at the top it is
         /// told of. Until then that top is the whole band, wherever the page before it was scrolled to.
         private var seating = false
+        private var hiddenKeyboard: (screen: UIScreen, bounds: CGRect, frame: CGRect)?
+
+        @objc func keyboardChanged(_ note: Notification) {
+            guard let screen = window?.windowScene?.screen else { return }
+            if let source = note.object as? UIScreen, source !== screen { return }
+            hiddenKeyboard = nil
+            if note.name == UIResponder.keyboardWillHideNotification,
+               let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+               frame.intersects(screen.bounds) {
+                hiddenKeyboard = (screen, screen.bounds, frame)
+            }
+            setNeedsLayout()
+        }
 
         /// A new page has taken the web view.
         func seatPage() {
@@ -206,8 +225,16 @@ struct BrowserWebView: UIViewRepresentable {
                         scroll.contentOffset.y += covered
                     }
                 }
-                if page.obscuredContentInsets.bottom != shownBottom {
-                    page.obscuredContentInsets.bottom = shownBottom
+                var coveredBottom = shownBottom
+                if !controlsShown, scroll.clipsToBounds, let keyboard = hiddenKeyboard, let window,
+                   keyboard.screen === window.windowScene?.screen, keyboard.bounds == keyboard.screen.bounds {
+                    coveredBottom = BrowserLayout.obscuredBottom(
+                        shown: shownBottom, page: convert(bounds, to: window),
+                        hiddenKeyboard: window.convert(keyboard.frame, from: keyboard.screen.coordinateSpace),
+                        scrolling: scroll.isDragging || scroll.isDecelerating)
+                }
+                if page.obscuredContentInsets.bottom != coveredBottom {
+                    page.obscuredContentInsets.bottom = coveredBottom
                 }
                 // The large viewport, and so `100vh`, keeps the window's height. Only the small one ends above
                 // the controls. WebKit throws at an inset the web view has no height for.
@@ -341,6 +368,14 @@ struct BrowserWebView: UIViewRepresentable {
         func scrollViewWillBeginDragging(_ scroll: UIScrollView) {
             anchor = scroll.contentOffset.y
             left = tab.controls
+        }
+
+        func scrollViewDidEndDragging(_ scroll: UIScrollView, willDecelerate decelerate: Bool) {
+            if !decelerate { scrollViewDidEndDecelerating(scroll) }
+        }
+
+        func scrollViewDidEndDecelerating(_ scroll: UIScrollView) {
+            (tab.loadedWebView?.superview as? PageHost)?.setNeedsLayout()
         }
 
         func scrollViewDidZoom(_ scroll: UIScrollView) {
