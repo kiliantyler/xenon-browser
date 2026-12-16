@@ -148,7 +148,16 @@ export function designAt(renderer) {
   const installed = JSON.parse(readFileSync(fileURLToPath(new URL("../site/package.json", import.meta.url)), "utf8"));
   if (installed.dependencies["@xenonbrowser/design"] === pin) return root;
   const temp = mkdtempSync(join(tmpdir(), "xenon-design-"));
-  const [{ filename }] = JSON.parse(execFileSync("npm", ["pack", "--json", "--pack-destination", temp,
+  // Only unpack: this job holds release credentials, and npm would run a Git dependency's prepare script. The commit's
+  // source archive holds the served files at the same paths as the package.
+  const commit = pin.match(/[0-9a-f]{40}$/u)?.[0];
+  if (commit) {
+    execFileSync("curl", ["-fsSL", "--proto", "=https", "-o", join(temp, "design.tgz"),
+      "https://codeload.github.com/xenonbrowser/design/tar.gz/" + commit]);
+    execFileSync("tar", ["-xzf", join(temp, "design.tgz"), "-C", temp]);
+    return join(temp, "design-" + commit);
+  }
+  const [{ filename }] = JSON.parse(execFileSync("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", temp,
     "@xenonbrowser/design@" + pin], { cwd: temp, encoding: "utf8" }));
   execFileSync("tar", ["-xzf", join(temp, filename), "-C", temp]);
   return join(temp, "package");
