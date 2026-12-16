@@ -55,6 +55,7 @@ final class FilterLists: ObservableObject {
     private let store: WKContentRuleListStore?
     private let now: () -> Date
     private let fetch: (URL) async throws -> Data
+    private let saveDownloads: @Sendable ([String: Data], URL) async throws -> Void
     private let lookup: @MainActor (WKContentRuleListStore, String) async throws -> WKContentRuleList?
     private let removeList: @MainActor (WKContentRuleListStore, String) async throws -> Void
     private let compiler: Compiler
@@ -74,6 +75,7 @@ final class FilterLists: ObservableObject {
         store: WKContentRuleListStore? = .default(),
         now: @escaping () -> Date = { .now },
         fetch: @escaping (URL) async throws -> Data = FilterLists.download,
+        saveDownloads: @escaping @Sendable ([String: Data], URL) async throws -> Void = FilterLists.save,
         lookup: @escaping @MainActor (WKContentRuleListStore, String) async throws -> WKContentRuleList? = {
             try await $0.contentRuleList(forIdentifier: $1)
         },
@@ -90,6 +92,7 @@ final class FilterLists: ObservableObject {
         self.store = store
         self.now = now
         self.fetch = fetch
+        self.saveDownloads = saveDownloads
         self.lookup = lookup
         self.removeList = removeList
         self.compiler = compiler
@@ -208,7 +211,8 @@ final class FilterLists: ObservableObject {
             lists = try await Self.compile(prepared, store: store, compiler: compiler)
             try Task.checkCancellation()
             if !prepared.accepted.isEmpty {
-                try await Self.save(prepared.accepted, in: directory)
+                try await saveDownloads(prepared.accepted, directory)
+                try Task.checkCancellation()
             }
         } catch {
             if old.identifier != next.identifier { await remove(next, from: store) }
