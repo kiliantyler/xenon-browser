@@ -82,7 +82,7 @@ final class BrowserStore: ObservableObject {
                 if filtersReady, preferences.privacy.blockAds != oldValue.privacy.blockAds ||
                     preferences.privacy.blockTrackers != oldValue.privacy.blockTrackers {
                     applyFilters()
-                    Task { installFilters(await filterLists.rebuild(preferences.privacy)) }
+                    Task { await filterLists.rebuild(preferences.privacy) }
                 }
             }
         }
@@ -216,6 +216,10 @@ final class BrowserStore: ObservableObject {
             defaults.set(BrowserStore.version, forKey: Keys.version)
             owesNotes = pending.isEmpty && defaults.bool(forKey: Keys.owesNotes)
             saveHighlights()
+            self.filterLists.didCommit = { [weak self] parts in
+                self?.filters = parts
+                self?.applyFilters()
+            }
         }
 
         private func session(for id: String) -> Session {
@@ -292,12 +296,6 @@ final class BrowserStore: ObservableObject {
             for window in windows.allObjects {
                 window.schedulePrivacyUpdate(reload: window.tabs.contains(where: { $0 === tab }) ? tab : nil)
             }
-        }
-
-        func installFilters(_ changed: [FilterLists.Part]?) {
-            guard let changed else { return }
-            filters = changed
-            applyFilters()
         }
 
         // Drop disabled sources immediately, even while a replacement is being compiled or after a failed update.
@@ -721,11 +719,12 @@ final class BrowserStore: ObservableObject {
     func prepareContentRules() async {
         if profile.initialFiltersTask == nil {
             profile.initialFiltersTask = Task { [profile] in
-                profile.installFilters(await profile.filterLists.load(compiling: false, settings: profile.preferences.privacy))
+                await profile.filterLists.load(compiling: false, settings: profile.preferences.privacy)
                 profile.filtersReady = true
                 profile.updatePrivacy()
-                if profile.filters.isEmpty {
-                    profile.installFilters(await profile.filterLists.rebuild(profile.preferences.privacy))
+                // Category changes during lookup could not schedule their own rebuild.
+                if profile.filters.isEmpty || !profile.filterLists.matchesSelection(profile.preferences.privacy) {
+                    await profile.filterLists.rebuild(profile.preferences.privacy)
                 }
             }
         } else if profile.filtersReady, !rulesReady, privacyUpdateTask == nil {
@@ -739,13 +738,13 @@ final class BrowserStore: ObservableObject {
     /// A daily refresh never holds a page that can already open with the local edition.
     func refreshFilters() async {
         await prepareContentRules()
-        profile.installFilters(await filterLists.refresh(settings: preferences.privacy))
+        await filterLists.refresh(settings: preferences.privacy)
     }
 
     func setFilter(_ source: FilterLists.Source, enabled: Bool) async {
         filterLists.setEnabled(enabled, for: source)
         profile.applyFilters()
-        profile.installFilters(await filterLists.rebuild(preferences.privacy))
+        await filterLists.rebuild(preferences.privacy)
     }
 
     deinit {

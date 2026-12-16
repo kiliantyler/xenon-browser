@@ -55,12 +55,15 @@ final class FilterLists: ObservableObject {
     private let store: WKContentRuleListStore?
     private let now: () -> Date
     private let fetch: (URL) async throws -> Data
+    private let lookup: @MainActor (WKContentRuleListStore, String) async throws -> WKContentRuleList?
+    private let removeList: @MainActor (WKContentRuleListStore, String) async throws -> Void
     private let compiler: Compiler
     @Published private(set) var sources: [Source] = []
     @Published private(set) var pending = Set<String>()
     @Published private(set) var failed = Set<String>()
     @Published private var snapshot: Snapshot
     @Published private var choices: [String: Bool]
+    var didCommit: (([Part]) -> Void)?
     private var revision = 0
     private var operation: Task<[Part]?, Never>?
 
@@ -71,6 +74,12 @@ final class FilterLists: ObservableObject {
         store: WKContentRuleListStore? = .default(),
         now: @escaping () -> Date = { .now },
         fetch: @escaping (URL) async throws -> Data = FilterLists.download,
+        lookup: @escaping @MainActor (WKContentRuleListStore, String) async throws -> WKContentRuleList? = {
+            try await $0.contentRuleList(forIdentifier: $1)
+        },
+        removeList: @escaping @MainActor (WKContentRuleListStore, String) async throws -> Void = {
+            try await $0.removeContentRuleList(forIdentifier: $1)
+        },
         compiler: @escaping Compiler = { store, id, json in
             try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
         }
@@ -81,6 +90,8 @@ final class FilterLists: ObservableObject {
         self.store = store
         self.now = now
         self.fetch = fetch
+        self.lookup = lookup
+        self.removeList = removeList
         self.compiler = compiler
         choices = defaults.dictionary(forKey: Self.choicesKey) as? [String: Bool] ?? [:]
         snapshot = defaults.data(forKey: Self.snapshotKey).flatMap { try? JSONDecoder().decode(Snapshot.self, from: $0) } ?? Snapshot()
@@ -97,9 +108,15 @@ final class FilterLists: ObservableObject {
         sources.filter { isEnabled($0) && $0.group.allowed(by: settings) }
     }
 
+    func matchesSelection(_ settings: PrivacySettings) -> Bool {
+        snapshot.selection == selected(settings).map(\.id)
+    }
+
     /// Restore the last complete selection before navigation. Missing lists compile while pages load.
+    @discardableResult
     func load(compiling: Bool = true, settings: PrivacySettings = .init()) async -> [Part] {
         guard let store else { return [] }
+        let request = revision
         if sources.isEmpty {
             sources = await Task.detached(priority: .utility) {
                 guard let file = Bundle.main.url(forResource: "catalog", withExtension: "json", subdirectory: "FilterLists"),
@@ -107,23 +124,26 @@ final class FilterLists: ObservableObject {
                 return (try? JSONDecoder().decode([Source].self, from: data)) ?? []
             }.value
         }
-        let selection = selected(settings)
+        guard request == revision else { return [] }
         let saved = snapshot
-        if saved.identifier.hasPrefix(Self.identifierPrefix), saved.selection == selection.map(\.id), saved.count > 0 {
+        if saved.identifier.hasPrefix(Self.identifierPrefix), matchesSelection(settings), saved.count > 0 {
             var cached: [Part] = []
             for part in 0..<saved.count {
-                guard let list = try? await store.contentRuleList(forIdentifier: "\(saved.identifier).\(part)") else { break }
+                guard let list = try? await lookup(store, "\(saved.identifier).\(part)") else { break }
+                guard request == revision else { return [] }
                 cached.append((saved.owners[part], list))
             }
             if cached.count == saved.count {
                 failed = saved.missing
+                didCommit?(cached)
                 return cached
             }
         }
-        guard compiling else { return [] }
+        guard compiling, request == revision else { return [] }
         return await rebuild(settings) ?? []
     }
 
+    @discardableResult
     func refresh(settings: PrivacySettings = .init()) async -> [Part]? {
         let checked = now().timeIntervalSince1970
         guard checked - defaults.double(forKey: Self.checkedKey) > 86_400 else { return nil }
@@ -144,6 +164,7 @@ final class FilterLists: ObservableObject {
     }
 
     /// Supersede pending fetches, but wait for their WebKit writes before reusing any identifiers.
+    @discardableResult
     func rebuild(_ settings: PrivacySettings, downloading: Set<String> = []) async -> [Part]? {
         revision += 1
         let request = revision
@@ -196,6 +217,8 @@ final class FilterLists: ObservableObject {
         }
         snapshot = next
         defaults.set(try? JSONEncoder().encode(next), forKey: Self.snapshotKey)
+        // Activation belongs to this commit. Cleanup can outlive the request that produced it.
+        didCommit?(lists)
         if old.identifier != next.identifier { await remove(old, from: store) }
         return lists
     }
@@ -276,18 +299,18 @@ final class FilterLists: ObservableObject {
 
     private func remove(_ snapshot: Snapshot, from store: WKContentRuleListStore) async {
         for part in 0..<snapshot.count {
-            try? await store.removeContentRuleList(forIdentifier: "\(snapshot.identifier).\(part)")
+            try? await removeList(store, "\(snapshot.identifier).\(part)")
         }
     }
 
     func builtInRules(_ json: String) async throws -> WKContentRuleList {
         guard let store else { throw CocoaError(.fileWriteUnknown) }
         let id = "dev.kil.xenon.shields." + Self.digest(Data(json.utf8))
-        if let cached = try? await store.contentRuleList(forIdentifier: id) { return cached }
+        if let cached = try? await lookup(store, id) { return cached }
         guard let list = try await compiler(store, id, json) else { throw CocoaError(.fileWriteUnknown) }
         let previous = defaults.string(forKey: Self.shieldsKey) ?? "dev.kil.xenon.shields"
         defaults.set(id, forKey: Self.shieldsKey)
-        if previous != id { try? await store.removeContentRuleList(forIdentifier: previous) }
+        if previous != id { try? await removeList(store, previous) }
         return list
     }
 
