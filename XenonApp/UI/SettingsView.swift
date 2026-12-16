@@ -1489,6 +1489,8 @@ private struct AppIconSettings: View {
 }
 
 private struct AboutSettings: View {
+    @EnvironmentObject private var browser: BrowserStore
+    @State private var replaysHighlights = false
     @State private var replaysWalkthrough = false
     /// Opens what changed in this version, in a tab behind Settings.
     let showNotes: () -> Void
@@ -1504,7 +1506,15 @@ private struct AboutSettings: View {
             Section {
                 LabeledContent("Engine", value: "Apple WebKit")
                 LabeledContent("Version", value: BrowserStore.version)
-                Button(action: showNotes) { Label("What’s New", systemImage: "sparkles") }
+                if !browser.profile.replayHighlights.isEmpty {
+                    Button { replaysHighlights = true } label: {
+                        Label("What’s New", systemImage: "sparkles")
+                    }
+                    .sheet(isPresented: $replaysHighlights) {
+                        BrowserWalkthrough(highlights: browser.profile.replayHighlights)
+                    }
+                }
+                Button(action: showNotes) { Label("Release Notes", systemImage: "doc.text") }
                 Button { replaysWalkthrough = true } label: {
                     Label("Replay Walkthrough", systemImage: "play.circle")
                 }

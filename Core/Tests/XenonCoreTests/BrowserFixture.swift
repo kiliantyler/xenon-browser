@@ -85,6 +85,18 @@ struct BrowserFixture {
 }
 
 extension XCTestCase {
+    /// Light unless a test asks otherwise: Dark Pages follows the window, so the host's own appearance never decides a result.
+    @MainActor func showing(_ view: WKWebView, style: UIUserInterfaceStyle = .light) throws -> UIWindow {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let host = UIViewController()
+        host.view = view
+        window.rootViewController = host
+        window.overrideUserInterfaceStyle = style
+        window.isHidden = false
+        return window
+    }
+
     /// The file can finish before WebKit restores the address of the document that stayed open.
     @MainActor func observeDownload(_ downloads: DownloadStore, in view: WKWebView, returningTo page: URL,
                                     fulfilling expectation: XCTestExpectation) -> AnyCancellable {

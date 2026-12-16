@@ -84,7 +84,11 @@ final class StartPageUITests: BrowserUITests {
 
         scrollStartPage()
         XCTAssertLessThan(add.frame.midY, before.midY - 50)
-        XCTAssertEqual(customize.frame.midX, header.midX, accuracy: 1, "Scrolling must not move Customize sideways")
+        // Once Customize leaves the visible window, XCTest returns its unscaled layout frame.
+        let scrolled = customize.frame
+        let bounds = windowFrame
+        let x = scrolled.intersects(bounds) ? scrolled.midX : bounds.minX + scrolled.midX * windowScale
+        XCTAssertEqual(x, header.midX, accuracy: 1, "Scrolling must not move Customize sideways")
         XCTAssertEqual(add.frame.midX, before.midX, accuracy: 1, "Favorites must keep their width while scrolling")
     }
 

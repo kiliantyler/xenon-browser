@@ -35,6 +35,10 @@ class BrowserUITests: XCTestCase {
         "-xenon.tabs.layout": "Stack", "-xenon.search.suggestions": "NO",
         "-xenon.address.fillIn": "YES",
         "-xenon.filters.checked": String(Date.distantFuture.timeIntervalSince1970),
+        // The test bundle shares the app's marketing version. Ordinary launches have
+        // neither an upgrade nor a deferred sheet left by an interrupted preview.
+        "-xenon.version": Bundle(for: BrowserUITests.self).object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0",
+        "-xenon.highlights.pending": "()",
         "-xenon.walkthrough.seen": "YES", "-xenon.notes.owed": "NO"
     ]
 
@@ -116,6 +120,11 @@ class BrowserUITests: XCTestCase {
         let dialog = app.descendants(matching: .any).containing(.staticText, identifier: title + "?")
         ready(dialog.buttons[title].firstMatch).tap()
     }
+
+    // XCTest reports the application in layout points, but visible descendants in
+    // display coordinates. A scaled iPad window can have margins on either axis.
+    var windowFrame: CGRect { app.windows.firstMatch.frame }
+    var windowScale: CGFloat { windowFrame.width / app.frame.width }
 
     func assertVHMatchesWindow(in page: XCUIElement, zoom: Int, file: StaticString = #filePath,
                                        line: UInt = #line) {

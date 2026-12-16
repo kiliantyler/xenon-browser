@@ -150,7 +150,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .features: [("Link Previews", []), ("Tab Previews", []), ("Open Start Page After", []),
                          ("Translate Pages Into", ["translate", "language"])]
         case .support: [("Support Xenon", ["supporter", "tip", "subscription", "restore purchases"])]
-        case .about: [("What’s New", ["version"]), ("Replay Walkthrough", ["tour", "onboarding"]), ("Send Feedback", []), ("License", []),
+        case .about: [("What’s New", ["highlights"]), ("Release Notes", ["version", "changelog"]), ("Replay Walkthrough", ["tour", "onboarding"]), ("Send Feedback", []), ("License", []),
                       ("Acknowledgements", ["credits", "open source", "third-party", "licenses"])]
         }
     }

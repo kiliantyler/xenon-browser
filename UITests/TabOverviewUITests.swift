@@ -64,7 +64,7 @@ final class TabOverviewUITests: BrowserUITests {
         app.buttons["Tabs"].firstMatch.tap()
         let start = app.buttons["Private tab, Start Page"].firstMatch
         let article = app.buttons["Private tab, Reading fixture"].firstMatch
-        let center = app.frame.midX
+        let center = windowFrame.midX
         start.waitForFrame { abs($0.midX - center) <= 2 }
         start.swipeRight()
         article.waitForFrame { abs($0.midX - center) <= 2 }
@@ -77,7 +77,7 @@ final class TabOverviewUITests: BrowserUITests {
         article.swipeUp()
         XCTAssertTrue(article.waitForNonExistence(timeout: uiTimeout))
         XCTAssertTrue(start.isHittable)
-        XCTAssertEqual(start.frame.midX, app.frame.midX, accuracy: 2)
+        XCTAssertEqual(start.frame.midX, windowFrame.midX, accuracy: 2)
     }
 
     @MainActor
@@ -97,7 +97,7 @@ final class TabOverviewUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts["Close Private Tab?"].appears())
         app.buttons["Cancel"].tap()
         XCTAssertTrue(card.isHittable)
-        XCTAssertEqual(card.frame.midX, app.frame.midX, accuracy: 2)
+        XCTAssertEqual(card.frame.midX, windowFrame.midX, accuracy: 2)
     }
 
     @MainActor
@@ -194,10 +194,10 @@ final class TabOverviewUITests: BrowserUITests {
         app.buttons["Close Tab"].firstMatch.tap()
         // Undo Close exposes the full shared notification pill as a single accessible button.
         let notice = app.buttons["Undo close tab"]
-        let center = app.frame.midX
+        let center = windowFrame.midX
         notice.waitForFrame { abs($0.midX - center) <= 1 }
         let frame = notice.frame
-        XCTAssertEqual(frame.midX, app.frame.midX, accuracy: 1, "The rail must not shift a notice that fits")
+        XCTAssertEqual(frame.midX, windowFrame.midX, accuracy: 1, "The rail must not shift a notice that fits")
         XCTAssertLessThan(frame.maxX, app.buttons["Dark Page"].firstMatch.frame.minX)
         XCTAssertLessThan(frame.maxY, app.textFields.firstMatch.frame.minY)
     }

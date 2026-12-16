@@ -205,7 +205,7 @@ struct NewTabView: View {
                             browser.showReleaseNotes(in: tab)
                         }
                         .padding(.top, 14)
-                    } else if !tab.isPrivate, browser.defaultBrowser.showsOffer {
+                    } else if !tab.isPrivate, !browser.hasPendingUpdate, browser.defaultBrowser.showsOffer {
                         StartCard(title: "Make Xenon Your Default Browser", url: nil,
                                   detail: "Links from other apps open here", icon: Image("AppIconPreview"),
                                   fetches: false, dismiss: ("Close Default Browser", browser.defaultBrowser.dismissOffer),
@@ -238,7 +238,7 @@ struct NewTabView: View {
         }
         // Startup stays immediate: the page appears in one step.
         .animation(nil, value: ready)
-        .task(id: overview?.wrappedValue == false && !browser.owesNotes ? tab.id : nil) {
+        .task(id: overview?.wrappedValue == false && !browser.hasPendingUpdate ? tab.id : nil) {
             guard let overview, !overview.wrappedValue, browser.defaultBrowser.eligible else { return }
             await browser.prepareDefaultBrowserOffer(in: tab) { !overview.wrappedValue }
         }

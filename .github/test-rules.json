@@ -10,6 +10,24 @@
   "filePattern": "((?:Tests|Fixture)[.]swift|[.]test[.][cm]js)$",
   "baseline": ".github/test-rules-baseline.json",
   "rules": {
+    "leak-cookie-override": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["\"-xenon\\.privacy\\.cookiePopups\"(?:(?!\\n    (?:private )?func |relaunchUsingSavedValue)[\\s\\S])*?let (\\w+) = app\\.switches\\[\"Answer Cookie Popups\"\\](?:(?!\\n    (?:private )?func |relaunchUsingSavedValue)[\\s\\S])*?\\b\\1(?:\\.switches\\.firstMatch)?(?:\\.coordinate\\([^\\n]*?\\))?\\.tap\\("],
+      "message": "test-audit leak: exercise the cookie switch without a launch argument that pins its value."
+    },
+    "ready-highlight-switch": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["\\b(\\w+) = app\\.switches\\[\"Answer Cookie Popups\"\\](?:(?!\\n    (?:private )?func )[\\s\\S])*?\\b\\1(?:\\.switches\\.firstMatch)?\\.tap\\("],
+      "message": "test-audit ready: use changeCookieChoice to tap the open switch track and wait for the new value on every page."
+    },
+    "leak-update-sheet": {
+      "paths": ["UITests/BrowserUITests.swift"],
+      "multiline": true,
+      "patterns": ["^class BrowserUITests\\b(?![\\s\\S]*\"-xenon\\.highlights\\.pending\"\\s*:\\s*\"\\(\\)\")", "^class BrowserUITests\\b(?![\\s\\S]*\"-xenon\\.version\"\\s*:.*CFBundleShortVersionString)"],
+      "message": "test-audit leak: start ordinary UI tests at the current version with no pending update sheet."
+    },
     "leak-tab-layout": {
       "paths": ["UITests/BrowserUITests.swift"],
       "multiline": true,
@@ -121,6 +139,21 @@
       "patterns": ["_\\s*=\\s*\\w+\\.displayWebView\\(\\)(?:(?!\\n    \\}|\\bshowing\\()[\\s\\S])*?\\.siteDataRecords\\("],
       "message": "test-audit host: keep the participating web views in visible windows through the site data fetch and clear."
     },
+    "host-window-centers": {
+      "paths": ["UITests/TabOverviewUITests.swift"],
+      "patterns": ["\\bapp\\.frame\\.midX"],
+      "message": "test-audit host: compare visible cards and notices with the displayed window center."
+    },
+    "host-scaled-frames": {
+      "paths": ["UITests/ViewportUITests.swift", "UITests/StartPageUITests.swift"],
+      "patterns": ["page\\.frame\\.(?:minY|maxY|height), app\\.frame\\.", "article\\.frame\\.minY \\+ offset", "app\\.frame\\.height - \\(tabBar\\.frame", "customize\\.frame\\.midX, header\\.midX"],
+      "message": "test-audit host: convert between screen and layout points before comparing a viewport, CSS distance or offscreen control."
+    },
+    "host-page-edges": {
+      "paths": ["UITests/EdgeToolbarUITests.swift"],
+      "patterns": ["\\bnub\\.coordinate\\(withNormalizedOffset:.*\\.tap\\(", "deals\\.frame\\.maxY\\s*-\\s*(?:self\\.)?app\\.frame\\.maxY"],
+      "message": "test-audit host: anchor clipped edge taps and bottom-bar comparisons to the visible page in scaled iPad windows."
+    },
     "host-empty-tap": {
       "paths": [
         "UITests"
@@ -162,6 +195,12 @@
       "multiline": true,
       "patterns": ["\\b(\\w+)\\.typeText\\([^\\n]*\\)\\s+XCTAssert\\w*\\([^\\n]*\\b\\1\\.value\\b"],
       "message": "test-audit ready: wait for the edited field to publish the typed value before asserting on it"
+    },
+    "host-dark-page-download": {
+      "paths": ["Core/Tests"],
+      "multiline": true,
+      "patterns": ["func testDarkPage\\w*Download\\w*\\([^\\n]*(?:(?!\\n    (?:private )?func |showing\\()[\\s\\S])*?observeDownload\\("],
+      "message": "test-audit host: mount the Dark Pages web view with showing before observing download restoration."
     },
     "snapshot-download-return": {
       "paths": ["Core/Tests"],

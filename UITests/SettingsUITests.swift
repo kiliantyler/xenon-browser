@@ -67,6 +67,81 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertFalse(app.buttons["Dismiss feedback tip"].exists)
     }
 
+    func testUpgradeHighlightsRespectAnOptOutAndReplayFromAbout() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()",
+                   "-xenon.privacy.cookiePopups": "NO"])
+        let answers = app.switches["Answer Cookie Popups"].firstMatch
+        XCTAssertTrue(answers.appears(), "The upgrade must offer the live switch without a tap")
+        XCTAssertEqual(answers.value as? String, "0")
+        app.buttons["Next"].tap()
+        XCTAssertTrue(app.staticTexts["Search your tabs"].appears())
+        app.buttons["Back"].firstMatch.tap()
+        XCTAssertEqual(answers.value as? String, "0")
+        app.buttons["Close What’s New"].tap()
+        XCTAssertTrue(answers.waitForNonExistence(timeout: uiTimeout))
+
+        openSettings()
+        openSettingsPage("About")
+        XCTAssertTrue(app.buttons["Release Notes"].appears())
+        openSettingsPage("What’s New")
+        XCTAssertTrue(answers.appears())
+        XCTAssertEqual(answers.value as? String, "0")
+        app.buttons["Close What’s New"].tap()
+        XCTAssertTrue(app.buttons["Replay Walkthrough"].appears())
+    }
+
+    func testHighlightsPageBySwipeAndSideTap() {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()"])
+        let first = app.staticTexts["Skip the cookie banner"]
+        let second = app.staticTexts["Search your tabs"]
+        XCTAssertTrue(first.appears())
+        let page = app.scrollViews.containing(.staticText, identifier: "Skip the cookie banner").firstMatch
+        let right = page.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.18))
+        right.tap()
+        XCTAssertTrue(second.appears(), "Tapping the trailing edge should advance")
+        let nextPage = app.scrollViews.containing(.staticText, identifier: "Search your tabs").firstMatch
+        nextPage.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.18)).tap()
+        XCTAssertTrue(first.appears(), "Tapping the leading edge should go back")
+        first.swipeLeft()
+        XCTAssertTrue(second.appears(), "Swiping left should advance")
+        second.swipeRight()
+        XCTAssertTrue(first.appears(), "Swiping right should go back")
+        app.buttons["Close What’s New"].tap()
+    }
+
+    private func changeCookieChoice(_ answers: XCUIElement, from value: String,
+                                    file: StaticString = #filePath, line: UInt = #line) {
+        // Tap the open end of the track, clear of the draggable thumb.
+        let track = CGVector(dx: value == "1" ? 0.25 : 0.75, dy: 0.5)
+        answers.switches.firstMatch.coordinate(withNormalizedOffset: track).tap()
+        let toggled = NSPredicate(format: "value == %@", value == "1" ? "0" : "1")
+        let settled = XCTNSPredicateExpectation(predicate: toggled, object: answers)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: uiTimeout), .completed, file: file, line: line)
+    }
+
+    func testHighlightEditPersistsInPrivacySettings() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()"])
+        let answers = app.switches["Answer Cookie Popups"].firstMatch
+        XCTAssertTrue(answers.appears(), "The upgrade must offer the live switch without a tap")
+        let original = try XCTUnwrap(answers.value as? String)
+        changeCookieChoice(answers, from: original)
+        let changed = try XCTUnwrap(answers.value as? String)
+        XCTAssertNotEqual(changed, original)
+        app.buttons["Close What’s New"].tap()
+        XCTAssertTrue(answers.waitForNonExistence(timeout: uiTimeout))
+
+        try relaunchUsingSavedValue(for: "-xenon.version")
+        openSettings()
+        openSettingsPage("Privacy & Security")
+        XCTAssertTrue(answers.appears())
+        XCTAssertEqual(answers.value as? String, changed)
+        changeCookieChoice(answers, from: changed)
+        XCTAssertEqual(answers.value as? String, original)
+    }
+
     func testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.walkthrough.seen": "NO", "-xenon.pill.bottom": "NO",
@@ -179,7 +254,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.switches["Block Ads and Trackers"].firstMatch.appears())
         let answers = app.switches["Answer Cookie Popups"].firstMatch
         let original = try XCTUnwrap(answers.value as? String, "Privacy must offer Answer Cookie Popups")
-        answers.tap()
+        changeCookieChoice(answers, from: original)
         let changed = try XCTUnwrap(answers.value as? String)
         XCTAssertNotEqual(changed, original)
         app.buttons["Skip walkthrough"].tap()
@@ -190,7 +265,7 @@ final class SettingsUITests: BrowserUITests {
         openSettingsPage("Privacy & Security")
         XCTAssertTrue(answers.appears())
         XCTAssertEqual(answers.value as? String, changed)
-        answers.switches.firstMatch.tap()
+        changeCookieChoice(answers, from: changed)
         XCTAssertEqual(answers.value as? String, original)
     }
 

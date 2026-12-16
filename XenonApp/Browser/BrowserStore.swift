@@ -105,6 +105,23 @@ final class BrowserStore: ObservableObject {
                 }
             }
         }
+        let replayHighlights: [ReleaseNotes.Highlight]
+        @Published private(set) var highlights: [ReleaseNotes.Highlight]
+        @Published var highlightWindow: ObjectIdentifier?
+        private var highlightHistory: ReleaseNotes.HighlightHistory
+
+        private func saveHighlights() {
+            defaults.set(Array(highlightHistory.seen), forKey: Keys.seenHighlights)
+            defaults.set(Array(highlightHistory.pending), forKey: Keys.pendingHighlights)
+        }
+
+        func acknowledgeHighlights() {
+            highlightHistory.dismiss()
+            saveHighlights()
+            highlights = []
+            highlightWindow = nil
+        }
+
         @Published var owesNotes: Bool { didSet { defaults.set(owesNotes, forKey: Keys.owesNotes) } }
         @Published var savingArticles: Set<UUID> = []
         @Published var failedArticles: Set<UUID> = []
@@ -182,11 +199,23 @@ final class BrowserStore: ObservableObject {
             }
             needsWalkthrough = !defaults.bool(forKey: Keys.walkthroughSeen)
             feedbackTipSeen = defaults.bool(forKey: Keys.feedbackTipSeen)
-            if ReleaseNotes.owed(running: BrowserStore.version, last: last, usedBefore: legacyInstall) {
+            let running = BrowserStore.version
+            var history = ReleaseNotes.HighlightHistory(
+                seen: defaults.stringArray(forKey: Keys.seenHighlights) ?? [],
+                pending: defaults.stringArray(forKey: Keys.pendingHighlights) ?? []
+            )
+            let pending = history.update(ReleaseNotes.highlights, running: running, last: last, usedBefore: legacyInstall)
+            highlightHistory = history
+            highlights = pending
+            replayHighlights = ReleaseNotes.Highlight.validated(ReleaseNotes.highlights, running: running)
+            if !pending.isEmpty {
+                defaults.set(false, forKey: Keys.owesNotes)
+            } else if ReleaseNotes.owed(running: running, last: last, usedBefore: legacyInstall) {
                 defaults.set(true, forKey: Keys.owesNotes)
             }
             defaults.set(BrowserStore.version, forKey: Keys.version)
-            owesNotes = defaults.bool(forKey: Keys.owesNotes)
+            owesNotes = pending.isEmpty && defaults.bool(forKey: Keys.owesNotes)
+            saveHighlights()
         }
 
         private func session(for id: String) -> Session {
@@ -216,6 +245,7 @@ final class BrowserStore: ObservableObject {
         private func retireOwner(of session: Session) {
             for window in windows.allObjects where window.session.tabs == session.tabs {
                 window.retired = true
+                window.deferHighlights()
                 for tab in window.tabs { tab.endPageInteraction() }
                 window.undo = nil
                 window.launchPictureRequest = UUID()
@@ -283,6 +313,31 @@ final class BrowserStore: ObservableObject {
         }
     }
 
+    @Published private var deferredHighlights = false
+
+    var canOfferHighlights: Bool {
+        !profile.highlights.isEmpty && profile.highlightWindow == nil && !deferredHighlights &&
+            !profile.needsWalkthrough && !showsWalkthrough && !isBackgrounded && !retired &&
+            pendingEntry == nil && startPageReady && selectedTab?.isPrivate == false && splitTab?.isPrivate != true
+    }
+
+    // Reserve on the main actor. Another root may have observed eligibility in the same render.
+    func beginHighlights() -> Bool {
+        guard canOfferHighlights else { return false }
+        profile.highlightWindow = ObjectIdentifier(self)
+        return true
+    }
+
+    func deferHighlights() {
+        deferredHighlights = true
+        if profile.highlightWindow == ObjectIdentifier(self) { profile.highlightWindow = nil }
+    }
+
+    func dismissHighlights() {
+        guard profile.highlightWindow == ObjectIdentifier(self) else { return }
+        profile.acknowledgeHighlights()
+    }
+
     @Published var showsWalkthrough = false {
         didSet {
             if oldValue && !showsWalkthrough { defaults.set(true, forKey: Keys.walkthroughSeen) }
@@ -341,6 +396,7 @@ final class BrowserStore: ObservableObject {
         get { profile.owesNotes }
         set { profile.owesNotes = newValue }
     }
+    var hasPendingUpdate: Bool { owesNotes || !profile.highlights.isEmpty }
     private(set) var savingArticles: Set<UUID> {
         get { profile.savingArticles }
         set { profile.savingArticles = newValue }
@@ -636,7 +692,7 @@ final class BrowserStore: ObservableObject {
     func prepareDefaultBrowserOffer(in tab: BrowserTab, isVisible: () -> Bool) async {
         // The temporary start tab may be replaced by a restored website.
         await restoreSession?.value
-        guard !Task.isCancelled, selectedTab === tab || splitTab === tab else { return }
+        guard !Task.isCancelled, !hasPendingUpdate, selectedTab === tab || splitTab === tab else { return }
         await defaultBrowser.prepareOffer(isPrivate: tab.isPrivate, owesNotes: owesNotes, isVisible: isVisible())
     }
 
@@ -1551,6 +1607,7 @@ final class BrowserStore: ObservableObject {
 
     func noteBackgrounding() {
         isBackgrounded = true
+        deferredHighlights = false
         if leftAt == nil { leftAt = .now }
         relockPrivate()
         for tab in tabs { tab.noteBackgrounding() }
@@ -2082,6 +2139,8 @@ final class BrowserStore: ObservableObject {
         static let version = "xenon.version"
         static let feedbackTipSeen = "xenon.feedback.tipSeen"
         static let walkthroughSeen = "xenon.walkthrough.seen"
+        static let seenHighlights = "xenon.highlights.seen"
+        static let pendingHighlights = "xenon.highlights.pending"
         static let owesNotes = "xenon.notes.owed"
     }
 }

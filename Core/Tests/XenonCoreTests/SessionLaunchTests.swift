@@ -10,6 +10,67 @@ import os
 import XenonCore
 
 extension BrowserSessionTests {
+    func testDefaultBrowserOfferWaitsForHighlightDismissal() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("0.0.0", forKey: "xenon.version")
+        fixture.defaults.set(true, forKey: "xenon.walkthrough.seen")
+        let browser = await fixture.browser()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        var opportunities = 0
+        func startPageVisible() -> Bool {
+            opportunities += 1
+            return true
+        }
+        XCTAssertTrue(browser.beginHighlights())
+        await browser.prepareDefaultBrowserOffer(in: tab, isVisible: startPageVisible)
+        XCTAssertEqual(opportunities, 0, "The upgrade still owns the start page")
+        browser.dismissHighlights()
+        await browser.prepareDefaultBrowserOffer(in: tab, isVisible: startPageVisible)
+        XCTAssertEqual(opportunities, 1)
+    }
+
+    func testHighlightsWaitForOneRegularWindowAndSurviveInterruption() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("0.0.0", forKey: "xenon.version")
+        fixture.defaults.set(true, forKey: "xenon.walkthrough.seen")
+        fixture.defaults.set(false, forKey: BrowserTab.cookiePopupsKey)
+        let first = await fixture.browser()
+        let other = fixture.launch(sceneID: "other", sharing: first)
+        await other.finishRestoration()
+        XCTAssertFalse(first.owesNotes)
+        let regular = try XCTUnwrap(first.selectedTab)
+        let secret = first.newTab(isPrivate: true)
+        XCTAssertFalse(first.beginHighlights())
+        first.select(regular)
+        first.splitTabID = secret.id
+        XCTAssertFalse(first.beginHighlights())
+        first.splitTabID = nil
+        first.pendingEntry = URL(string: "https://incoming.example")
+        XCTAssertFalse(first.beginHighlights())
+        first.pendingEntry = nil
+        XCTAssertTrue(first.beginHighlights())
+        XCTAssertFalse(other.beginHighlights())
+        first.deferHighlights()
+        XCTAssertFalse(first.beginHighlights())
+        XCTAssertTrue(other.beginHighlights())
+        other.profile.discard(sceneID: "other")
+        let replacement = fixture.launch(sceneID: "replacement", sharing: first)
+        await replacement.finishRestoration()
+        XCTAssertTrue(replacement.beginHighlights(), "Discarding the presenting window must release its reservation")
+        other.dismissHighlights()
+        replacement.deferHighlights()
+
+        let resumed = await fixture.browser()
+        XCTAssertTrue(resumed.beginHighlights())
+        resumed.dismissHighlights()
+        let acknowledged = await fixture.browser()
+        XCTAssertFalse(acknowledged.beginHighlights())
+        XCTAssertFalse(acknowledged.profile.replayHighlights.isEmpty)
+        XCTAssertFalse(fixture.defaults.bool(forKey: BrowserTab.cookiePopupsKey))
+    }
+
     func testRendererLossBeforeFirstPaintOffersRecoveryWithoutReplayingThePage() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
