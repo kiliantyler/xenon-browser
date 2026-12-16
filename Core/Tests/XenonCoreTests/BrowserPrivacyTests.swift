@@ -60,6 +60,13 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(cookies as? String, "fixture=present")
     }
 
+    func testSavingWebImagesRequestsOnlyAddAccessToPhotos() throws {
+        let info = try XCTUnwrap(Bundle.main.infoDictionary)
+        let purpose = try XCTUnwrap(info["NSPhotoLibraryAddUsageDescription"] as? String)
+        XCTAssertFalse(purpose.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        XCTAssertNil(info["NSPhotoLibraryUsageDescription"])
+    }
+
     func testHTTPAllowedOnlyForWebContent() throws {
         let policy = try XCTUnwrap(Bundle.main.infoDictionary?["NSAppTransportSecurity"] as? [String: Any])
         XCTAssertEqual(policy["NSAllowsArbitraryLoadsInWebContent"] as? Bool, true)
