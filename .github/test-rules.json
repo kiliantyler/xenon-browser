@@ -139,6 +139,11 @@
       "patterns": ["_\\s*=\\s*\\w+\\.displayWebView\\(\\)(?:(?!\\n    \\}|\\bshowing\\()[\\s\\S])*?\\.siteDataRecords\\("],
       "message": "test-audit host: keep the participating web views in visible windows through the site data fetch and clear."
     },
+    "host-page-edges": {
+      "paths": ["UITests/EdgeToolbarUITests.swift"],
+      "patterns": ["\\bnub\\.coordinate\\(withNormalizedOffset:.*\\.tap\\(", "deals\\.frame\\.maxY\\s*-\\s*(?:self\\.)?app\\.frame\\.maxY"],
+      "message": "test-audit host: anchor clipped edge taps and bottom-bar comparisons to the visible page in scaled iPad windows."
+    },
     "host-empty-tap": {
       "paths": [
         "UITests"

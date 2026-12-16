@@ -131,7 +131,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         chooseMenuItem("Move Aside")
         // With the address at the top, nothing of Xenon's is left for the site's bar to stand clear of.
         let lowered = NSPredicate { _, _ in
-            address.frame.midY < self.app.frame.midY && abs(deals.frame.maxY - self.app.frame.maxY) < 1
+            address.frame.midY < page.frame.midY && abs(deals.frame.maxY - page.frame.maxY) < 1
         }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: lowered, object: nil)], timeout: uiTimeout),
                        .completed, "The site's tab bar stays lifted at \(deals.frame) with the address at \(address.frame)")
@@ -164,7 +164,7 @@ final class EdgeToolbarUITests: BrowserUITests {
     func testTheEdgeNubMovesAndTheButtonsComeOutWhereItIsPutDown() throws {
         // The buttons keep their place between launches, and a launch argument would pin it, so the nub is
         // moved from wherever it stands.
-        _ = try openTabBarFixture(["-xenon.pill.bottom": "NO"])
+        let page = try openTabBarFixture(["-xenon.pill.bottom": "NO"])
         let nub = try hideToolbarsWithTheHandle()
         let middle = CGVector(dx: 0.5, dy: 0.5)
         assertTheNubStaysWhereItIsPutDownAlongItsEdge(nub)
@@ -182,7 +182,7 @@ final class EdgeToolbarUITests: BrowserUITests {
                        .completed, "The nub rests at \(nub.frame), put down across the page from \(second)")
         // The buttons come out where the nub stands.
         let stood = nub.frame
-        nub.coordinate(withNormalizedOffset: middle).tap()
+        tapRecallNub(nub, in: page)
         let back = app.buttons["Back"].firstMatch, tabs = app.buttons["Tabs"].firstMatch
         tabs.waitForFrame { frame in
             back.exists && abs((back.frame.minY + frame.maxY) / 2 - stood.midY) <= 30
@@ -263,12 +263,22 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(onRight ? nub.frame.maxX > app.frame.maxX - 6 : nub.frame.minX < app.frame.minX + 6,
                       "The nub \(nub.frame) left the edge the buttons stood on", file: file, line: line)
         assertTheSitesTabsTakeTaps(in: page, file: file, line: line)
-        // The page does not scroll, so the nub is the way back. An element tap this close to an iPad's left
-        // edge is sent to the system's edge grabber and lands elsewhere; a point on the nub reaches the app.
-        nub.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        tapRecallNub(nub, in: page)
         XCTAssertTrue(app.buttons["Tabs"].firstMatch.appears(),
                       "A tap on the nub brings no toolbars back", file: file, line: line)
         XCTAssertTrue(app.textFields.firstMatch.isHittable, file: file, line: line)
+    }
+
+    // The nub's hit box extends beyond the page. On a letterboxed iPad, XCTest can send
+    // a tap relative to that clipped box into the screen margin. Start from the page edge
+    // and tap the inboard part of the same target, clear of the system edge gesture.
+    private func tapRecallNub(_ nub: XCUIElement, in page: XCUIElement) {
+        let target = nub.frame, bounds = page.frame
+        let right = target.midX > bounds.midX
+        let inset = target.width * 0.6
+        let edge = CGVector(dx: right ? 1 : 0, dy: (target.midY - bounds.minY) / bounds.height)
+        page.coordinate(withNormalizedOffset: edge)
+            .withOffset(CGVector(dx: right ? -inset : inset, dy: 0)).tap()
     }
 
     /// Sends the toolbars away with the pill's handle, as on a page that does not scroll, and returns what recalls them.
