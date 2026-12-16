@@ -2,6 +2,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { deflateRawSync } from "node:zlib";
 import { tmpdir } from "node:os";
 
 import { build, buildAppBundle, normalizeIntakeOrigin, parseReleaseBody, wantsBuild } from "./build.mjs";
@@ -184,14 +185,14 @@ test("custom 404 and 500 error pages are emitted at the site root with noindex a
   assert.doesNotMatch(read("500.html"), /::vercel:/u);
 });
 
-test("changelog builds per-version static pages, latest, and index.json", () => {
+test("before launch no tag is advertised as the latest App Store release", () => {
   assert.ok(pages.includes("changelog.html"));
   assert.ok(pages.includes("changelog/0.2.0/index.html"));
   assert.ok(pages.includes("changelog/0.1.0/index.html"));
-  assert.ok(pages.includes("changelog/latest/index.html"));
+  assert.ok(!pages.includes("changelog/latest/index.html"));
 
   const manifest = JSON.parse(read("changelog/index.json"));
-  assert.equal(manifest.latest, "0.2.0");
+  assert.equal(manifest.latest, null);
   assert.deepEqual(
     manifest.releases.map((r) => r.url),
     ["/changelog/0.2.0", "/changelog/0.1.0"]
@@ -203,15 +204,52 @@ test("changelog builds per-version static pages, latest, and index.json", () => 
     assert.ok(archive.includes(`href="${release.url}"`), release.version);
   }
   assert.doesNotMatch(read("changelog/0.2.0/index.html"), /<details class="cl-group"/u);
-  assert.match(read("changelog/latest/index.html"), /rel="canonical" href="https:\/\/xenonbrowser\.com\/changelog\/0\.2\.0"/u);
   assert.match(read("changelog/0.2.0/index.html"), /Xenon 0\.2\.0/u);
+});
+
+function recordedRelease(version, builds) {
+  const history = deflateRawSync(JSON.stringify(builds)).toString("base64");
+  return {
+    tag_name: "v" + version,
+    published_at: "2026-01-01T00:00:00Z",
+    body: builds.at(-1).delta + "\n\n<!-- xenon-builds:v1 " + history + " -->",
+  };
+}
+
+test("store history and beta invitations follow the distributed build, including status-only changes", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "xenon-history-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = name => readFileSync(join(dir, "changelog", name), "utf8");
+  const first = { number: "1", sha: "a".repeat(40), delta: "- Save tabs.", notes: "- Save tabs." };
+  const beta = { ...first, publicAt: "2026-02-01T00:00:00Z", active: true };
+  const next = { number: "2", sha: "b".repeat(40), delta: "- New window.", notes: "- Save tabs.\n- New window." };
+  const releases = [
+    recordedRelease("1.4.0", [{ ...first, storeAt: "2026-01-04T00:00:00Z" }]),
+    recordedRelease("1.4.1", [beta, next]),
+  ];
+  build(dir, { releases });
+  assert.equal(JSON.parse(file("index.json")).latest, "1.4.0");
+  assert.match(file("1.4.1/index.html"), /Join TestFlight beta/u);
+  assert.doesNotMatch(file("1.4.1/index.html"), /New window/u);
+  const published = JSON.parse(file("index.json")).releases;
+  releases[1] = recordedRelease("1.4.1", [{ ...beta, active: false }, next]);
+  assert.ok(wantsBuild({ changed: false, releases, published }));
+  releases.push(recordedRelease("1.5.0", [{ ...next, storeAt: "2026-03-02T00:00:00Z" }]));
+  build(dir, { releases });
+  assert.match(file("1.4.1/index.html"), /TestFlight only/u);
+  assert.doesNotMatch(file("1.4.1/index.html"), /testflight.apple.com|New window/u);
+  assert.doesNotMatch(file("1.4.0/index.html"), /Latest|Pre-release/u);
+  assert.equal(file("latest/index.html"), file("1.5.0/index.html"));
+  assert.match(file("latest/index.html"), /March 2, 2026/u);
+  assert.equal(file("latest/index.html").match(/Save tabs\./gu)?.length, 1);
+  assert.equal(file("latest/index.html").match(/New window\./gu)?.length, 1);
 });
 
 test("long release sections are readable without expanding them and have direct jump links", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "xenon-long-release-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const fixes = Array.from({ length: 12 }, (_, i) => `- Fix ${i + 1}.`).join("\n");
-  build(dir, { releases: [{ tag_name: "v2.0.0", body: `### New\n- A new tab.\n### Fixed\n${fixes}` }] });
+  build(dir, { releases: [recordedRelease("2.0.0", [{ number: "1", sha: "c".repeat(40), storeAt: "2026-03-01T00:00:00Z", notes: `### New\n- A new tab.\n### Fixed\n${fixes}` }])] });
   for (const version of ["2.0.0", "latest"]) {
     const page = readFileSync(join(dir, "changelog", version, "index.html"), "utf8");
     assert.doesNotMatch(page, /<details class="cl-group"/u);
@@ -281,7 +319,7 @@ test("each note links only to its explicit or unique originating pull request", 
     { pr: 21, entries: [{ summary: "Explicit note." }, { summary: "Ambiguous note." }] },
   ];
   build(dir, { releases: [{ tag_name: "v2.0.0", body }], sources });
-  const page = readFileSync(join(dir, "changelog/latest/index.html"), "utf8");
+  const page = readFileSync(join(dir, "changelog/2.0.0/index.html"), "utf8");
   const linked = [...page.matchAll(/<a class="cl-pr" [^>]*href="https:\/\/github\.com\/xenonbrowser\/browser\/pull\/(\d+)"[^>]*>/gu)];
   assert.deepEqual(linked.map(match => match[1]), ["20", "72", "71"]);
   for (const [tag, number] of linked) {
@@ -394,6 +432,8 @@ test("buildAppBundle caps at 4 releases, prepends the current release, copies ra
   const currentHtml = readFileSync(join(dir, "1.4.0.html"), "utf8");
   assert.doesNotMatch(currentHtml, /\/contribute|buy\.stripe\.com|\{\{\w+\}\}/u);
   assert.match(currentHtml, /Xenon 1\.4\.0/u);
+  assert.doesNotMatch(currentHtml, /Pre-release|Latest|testflight.apple.com/u);
+  assert.match(currentHtml, /Installed build/u);
   assert.match(currentHtml, /Read What's New offline\./u);
   assert.ok(currentHtml.includes('href="https://github.com/xenonbrowser/browser/pull/91"'));
   assert.doesNotMatch(currentHtml, /<details class="cl-group"/u);
@@ -534,4 +574,35 @@ test("support.js posts to /v1/apps/xenon/feedback and handles honeypot, validati
   );
   assert.deepEqual(limited, { status: "rate-limited", retryAfter: 120 });
   assert.equal(supportMessage(limited), "Too many reports from this connection. Try again in 2 minutes.");
+});
+
+test("only authentic Apple distribution notifications request reconciliation on main", async t => {
+  const { createHmac } = await import("node:crypto");
+  const { default: webhook } = await import("./api/apple.mjs");
+  const env = process.env;
+  process.env = { ...env };
+  t.after(() => { process.env = env; });
+  process.env.APPLE_WEBHOOK_SECRET = "synthetic-test-secret";
+  process.env.CHANGELOG_DISPATCH_TOKEN = "synthetic-dispatch";
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    calls.push([url, JSON.parse(options.body)]);
+    return new Response(null, { status: 204 });
+  });
+  const send = (type, instance, tampered = false) => {
+    const body = JSON.stringify({ data: { type, relationships: { instance: { data: { id: "17", type: instance } } } } }, null, 2);
+    const digest = createHmac("sha256", process.env.APPLE_WEBHOOK_SECRET).update(body).digest("hex");
+    return webhook.fetch(new Request("https://example.com/api/apple", {
+      method: "POST", headers: { "x-apple-signature": "hmacsha256=" + digest }, body: tampered ? body + " " : body,
+    }));
+  };
+  assert.equal((await send("appStoreVersionAppVersionStateUpdated", "appStoreVersions", true)).status, 401);
+  assert.equal((await send("other", "appStoreVersions")).status, 204);
+  assert.equal(calls.length, 0);
+  for (const [event, instance] of [["appStoreVersionAppVersionStateUpdated", "appStoreVersions"],
+    ["buildBetaDetailExternalBuildStateUpdated", "buildBetaDetails"]]) {
+    assert.equal((await send(event, instance)).status, 202);
+    assert.deepEqual(calls.pop(), ["https://api.github.com/repos/xenonbrowser/browser/actions/workflows/distribution.yml/dispatches",
+      { ref: "main", inputs: { dry_run: false } }]);
+  }
 });

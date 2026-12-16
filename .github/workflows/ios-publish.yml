@@ -5,6 +5,9 @@ name: iOS TestFlight Publish
 on:
   workflow_call:
     outputs:
+      record:
+        description: Verified archive notes and identity
+        value: ${{ jobs.publish.outputs.record }}
       build-number:
         description: Processed TestFlight build number
         value: ${{ jobs.publish.outputs.build-number }}
@@ -21,11 +24,6 @@ on:
         description: Tag label for the bundled offline changelog, such as v1.0.1.
         required: true
         type: string
-      prerelease:
-        description: Mark the bundled offline changelog entry as a prerelease.
-        required: false
-        default: false
-        type: boolean
       notes-markdown:
         description: Markdown release notes for the bundled offline changelog.
         required: false
@@ -53,6 +51,7 @@ permissions:
 jobs:
   publish:
     outputs:
+      record: ${{ steps.bundle.outputs.record }}
       build-number: ${{ steps.number.outputs.build-number }}
     name: Publish to TestFlight
     runs-on: xcode-27
@@ -67,6 +66,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-ci
       - if: inputs.verify-project
@@ -80,22 +80,6 @@ jobs:
         env:
           RELEASE_VERSION: ${{ inputs.version }}
         run: echo "VERSION=${RELEASE_VERSION%%-*}" >> "$GITHUB_ENV"
-      - name: Bundle offline changelog pages
-        # Populates the Changelog folder reference right before archiving (after setup-ios verifies
-        # Xenon.xcodeproj for releases) with the version being archived plus the 3 newest prior releases.
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
-          PRERELEASE: ${{ inputs.prerelease }}
-          NOTES: ${{ inputs.notes-markdown }}
-        run: |
-          printf '%s\n' "$NOTES" > "$RUNNER_TEMP/release-notes.md"
-          node site/build.mjs --app-bundle XenonApp/Resources/Changelog \
-            --version "$VERSION" \
-            --tag "$TAG" \
-            --notes-file "$RUNNER_TEMP/release-notes.md" \
-            --prerelease "$PRERELEASE" \
-            --limit 4
       - id: number
         uses: MaudeCode/.github/actions/ios-build-number@670bbc2104ff9f662316716be4d6f25d2067db5d
         with:
@@ -106,6 +90,18 @@ jobs:
           app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+      - id: bundle
+        name: Prepare and check the installed build's changelog
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          SHA: ${{ inputs.ref }}
+          BUILD: ${{ steps.number.outputs.build-number }}
+          NOTES: ${{ inputs.notes-markdown }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: node scripts/archive-notes.mjs prepare
       - id: signing
         uses: MaudeCode/.github/actions/ios-signing@670bbc2104ff9f662316716be4d6f25d2067db5d
         with:
@@ -143,6 +139,10 @@ jobs:
             SaveReading_PROFILE_SPECIFIER="$SaveReading_PROFILE" \
             Widgets_PROFILE_SPECIFIER="$Widgets_PROFILE" \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD"
+      - name: Verify the signed archive against the pre-signing receipt
+        env:
+          SHA: ${{ inputs.ref }}
+        run: node scripts/archive-notes.mjs verify
       - uses: MaudeCode/.github/actions/ios-publish@670bbc2104ff9f662316716be4d6f25d2067db5d
         with:
           archive: ${{ runner.temp }}/Xenon.xcarchive

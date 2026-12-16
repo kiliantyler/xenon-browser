@@ -287,15 +287,17 @@ A release's notes come from `changelog.d/`. Each change to the shipped app adds 
 in the words of someone using the browser
 ([Release notes](https://github.com/MaudeCode/.github/blob/main/RELEASES.md#release-notes)), and CI refuses an app
 change without one. The release prints the fragments added since the last release as the TestFlight build's "What to
-Test" text and above the pull request list in the GitHub release. A release with no fragments publishes without them.
+Test" text. Each tagged version starts as a GitHub prerelease. The [distribution workflow](site/README.md#distribution-rollout)
+checks which build people can install and promotes the existing release when that build reaches the App Store.
 
 To correct the latest stable version while Apple still accepts builds for it, choose **Publish new build** in
 Scheduler or dispatch `release.yml` on `main` with the existing tag, the full current head SHA and `rebuild=true`.
 The commit must be newer than the last published build. The workflow verifies and publishes that commit with the
 next Apple build number. It leaves the version tag at the original commit. Testers get the changes since the
-previous build. The app bundles the full version notes, and the GitHub release and website show those same notes.
+previous build. The app bundles changes since the preceding App Store commit before signing. Each archive
+keeps its own copy. The release and website keep showing the public build while its replacement is internal.
 A build-only update keeps the current version's What's New dismissal. Preserve the trailing TestFlight build
-comment on the GitHub release. It identifies the processed commit for the next rebuild and for public distribution.
+comment and preceding compressed build history on the GitHub release. The last comment identifies the processed commit for the next rebuild and for public distribution.
 If a job fails after upload, rerun the failed jobs before starting another build.
 
 A released build reaches internal testers automatically. Sending a shipped version to public testers is a separate

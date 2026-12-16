@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { history, distribution } from "./distribution.mjs";
 import { REPO, releaseSources } from "./repository.mjs";
 
 const SITE_ORIGIN = "https://xenonbrowser.com";
@@ -186,13 +187,14 @@ function sourceLinks(sources = []) {
 }
 
 function normalizeReleases(raw, links = new Map()) {
-  return (Array.isArray(raw) ? raw : [])
-    .filter((r) => r && !r.draft && normalizeVersion(r.version || r.tag_name || r.tag))
+  const rows = (Array.isArray(raw) ? raw : [])
+    .filter(r => r && !r.draft && /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/u.test(normalizeVersion(r.version || r.tag_name || r.tag)))
     .map((r) => {
       const tag = String(r.tag_name || r.tag || `v${normalizeVersion(r.version)}`);
       const version = normalizeVersion(r.version || tag);
-      const publishedAt = r.published_at || r.publishedAt || "";
-      const parsed = parseReleaseBody(r.body);
+      const { body, number, status, storeAt, publicBeta } = distribution(history(r));
+      const publishedAt = storeAt || r.published_at || r.publishedAt || "";
+      const parsed = parseReleaseBody(body ?? r.body);
       // Deployment freshness depends on published notes, not the build's history depth.
       const notesHash = createHash("sha256").update(JSON.stringify(parsed)).digest("hex");
       for (const { items } of parsed.sections) {
@@ -212,20 +214,27 @@ function normalizeReleases(raw, links = new Map()) {
         name: r.name || tag,
         publishedAt,
         dateLabel: formatDate(publishedAt),
-        prerelease: Boolean(r.prerelease),
+        prerelease: !storeAt, status, number, publicBeta, storeAt,
         githubUrl: r.html_url ? releaseLink(r.html_url) : `https://github.com/${REPO}/releases/tag/${encodeURIComponent(tag)}`,
         url: `/changelog/${version}`,
         notesHash,
         ...parsed,
       };
     })
-    .sort((a, b) => String(b.publishedAt).localeCompare(String(a.publishedAt)));
+    .sort((a, b) => (Date.parse(b.publishedAt) || 0) - (Date.parse(a.publishedAt) || 0));
+  const latest = rows.find(r => r.storeAt);
+  const badges = { testflight: "TestFlight", historical: "TestFlight only", pre: "Pre-release" };
+  for (const row of rows) {
+    row.latest = row === latest;
+    row.badge = badges[row.status];
+  }
+  return rows;
 }
 
-function releaseMeta(release, latest) {
+function releaseMeta(release) {
   const badges = [
-    latest ? '<span class="cl-badge cl-latest">Latest</span>' : "",
-    release.prerelease ? '<span class="cl-badge cl-pre">Pre-release</span>' : "",
+    release.latest ? '<span class="cl-badge cl-latest">Latest</span>' : "",
+    release.badge ? `<span class="cl-badge cl-pre">${esc(release.badge)}</span>` : "",
   ].join("");
   const date = release.dateLabel
     ? `<time datetime="${esc(release.publishedAt)}">${esc(release.dateLabel)}</time>`
@@ -287,7 +296,7 @@ function renderChangelogIndex(releases, { hasMore = false, offline = false } = {
       <h1>Changelog</h1>
     </section>`;
 
-  const entries = releases.map((rel, index) => {
+  const entries = releases.map(rel => {
     const notes = [...rel.intro, ...rel.sections.flatMap(section => section.items.map(item => item.text))];
     const counts = rel.sections.map(({ title, items }) => {
       const label = changeKind(title);
@@ -295,13 +304,14 @@ function renderChangelogIndex(releases, { hasMore = false, offline = false } = {
     }).join("");
     // releaseNote escapes the source first. Strip only the markup it adds, so the
     // attribute decodes to the same text the reader sees, including literal code.
-    const search = offline ? "" : ` data-notes="${notes.map(text =>
+    const channels = [rel.storeAt && "store", rel.publicBeta && "testflight"].filter(Boolean).join(" ");
+    const search = offline ? "" : ` data-channels="${channels}" data-notes="${notes.map(text =>
       releaseNote(text).replace(/<[^>]+>/gu, "")
     ).join("\n")}"`;
     return `    <a class="cl-entry" id="v${esc(rel.version)}" href="${esc(rel.url)}"${search}>
       <span class="cl-aside">
         <span class="cl-ver">${esc(rel.version)}</span>
-        ${releaseMeta(rel, index === 0)}
+        ${releaseMeta(rel)}
       </span>
       <span class="cl-excerpt">
         <span class="cl-highlight">${releaseNote(notes[0] || "Release on GitHub", { preview: true })}</span>
@@ -310,13 +320,20 @@ function renderChangelogIndex(releases, { hasMore = false, offline = false } = {
     </a>`;
   }).join("\n");
   const filters = !offline && releases.length ? `
-      <div class="cl-tools" hidden>
+      <div class="cl-tools" data-default="${releases.some(r => r.latest) ? "store" : "all"}" hidden>
         <span class="cl-total" role="status"></span>
-        <button class="cl-clear" type="button" title="Clear filter" aria-label="Clear filter" hidden><span></span> ×</button>
+        <button class="cl-clear cl-channel" type="button" title="Show all releases" aria-label="Show all releases" hidden><span></span> ×</button>
+        <button class="cl-clear cl-query" type="button" title="Clear filter" aria-label="Clear filter" hidden><span></span> ×</button>
         <button class="icon-link" type="button" popovertarget="cl-filter" aria-label="Filter releases" title="Filter releases">
           <svg class="ic" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 6h18M6 12h12M10 18h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         </button>
         <div id="cl-filter" popover class="report-field">
+          <label for="cl-channel">Distribution</label>
+          <select id="cl-channel">
+            <option value="all">All releases</option>
+            <option value="store">App Store</option>
+            <option value="testflight">TestFlight</option>
+          </select>
           <label for="cl-query">Search releases</label>
           <input id="cl-query" type="search" placeholder="Version or keyword" autocomplete="off" autofocus>
         </div>
@@ -342,7 +359,7 @@ function renderReleasePage(release, index, releases) {
   const hero = `    <section class="wrap hero plain cl-hero">
       <a class="cl-back" href="/changelog">&larr; All releases</a>
       <h1>Xenon ${esc(release.version)}</h1>
-      ${releaseMeta(release, index === 0)}
+      ${releaseMeta(release)}
     </section>`;
 
   const compareLink = release.compareUrl
@@ -363,7 +380,7 @@ function renderReleasePage(release, index, releases) {
     `      <div class="cl-links">\n` +
     `        <a href="${esc(release.githubUrl)}">Release on GitHub</a>\n` +
     (compareLink ? `        ${compareLink}\n` : "") +
-    `        <a href="https://testflight.apple.com/join/JKPsp9T6">Join TestFlight beta</a>\n` +
+    (release.status === "testflight" ? `        <a href="https://testflight.apple.com/join/JKPsp9T6">Join TestFlight beta</a>\n` : "") +
     `      </div>\n` +
     (navLinks.length
       ? `      <nav class="cl-pager" aria-label="Adjacent releases">\n        ${navLinks.join("\n        ")}\n      </nav>\n`
@@ -380,6 +397,8 @@ function renderReleasePage(release, index, releases) {
 }
 
 function wrapLayout(layout, { title, description, hero, content, current, canonical, noindex = false }) {
+  // The global beta invitation is unrelated to a particular release.
+  if (current === "changelog") layout = layout.replace(/<a\b[^>]*href="https:\/\/testflight\.apple\.com[^"]*"[^>]*>[\s\S]*?<\/a>/gu, "");
   let html = layout
     .replaceAll("{{title}}", esc(title))
     .replaceAll("{{description}}", esc(description))
@@ -404,16 +423,22 @@ export async function fetchReleases() {
     "User-Agent": "xenonbrowser-site-build",
   };
   if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
-  const response = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100`, { headers });
-  if (!response.ok) throw new Error(`GitHub releases API returned ${response.status}`);
-  return response.json();
+  const releases = [];
+  for (let page = 1; ; page++) {
+    const response = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100&page=${page}`, { headers });
+    if (!response.ok) throw new Error(`GitHub releases API returned ${response.status}`);
+    const batch = await response.json();
+    releases.push(...batch);
+    if (batch.length < 100) return releases;
+  }
 }
 
 // A new TestFlight build can revise the notes without changing the version.
 export function wantsBuild({ changed, releases, published }) {
   if (changed) return true;
-  const served = new Map(published.map(({ version, notesHash }) => [version, notesHash]));
-  return normalizeReleases(releases).some((release) => served.get(release.version) !== release.notesHash);
+  const expected = manifestFor(normalizeReleases(releases)).releases;
+  return expected.length !== published.length || expected.some((row, i) =>
+    Object.keys(row).some(key => row[key] !== published[i]?.[key]));
 }
 
 export function loadFallbackReleases() {
@@ -659,17 +684,26 @@ export function build(output, options = {}) {
     mkdirSync(versionDir, { recursive: true });
     writeFileSync(join(versionDir, "index.html"), wrapLayout(layout, { ...page, current: "changelog" }));
   }
-  if (releases.length > 0) {
-    const latestPage = renderReleasePage(releases[0], 0, releases);
+  const latest = releases.findIndex(r => r.latest);
+  if (latest >= 0) {
+    const latestPage = renderReleasePage(releases[latest], latest, releases);
     const latestDir = join(changelogDir, "latest");
     mkdirSync(latestDir, { recursive: true });
     writeFileSync(join(latestDir, "index.html"), wrapLayout(layout, { ...latestPage, current: "changelog" }));
   }
-  const manifest = {
-    latest: releases[0]?.version ?? null,
+  writeFileSync(join(changelogDir, "index.json"), JSON.stringify(manifestFor(releases), null, 2) + "\n");
+}
+
+function manifestFor(releases) {
+  return {
+    latest: releases.find(r => r.latest)?.version ?? null,
     releases: releases.map((r) => ({
       version: r.version,
       notesHash: r.notesHash,
+      status: r.status,
+      publicBeta: r.publicBeta,
+      build: r.number,
+      storeAt: r.storeAt,
       tag: r.tag,
       publishedAt: r.publishedAt,
       prerelease: r.prerelease,
@@ -677,7 +711,7 @@ export function build(output, options = {}) {
       githubUrl: r.githubUrl,
     })),
   };
-  writeFileSync(join(changelogDir, "index.json"), JSON.stringify(manifest, null, 2) + "\n");
+
 }
 
 function stylesheetAssets(css) {
@@ -713,6 +747,9 @@ export function buildAppBundle(output, options = {}) {
   const links = sourceLinks(options.sources);
   let allReleases = normalizeReleases(options.releases ?? loadFallbackReleases(), links);
   if (options.current) {
+    if (!/^\d+\.\d+\.\d+$/u.test(options.current.version) || !options.current.body?.trim()) {
+      throw new Error("Missing current version or release notes");
+    }
     const current = normalizeReleases([
       {
         version: options.current.version,
@@ -722,11 +759,18 @@ export function buildAppBundle(output, options = {}) {
         body: options.current.body ?? "",
       },
     ], links)[0];
-    if (current) {
-      allReleases = [current, ...allReleases.filter((rel) => rel.version !== current.version)];
-    }
+    if (!current.intro.length && !current.sections.length) throw new Error("Empty installed notes");
+    allReleases = [current, ...allReleases.filter(rel => rel.version !== current.version && rel.tag !== current.tag)];
   }
 
+  for (const release of allReleases) {
+    release.latest = false;
+    release.badge = undefined;
+    release.status = "offline";
+  }
+  if (options.current) {
+    allReleases[0].badge = "Installed build" + (options.current.number ? " " + options.current.number : "");
+  }
   const bundled = allReleases.slice(0, limit);
   const layout = renderLayout();
   const css = readFileSync(source("style.css"), "utf8");
@@ -809,15 +853,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(0);
   }
 
-  let releases = loadFallbackReleases();
   const online = process.env.VERCEL || process.env.FETCH_RELEASES === "1";
-  if (online) {
-    try {
-      const live = await fetchReleases();
-      if (Array.isArray(live) && live.length > 0) releases = live;
-    } catch (err) {
-      console.warn(`[site/build] Falling back to src/releases.json: ${err.message}`);
-    }
-  }
+  // A failed API read must not replace production history with sample data.
+  const releases = online ? await fetchReleases() : loadFallbackReleases();
   build(fileURLToPath(new URL("dist", import.meta.url)), { releases, sources: releaseSources(online) });
 }
