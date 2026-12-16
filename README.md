@@ -14,9 +14,8 @@ Before changing a native interface, follow the [shared Xenon UI rules](XenonApp/
 - Two live pages on an unfolded Duo or wide iPad, with panes arranged around an active fold
 - Address/search field with HTTPS-first navigation and common local `!bangs`
 - DuckDuckGo on a new install, with Kagi recommended: Kagi's suggestions and bangs, a Session Link kept in the keychain that signs private tabs in, and Summarize and Translate with Kagi in the page menu
-- WebKit content-rule blocker for ads, trackers, cookie banners, and tracking cookies, with EasyList and EasyPrivacy
-  compiled on the device and refreshed about once a day. `scripts/filter-lists.cjs` fetches the editions that ship in
-  the app
+- Configurable WebKit filters for ads, trackers, badware and annoyances. Xenon compiles selected lists on the device
+  and checks for updates about once a day.
 - Website Settings for each site (content blockers, dark page, zoom, desktop site), standard/aggressive modes, script blocking, and fingerprint hardening
 - Bookmarks with HTML import and export, favorites, a reading list, local history, tab groups, downloads, search-engine choice, share sheet, and find/reload/back/forward basics
 - Private tabs that can lock behind Face ID, Touch ID or the passcode
@@ -57,6 +56,9 @@ files at the paths declared to Xcode's script sandbox.
 To credit a component in Settings › About › Acknowledgements, add it to `XenonApp/Resources/Acknowledgements.json`
 and list the files to copy from its package in `scripts/third-party.json`. Run `pnpm xcodegen generate` to update
 the build phase's inputs and outputs. Keep third-party sources and license texts out of Git.
+The same build step downloads the default filters into the app and caches valid copies in `.build/FilterLists/`.
+The first build needs network access. Later builds can use the cache offline. The manifest also supplies the
+catalog for Settings → Privacy & Security → Filter Lists. Optional lists download only when enabled.
 To verify a built app, run `scripts/third-party.sh --check /path/to/Xenon.app`.
 
 Commit the regenerated project with every `project.yml` change; CI regenerates it and fails when the two differ.
@@ -350,7 +352,7 @@ Keep these browser requirements intact when changing Xenon.
 
 ## Privacy model
 
-Block rules are compiled on-device by `WKContentRuleListStore`. Private tabs use `WKWebsiteDataStore.nonPersistent()`. Settings, the small built-in filter set and the EasyList and EasyPrivacy copies live on-device. Browsing history is never written for private tabs.
+Block rules are compiled on-device by `WKContentRuleListStore`. Private tabs use `WKWebsiteDataStore.nonPersistent()`. Settings and the selected filter lists live on-device. Browsing history is never written for private tabs.
 
 This is a useful privacy baseline, not a claim of feature parity with Brave's native engine-level Shields or the upstream Helium desktop blocker. Filters WebKit's rules cannot express (scriptlets, redirects, procedural selectors) are skipped.
 

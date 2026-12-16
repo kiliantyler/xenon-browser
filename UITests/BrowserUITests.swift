@@ -96,7 +96,8 @@ class BrowserUITests: XCTestCase {
         // No start page takes their place, and there is no tab to go back to.
         let empty = app.staticTexts["No Tabs"]
         XCTAssertTrue(empty.appears())
-        openSettings(from: "Tab options")
+        chooseTabOption("Settings")
+        XCTAssertTrue(app.buttons["Done"].appears(within: controlTimeout))
         XCTAssertTrue(app.staticTexts["Settings"].appears())
     }
 
@@ -182,8 +183,14 @@ class BrowserUITests: XCTestCase {
         }
     }
 
-    func openSettings(from menuName: String = "Xenon menu") {
-        ready(app.buttons[menuName]).tap()
+    // The overview presents its own popover. Only its submenus use the native collection.
+    func chooseTabOption(_ name: String) {
+        ready(app.buttons["Tab options"]).tap()
+        ready(app.buttons[name]).tap()
+    }
+
+    func openSettings() {
+        ready(app.buttons["Xenon menu"]).tap()
         chooseMenuItem("Settings")
         XCTAssertTrue(app.buttons["Done"].appears(within: controlTimeout))
     }
@@ -191,11 +198,18 @@ class BrowserUITests: XCTestCase {
     /// Taps a page menu item, opening the submenus named before it on the way.
     func chooseMenuItem(_ path: String...) {
         for name in path {
-            let item = ready(app.buttons[name])
-            // Landscape phones show only the first group of page actions at a time.
-            let menu = app.collectionViews.firstMatch
+            // A toolbar button behind the menu can have the same label.
+            let menu = app.collectionViews.containing(.button, identifier: name).firstMatch
+            let item = ready(menu.buttons[name])
+            // A menu item can exist before the presentation finishes. Only scroll a clipped row.
             for _ in 0..<6 where !item.isHittable && menu.exists {
+                let visible = menu.frame.intersection(app.frame)
+                let row = item.frame
+                guard !visible.isEmpty, !row.isEmpty, row.midY >= visible.maxY else { break }
                 menu.swipeUp(velocity: .slow)
+            }
+            guard item.isHittable || item.wait(for: \.isHittable, toEqual: true, timeout: uiTimeout) else {
+                return XCTFail("Menu item never became tappable: \(name)")
             }
             item.tap()
         }

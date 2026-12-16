@@ -36,12 +36,17 @@ if (require.main === module) {
     const root = join(__dirname, "..");
     // Xcode's script sandbox grants individual files. Derive those paths from the copy manifest.
     const inputs = new Set(["scripts/third-party.sh", "scripts/third-party.json", "package.json"]);
-    const outputs = [];
-    for (const { package: name, files, destination } of require("./third-party.json")) {
+    const { packages, filters } = require("./third-party.json");
+    const bundle = "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)";
+    const outputs = ["$(SRCROOT)/.build/FilterLists", `${bundle}/FilterLists/catalog.json`];
+    for (const { id, defaultOn } of filters) {
+      if (defaultOn) outputs.push(`$(SRCROOT)/.build/FilterLists/${id}.txt`, `${bundle}/FilterLists/${id}.txt`);
+    }
+    for (const { package: name, files, destination } of packages) {
       inputs.add(`node_modules/${name}/package.json`);
       for (const file of files) {
         inputs.add(`node_modules/${name}/${file}`);
-        outputs.push(`$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/${join(destination, file.split("/").pop())}`);
+        outputs.push(`${bundle}/${join(destination, file.split("/").pop())}`);
       }
     }
     writeFileSync(join(root, "node_modules/.cache/third-party.json"), JSON.stringify({

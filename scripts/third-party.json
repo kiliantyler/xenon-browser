@@ -1,27 +1,166 @@
-[
-  {
-    "package": "darkreader",
-    "destination": ".",
-    "files": ["darkreader.js"]
-  },
-  {
-    "package": "darkreader",
-    "destination": "Licenses",
-    "files": ["LICENSE"]
-  },
-  {
-    "package": "spdx-license-list",
-    "destination": "Licenses",
-    "files": ["licenses/Apache-2.0.json", "licenses/CC0-1.0.json", "licenses/GPL-3.0-or-later.json", "licenses/MIT.json"]
-  },
-  {
-    "package": "consent-o-matic",
-    "destination": "ConsentOMatic",
-    "files": [
-      "Extension/Tools.js", "Extension/Matcher.js", "Extension/Action.js",
-      "Extension/Consent.js", "Extension/CMP.js", "Extension/Detector.js",
-      "Extension/ConsentEngine.js", "Extension/Language.js", "Extension/GDPRConfig.js",
-      "Rules.json", "LICENSE"
-    ]
-  }
-]
+{
+  "packages": [
+    {
+      "package": "darkreader",
+      "destination": ".",
+      "files": [
+        "darkreader.js"
+      ]
+    },
+    {
+      "package": "darkreader",
+      "destination": "Licenses",
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "package": "spdx-license-list",
+      "destination": "Licenses",
+      "files": [
+        "licenses/Apache-2.0.json",
+        "licenses/CC0-1.0.json",
+        "licenses/GPL-3.0-or-later.json",
+        "licenses/MIT.json"
+      ]
+    },
+    {
+      "package": "consent-o-matic",
+      "destination": "ConsentOMatic",
+      "files": [
+        "Extension/Tools.js",
+        "Extension/Matcher.js",
+        "Extension/Action.js",
+        "Extension/Consent.js",
+        "Extension/CMP.js",
+        "Extension/Detector.js",
+        "Extension/ConsentEngine.js",
+        "Extension/Language.js",
+        "Extension/GDPRConfig.js",
+        "Rules.json",
+        "LICENSE"
+      ]
+    }
+  ],
+  "filters": [
+    {
+      "id": "easylist",
+      "name": "EasyList",
+      "group": "Ads",
+      "address": "https://easylist.to/easylist/easylist.txt",
+      "defaultOn": true
+    },
+    {
+      "id": "adguard-base",
+      "name": "AdGuard Base",
+      "group": "Ads",
+      "address": "https://filters.adtidy.org/extension/safari/filters/2.txt",
+      "defaultOn": false
+    },
+    {
+      "id": "adguard-mobile",
+      "name": "AdGuard Mobile Ads",
+      "group": "Ads",
+      "address": "https://filters.adtidy.org/extension/safari/filters/11.txt",
+      "defaultOn": true
+    },
+    {
+      "id": "ubo-filters",
+      "name": "uBlock Origin Filters",
+      "group": "Ads",
+      "address": "https://ublockorigin.github.io/uAssets/filters/filters.txt",
+      "defaultOn": true
+    },
+    {
+      "id": "easyprivacy",
+      "name": "EasyPrivacy",
+      "group": "Trackers",
+      "address": "https://easylist.to/easylist/easyprivacy.txt",
+      "defaultOn": true
+    },
+    {
+      "id": "adguard-tracking",
+      "name": "AdGuard Tracking Protection",
+      "group": "Trackers",
+      "address": "https://filters.adtidy.org/extension/safari/filters/3.txt",
+      "defaultOn": false
+    },
+    {
+      "id": "ubo-privacy",
+      "name": "uBlock Origin Privacy",
+      "group": "Trackers",
+      "address": "https://ublockorigin.github.io/uAssets/filters/privacy.txt",
+      "defaultOn": true
+    },
+    {
+      "id": "hagezi-pro-mini",
+      "name": "HaGeZi Pro mini",
+      "group": "Trackers",
+      "address": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.mini.txt",
+      "defaultOn": false
+    },
+    {
+      "id": "ubo-badware",
+      "name": "uBlock Origin Badware",
+      "group": "Security",
+      "address": "https://ublockorigin.github.io/uAssets/filters/badware.txt",
+      "defaultOn": true
+    },
+    {
+      "id": "ubo-cookies",
+      "name": "uBlock Origin Cookie Notices",
+      "group": "Annoyances",
+      "address": "https://ublockorigin.github.io/uAssets/filters/annoyances-cookies.txt",
+      "defaultOn": true
+    },
+    {
+      "id": "ubo-other",
+      "name": "uBlock Origin Other Annoyances",
+      "group": "Annoyances",
+      "address": "https://ublockorigin.github.io/uAssets/filters/annoyances-others.txt",
+      "defaultOn": true
+    },
+    {
+      "id": "adguard-cookies",
+      "name": "AdGuard Cookie Notices",
+      "group": "Annoyances",
+      "address": "https://filters.adtidy.org/extension/safari/filters/18.txt",
+      "defaultOn": false
+    },
+    {
+      "id": "adguard-popups",
+      "name": "AdGuard Popups",
+      "group": "Annoyances",
+      "address": "https://filters.adtidy.org/extension/safari/filters/19.txt",
+      "defaultOn": false
+    },
+    {
+      "id": "adguard-banners",
+      "name": "AdGuard Mobile App Banners",
+      "group": "Annoyances",
+      "address": "https://filters.adtidy.org/extension/safari/filters/20.txt",
+      "defaultOn": false
+    },
+    {
+      "id": "adguard-other",
+      "name": "AdGuard Other Annoyances",
+      "group": "Annoyances",
+      "address": "https://filters.adtidy.org/extension/safari/filters/21.txt",
+      "defaultOn": false
+    },
+    {
+      "id": "adguard-widgets",
+      "name": "AdGuard Widgets",
+      "group": "Annoyances",
+      "address": "https://filters.adtidy.org/extension/safari/filters/22.txt",
+      "defaultOn": false
+    },
+    {
+      "id": "fanboy-annoyance",
+      "name": "Fanboy’s Annoyance",
+      "group": "Annoyances",
+      "address": "https://secure.fanboy.co.nz/fanboy-annoyance.txt",
+      "defaultOn": false
+    }
+  ]
+}

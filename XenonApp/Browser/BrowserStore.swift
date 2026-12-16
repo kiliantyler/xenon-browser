@@ -79,6 +79,11 @@ final class BrowserStore: ObservableObject {
             didSet {
                 snapshots.save(preferences, key: Keys.preferences)
                 if preferences.privacy != oldValue.privacy { updatePrivacy() }
+                if filtersReady, preferences.privacy.blockAds != oldValue.privacy.blockAds ||
+                    preferences.privacy.blockTrackers != oldValue.privacy.blockTrackers {
+                    applyFilters()
+                    Task { installFilters(await filterLists.rebuild(preferences.privacy)) }
+                }
             }
         }
         @Published var folders: [Bookmark.Path] { didSet { libraryRevision += 1 } }
@@ -112,7 +117,8 @@ final class BrowserStore: ObservableObject {
         let filterLists: FilterLists
         var initialFiltersTask: Task<Void, Never>?
         var filtersReady = false
-        var filters: [FilterLists.Source: [WKContentRuleList]] = [:]
+        var filters: [FilterLists.Part] = []
+        private(set) var activeFilters: [WKContentRuleList] = []
         let handLink: @MainActor (URL, LinkApp?) async -> Bool
         let authenticateOwner: @MainActor (String) async -> Bool
 
@@ -258,10 +264,16 @@ final class BrowserStore: ObservableObject {
             }
         }
 
-        func installFilters(_ changed: [FilterLists.Source: [WKContentRuleList]]) {
-            guard !changed.isEmpty else { return }
-            filters.merge(changed) { _, new in new }
-            for window in windows.allObjects where window.rulesReady && window.privacyUpdateTask == nil {
+        func installFilters(_ changed: [FilterLists.Part]?) {
+            guard let changed else { return }
+            filters = changed
+            applyFilters()
+        }
+
+        // Drop disabled sources immediately, even while a replacement is being compiled or after a failed update.
+        func applyFilters() {
+            activeFilters = filterLists.activeRules(filters, settings: preferences.privacy)
+            for window in windows.allObjects where window.rulesReady {
                 window.applyPrivacyToTabs()
             }
         }
@@ -652,11 +664,12 @@ final class BrowserStore: ObservableObject {
     func prepareContentRules() async {
         if profile.initialFiltersTask == nil {
             profile.initialFiltersTask = Task { [profile] in
-                profile.filters = await profile.filterLists.load(compiling: false)
+                profile.installFilters(await profile.filterLists.load(compiling: false, settings: profile.preferences.privacy))
                 profile.filtersReady = true
                 profile.updatePrivacy()
-                let compiled = await profile.filterLists.load(excluding: Set(profile.filters.keys))
-                profile.installFilters(compiled)
+                if profile.filters.isEmpty {
+                    profile.installFilters(await profile.filterLists.rebuild(profile.preferences.privacy))
+                }
             }
         } else if profile.filtersReady, !rulesReady, privacyUpdateTask == nil {
             // A window joining after the cache read can start while missing lists compile.
@@ -669,7 +682,13 @@ final class BrowserStore: ObservableObject {
     /// A daily refresh never holds a page that can already open with the local edition.
     func refreshFilters() async {
         await prepareContentRules()
-        profile.installFilters(await filterLists.refresh())
+        profile.installFilters(await filterLists.refresh(settings: preferences.privacy))
+    }
+
+    func setFilter(_ source: FilterLists.Source, enabled: Bool) async {
+        filterLists.setEnabled(enabled, for: source)
+        profile.applyFilters()
+        profile.installFilters(await filterLists.rebuild(preferences.privacy))
     }
 
     deinit {
@@ -1882,11 +1901,9 @@ final class BrowserStore: ObservableObject {
             privacyUpdateNeeded = false
             let settings = preferences.privacy
             let exceptions = Array(shieldExceptions)
-            let hideBanners = !defaults.bool(forKey: BrowserTab.cookiePopupsKey)
             do {
                 let json = try await Task.detached(priority: .utility) {
-                    try ContentBlockerRuleGenerator.makeJSON(settings: settings, exceptions: exceptions,
-                                                             hideCookieBanners: hideBanners)
+                    try ContentBlockerRuleGenerator.makeJSON(settings: settings, exceptions: exceptions)
                 }.value
                 if currentRuleJSON != json {
                     currentRuleList = try await filterLists.builtInRules(json)
@@ -1934,11 +1951,9 @@ final class BrowserStore: ObservableObject {
         let blocksInPrivate = defaults.object(forKey: Self.privateBlockingKey) as? Bool ?? true
         let blocks = !(tab.isPrivate && !blocksInPrivate)
         let privacy = preferences.privacy
-        let filters = profile.filters
         tab.configurePrivacy(
             ruleList: blocks ? currentRuleList : nil,
-            filters: !blocks || privacy.shieldLevel == .off ? []
-                : (privacy.blockAds ? filters[.ads] ?? [] : []) + (privacy.blockTrackers ? filters[.trackers] ?? [] : []),
+            filters: !blocks || privacy.shieldLevel == .off ? [] : profile.activeFilters,
             settings: privacy
         )
     }

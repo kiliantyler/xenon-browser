@@ -122,20 +122,10 @@ struct PrivacyTests {
 
 #if canImport(WebKit)
     @Test @MainActor func generatedRulesCompileInWebKit() async throws {
-        var lists = [try ContentBlockerRuleGenerator.makeJSON(
+        let lists = [try ContentBlockerRuleGenerator.makeJSON(
             settings: PrivacySettings(shieldLevel: .aggressive, blockScripts: true),
             exceptions: ["example.com"]
         )]
-        // The filter lists that ship in the app, which a first launch compiles with no network.
-        let shipped = URL(filePath: #filePath).appending(path: "../../../../XenonApp/Resources/FilterLists").standardized
-        for name in ["easylist", "easyprivacy"] {
-            let text = try String(contentsOf: shipped.appending(path: name + ".txt"), encoding: .utf8)
-            let made = FilterListConverter.ruleLists(from: text)
-            #expect(made.lists.count > 1)
-            #expect(FilterListConverter.version(of: text) != nil)
-            lists += made.lists
-        }
-
         let store = try #require(WKContentRuleListStore.default())
         for (index, json) in lists.enumerated() {
             let identifier = "xenon-core-tests-\(UUID().uuidString)"

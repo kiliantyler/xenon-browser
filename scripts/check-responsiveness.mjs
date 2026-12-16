@@ -99,3 +99,10 @@ check("UI/ConnectionPanel", [
   [/\bCertificateSummary\s*\(\s*der:|\bSecTrust(?:Evaluate|CopyCertificateChain)/,
     "Parse and evaluate certificates only through ServerCertificates.evaluate."],
 ]);
+
+// WebKit isolates its async API to MainActor. Keep the batch and conversion on the concurrent executor.
+for (const method of ["prepare", "compile"]) {
+  check("Browser/FilterLists", [
+    [/^(?!.*@concurrent\b)/, "Prepare and compile filter lists outside the main actor."],
+  ], new RegExp(`^.*static func ${method}\\(`, "m"));
+}

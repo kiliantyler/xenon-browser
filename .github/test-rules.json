@@ -59,6 +59,30 @@
       ],
       "message": "test-audit ready: use ready for the exact tab control or field, and pass submenu items through chooseMenuItem."
     },
+    "ready-menu-visibility": {
+      "paths": ["UITests/BrowserUITests.swift"],
+      "multiline": true,
+      "patterns": ["(?:where|while|if)\\s+!\\w+\\.isHittable(?:\\s*&&\\s*\\w+\\.exists)?\\s*\\{\\s*\\w+\\.swipeUp\\("],
+      "message": "test-audit ready: check clipping against the owning menu before scrolling. A visible item can still be appearing."
+    },
+    "ready-stack-swipe": {
+      "paths": ["UITests/TabOverviewUITests.swift"],
+      "multiline": true,
+      "patterns": ["\\.swipe(?:Right|Left)\\(\\)\\s+XCTAssertTrue\\(\\w+\\.appears\\(\\)\\)\\s+(?:XCTAssertEqual\\(\\w+\\.frame\\.midX|pullPastFirstCard\\()"],
+      "message": "test-audit ready: wait for the destination card to reach the center before checking its position or starting another gesture."
+    },
+    "ready-menu-scope": {
+      "paths": ["UITests/BrowserUITests.swift"],
+      "multiline": true,
+      "patterns": ["func chooseMenuItem\\([^\\n]*\\{(?:(?!\\n    \\})[\\s\\S])*?app\\.buttons\\["],
+      "message": "test-audit ready: query the menu's own buttons. A toolbar control behind the menu can have the same label."
+    },
+    "ready-tab-popover": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["openSettings\\(from: \"Tab options\"\\)", "chooseMenuItem\\(\"(?:Search Tabs|Tab Actions\", \"Select Tabs)\"\\)"],
+      "message": "test-audit ready: open the overview's custom popover with chooseTabOption before querying a native submenu."
+    },
     "ready-close-confirmation": {
       "paths": ["UITests"],
       "multiline": true,

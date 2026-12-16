@@ -2,8 +2,9 @@ import Foundation
 
 /// Turns a filter list in Adblock Plus syntax, such as EasyList, into rule lists WebKit compiles.
 public enum FilterListConverter {
-    /// The rule lists made from one filter list, each as the JSON WebKit takes.
+    /// WebKit parts with the same set of declaring sources.
     public struct RuleLists: Equatable, Sendable {
+        public var owners: [Int]
         public var lists: [String]
         /// Filters WebKit has no rule for: scriptlets, redirects, procedural selectors and the like.
         public var skipped: Int
@@ -13,10 +14,41 @@ public enum FilterListConverter {
     ///
     /// An exception only undoes the blocks of its own list, so every list of blocks ends with all of them.
     public static func ruleLists(from text: String, limit: Int = 50_000) -> RuleLists {
+        ruleLists(from: [text], limit: limit).first ?? RuleLists(owners: [0], lists: [], skipped: 0)
+    }
+
+    /// A shared filter belongs to all the sources that declare it. Compile it once, and keep that
+    /// part attached until its last owner is disabled, even if WebKit cannot compile a replacement.
+    public static func ruleLists(from sources: [String], limit: Int = 50_000) -> [RuleLists] {
+        var owners: [String: [Int]] = [:]
+        var filters: [String] = []
+        var exceptions = Array(repeating: [String](), count: sources.count)
+        for (index, text) in sources.enumerated() {
+            for line in text.split(whereSeparator: \.isNewline) {
+                let filter = line.trimmingCharacters(in: .whitespaces)
+                if filter.isEmpty || filter.hasPrefix("!") || filter.hasPrefix("[") { continue }
+                guard owners[filter]?.last != index else { continue }
+                if filter.hasPrefix("@@") {
+                    exceptions[index].append(filter)
+                } else if owners[filter] == nil {
+                    filters.append(filter)
+                }
+                owners[filter, default: []].append(index)
+            }
+        }
+        let groups = Dictionary(grouping: filters) { owners[$0]! }
+        return groups.keys.sorted { $0.lexicographicallyPrecedes($1) }.map { indices in
+            // Every part needs its own exceptions. A shared block is exempt only when all owners allow it.
+            let allowed = exceptions[indices[0]].filter { filter in
+                indices.allSatisfy { owners[filter]!.contains($0) }
+            }
+            return convert(groups[indices]! + allowed, owners: indices, limit: limit)
+        }
+    }
+
+    private static func convert(_ filters: [String], owners: [Int], limit: Int) -> RuleLists {
         var blocks: [Rule] = [], exceptions: [Rule] = [], hides: [Rule] = [], skipped = 0
-        for line in text.split(whereSeparator: \.isNewline) {
-            let filter = line.trimmingCharacters(in: .whitespaces)
-            if filter.isEmpty || filter.hasPrefix("!") || filter.hasPrefix("[") { continue }
+        for filter in filters {
             guard filter.utf8.allSatisfy((0x20..<0x7F).contains), let rule = rule(for: filter) else {
                 skipped += 1
                 continue
@@ -32,7 +64,7 @@ public enum FilterListConverter {
             Array(blocks[$0..<min($0 + room, blocks.count)]) + exceptions
         }
         lists += stride(from: 0, to: hides.count, by: limit).map { Array(hides[$0..<min($0 + limit, hides.count)]) }
-        return RuleLists(lists: lists.map { "[" + $0.map(\.json).joined(separator: ",") + "]" }, skipped: skipped)
+        return RuleLists(owners: owners, lists: lists.map { "[" + $0.map(\.json).joined(separator: ",") + "]" }, skipped: skipped)
     }
 
     /// The `! Version:` a list states at its head, which changes with every edition of it.

@@ -52,7 +52,7 @@ final class TabOverviewUITests: BrowserUITests {
     }
 
     @MainActor
-    private func openTwoPrivateCards() throws -> (start: XCUIElement, article: XCUIElement) {
+    private func centerPrivateArticle() throws -> (start: XCUIElement, article: XCUIElement) {
         _ = try openReadingFixture()
         app.buttons["Tabs"].firstMatch.tap()
         app.buttons["New private tab"].firstMatch.tap()
@@ -64,17 +64,16 @@ final class TabOverviewUITests: BrowserUITests {
         app.buttons["Tabs"].firstMatch.tap()
         let start = app.buttons["Private tab, Start Page"].firstMatch
         let article = app.buttons["Private tab, Reading fixture"].firstMatch
-        XCTAssertTrue(start.appears())
+        let center = app.frame.midX
+        start.waitForFrame { abs($0.midX - center) <= 2 }
+        start.swipeRight()
+        article.waitForFrame { abs($0.midX - center) <= 2 }
         return (start, article)
     }
 
     @MainActor
     func testStackBrowsesSidewaysAndClosesTheCenteredTabUpward() throws {
-        let (start, article) = try openTwoPrivateCards()
-        XCTAssertEqual(start.frame.midX, app.frame.midX, accuracy: 2)
-        start.swipeRight()
-        XCTAssertTrue(article.appears())
-        XCTAssertEqual(article.frame.midX, app.frame.midX, accuracy: 2)
+        let (start, article) = try centerPrivateArticle()
         article.swipeUp()
         XCTAssertTrue(article.waitForNonExistence(timeout: uiTimeout))
         XCTAssertTrue(start.isHittable)
@@ -103,11 +102,9 @@ final class TabOverviewUITests: BrowserUITests {
 
     @MainActor
     func testConfirmingAPullInPrivateClosesOnlyThePrivateStack() throws {
-        let (start, article) = try openTwoPrivateCards()
+        let (start, article) = try centerPrivateArticle()
         let regular = app.segmentedControls.buttons.element(boundBy: 1)
         let before = regular.label
-        start.swipeRight()
-        XCTAssertTrue(article.appears())
         pullPastFirstCard(article)
         let confirm = app.alerts.buttons["Close All 2 Private Tabs"]
         XCTAssertTrue(confirm.appears())
@@ -123,8 +120,7 @@ final class TabOverviewUITests: BrowserUITests {
         openPrivateTab()
         app.buttons["Cancel"].firstMatch.tap()
         app.buttons["Tabs"].firstMatch.tap()
-        app.buttons["Tab options"].tap()
-        chooseMenuItem("Search Tabs")
+        chooseTabOption("Search Tabs")
         waitForAddressKeyboard()
         let field = app.textFields["Search tabs"].firstMatch
         field.typeText("start")
@@ -145,14 +141,12 @@ final class TabOverviewUITests: BrowserUITests {
         openPrivateTab()
         app.buttons["Cancel"].firstMatch.tap()
         app.buttons["Tabs"].firstMatch.tap()
-        let options = app.buttons["Tab options"]
-        XCTAssertTrue(options.appears())
-        options.tap()
-        chooseMenuItem("Tab Actions", "Select Tabs")
+        chooseTabOption("Tab Actions")
+        chooseMenuItem("Select Tabs")
         let card = app.buttons["Private tab, Start Page"].firstMatch
         XCTAssertTrue(card.appears())
         card.tap()
-        options.tap()
+        app.buttons["Tab options"].tap()
         chooseMenuItem("Close 1 Tab")
         XCTAssertTrue(card.waitForNonExistence(timeout: uiTimeout))
         XCTAssertTrue(app.buttons["New private tab"].isHittable)
