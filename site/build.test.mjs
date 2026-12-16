@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { join, relative } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { tmpdir } from "node:os";
+import { defineDesignCheckConfig, runSourceAudit } from "@xenonbrowser/design/check";
 
 import { build, buildAppBundle, normalizeIntakeOrigin, parseReleaseBody, wantsBuild } from "./build.mjs";
 import { message as supportMessage, send as sendSupportReport } from "./src/support.js";
@@ -56,6 +57,24 @@ for (const page of pages) {
     assert.doesNotMatch(read(page), /\{\{\w+\}\}/u);
   });
 }
+
+// The pinned @xenonbrowser/design package supplies the tokens, the Unbounded font and the X artwork. Its shared audit
+// fails on hardcoded brand colours, duplicate fonts or logos, missing notices, changed package files and broken local
+// asset URLs, nested ones included.
+test("the site and the app's offline changelog pass the shared design audit", (t) => {
+  const bundle = mkdtempSync(join(tmpdir(), "xenon-app-bundle-"));
+  t.after(() => rmSync(bundle, { recursive: true, force: true }));
+  buildAppBundle(bundle);
+  for (const root of [output, bundle]) {
+    const { findings } = runSourceAudit(defineDesignCheckConfig({
+      consumer: "xenonbrowser/browser",
+      targets: [],
+      sourceAudit: { roots: [root], allowedVendoredDirs: ["vendor/xenon-design"], allowRootRelative: true },
+    }));
+    // Vercel's clean URLs serve page links such as /privacy from privacy.html.
+    assert.deepEqual(findings.filter((finding) => !/ in <a>$/u.test(finding.message)), [], root);
+  }
+});
 
 function checkouts(html) {
   return Array.from(html.matchAll(/<a\b[^>]*href="(https:\/\/buy\.stripe\.com\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/gu),
@@ -380,7 +399,7 @@ test("parseReleaseBody orders new features first, then changed, then fixed", () 
   }
 });
 
-test("buildAppBundle caps at 4 releases, prepends the current release, copies raw assets, and rewrites site links", () => {
+test("buildAppBundle caps at 4 releases, prepends the current release, copies the design package, and rewrites site links", () => {
   const dir = mkdtempSync(join(tmpdir(), "xenon-app-bundle-"));
   after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, "README.md"), "placeholder\n");
@@ -413,21 +432,14 @@ test("buildAppBundle caps at 4 releases, prepends the current release, copies ra
     "1.3.0.html",
     "1.4.0.html",
     "README.md",
-    "fonts",
     "icon.png",
     "index.html",
     "site.js",
-    "stars.svg",
     "style.css",
-    "symbol.svg",
-    "warp.svg",
+    "vendor",
   ]);
-  assert.deepEqual(readdirSync(join(dir, "fonts")).sort(), ["Unbounded.woff2"]);
 
   const css = readFileSync(join(dir, "style.css"), "utf8");
-  assert.match(css, /url\("\/fonts\/Unbounded\.woff2"\)/u);
-  assert.match(css, /url\("\/stars\.svg"\)/u);
-  assert.match(css, /url\("\/warp\.svg"\)/u);
   assert.doesNotMatch(css, /data:.*;base64,/u);
 
   const currentHtml = readFileSync(join(dir, "1.4.0.html"), "utf8");
@@ -444,7 +456,7 @@ test("buildAppBundle caps at 4 releases, prepends the current release, copies ra
   assert.match(currentHtml, /<link rel="stylesheet" href="\/style\.css">/u);
   assert.match(currentHtml, /<img src="\/icon\.png"/u);
   assert.doesNotMatch(currentHtml, /<link rel="(?:icon|apple-touch-icon)" href="\/icon\.png">/u);
-  assert.doesNotMatch(currentHtml, /<link rel="preload" href="\/fonts\/Unbounded\.woff2"/u);
+  assert.doesNotMatch(currentHtml, /<link rel="preload"/u);
   assert.match(currentHtml, /<script src="\/site\.js" defer>/u);
   assert.match(currentHtml, /class="cl-back" href="\/changelog"/u);
   assert.match(currentHtml, /href="\/changelog\/1\.3\.0"/u);

@@ -1,0 +1,7 @@
+{
+  "name": "xenonbrowser-site",
+  "private": true,
+  "dependencies": {
+    "@xenonbrowser/design": "0.2.0"
+  }
+}
