@@ -320,12 +320,14 @@ extension View {
             self
                 .scrollContentBackground(.hidden)
                 .mask {
-                    // Keep scrolling rows out of the glass controls and fade the last row at the sheet edge.
+                    // The header sits in the bar, whose bottom edge is this view's top. Its controls end 6 points
+                    // above that edge, so rows fade in from there to 10 points below it and stay hidden behind the rest.
                     VStack(spacing: 0) {
-                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 10)
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 16)
                         Color.black
                         LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 22)
                     }
+                    .padding(.top, -6)
                 }
                 .background {
                     theme.canvas
