@@ -224,28 +224,16 @@ struct BrowserWalkthrough: View {
                                 hasHandle: hasHandle)
                     .frame(maxWidth: 334)
                 if item == .toolbars {
-                    LabeledContent {
-                        ToolbarHidingPicker(compact: window.layout == .compact)
-                            .labelsHidden().pickerStyle(.menu)
-                            .accessibilityIdentifier("Hide Toolbars")
-                    } label: {
-                        Text("Hide Toolbars").accessibilityHidden(true)
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 54)
-                    .background(theme.panel, in: .rect(cornerRadius: 22))
+                    pickerRow("Hide Toolbars", ToolbarHidingPicker(compact: window.layout == .compact))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(theme.panel, in: .rect(cornerRadius: 22))
                 }
             case .feedback:
                 EmptyView()
             case .search:
                 VStack(spacing: 12) {
-                    LabeledContent {
-                        enginePicker($browser.preferences.searchEngine)
-                            .labelsHidden().pickerStyle(.menu)
-                            .accessibilityIdentifier("Search Engine")
-                    } label: {
-                        Text("Search Engine").accessibilityHidden(true)
-                    }
+                    pickerRow("Search Engine", enginePicker($browser.preferences.searchEngine))
                     Divider()
                     Toggle("Search Suggestions", isOn: $suggestions)
                 }
@@ -273,6 +261,25 @@ struct BrowserWalkthrough: View {
             }
         }
         .multilineTextAlignment(.center)
+    }
+
+    private func pickerRow(_ title: String, _ picker: some View) -> some View {
+        let label = Text(title).accessibilityHidden(true)
+        let menu = picker.labelsHidden().pickerStyle(.menu)
+            .accessibilityIdentifier(title)
+            .frame(minHeight: 44)
+        return ViewThatFits(in: .horizontal) {
+            HStack {
+                label
+                Spacer(minLength: 8)
+                menu.fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(spacing: 4) {
+                label
+                menu.fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity)
+        }
     }
 
     private var index: Int { steps.firstIndex(of: step) ?? 0 }
