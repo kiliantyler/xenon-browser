@@ -15,9 +15,19 @@ permissions:
 jobs:
   verify:
     name: package tests and simulator build
-    runs-on: xcode-27
+    runs-on: getmac-tahoe-rc
     timeout-minutes: 20
     steps:
+      # GetMac's npm cache sends Brotli even when pnpm doesn't request it, so pnpm can't decode metadata.
+      # Remove this step once the cache honours Accept-Encoding.
+      - name: Bypass GetMac's npm cache
+        run: |
+          entry='^[[:space:]]*[[:xdigit:].:]+[[:space:]]+registry\.npmjs\.org[[:space:]]*(#.*)?$'
+          if grep -Eq "$entry" /etc/hosts; then
+            sudo -n sed -i '' -E "/$entry/d" /etc/hosts
+            sudo -n dscacheutil -flushcache
+            sudo -n killall -HUP mDNSResponder
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}

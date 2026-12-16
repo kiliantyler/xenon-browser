@@ -37,6 +37,10 @@ For that reason, Blink is **not** hidden behind a fake setting in this project. 
 Requirements: macOS with Xcode 27.2 (the version `.github/actions/setup-ios` pins for CI), the Node version in
 `.node-version` and pnpm. The project builds in Swift 6 language mode and requires iOS or iPadOS 18.3 or later.
 
+The `ios` suite uses the pinned Xcode on GetMac's `getmac-tahoe-rc` image, which requires the organization's
+`Default` runner group to allow public repositories. Before checkout, the job removes the `registry.npmjs.org`
+override from `/etc/hosts` if present and flushes DNS because GetMac's cache sends Brotli that pnpm can't decode.
+
 `Xenon.xcodeproj` is generated from `project.yml` by [XcodeGen](https://github.com/yonaskolb/XcodeGen). Its version is
 pinned in `scripts/xcodegen.cjs`, which downloads and checks that release on first use, so a Homebrew XcodeGen is not
 needed:
@@ -228,9 +232,9 @@ The app posts a completion notice for a background download only when notificati
 `@xenonbrowser/design` with upstream, and exits 1 when one is behind. Update the design package with
 `pnpm design-update` ([Design updates](site/README.md#design-updates)). It reads the GitHub API, so set `GITHUB_TOKEN` (for example `GITHUB_TOKEN=$(gh auth token)`)
 to avoid the anonymous rate limit. To update XcodeGen, set `version` and `sha256` in `scripts/xcodegen.cjs` (the SHA-256
-of the release's `xcodegen.zip`), run `pnpm xcodegen generate` and commit the regenerated project. Xcode is pinned in
-`.github/actions/setup-ios` and follows the `xcode-27` runner image; `project.yml`'s `xcodeVersion` stays at 16.0 until
-Xcode's recommended project settings are reviewed and adopted.
+of the release's `xcodegen.zip`), run `pnpm xcodegen generate` and commit the regenerated project. When updating the
+Xcode pin in `.github/actions/setup-ios`, check that both verification and signing images provide that version.
+Keep `project.yml`'s `xcodeVersion` at 16.0 until Xcode's recommended project settings are reviewed and adopted.
 
 ## Responsiveness
 
