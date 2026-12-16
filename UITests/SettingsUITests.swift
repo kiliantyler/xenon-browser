@@ -111,21 +111,23 @@ final class SettingsUITests: BrowserUITests {
         app.buttons["Close What’s New"].tap()
     }
 
+    private func changeCookieChoice(_ answers: XCUIElement, from value: String,
+                                    file: StaticString = #filePath, line: UInt = #line) {
+        // Tap the open end of the track, clear of the draggable thumb.
+        let track = CGVector(dx: value == "1" ? 0.25 : 0.75, dy: 0.5)
+        answers.switches.firstMatch.coordinate(withNormalizedOffset: track).tap()
+        let toggled = NSPredicate(format: "value == %@", value == "1" ? "0" : "1")
+        let settled = XCTNSPredicateExpectation(predicate: toggled, object: answers)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: uiTimeout), .completed, file: file, line: line)
+    }
+
     func testHighlightEditPersistsInPrivacySettings() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()"])
         let answers = app.switches["Answer Cookie Popups"].firstMatch
         XCTAssertTrue(answers.appears(), "The upgrade must offer the live switch without a tap")
         let original = try XCTUnwrap(answers.value as? String)
-        func changeChoice(from value: String) {
-            // Tap the open end of the track, clear of the draggable thumb.
-            let track = CGVector(dx: value == "1" ? 0.25 : 0.75, dy: 0.5)
-            answers.switches.firstMatch.coordinate(withNormalizedOffset: track).tap()
-            let toggled = NSPredicate(format: "value == %@", value == "1" ? "0" : "1")
-            let settled = XCTNSPredicateExpectation(predicate: toggled, object: answers)
-            XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: uiTimeout), .completed)
-        }
-        changeChoice(from: original)
+        changeCookieChoice(answers, from: original)
         let changed = try XCTUnwrap(answers.value as? String)
         XCTAssertNotEqual(changed, original)
         app.buttons["Close What’s New"].tap()
@@ -136,7 +138,7 @@ final class SettingsUITests: BrowserUITests {
         openSettingsPage("Privacy & Security")
         XCTAssertTrue(answers.appears())
         XCTAssertEqual(answers.value as? String, changed)
-        changeChoice(from: changed)
+        changeCookieChoice(answers, from: changed)
         XCTAssertEqual(answers.value as? String, original)
     }
 
@@ -252,7 +254,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.switches["Block Ads and Trackers"].firstMatch.appears())
         let answers = app.switches["Answer Cookie Popups"].firstMatch
         let original = try XCTUnwrap(answers.value as? String, "Privacy must offer Answer Cookie Popups")
-        answers.tap()
+        changeCookieChoice(answers, from: original)
         let changed = try XCTUnwrap(answers.value as? String)
         XCTAssertNotEqual(changed, original)
         app.buttons["Skip walkthrough"].tap()
@@ -263,7 +265,7 @@ final class SettingsUITests: BrowserUITests {
         openSettingsPage("Privacy & Security")
         XCTAssertTrue(answers.appears())
         XCTAssertEqual(answers.value as? String, changed)
-        answers.switches.firstMatch.tap()
+        changeCookieChoice(answers, from: changed)
         XCTAssertEqual(answers.value as? String, original)
     }
 
