@@ -18,6 +18,20 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts["Area"].appears())
     }
 
+    func testExistingTesterSeesTheTipOverTheRestoredWebsite() throws {
+        let url = try readingFixture()
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES",
+                   "-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "tabs,search"])
+        openTab(named: "New Tab")
+        openAddress(url.absoluteString)
+        let article = app.webViews.firstMatch.staticTexts["Long article"]
+        XCTAssertTrue(article.appears())
+        // The update that brings the tip reopens the website the tester left in front.
+        try relaunchUsingSavedValue(for: "-browser.session.v1", overriding: ["-xenon.feedback.tipSeen": "NO"])
+        XCTAssertTrue(article.appears())
+        XCTAssertTrue(app.buttons["Dismiss feedback tip"].appears())
+    }
+
     private func reportCurrentPage() {
         let feedback = app.buttons["Send Feedback"]
         XCTAssertTrue(feedback.appears())
