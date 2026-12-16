@@ -157,6 +157,72 @@ extension BrowserSessionTests {
         return try XCTUnwrap(result as? [String])
     }
 
+    func testChefCookieDeclinesProfiling() async throws {
+        try await checkChefCookie(control: #"<input type="checkbox" checked>"#, saved: "[[true,false]]")
+    }
+
+    func testChefCookieKeepsProfilingOff() async throws {
+        try await checkChefCookie(control: #"<input type="checkbox">"#, saved: "[[true,false]]")
+    }
+
+    func testChefCookieLeavesUnknownChoiceUnanswered() async throws {
+        try await checkChefCookie(control: "", saved: "[]")
+    }
+
+    func testChefCookieDoesNotSaveWhenRefusalFails() async throws {
+        try await checkChefCookie(control: #"<input type="checkbox" checked onclick="return false">"#, saved: "[]")
+    }
+
+    private func checkChefCookie(control: String, saved: String) async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(true, forKey: BrowserTab.cookiePopupsKey)
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let banner = try LocalPageFixture { path in
+            if path == "/" { return ("text/html", Data("<title>Start</title>".utf8)) }
+            if path == "/finished" { return ("text/plain", Data()) }
+            return ("text/html", Data("""
+                <!doctype html><meta charset="utf-8">
+                <div class="chefcookie" id="cc-banner">
+                  <button class="chefcookie__button--settings">Settings</button>
+                  <section hidden>
+                    <div class="chefcookie__group"><span class="chefcookie__group-title">Required</span>
+                      <input type="checkbox" checked disabled></div>
+                    <div class="chefcookie__group">
+                      <span class="chefcookie__group-title">Cookie di profilazione - facoltativi</span>
+                      <label>\(control)<span class="chefcookie__group-checkbox-icon">Profiling</span></label></div>
+                    <button class="chefcookie__button--accept">Save</button>
+                  </section>
+                </div>
+                <script>
+                const panel = document.querySelector('section'), saves = [];
+                document.querySelector('button').onclick = () => { panel.hidden = false; };
+                panel.querySelector('button').onclick = () => {
+                  saves.push(Array.from(panel.querySelectorAll('input'), input => input.checked));
+                };
+                document.addEventListener('finished', () =>
+                  fetch('/finished', {method:'POST', body:panel.hidden ? 'unopened' : JSON.stringify(saves)}));
+                </script>
+                """.utf8))
+        }
+        let page = try banner.url()
+        let finished = banner.nextResponse(for: "/finished")
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        await completedNavigation(of: tab) { tab.load(page) }
+        // The pinned engine calls window.focus after both success and failure, even on an unfocused view.
+        view.configuration.userContentController.addUserScript(WKUserScript(source: """
+            const focusWindow = window.focus.bind(window);
+            window.focus = () => { focusWindow(); document.dispatchEvent(new Event('finished')); };
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .world(name: "XenonConsent")))
+        await completedNavigation(of: tab) { tab.load(page.appendingPathComponent("banner")) }
+        await fulfillment(of: [finished], timeout: 15)
+        XCTAssertEqual(banner.submissions("/finished"), ["POST \(saved)"])
+    }
+
     func testDisablingCookieAnswersRemovesTheScriptOnNextNavigation() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
