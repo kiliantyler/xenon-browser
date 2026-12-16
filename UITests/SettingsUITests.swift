@@ -296,7 +296,12 @@ final class SettingsUITests: BrowserUITests {
             let start = bar.coordinate(withNormalizedOffset: CGVector(dx: fraction, dy: 0))
                 .withOffset(CGVector(dx: 2, dy: 150))
             let end = start.withOffset(CGVector(dx: bar.frame.width * 0.65, dy: 0))
-            start.press(forDuration: 0, thenDragTo: end, withVelocity: velocity, thenHoldForDuration: 0)
+            if #available(iOS 26, *) {
+                start.press(forDuration: 0, thenDragTo: end, withVelocity: velocity, thenHoldForDuration: 0)
+            } else {
+                // The older system edge recognizer needs contact at the edge before the drag starts.
+                start.press(forDuration: 0.05, thenDragTo: end)
+            }
 
             XCTAssertTrue(app.navigationBars["Browser Theme"].appears(),
                           "Swiping back from \(fraction) of the page width should return to Browser Theme")
