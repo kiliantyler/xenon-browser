@@ -116,7 +116,7 @@ function uploadFixture(t) {
     const directory = scratch(t);
     const input = { ...identity, ...options };
     const archive = await prepareNotes(directory, input, context);
-    await verifyArchive(directory, JSON.parse(JSON.stringify(archive)), input, context);
+    await verifyArchive(directory, JSON.parse(JSON.stringify(archive)), { ...input, number: archive.current.number }, context);
     return { ...archive, page: readFileSync(join(directory, "1.6.0.html"), "utf8") };
   };
   function promote() {
@@ -153,11 +153,20 @@ test("publication retries after a store promotion keep the uploaded page and not
 });
 
 test("a receipt saved before an interrupted upload cannot bypass the first upload store check", async t => {
-  const { prepare, promote } = uploadFixture(t);
+  const { prepare, promote, assets, base } = uploadFixture(t);
   const saved = await prepare();
+  const original = assets[0].body;
   assert.deepEqual((await prepare()).proof, saved.proof);
   promote();
-  await assert.rejects(prepare(), /Store base changed before upload/u);
+  const fresh = await prepare();
+  assert.equal(fresh.current.sha, saved.current.sha);
+  assert.equal(fresh.current.store, base);
+  assert.equal(fresh.current.number, "2");
+  assert.doesNotMatch(fresh.page, /Save tabs\./u);
+  assert.deepEqual((await prepare()).proof, fresh.proof);
+  assert.deepEqual((await prepare({ number: "2", uploaded: true })).proof, fresh.proof);
+  assert.equal(assets.length, 2);
+  assert.equal(assets[0].body, original);
 });
 
 test("internal receipts stay separate from formal uploads and same-version rebuilds", async t => {

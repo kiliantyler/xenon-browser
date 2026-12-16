@@ -184,7 +184,9 @@ export function selectInternalBuild({ shaInput = "", force = false, cwd = proces
   let reason;
 
   if (explicitSha) {
+    if (!/^[0-9a-f]{4,40}$/iu.test(explicitSha)) throw new Error("Expected a full or short commit SHA");
     sha = runGit(["rev-parse", "--verify", `${explicitSha}^{commit}`], cwd);
+    if (!isAncestor(sha, "HEAD", cwd)) throw new Error("The selected commit is not on main");
     reason = `Explicit commit ${sha.slice(0, 7)}.`;
   } else if (force) {
     sha = runGit(["rev-parse", "HEAD"], cwd);

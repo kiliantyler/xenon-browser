@@ -52,7 +52,7 @@ jobs:
   publish:
     outputs:
       record: ${{ steps.verify.outputs.record }}
-      build-number: ${{ steps.number.outputs.build-number }}
+      build-number: ${{ steps.prepare.outputs.build-number }}
     name: Publish to TestFlight
     runs-on: xcode-27
     timeout-minutes: 90
@@ -68,10 +68,22 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Require a main dispatch and a commit in its history
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$SHA" "$GITHUB_SHA"
       - uses: ./.github/actions/setup-ci
+      - name: Keep the workflow's receipt tools separate from the app revision
+        run: |
+          mkdir .release-tools
+          git archive "$GITHUB_SHA" scripts site | tar -x -C .release-tools
+          mv node_modules .release-tools/
+          git switch --detach "$SHA"
+          pnpm install --frozen-lockfile
       - if: inputs.verify-project
         uses: ./.github/actions/setup-ios
       - if: ${{ !inputs.verify-project }}
@@ -93,7 +105,8 @@ jobs:
           app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
-      - name: Prepare and check the installed build's changelog
+      - id: prepare
+        name: Prepare and check the installed build's changelog
         env:
           GITHUB_TOKEN: ${{ github.token }}
           UPLOADED: ${{ steps.number.outputs.uploaded }}
@@ -103,7 +116,7 @@ jobs:
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
-        run: node scripts/archive-notes.mjs prepare
+        run: node .release-tools/scripts/archive-notes.mjs prepare
       - id: signing
         uses: MaudeCode/.github/actions/ios-signing@670bbc2104ff9f662316716be4d6f25d2067db5d
         with:
@@ -130,7 +143,7 @@ jobs:
           SaveBookmark_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles || '{}')[format('{0}.SaveBookmark', env.BUNDLE_ID)] }}
           SaveReading_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles || '{}')[format('{0}.SaveReading', env.BUNDLE_ID)] }}
           Widgets_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles || '{}')[format('{0}.Widgets', env.BUNDLE_ID)] }}
-          BUILD: ${{ steps.number.outputs.build-number }}
+          BUILD: ${{ steps.prepare.outputs.build-number }}
         run: |
           xcodebuild archive -project Xenon.xcodeproj -scheme Xenon -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Xenon.xcarchive" \
@@ -145,11 +158,10 @@ jobs:
         name: Verify the signed archive and retain its receipt before upload
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          BUILD: ${{ steps.number.outputs.build-number }}
+          BUILD: ${{ steps.prepare.outputs.build-number }}
           UPLOADED: ${{ steps.number.outputs.uploaded }}
         run: |
-          node scripts/archive-notes.mjs verify
-          # An older checkout must not silently skip persistence.
+          node .release-tools/scripts/archive-notes.mjs verify
           grep -qx 'verified=true' "$GITHUB_OUTPUT"
       - uses: MaudeCode/.github/actions/ios-publish@670bbc2104ff9f662316716be4d6f25d2067db5d
         with:
@@ -157,7 +169,7 @@ jobs:
           export-options: ${{ steps.signing.outputs.export-options }}
           bundle-id: ${{ env.BUNDLE_ID }}
           version: ${{ env.VERSION }}
-          build-number: ${{ steps.number.outputs.build-number }}
+          build-number: ${{ steps.prepare.outputs.build-number }}
           commit: ${{ steps.number.outputs.commit }}
           variant: ${{ env.VARIANT }}
           upload: true

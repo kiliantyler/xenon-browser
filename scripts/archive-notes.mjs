@@ -81,16 +81,25 @@ function verifyInputs(archive, identity) {
 
 export async function prepareNotes(directory, input, context) {
   const identity = uploadIdentity(input);
-  const saved = await uploadReceipt(identity, context);
-  if (!saved && input.uploaded) throw new Error("Missing archive receipt for existing upload");
   const published = context.releases.filter(r => !r.draft);
-  const store = input.uploaded ? saved.current.store : await storeBase(published, context.api, context.lookup);
-  let archive = saved;
-  if (saved) {
+  const store = input.uploaded ? undefined : await storeBase(published, context.api, context.lookup);
+  let saved;
+  for (;;) {
+    saved = await uploadReceipt(identity, context);
+    if (!saved) {
+      if (input.uploaded) throw new Error("Missing archive receipt for existing upload");
+      break;
+    }
     verifyInputs(saved, identity);
-    if (store !== saved.current.store) throw new Error("Store base changed before upload");
-  } else {
-    const { tag, version, number, sha, delta, whatsNew } = input;
+    if (input.uploaded || saved.current.store === store) break;
+    // Apple allocated above every known build and upload. An interrupted
+    // attempt reserved this number locally. Preserve it and skip forward.
+    identity.number = identity.number.replace(/\d+$/u, part => String(BigInt(part) + 1n));
+  }
+  let archive = saved;
+  if (!archive) {
+    const { tag, version, number, sha } = identity;
+    const { delta, whatsNew } = input;
     const releases = published.map(({ tag_name, body, published_at, html_url }) => ({ tag_name, body, published_at, html_url }));
     const notes = generateReleaseNotes({ sha, store });
     const current = { tag, version, number, sha, store, notes, delta };
@@ -129,9 +138,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const app = join(temp, "Xenon.xcarchive/Products/Applications/Xenon.app");
     const read = key => execFileSync("plutil", ["-extract", key, "raw", join(app, "Info.plist")], { encoding: "utf8" }).trim();
     const archive = JSON.parse(readFileSync(receipt));
-    await verifyArchive(join(app, "Changelog"), archive, {
-      ...input, bundleId: read("CFBundleIdentifier"), version: read("CFBundleShortVersionString"), number: read("CFBundleVersion"),
-    }, { releases });
+    if (read("CFBundleIdentifier") !== bundleId || read("CFBundleShortVersionString") !== version ||
+        read("CFBundleVersion") !== number) throw new Error("Signed app does not match the selected build");
+    await verifyArchive(join(app, "Changelog"), archive, input, { releases });
     const delimiter = randomUUID();
     const record = variant ? "" : Buffer.from(JSON.stringify(archive.current)).toString("base64");
     appendFileSync(process.env.GITHUB_OUTPUT,
@@ -139,5 +148,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   } else if (process.argv[2] === "prepare") {
     const archive = await prepareNotes("XenonApp/Resources/Changelog", { ...input, delta, whatsNew }, { releases });
     writeFileSync(receipt, JSON.stringify(archive));
+    appendFileSync(process.env.GITHUB_OUTPUT, "build-number=" + archive.identity.number + "\n");
   } else throw new Error("Unknown archive operation");
 }

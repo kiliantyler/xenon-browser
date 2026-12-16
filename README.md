@@ -303,7 +303,10 @@ If a job fails after upload, rerun the failed jobs before starting another build
 Before upload, the shared job saves the verified archive receipt, its note inputs and tester text as a
 create-only asset on the unpublished `xenon-archive-receipts-<version>` draft. Keep these drafts private.
 Never publish, edit or delete them. Internal and release builds use separate assets. A retry restores
-the original pages even if another version has since reached the store. Missing or conflicting evidence
+the original pages even if another version has since reached the store. If the job stopped before Apple
+received the upload and the store base changed, the workflow keeps the old receipt and advances to a
+fresh build number for the same commit. Receipt tooling comes from the main dispatch revision, so the
+selected app commit can predate the tooling. Missing or conflicting evidence
 stops the retry. Recover the original receipt before retrying. Never reconstruct it from current notes.
 
 A released build reaches internal testers automatically. Sending a shipped version to public testers is a separate
