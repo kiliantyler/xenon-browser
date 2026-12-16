@@ -111,7 +111,15 @@ final class SettingsUITests: BrowserUITests {
         let answers = app.switches["Answer Cookie Popups"].firstMatch
         XCTAssertTrue(answers.appears(), "The upgrade must offer the live switch without a tap")
         let original = try XCTUnwrap(answers.value as? String)
-        answers.switches.firstMatch.tap()
+        func changeChoice(from value: String) {
+            // Tap the native thumb. The center sits on the seam between the thumb and track.
+            let thumb = CGVector(dx: value == "1" ? 0.75 : 0.25, dy: 0.5)
+            answers.switches.firstMatch.coordinate(withNormalizedOffset: thumb).tap()
+            let toggled = NSPredicate(format: "value == %@", value == "1" ? "0" : "1")
+            let settled = XCTNSPredicateExpectation(predicate: toggled, object: answers)
+            XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: uiTimeout), .completed)
+        }
+        changeChoice(from: original)
         let changed = try XCTUnwrap(answers.value as? String)
         XCTAssertNotEqual(changed, original)
         app.buttons["Close What’s New"].tap()
@@ -122,7 +130,7 @@ final class SettingsUITests: BrowserUITests {
         openSettingsPage("Privacy & Security")
         XCTAssertTrue(answers.appears())
         XCTAssertEqual(answers.value as? String, changed)
-        answers.switches.firstMatch.tap()
+        changeChoice(from: changed)
         XCTAssertEqual(answers.value as? String, original)
     }
 
