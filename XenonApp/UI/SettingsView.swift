@@ -569,11 +569,21 @@ private struct FilterListSections: View {
     }
 }
 
+struct PrivateLockToggle: View {
+    @EnvironmentObject private var browser: BrowserStore
+    @AppStorage(BrowserStore.privateLockKey) private var locks = false
+
+    var body: some View {
+        Toggle("Lock Private Tabs with " + PrivateLock.method.name, isOn: Binding { locks } set: { on in
+            Task { await browser.setPrivateLock(on) }
+        })
+    }
+}
+
 private struct PrivateBrowsingSettings: View {
     @EnvironmentObject private var browser: BrowserStore
     @AppStorage(BrowserStore.privateBlockingKey) private var blocks = true
     @AppStorage(BrowserTab.privateDarkPagesKey) private var darkPages = false
-    @AppStorage(BrowserStore.privateLockKey) private var locks = false
 
     var body: some View {
         Form {
@@ -583,9 +593,7 @@ private struct PrivateBrowsingSettings: View {
                 Toggle("Dark Pages", isOn: $darkPages)
             }
             Section {
-                Toggle("Lock Private Tabs with " + PrivateLock.method.name, isOn: Binding { locks } set: { on in
-                    Task { await browser.setPrivateLock(on) }
-                })
+                PrivateLockToggle()
             } footer: {
                 Text("Private tabs stay hidden until you unlock them, each time Xenon comes back to the screen.")
             }
@@ -754,6 +762,16 @@ struct ToolbarHidingPicker: View {
     }
 }
 
+struct TabLayoutPicker: View {
+    @AppStorage(ToolbarOptions.tabLayoutKey) private var tabLayout = ToolbarOptions.tabLayouts[0]
+
+    var body: some View {
+        choice("Tab Layout", $tabLayout, ToolbarOptions.tabLayouts)
+            .accessibilityIdentifier("Tab Layout")
+            .accessibilityValue(tabLayout)
+    }
+}
+
 private struct ToolbarSettings: View {
     @Environment(\.browserWindow) private var window
     @AppStorage(ToolbarOptions.rightKey) private var onRight = true
@@ -761,7 +779,6 @@ private struct ToolbarSettings: View {
     @AppStorage(ToolbarOptions.besideKey) private var beside = true
     @AppStorage(ToolbarOptions.clearCameraKey) private var clearsCameraFolded = ToolbarOptions.clearCameraFoldedDefault
     @AppStorage(ToolbarOptions.clearCameraOpenKey) private var clearsCameraOpen = ToolbarOptions.clearCameraOpenDefault
-    @AppStorage(ToolbarOptions.tabLayoutKey) private var tabLayout = ToolbarOptions.tabLayouts[0]
     @AppStorage(ToolbarOptions.tabsOpenKey) private var tabsOpen = ToolbarOptions.tabsOpen[0]
     @AppStorage(AddressPosition.foldedKey) private var foldedAddress = AddressPosition.foldedDefault
     @AppStorage(AddressPosition.openKey) private var openAddress = AddressPosition.openDefault
@@ -814,7 +831,7 @@ private struct ToolbarSettings: View {
             }
             Section {
                 choice("Show Tabs Opens", $tabsOpen, ToolbarOptions.tabsOpen)
-                choice("Tab Layout", $tabLayout, ToolbarOptions.tabLayouts)
+                TabLayoutPicker()
             }
         }
     }
