@@ -10,6 +10,42 @@ import os
 import XenonCore
 
 extension BrowserSessionTests {
+    func testHighlightsWaitForOneRegularWindowAndSurviveInterruption() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set("0.0.0", forKey: "xenon.version")
+        fixture.defaults.set(true, forKey: "xenon.walkthrough.seen")
+        fixture.defaults.set(false, forKey: BrowserTab.cookiePopupsKey)
+        let first = await fixture.browser()
+        let other = fixture.launch(sceneID: "other", sharing: first)
+        await other.finishRestoration()
+        XCTAssertFalse(first.owesNotes)
+        let regular = try XCTUnwrap(first.selectedTab)
+        let secret = first.newTab(isPrivate: true)
+        XCTAssertFalse(first.beginHighlights())
+        first.select(regular)
+        first.splitTabID = secret.id
+        XCTAssertFalse(first.beginHighlights())
+        first.splitTabID = nil
+        first.pendingEntry = URL(string: "https://incoming.example")
+        XCTAssertFalse(first.beginHighlights())
+        first.pendingEntry = nil
+        XCTAssertTrue(first.beginHighlights())
+        XCTAssertFalse(other.beginHighlights())
+        first.deferHighlights()
+        XCTAssertFalse(first.beginHighlights())
+        XCTAssertTrue(other.beginHighlights())
+        other.deferHighlights()
+
+        let resumed = await fixture.browser()
+        XCTAssertTrue(resumed.beginHighlights())
+        resumed.dismissHighlights()
+        let acknowledged = await fixture.browser()
+        XCTAssertFalse(acknowledged.beginHighlights())
+        XCTAssertFalse(acknowledged.profile.replayHighlights.isEmpty)
+        XCTAssertFalse(fixture.defaults.bool(forKey: BrowserTab.cookiePopupsKey))
+    }
+
     func testRendererLossBeforeFirstPaintOffersRecoveryWithoutReplayingThePage() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

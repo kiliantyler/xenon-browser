@@ -72,6 +72,7 @@ struct BrowserRootView: View {
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
             guard let url = activity.webpageURL, BrowserEntry.web(url) else { return }
             if let existing = browser.tabs.first(where: { !$0.isPrivate && $0.url == url }) {
+                browser.deferHighlights()
                 revealPage()
                 browser.select(existing)
             } else { open(url) }
@@ -144,15 +145,21 @@ struct BrowserRootView: View {
     }
 
     private func open(_ url: URL) {
+        browser.deferHighlights()
         revealPage()
         browser.open(url)
     }
 
     @State private var pageControls: [UUID: PageControls] = [:]
 
+    private var offersHighlights: Bool {
+        scenePhase == .active && browser.canOfferHighlights && !showsTabOverview && !showsSettings &&
+            sheet == nil && feedbackPresentation == nil && !pageControls.values.contains(where: \.editingAddress)
+    }
+
     // Use both panes' live preferences so an introduction never interrupts address entry.
     private var feedbackIntroTab: UUID? {
-        guard browser.profile.isTestFlight, !browser.profile.feedbackTipSeen, browser.startPageReady,
+        guard browser.profile.highlights.isEmpty, browser.profile.isTestFlight, !browser.profile.feedbackTipSeen, browser.startPageReady,
               !browser.profile.needsWalkthrough, !showsTabOverview, !showsSettings, sheet == nil, feedbackPresentation == nil,
               let id = browser.selectedTabID, pageControls[id]?.offersFeedbackIntro == true,
               !pageControls.values.contains(where: \.editingAddress) else { return nil }
@@ -224,6 +231,11 @@ struct BrowserRootView: View {
             .overlay {
                 panes(true)
                     .onPreferenceChange(PageControls.self) { pageControls = $0 }
+                    .onChange(of: offersHighlights, initial: true) { _, eligible in
+                        if eligible, let tab = browser.selectedTab, browser.beginHighlights() {
+                            sheet = .init(destination: .highlights, tab: tab)
+                        }
+                    }
                     .onChange(of: feedbackIntroTab) { _, id in
                         // Claim the one offer before another window can present it on the same update.
                         if let tab = browser.selectedTab, id == tab.id, !browser.profile.feedbackTipSeen {
@@ -241,6 +253,7 @@ struct BrowserRootView: View {
                 showsTabOverview = true
             }
             .sheet(item: $sheet, onDismiss: {
+                browser.dismissHighlights()
                 if opensFeedbackAfterShields {
                     opensFeedbackAfterShields = false
                     if let tab = pageFeedbackTab { presentPageFeedback(for: tab) }
@@ -249,6 +262,8 @@ struct BrowserRootView: View {
                 let tab = presentation.tab
                 Group {
                     switch presentation.destination {
+                    case .highlights:
+                        BrowserWalkthrough.highlights(browser.profile.highlights)
                     case .feedbackIntro:
                         BrowserWalkthrough(feedbackOnly: true)
                             .presentationDetents([.height(420), .large])
@@ -624,7 +639,7 @@ enum BrowserSheet: String, Identifiable {
         let tab: BrowserTab
     }
 
-    case shields, bookmarks, history, reading, recentlyClosed, favorites, downloads, tabs, startPage, feedback, feedbackIntro
+    case shields, bookmarks, history, reading, recentlyClosed, favorites, downloads, tabs, startPage, feedback, feedbackIntro, highlights
     var id: Self { self }
 }
 

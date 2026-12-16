@@ -332,6 +332,38 @@ gh workflow run testflight-public.yml --repo xenonbrowser/browser --ref main -f 
 `Config/Info.plist` declares `ITSAppUsesNonExemptEncryption` as `false`: the app's only encryption is the HTTPS that
 WebKit and the system provide. Review that value before adding any other cryptography.
 
+### What’s New highlights
+
+Opt in from a feature PR by adding an entry to `ReleaseNotes.highlights` in
+[ReleaseHighlights.swift](Core/Sources/XenonCore/ReleaseHighlights.swift). Give it a permanent ID, a heading,
+a benefit, a native preview and, optionally, a live control. Array order is page order. Keep earlier entries for
+people who skip releases. Written notes still use `changelog.d/` and open separately in Settings → About → Release Notes.
+
+Set `after` to the last shipped tag without the feature, without the v. Keep that boundary fixed for each batch.
+Check the tag again before merging if a release shipped during review. The first newer version containing the
+catalog entry introduces it. This works for any release number and needs no workflow change. A same-version
+rebuild cannot introduce a highlight automatically. A later maintenance release crosses no new boundary.
+The profile retains pending IDs until dismissal and remembers acknowledgements across rollbacks.
+
+For example, a future improvement to cookie choices after 1.6.2 could add just this entry, reusing both views.
+
+```swift
+Highlight(id: "cookie-choices", after: "1.6.2", title: "Choose once",
+          detail: "Apply your choice on more sites.", preview: .cookies, control: .cookieAnswers)
+```
+
+Preview and control references are Swift enum cases. The compiler checks each reference and the exhaustive
+renderers in [BrowserWalkthrough.swift](XenonApp/UI/BrowserWalkthrough.swift). Add a preview to `preview(_:)`
+or a Settings control to the highlight branch of `lesson`. Draw decorative previews locally with the shared theme,
+without loading sites or reading tabs. Invalid version intervals, empty copy and duplicate IDs are filtered before
+presentation. The first supported entry wins.
+
+Run `xcrun swift test --filter ReleaseNotesTests` for the release matrix. In the Xenon simulator scheme,
+launch with `-xenon.version 0.0.0 -xenon.walkthrough.seen YES` on a disposable install to cross the preview
+boundary, or use Settings → About → What’s New for replay. Exercise the live switch with
+`pnpm test:focus XenonUITests/SettingsUITests/testHighlightEditPersistsInPrivacySettings`.
+Leave the cookie preference out of the launch arguments when testing edits.
+
 ## Default-browser entitlement
 
 Apple approved `com.apple.developer.web-browser` for `dev.kil.xenon`. Only the Xenon app target requests it,

@@ -11,26 +11,36 @@ struct BrowserWalkthrough: View {
     @AppStorage(ToolbarOptions.suggestionsKey) private var suggestions = true
     @AppStorage(ToolbarButton.key) private var storedButtons = ToolbarButton.standard
     @AppStorage(ToolbarOptions.rightKey) private var onRight = true
+    private let highlights: [ReleaseNotes.Highlight]
     let feedbackOnly: Bool
     @State private var step: Step
     // Keep the step list stable while this presentation records that the lesson was seen.
     @State private var includesFeedback: Bool
 
-    init(feedbackOnly: Bool = false, includesFeedback: Bool = true) {
+    static func highlights(_ items: [ReleaseNotes.Highlight]) -> some View {
+        BrowserWalkthrough(highlights: items)
+            .presentationDetents([.height(570), .large])
+    }
+
+    init(feedbackOnly: Bool = false, includesFeedback: Bool = true, highlights: [ReleaseNotes.Highlight] = []) {
+        self.highlights = highlights
         _includesFeedback = State(initialValue: includesFeedback)
         self.feedbackOnly = feedbackOnly
-        _step = State(initialValue: feedbackOnly ? .feedback : .welcome)
+        _step = State(initialValue: highlights.first.map(Step.highlight) ?? (feedbackOnly ? .feedback : .welcome))
     }
 
     private var steps: [Step] {
-        Step.allCases.filter { $0 != .feedback || (includesFeedback && browser.profile.isTestFlight) }
+        if !highlights.isEmpty { return highlights.map(Step.highlight) }
+        return [Step.welcome, .feedback, .search, .privacy, .tabs].filter { $0 != .feedback || (includesFeedback && browser.profile.isTestFlight) }
     }
 
-    private enum Step: Int, CaseIterable {
+    private enum Step: Hashable {
         case welcome, feedback, search, privacy, tabs
+        case highlight(ReleaseNotes.Highlight)
 
         var title: String {
             switch self {
+            case .highlight(let item): item.title
             case .welcome: "Welcome to Xenon"
             case .feedback: "Send feedback"
             case .search: "Search your way"
@@ -41,6 +51,7 @@ struct BrowserWalkthrough: View {
 
         var detail: String {
             switch self {
+            case .highlight(let item): item.detail
             case .welcome: "Search or open a site from the address bar. Swipe across it to switch tabs without leaving the page."
             case .feedback: "Tap the speech bubble in the side toolbar to report a problem with a page or share an idea for Xenon."
             case .search: "Choose where your searches go. You can change this anytime in Settings."
@@ -54,7 +65,8 @@ struct BrowserWalkthrough: View {
         GeometryReader { space in
             let compact = space.size.height < (feedbackOnly ? 380 : 470) && space.size.width > 540
             let artworkWidth = compact ? space.size.width * 0.36 : nil
-            let height = compact ? space.size.height : min(360, max(148, space.size.height * (feedbackOnly ? 0.5 : 0.37)))
+            let ratio = highlights.isEmpty ? (feedbackOnly ? 0.5 : 0.37) : 0.29
+            let height = compact ? space.size.height : min(360, max(148, space.size.height * ratio))
             let layout = compact ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
             layout {
                 illustration(width: artworkWidth ?? space.size.width)
@@ -83,8 +95,8 @@ struct BrowserWalkthrough: View {
                     .ignoresSafeArea()
             }
             .overlay(alignment: .topTrailing) {
-                BrowserControl(dismissing: feedbackOnly ? "Dismiss feedback tip" : "Skip walkthrough") {
-                    browser.profile.acknowledgeFeedbackTip()
+                BrowserControl(dismissing: closeTitle) {
+                    if highlights.isEmpty { browser.profile.acknowledgeFeedbackTip() }
                     dismiss()
                 }
                 .floatingBrowserControl(in: Circle())
@@ -93,14 +105,26 @@ struct BrowserWalkthrough: View {
         }
         .foregroundStyle(theme.ink)
         .background {
-            if feedbackOnly { theme.canvas.ignoresSafeArea() }
+            if feedbackOnly || !highlights.isEmpty { theme.canvas.ignoresSafeArea() }
             else { theme.startCanvas(sparse: true).ignoresSafeArea() }
         }
         .statusClusterInCorner()
     }
 
+    private var closeTitle: String {
+        if !highlights.isEmpty { return "Close What’s New" }
+        return feedbackOnly ? "Dismiss feedback tip" : "Skip walkthrough"
+    }
+
     @ViewBuilder private func illustration(width: CGFloat) -> some View {
-        if step == .welcome {
+        if case .highlight(let item) = step {
+            preview(item.preview)
+                .frame(maxWidth: 270)
+                .padding(.horizontal, 24)
+                .accessibilityElement(children: .ignore)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        } else if step == .welcome {
             StartPageMark()
         } else if step == .feedback {
             let shown = ToolbarButton.fitting(storedButtons, room: ToolbarButton.limit + 1, testFlight: true).shown
@@ -125,15 +149,63 @@ struct BrowserWalkthrough: View {
         }
     }
 
+    // A miniature site or tab list, drawn with the active theme and no browsing data.
+    private func preview(_ kind: ReleaseNotes.Highlight.Preview) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            switch kind {
+            case .cookies:
+                HStack {
+                    Image(systemName: "hand.raised.fill").foregroundStyle(theme.tint)
+                    Text("Cookie choices")
+                }
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(theme.tint)
+                    Text("Optional cookies declined")
+                }
+                .font(.system(size: 13, weight: .medium))
+            case .tabSearch:
+                Label("garden", systemImage: "magnifyingglass")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8).background(theme.ink.opacity(0.08), in: Capsule())
+                HStack {
+                    Image(systemName: "leaf.fill").foregroundStyle(theme.tint)
+                    Text("City gardens")
+                    Spacer()
+                    Image(systemName: "arrow.up.forward")
+                }
+            }
+        }
+        .font(.system(size: 16, weight: .semibold, design: .rounded))
+        .lineLimit(1).minimumScaleFactor(0.65)
+        .padding(18)
+        .background(theme.panel, in: .rect(cornerRadius: 22))
+        .overlay(alignment: .topLeading) {
+            theme.headerMark(size: 42).offset(x: -19, y: -21)
+        }
+        .shadow(color: theme.tint.opacity(0.22), radius: 14, y: 6)
+        .id(kind)
+    }
+
     private var lesson: some View {
         VStack(spacing: 14) {
+            if !highlights.isEmpty {
+                Text("What’s New").font(.subheadline.bold()).foregroundStyle(theme.tint)
+            }
             Text(step.title)
-                .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                .font(.system(highlights.isEmpty ? .largeTitle : .title, design: .rounded, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
             Text(step.detail)
                 .font(.body).lineSpacing(3)
                 .foregroundStyle(theme.ink.opacity(0.8))
             switch step {
+            case .highlight(let item):
+                switch item.control {
+                case .cookieAnswers:
+                    CookiePopupToggle()
+                        .multilineTextAlignment(.leading)
+                        .padding(16).background(theme.panel, in: .rect(cornerRadius: 22))
+                case nil: EmptyView()
+                }
             case .welcome:
                 HStack {
                     Image(systemName: ToolbarButton.pageMenu.symbol)
@@ -190,15 +262,17 @@ struct BrowserWalkthrough: View {
 
     private var navigation: some View {
         let index = steps.firstIndex(of: step) ?? 0
+        let last = index == steps.count - 1
+        let finish = highlights.isEmpty ? "Finish walkthrough" : "Finish What’s New"
         return HStack {
-            BrowserControl(title: "Back", symbol: "chevron.backward") {
+            BrowserControl(title: "Back", symbol: "chevron.backward", feedback: .silent) {
                 step = steps[max(0, index - 1)]
             }
             .floatingBrowserControl(in: Circle())
             .padding(6)
-            .opacity(step == .welcome ? 0 : 1)
-            .disabled(step == .welcome)
-            .accessibilityHidden(step == .welcome)
+            .opacity(index == 0 ? 0 : 1)
+            .disabled(index == 0)
+            .accessibilityHidden(index == 0)
             Spacer()
             HStack(spacing: 7) {
                 ForEach(steps, id: \.self) { item in
@@ -209,8 +283,8 @@ struct BrowserWalkthrough: View {
             .accessibilityElement()
             .accessibilityLabel("Step \(index + 1) of \(steps.count)")
             Spacer()
-            BrowserControl(title: step == .tabs ? "Finish walkthrough" : "Next",
-                           symbol: step == .tabs ? "checkmark" : "arrow.forward") {
+            BrowserControl(title: last ? finish : "Next",
+                           symbol: last ? "checkmark" : "arrow.forward", feedback: .silent) {
                 if index + 1 < steps.count { step = steps[index + 1] } else { dismiss() }
             }
             .foregroundStyle(.white)

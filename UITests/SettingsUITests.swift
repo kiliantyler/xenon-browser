@@ -59,6 +59,52 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertFalse(app.buttons["Dismiss feedback tip"].exists)
     }
 
+    func testUpgradeHighlightsRespectAnOptOutAndReplayFromAbout() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()",
+                   "-xenon.highlights.pending": "()", "-xenon.privacy.cookiePopups": "NO"])
+        let answers = app.switches["Answer Cookie Popups"].firstMatch
+        XCTAssertTrue(answers.appears(), "The upgrade must offer the live switch without a tap")
+        XCTAssertEqual(answers.value as? String, "0")
+        app.buttons["Next"].tap()
+        XCTAssertTrue(app.staticTexts["Search your tabs"].appears())
+        app.buttons["Back"].firstMatch.tap()
+        XCTAssertEqual(answers.value as? String, "0")
+        app.buttons["Close What’s New"].tap()
+        XCTAssertTrue(answers.waitForNonExistence(timeout: uiTimeout))
+
+        openSettings()
+        openSettingsPage("About")
+        XCTAssertTrue(app.buttons["Release Notes"].appears())
+        openSettingsPage("What’s New")
+        XCTAssertTrue(answers.appears())
+        XCTAssertEqual(answers.value as? String, "0")
+        app.buttons["Close What’s New"].tap()
+        XCTAssertTrue(app.buttons["Replay Walkthrough"].appears())
+    }
+
+    func testHighlightEditPersistsInPrivacySettings() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()",
+                   "-xenon.highlights.pending": "()"])
+        let answers = app.switches["Answer Cookie Popups"].firstMatch
+        XCTAssertTrue(answers.appears(), "The upgrade must offer the live switch without a tap")
+        let original = try XCTUnwrap(answers.value as? String)
+        answers.switches.firstMatch.tap()
+        let changed = try XCTUnwrap(answers.value as? String)
+        XCTAssertNotEqual(changed, original)
+        app.buttons["Close What’s New"].tap()
+        XCTAssertTrue(answers.waitForNonExistence(timeout: uiTimeout))
+
+        try relaunchUsingSavedValue(for: "-xenon.version")
+        openSettings()
+        openSettingsPage("Privacy & Security")
+        XCTAssertTrue(answers.appears())
+        XCTAssertEqual(answers.value as? String, changed)
+        answers.switches.firstMatch.tap()
+        XCTAssertEqual(answers.value as? String, original)
+    }
+
     func testWalkthroughCanBeSkippedAndReplayedFromAbout() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.walkthrough.seen": "NO"])

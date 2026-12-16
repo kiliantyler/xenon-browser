@@ -10,6 +10,12 @@
   "filePattern": "((?:Tests|Fixture)[.]swift|[.]test[.][cm]js)$",
   "baseline": ".github/test-rules-baseline.json",
   "rules": {
+    "leak-cookie-override": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["\"-xenon\\.privacy\\.cookiePopups\"(?:(?!\\n    (?:private )?func |relaunchUsingSavedValue)[\\s\\S])*?let (\\w+) = app\\.switches\\[\"Answer Cookie Popups\"\\](?:(?!\\n    (?:private )?func |relaunchUsingSavedValue)[\\s\\S])*?\\b\\1(?:\\.switches\\.firstMatch)?\\.tap\\("],
+      "message": "test-audit leak: exercise the cookie switch without a launch argument that pins its value."
+    },
     "leak-tab-layout": {
       "paths": ["UITests/BrowserUITests.swift"],
       "multiline": true,

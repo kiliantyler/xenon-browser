@@ -12,6 +12,41 @@ struct ReleaseNotesTests {
         #expect(!ReleaseNotes.owed(running: "0.3.0", last: nil, usedBefore: false))
     }
 
+    @Test func curatedUpdatesFollowTheVersionsActuallyCrossed() {
+        let catalog = [
+            ReleaseNotes.Highlight(id: "answers", after: "1.0.0", title: "Cookies", detail: "Decline", preview: .cookies, control: .cookieAnswers),
+            .init(id: "tabs", after: "1.1.1", title: "Tabs", detail: "Search", preview: .tabSearch),
+            .init(id: "more", after: "1.1.1", title: "Privacy", detail: "Change", preview: .cookies, control: .cookieAnswers)
+        ]
+        var history = ReleaseNotes.HighlightHistory()
+        func launch(_ running: String, from last: String?) -> [String] {
+            history.update(catalog, running: running, last: last, usedBefore: false).map(\.id)
+        }
+        #expect(launch("1.1.0", from: "1.0.0") == ["answers"])
+        history.dismiss()
+        #expect(launch("1.1.1", from: "1.1.0").isEmpty)
+        #expect(launch("1.2.0", from: "1.1.1") == ["tabs", "more"])
+        history.dismiss()
+        #expect(launch("1.0.0", from: "1.2.0").isEmpty)
+        #expect(launch("1.2.0", from: "1.0.0").isEmpty)
+        history = .init()
+        #expect(launch("1.2.0", from: "1.0.0") == ["answers", "tabs", "more"])
+        #expect(launch("1.2.0", from: "1.2.0") == ["answers", "tabs", "more"])
+        history = .init()
+        #expect(launch("1.2.0", from: nil).isEmpty)
+        #expect(launch("1.2.0", from: "1.0.0").isEmpty)
+    }
+
+    @Test func invalidHighlightsCannotHideAValidNeighbor() {
+        let item = ReleaseNotes.Highlight(id: "tabs", after: "1.9.0", title: "Tabs", detail: "Search", preview: .tabSearch)
+        let catalog = [
+            ReleaseNotes.Highlight(id: "invalid", after: "1..2", title: "Bad", detail: "Bad", preview: .cookies),
+            item, item
+        ]
+        #expect(ReleaseNotes.Highlight.validated(catalog, running: "1.10.0") == [item])
+        #expect(ReleaseNotes.Highlight.validated(catalog, running: "1.9.0").isEmpty)
+    }
+
     @Test func aVersionsNotesAreAtItsOwnPageOfTheSite() {
         #expect(ReleaseNotes.page("0.3.0").absoluteString == "https://xenonbrowser.com/changelog/0.3.0")
     }
