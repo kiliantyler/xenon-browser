@@ -24,10 +24,14 @@ public enum FilterListConverter {
 
     private static func convert(_ text: String, limit: Int, seen: inout Set<String>) -> RuleLists {
         var blocks: [Rule] = [], exceptions: [Rule] = [], hides: [Rule] = [], skipped = 0
+        var localExceptions = Set<String>()
         for line in text.split(whereSeparator: \.isNewline) {
             let filter = line.trimmingCharacters(in: .whitespaces)
             if filter.isEmpty || filter.hasPrefix("!") || filter.hasPrefix("[") { continue }
-            guard seen.insert(filter).inserted else { continue }
+            // An exception cannot undo a block in another WebKit list.
+            if filter.hasPrefix("@@") {
+                guard localExceptions.insert(filter).inserted else { continue }
+            } else if !seen.insert(filter).inserted { continue }
             guard filter.utf8.allSatisfy((0x20..<0x7F).contains), let rule = rule(for: filter) else {
                 skipped += 1
                 continue

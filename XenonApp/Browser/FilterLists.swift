@@ -46,6 +46,8 @@ final class FilterLists: ObservableObject {
     private static let choicesKey = "xenon.filters.choices"
     private static let checkedKey = "xenon.filters.checked"
     private static let shieldsKey = "xenon.filters.shields"
+    // Older compiled parts omitted exceptions shared by several sources. Rebuild from local text once.
+    private nonisolated static let identifierPrefix = "dev.kil.xenon.filters.v2."
     private static let snapshotKey = "xenon.filters.snapshot"
     private let defaults: UserDefaults
     private let directory: URL
@@ -107,7 +109,7 @@ final class FilterLists: ObservableObject {
         }
         let selection = selected(settings)
         let saved = snapshot
-        if saved.selection == selection.map(\.id), saved.count > 0 {
+        if saved.identifier.hasPrefix(Self.identifierPrefix), saved.selection == selection.map(\.id), saved.count > 0 {
             var cached: [Part] = []
             for part in 0..<saved.count {
                 guard let list = try? await store.contentRuleList(forIdentifier: "\(saved.identifier).\(part)") else { break }
@@ -243,7 +245,7 @@ final class FilterLists: ObservableObject {
             identities.append(id + ":" + hash)
             texts.append(text)
         }
-        result.snapshot.identifier = "dev.kil.xenon.filters." + digest(Data(identities.joined(separator: ",").utf8))
+        result.snapshot.identifier = identifierPrefix + digest(Data(identities.joined(separator: ",").utf8))
         if refreshing && result.snapshot.identifier == previous.identifier { return result }
         let owners = selection.filter { !result.snapshot.missing.contains($0.id) }
         for (source, converted) in zip(owners, FilterListConverter.ruleLists(from: texts)) {

@@ -77,6 +77,17 @@ struct FilterListTests {
         #expect(patterns.filter { $0.contains("only-") }.count == 2)
     }
 
+    @Test func eachSourceKeepsItsOwnExceptionForSharedFilters() throws {
+        let allowed = "@@||cdn.example/allowed.js$script"
+        let first = "||cdn.example/first.js$script\n\(allowed)"
+        let second = "||cdn.example^\n\(allowed)\n\(allowed)"
+        let converted = FilterListConverter.ruleLists(from: [first, second])
+        let actions = try converted.map { source in
+            try source.lists.flatMap { try rules($0) }.compactMap { $0["action"]?["type"] as? String }
+        }
+        #expect(actions == [["block", "ignore-previous-rules"], ["block", "ignore-previous-rules"]])
+    }
+
     @Test func aLongListIsSplitUnderWebKitsLimitWithTheExceptionsInEveryPart() throws {
         let filters = (1...5).map { "||ads\($0).example^" } + ["@@||ads1.example/ok^", "##.one", "##.two", "##.three"]
         let made = FilterListConverter.ruleLists(from: filters.joined(separator: "\n"), limit: 3)
