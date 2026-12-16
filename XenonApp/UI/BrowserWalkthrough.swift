@@ -215,9 +215,6 @@ struct BrowserWalkthrough: View {
         .lineLimit(1).minimumScaleFactor(0.65)
         .padding(18)
         .background(theme.panel, in: .rect(cornerRadius: 22))
-        .overlay(alignment: .topLeading) {
-            theme.headerMark(size: 42).offset(x: -19, y: -21)
-        }
         .shadow(color: theme.tint.opacity(0.22), radius: 14, y: 6)
         .id(kind)
     }
