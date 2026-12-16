@@ -151,6 +151,8 @@ final class EdgeToolbarUITests: BrowserUITests {
     }
 
     func testHiddenToolbarsSwitchBetweenTheHostPillAndASizedEdgeTab() throws {
+        // Settings is below the visible part of a website's menu on a landscape phone.
+        if UIDevice.current.userInterfaceIdiom == .phone { XCUIDevice.shared.orientation = .portrait }
         configure(["-xenon.address.open": "Bottom", "-xenon.address.folded": "Bottom"],
                   usingSavedValuesFor: ["-xenon.toolbars.hidden", "-xenon.toolbars.width", "-xenon.toolbars.height"])
         let page = try openTabBarFixture(["-xenon.pill.bottom": "NO"])

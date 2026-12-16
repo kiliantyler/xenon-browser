@@ -10,6 +10,12 @@
   "filePattern": "((?:Tests|Fixture)[.]swift|[.]test[.][cm]js)$",
   "baseline": ".github/test-rules-baseline.json",
   "rules": {
+    "ready-website-settings-menu": {
+      "paths": ["UITests/EdgeToolbarUITests.swift"],
+      "multiline": true,
+      "patterns": ["func test\\w+\\([^\\n]*\\{(?:(?!\\n    \\}|orientation\\s*=\\s*\\.portrait)[\\s\\S])*?openTabBarFixture\\((?:(?!\\n    \\}|orientation\\s*=\\s*\\.portrait)[\\s\\S])*?openSettings\\(\\)"],
+      "message": "test-audit ready: expose the website menu's Settings row in portrait on phones before using openSettings."
+    },
     "ready-stepped-slider-endpoint": {
       "paths": ["UITests"],
       "patterns": ["\\.adjust\\(toNormalizedSliderPosition:\\s*(?:0|1)(?:\\.0+)?\\s*\\)"],
