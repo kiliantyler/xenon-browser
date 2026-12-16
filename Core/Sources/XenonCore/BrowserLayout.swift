@@ -69,18 +69,20 @@ public struct BrowserLayout {
         return (position < 0 ? leading : min(position, trailing), target, pull)
     }
 
-    /// The furthest tension felt in one pull. Crossing several steps in a single frame
-    /// produces just the strongest impact. Holding or backing up cannot repeat it.
-    public static func tabPullImpact(_ pull: CGFloat, after previous: Double) -> Double {
-        let intensity: Double
-        switch pull {
-        case 1...: intensity = 1
-        case 0.72...: intensity = 0.76
-        case 0.42...: intensity = 0.57
-        case 0.12...: intensity = 0.4
-        default: intensity = 0
+    public enum PullStage: Int, Sendable {
+        case resting, first, middle, last, armed
+    }
+
+    /// Cross several thresholds in one frame only once. Reversing never repeats a cue.
+    public static func tabPullImpact(_ pull: CGFloat, after previous: PullStage) -> PullStage {
+        let stage: PullStage = switch pull {
+        case 1...: .armed
+        case 0.72...: .last
+        case 0.42...: .middle
+        case 0.12...: .first
+        default: .resting
         }
-        return max(previous, intensity)
+        return stage.rawValue > previous.rawValue ? stage : previous
     }
 
     public static let addressHeight: CGFloat = 46

@@ -12,6 +12,7 @@ struct SettingsView: View {
     @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
     @AppStorage(XenonTheme.Collection.themeKey) private var collection = XenonTheme.Collection.standard
     @Environment(\.browserTheme) private var theme
+    @AppStorage(BrowserHaptics.Strength.key) private var strength = BrowserHaptics.Strength.standard
     @State private var query = ""
     @State private var searching = false
     @FocusState private var searchFocused: Bool
@@ -37,7 +38,7 @@ struct SettingsView: View {
                     Section("Personalization") {
                         pages(.browserTheme)
                         appearancePicker
-                        pages(.appIcon, .startPage, .toolbars)
+                        pages(.appIcon, .startPage, .toolbars, .haptics)
                     }
                     Section("Browsing") {
                         pages(.search, .privacy, .privateBrowsing, .websiteSettings, .openLinks)
@@ -224,6 +225,17 @@ struct SettingsView: View {
         case .appIcon: AppIconSettings()
         case .startPage: StartPageSettings()
         case .toolbars: ToolbarSettings()
+        case .haptics:
+            Form {
+                Section {
+                    Picker("Haptic Strength", selection: $strength) {
+                        ForEach(BrowserHaptics.Strength.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .accessibilityIdentifier("Haptic Strength")
+                    Button("Try Haptics", systemImage: page.symbol) { browser.haptics.play(.tap) }
+                        .disabled(strength == .off)
+                }
+            }
         case .websiteSettings: WebsiteSettings()
         case .openLinks: OpenLinksSettings()
         case .features: FeatureSettings()
@@ -435,7 +447,7 @@ private extension SearchSettings {
                 Button("Copy Session Link from Kagi", systemImage: "link") { open(Kagi.account) }
             } else {
                 LabeledContent {
-                    BrowserControl(title: "Remove Session Link", symbol: "trash") { Task { await browser.setKagiSession(nil) } }
+                    BrowserControl(title: "Remove Session Link", symbol: "trash", feedback: .silent) { Task { await browser.setKagiSession(nil) } }
                 } label: {
                     Label("Session Link Saved", systemImage: "checkmark.seal")
                 }

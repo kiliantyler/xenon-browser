@@ -300,14 +300,14 @@ struct PageErrorView: View {
     }
 
     private func primaryAction(title: String, symbol: String, action: @escaping () -> Void) -> some View {
-        BrowserControl(title: title, symbol: symbol, action: action)
+        BrowserControl(title: title, symbol: symbol, feedback: .silent, action: action)
             .foregroundStyle(.white)
             .background(accentColor, in: Circle())
             .shadow(color: accentColor.opacity(0.32), radius: 10, y: 3)
     }
 
     private func secondaryAction(title: String, symbol: String, action: @escaping () -> Void) -> some View {
-        BrowserControl(title: title, symbol: symbol, action: action)
+        BrowserControl(title: title, symbol: symbol, feedback: .silent, action: action)
             .floatingBrowserControl()
     }
 

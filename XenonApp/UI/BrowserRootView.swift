@@ -55,14 +55,6 @@ struct BrowserRootView: View {
 
     var body: some View {
         NavigationStack { workspace.statusClusterInCorner() }
-        .sensoryFeedback(.impact(weight: .light, intensity: 0.55), trigger: browser.tabOpenEvents)
-        .onChange(of: browser.tabCloseEvents) {
-            guard let window = windowScene?.keyWindow else { return }
-            let style = browser.tabCloseFeedback
-            let impact = UIImpactFeedbackGenerator(style: style, view: window)
-            impact.impactOccurred(intensity: style == .medium ? 0.7 : 0.5)
-            window.removeInteraction(impact)
-        }
         // A hardware keyboard's commands act on the tab in front, while no sheet or overview covers it.
         .focusedSceneValue(\.browserTab, browser.showsWalkthrough || showsTabOverview || showsSettings || sheet != nil ? nil : browser.selectedTab)
         // The system hands a default browser its links here, and a page handed over from another device.

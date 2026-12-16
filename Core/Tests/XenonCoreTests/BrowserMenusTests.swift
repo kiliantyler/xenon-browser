@@ -26,6 +26,8 @@ struct BrowserMenusTests {
 
     @Test(arguments: [("zoom", SettingsPage.websiteSettings, "Page Zoom", "Website Settings"),
                       ("private", .privateBrowsing, "Lock Private Tabs", "Private Browsing"),
+                      ("haptics", .haptics, "Haptic Strength", "Haptics"),
+                      ("vibration", .haptics, "Haptic Strength", "Haptics"),
                       ("toolbar", .toolbars, "Toolbar Buttons", "Toolbars"),
                       ("translate", .features, "Translate Pages Into", "Features")])
     func settingsSearchFindsTheControlByItsNameOrWhatItDoes(query: String, page: SettingsPage, control: String,

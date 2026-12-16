@@ -57,7 +57,7 @@ struct BrowserNotices: View {
             case .failed:
                 NoticePill(symbol: "exclamationmark") {
                     Text("Couldn’t translate page")
-                    BrowserControl(title: "Retry Translation", symbol: "arrow.clockwise", action: tab.toggleTranslation)
+                    BrowserControl(title: "Retry Translation", symbol: "arrow.clockwise", feedback: .silent, action: tab.toggleTranslation)
                     BrowserControl(title: "Dismiss Translation notice", symbol: "xmark", action: tab.dismissTranslationNotice)
                 }
             default:
@@ -99,7 +99,7 @@ struct LibraryNotice: View {
             if let notice = browser.notice {
                 NoticePill(symbol: notice.section.symbol, trigger: notice.id) {
                     Text(notice.message)
-                    BrowserControl(title: notice.action, symbol: "arrow.uturn.backward") {
+                    BrowserControl(title: notice.action, symbol: "arrow.uturn.backward", feedback: .actionOwned) {
                         guard browser.notice?.id == notice.id else { return }
                         browser.notice = nil
                         notice.perform(browser)

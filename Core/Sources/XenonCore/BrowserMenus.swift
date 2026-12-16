@@ -64,7 +64,7 @@ public enum PageMenuItem: String, CaseIterable, Identifiable, Sendable {
 /// A page of Settings, and the controls on it, as Settings lists them and as its search finds them.
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     case search, privacy, privateBrowsing, bookmarks, readingList, history, downloads, tabGroups, importExport,
-         browserTheme, appIcon, startPage, toolbars, websiteSettings, openLinks, features, support, about
+         browserTheme, appIcon, startPage, toolbars, haptics, websiteSettings, openLinks, features, support, about
 
     public var id: Self { self }
 
@@ -83,6 +83,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .appIcon: "App Icon"
         case .startPage: "Start Page"
         case .toolbars: "Toolbars"
+        case .haptics: "Haptics"
         case .websiteSettings: "Website Settings"
         case .openLinks: "Open Links in Apps"
         case .features: "Features"
@@ -106,6 +107,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .appIcon: "app"
         case .startPage: "house"
         case .toolbars: "dock.rectangle"
+        case .haptics: "waveform"
         case .websiteSettings: "globe"
         case .openLinks: "arrow.up.forward.app"
         case .features: "sparkles"
@@ -141,6 +143,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
                          ("Page Menu", ["toolbar"]), ("Address", ["toolbar", "top", "bottom"]),
                          ("Hide Toolbars", ["toolbar", "scrolling"]), ("Move Buttons Clear of Camera", ["toolbar"]),
                          ("Show Tabs Opens", ["toolbar"]), ("Tab Layout", ["stack", "tiles", "overview"])]
+        case .haptics: [("Haptic Strength", ["vibration"]), ("Try Haptics", [])]
         case .websiteSettings: [("Dark Pages", []), ("Page Zoom", ["zoom", "text size"]), ("Scroll Bounce", []),
                                 ("Websites", ["site"])]
         case .openLinks: [("Open Links in Apps", ["app links"])]

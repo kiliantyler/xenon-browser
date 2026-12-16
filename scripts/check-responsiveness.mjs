@@ -1,6 +1,6 @@
 // The iOS suite enforces these blocking-API restrictions even on hosts without a simulator.
 // The Xenon scheme separately exercises progress while work is held.
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 
 function check(owner, rules, scope = /[\s\S]+/) {
   const file = (owner.startsWith("Core/") ? owner : "XenonApp/" + owner) + ".swift";
@@ -14,6 +14,16 @@ function check(owner, rules, scope = /[\s\S]+/) {
     console.error(file + ":" + line + " " + message);
     process.exitCode = 1;
   }
+}
+
+// Every native target shares the browser's preference. Keep direct playback in one file.
+for (const file of globSync(["XenonApp/**/*.swift", "Core/Sources/**/*.swift"])) {
+  if (file === "XenonApp/Browser/BrowserHaptics.swift") continue;
+  const owner = file.replace(/^XenonApp\//, "").replace(/\.swift$/, "");
+  check(owner, [
+    [/\b(?:UI(?:Impact|Notification|Selection)?FeedbackGenerator|CHHaptic\w*|SensoryFeedback|kSystemSoundID_Vibrate)\b|\.\s*(?:sensoryFeedback|impactOccurred|notificationOccurred|selectionChanged)\s*\(/,
+      "Send the action to BrowserHaptics so it respects Haptic Strength."],
+  ]);
 }
 
 for (const owner of ["Browser/BrowserStore", "Core/Sources/XenonCore/LibraryModels"]) {

@@ -214,11 +214,12 @@ func browserMenu<Content: View>(_ title: LocalizedStringKey, isPrivate: Bool,
         }
 }
 
-@ViewBuilder
-func browserShortcuts<Actions: View>(openSettings: @escaping () -> Void,
+@MainActor @ViewBuilder
+func browserShortcuts<Actions: View>(haptics: BrowserHaptics, openSettings: @escaping () -> Void,
                                      @ViewBuilder actions: () -> Actions) -> some View {
     actions()
-    Button(ToolbarButton.settings.title, systemImage: ToolbarButton.settings.symbol, action: openSettings)
+    Button(ToolbarButton.settings.title, systemImage: ToolbarButton.settings.symbol,
+           action: haptics.toolbarAction(.settings, perform: openSettings))
         .keyboardShortcut(",")
 }
 
@@ -600,7 +601,7 @@ struct BrowserChrome: View {
             SharePageButton(tab: tab).help(button.title)
         case .tabs:
             let count = String(browser.siblings(of: tab).count)
-            Button(action: showTabs) {
+            Button(action: browser.haptics.toolbarAction(.tabs, perform: showTabs)) {
                 Image(systemName: button.symbol)
                     .overlay(alignment: .bottomTrailing) {
                         // The badge sits on a symbol of fixed size, so it stops growing where it would cover it.
@@ -628,7 +629,8 @@ struct BrowserChrome: View {
             pageMenu.foregroundStyle(.primary)
         default:
             Button(button == .reload && tab.isLoading ? "Stop loading" : button.title,
-                   systemImage: button == .reload && tab.isLoading ? "xmark" : button.symbol) { perform(button) }
+                   systemImage: button == .reload && tab.isLoading ? "xmark" : button.symbol,
+                   action: toolbarAction(button))
                 .disabled(button.needsPage && tab.url == nil)
                 .help(button.title)
         }
@@ -650,6 +652,10 @@ struct BrowserChrome: View {
             let item = entries[index]
             Button(tab.historyTitle(item)) { tab.go(to: item) }
         }
+    }
+
+    private func toolbarAction(_ button: ToolbarButton) -> () -> Void {
+        browser.haptics.toolbarAction(button) { perform(button) }
     }
 
     private func perform(_ button: ToolbarButton) {
@@ -693,7 +699,7 @@ struct BrowserChrome: View {
                     if section.inOneRow {
                         // The browser's own items share one row with Settings, so a phone shows them all.
                         ControlGroup {
-                            browserShortcuts(openSettings: openSettings) {
+                            browserShortcuts(haptics: browser.haptics, openSettings: openSettings) {
                                 ForEach(shown.items) { menuItem($0) }
                             }
                         }
@@ -724,25 +730,23 @@ struct BrowserChrome: View {
     @ViewBuilder private func menuItem(_ item: PageMenuItem) -> some View {
         switch (item, tab.url) {
         case (.bookmarks, _):
-            Button(item.title, systemImage: item.symbol) { showSheet(.bookmarks, tab) }
+            Button(item.title, systemImage: item.symbol, action: toolbarAction(.bookmarks))
         case (.history, _):
-            Button(item.title, systemImage: item.symbol) { showSheet(.history, tab) }
+            Button(item.title, systemImage: item.symbol, action: toolbarAction(.history))
         case (.readingListOpen, _):
-            Button(item.title, systemImage: item.symbol) { showSheet(.reading, tab) }
+            Button(item.title, systemImage: item.symbol, action: browser.haptics.action { showSheet(.reading, tab) })
         case (.favorites, _):
-            Button(item.title, systemImage: item.symbol) { showSheet(.favorites, tab) }
+            Button(item.title, systemImage: item.symbol, action: toolbarAction(.favorites))
         case (.downloads, _):
-            Button(item.title, systemImage: item.symbol) { showSheet(.downloads, tab) }
+            Button(item.title, systemImage: item.symbol, action: toolbarAction(.downloads))
         case (.shields, .some):
-            Button(item.title, systemImage: item.symbol) { showSheet(.shields, tab) }
+            Button(item.title, systemImage: item.symbol, action: toolbarAction(.siteSettings))
         case (.report, .some):
             Button(item.title, systemImage: item.symbol, action: openPageFeedback)
         case (.hideToolbar, _):
-            Button(item.title, systemImage: item.symbol) { tab.controls = .away }
+            Button(item.title, systemImage: item.symbol, action: toolbarAction(.hideToolbars))
         case (.moveAside, _):
-            Button(asideTitle, systemImage: item.symbol) {
-                tab.controlsAside.toggle()
-            }
+            Button(asideTitle, systemImage: item.symbol, action: toolbarAction(.moveAside))
         case (.tabActions, _):
             Menu(item.title, systemImage: item.symbol) {
                 Button("New Tab", systemImage: "plus") { browser.newTab() }.keyboardShortcut("t")
@@ -921,7 +925,7 @@ struct AddressField<Leading: View>: View {
                         BrowserControl(title: "Clear address", symbol: "xmark.circle.fill") { text = "" }
                     } else if !isEditing && tab.url != nil {
                         BrowserControl(title: tab.isLoading ? "Stop loading" : "Reload",
-                                       symbol: tab.isLoading ? "xmark" : "arrow.clockwise", action: tab.reloadOrStop)
+                                       symbol: tab.isLoading ? "xmark" : "arrow.clockwise", feedback: .silent, action: tab.reloadOrStop)
                     }
                 }
                 .frame(width: 44)

@@ -180,7 +180,7 @@ struct FeedbackComposerView: View {
             if store.confirmation == nil {
                 ToolbarItem(placement: bottomRail ? .bottomBar : .confirmationAction) {
                     BrowserControl(title: store.isLocked ? "Retry" : "Send with AI triage",
-                                   symbol: store.isLocked ? "arrow.clockwise" : "paperplane.fill") {
+                                   symbol: store.isLocked ? "arrow.clockwise" : "paperplane.fill", feedback: .silent) {
                         Task { await store.send(snapshot: reviewedSnapshot) }
                     }
                     .disabled(!store.canSend || (!store.isLocked && draft.includeDiagnostics && reviewedSnapshot == nil))
@@ -378,7 +378,7 @@ struct FeedbackComposerView: View {
                         ProgressView().frame(width: 44, height: 44)
                     } else {
                         BrowserControl(title: "Attach Current Page Screenshot", symbol: "camera.viewfinder",
-                                       action: attachCurrentPage)
+                                       feedback: .silent, action: attachCurrentPage)
                     }
                 }
             }

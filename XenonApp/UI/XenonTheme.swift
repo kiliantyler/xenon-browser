@@ -448,14 +448,22 @@ struct SheetSearchField: View {
 }
 
 struct BrowserControl: View {
+    @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.isEnabled) private var enabled
     @Environment(\.browserAnimation) private var motion
     let title: String
     let symbol: String
     var menuAction: UIAction?
+    var feedback: BrowserHaptics.Feedback = .automatic
     let action: () -> Void
 
+    func activation(using haptics: BrowserHaptics) -> () -> Void {
+        haptics.action(feedback, perform: action)
+    }
+
     var body: some View {
-        Button(action: action) {
+        let activate = activation(using: browser.haptics)
+        Button(action: activate) {
             Image(systemName: symbol)
                 .contentTransition(motion == nil ? .identity : .symbolEffect(.replace))
                 .animation(motion, value: symbol)
@@ -465,7 +473,8 @@ struct BrowserControl: View {
         .help(title)
         .overlay {
             if let menuAction {
-                BrowserControlMenu(item: menuAction, tap: action)
+                BrowserControlMenu(item: menuAction, tap: activate)
+                    .allowsHitTesting(enabled)
                     .accessibilityHidden(true)
             }
         }
@@ -489,7 +498,7 @@ private struct BrowserControlMenu: UIViewRepresentable {
 
     func updateUIView(_ view: UIView, context: Context) {
         context.coordinator.item = item
-        context.coordinator.tap = tap
+        context.coordinator.tap = context.environment.isEnabled ? tap : nil
     }
 
     final class Coordinator: NSObject, UIContextMenuInteractionDelegate {

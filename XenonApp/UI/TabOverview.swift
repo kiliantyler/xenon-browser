@@ -363,7 +363,7 @@ struct TabOverview: View {
             .controlSize(.large)
             .frame(maxWidth: 216)
             BrowserControl(title: showsPrivate ? "New private tab" : "New tab", symbol: "plus",
-                           menuAction: menuAction) {
+                           menuAction: menuAction, feedback: .actionOwned) {
                 openTab(in: page ?? regular, shape)
             }
             // With no tab in front there is no page menu to carry the keyboard's New Tab and New Private Tab.
@@ -458,7 +458,8 @@ private struct TabStack<Card: View>: View {
     @State private var departing: UUID?
     @State private var centered: (id: UUID, index: Int)?
     @State private var drag: CGFloat = 0
-    @State private var stretchImpact = 0.0
+    @EnvironmentObject private var browser: BrowserStore
+    @State private var stretchImpact = BrowserLayout.PullStage.resting
 
     private var snap: Animation? { motion == nil ? nil : .snappy(duration: 0.18, extraBounce: 0) }
 
@@ -515,11 +516,6 @@ private struct TabStack<Card: View>: View {
             }
             .animation(motion?.speed(1.2), value: ids)
             .allowsHitTesting(!ids.isEmpty && leaving == nil)
-            .sensoryFeedback(trigger: stretchImpact) { old, new in
-                guard new > old else { return nil }
-                return new == 1 ? .impact(flexibility: .rigid, intensity: 0.9)
-                                : .impact(weight: .light, intensity: new)
-            }
             .gesture(TabPan(axis: .horizontal, browsing: true, enabled: !ids.isEmpty) { _, offset, speed, ended in
                 guard !ids.isEmpty else { return }
                 let travel = sign * offset
@@ -528,11 +524,15 @@ private struct TabStack<Card: View>: View {
                 guard ended else {
                     drag = travel
                     if closeAll != nil && movement.pull > 0 {
-                        stretchImpact = BrowserLayout.tabPullImpact(movement.pull, after: stretchImpact)
+                        let next = BrowserLayout.tabPullImpact(movement.pull, after: stretchImpact)
+                        if next != stretchImpact {
+                            stretchImpact = next
+                            browser.haptics.play(.pull(next))
+                        }
                     }
                     return
                 }
-                stretchImpact = 0
+                stretchImpact = .resting
                 withAnimation(snap) {
                     centered = (ids[movement.target], movement.target)
                     drag = 0
@@ -548,7 +548,7 @@ private struct TabStack<Card: View>: View {
         }
         .onChange(of: ids, initial: true) {
             drag = 0
-            stretchImpact = 0
+            stretchImpact = .resting
             centered = focus(in: ids)
             if let departing, !ids.contains(departing) { self.departing = nil }
         }
@@ -1038,7 +1038,7 @@ private struct TabOptions: View {
             let shortcuts = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
             shortcuts {
-                browserShortcuts(openSettings: { choose(openSettings) }) {
+                browserShortcuts(haptics: browser.haptics, openSettings: { choose(openSettings) }) {
                     ForEach(ToolbarOptions.tabLayouts, id: \.self) { style in
                         let selected = layout.wrappedValue == style
                         let symbol = style == ToolbarOptions.tabLayouts[0] ? "rectangle.stack" : "square.grid.2x2"
@@ -1245,7 +1245,7 @@ private struct TabRows: View {
                 browser.reorder(tabs[index].id, onto: tabs[target].id)
             }
             .onDelete { [tabs] offsets in
-                if let index = offsets.first { browser.close(tabs[index]) }
+                if let index = offsets.first { browser.close(tabs[index], swiped: true) }
             }
         }
         .scrollContentBackground(.hidden)
@@ -1306,7 +1306,7 @@ struct TabList: View {
                     }
                 }
                 ToolbarItemGroup(placement: .confirmationAction) {
-                    BrowserControl(title: showsPrivate ? "New private tab" : "New tab", symbol: "plus") {
+                    BrowserControl(title: showsPrivate ? "New private tab" : "New tab", symbol: "plus", feedback: .actionOwned) {
                         browser.newTab(in: page)
                         close()
                     }

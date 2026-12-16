@@ -1,6 +1,36 @@
 import XCTest
 
 final class SettingsUITests: BrowserUITests {
+    func testHapticStrengthPersistsWhenOpenedFromSearch() throws {
+        configure(["-xenon.haptics.strength": "Standard"])
+        openSettings()
+        app.buttons["Search Settings"].tap()
+        waitForAddressKeyboard()
+        app.typeText("vibration")
+        let result = app.buttons["Haptic Strength, in Haptics"]
+        XCTAssertTrue(result.appears())
+        result.tap()
+        let preview = app.buttons["Try Haptics"]
+        XCTAssertTrue(preview.appears())
+        XCTAssertTrue(preview.isEnabled)
+        app.buttons["Haptic Strength"].tap()
+        app.buttons["Off"].tap()
+
+        // The launch argument takes precedence until the relaunch drops it.
+        try relaunchUsingSavedValue(for: "-xenon.haptics.strength")
+        openSettings()
+        openSettingsPage("Haptics")
+        XCTAssertTrue(preview.appears())
+        XCTAssertFalse(preview.isEnabled)
+        let picker = app.buttons["Haptic Strength"]
+        picker.tap()
+        app.buttons["Strong"].tap()
+        XCTAssertTrue(preview.wait(for: \.isEnabled, toEqual: true, timeout: uiTimeout))
+        picker.tap()
+        app.buttons["Off"].tap()
+        XCTAssertTrue(preview.wait(for: \.isEnabled, toEqual: false, timeout: uiTimeout))
+    }
+
     func testClearingSettingsSearchAcceptsANewQuery() {
         openSettings()
         app.buttons["Search Settings"].tap()

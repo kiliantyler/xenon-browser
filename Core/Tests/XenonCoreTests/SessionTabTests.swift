@@ -314,16 +314,113 @@ extension BrowserSessionTests {
         XCTAssertTrue(browser.recentlyClosed.isEmpty)
     }
 
+    func testHapticStrengthScalesControlsAndPullStagesWithoutReplaying() throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let haptics = BrowserHaptics(defaults: fixture.defaults)
+        var impacts: [BrowserHaptics.Impact] = []
+        haptics.output = { impacts.append($0) }
+        var activations = 0
+        let control = BrowserControl(title: "Done", symbol: "checkmark") { activations += 1 }
+        let tap = control.activation(using: haptics)
+        let toolbar = haptics.toolbarAction(.settings) { activations += 1 }
+        let silent = haptics.action(.silent) { activations += 1 }
+        tap()
+        let initial = try XCTUnwrap(impacts.first)
+        var previous: [CGFloat] = []
+        for strength in BrowserHaptics.Strength.allCases {
+            impacts.removeAll()
+            fixture.defaults.set(strength.rawValue, forKey: BrowserHaptics.Strength.key)
+            silent()
+            XCTAssertTrue(impacts.isEmpty)
+            tap()
+            toolbar()
+            haptics.play(.tap)
+            haptics.play(.swipeOrBulkClose)
+            for stage in [BrowserLayout.PullStage.first, .middle, .last, .armed, .resting] {
+                haptics.play(.pull(stage))
+            }
+            if strength == .off {
+                XCTAssertTrue(impacts.isEmpty)
+                continue
+            }
+            XCTAssertEqual(impacts.map(\.style), [.light, .light, .light, .medium, .light, .light, .light, .rigid])
+            guard impacts.count == 8 else { return }
+            XCTAssertEqual(impacts[0], impacts[1])
+            XCTAssertEqual(impacts[0], impacts[2])
+            if strength == .standard { XCTAssertEqual(impacts[0], initial) }
+            let levels = impacts.map(\.intensity)
+            XCTAssertLessThan(levels[0], levels[3])
+            XCTAssertTrue(zip(levels.dropFirst(4), levels.dropFirst(5)).allSatisfy { $0 < $1 })
+            XCTAssertTrue(levels.allSatisfy { $0 > 0 && $0 <= 1 })
+            XCTAssertTrue(zip(previous, levels).allSatisfy { $0 < $1 })
+            previous = levels
+        }
+        XCTAssertEqual(activations, 13)
+    }
+
+    func testHapticsConfirmOnlyCommittedActionsInTheirWindow() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = fixture.launch()
+        let other = fixture.launch(sceneID: "other", sharing: browser)
+        var local: [BrowserHaptics.Impact] = [], remote: [BrowserHaptics.Impact] = []
+        browser.haptics.output = { local.append($0) }
+        other.haptics.output = { remote.append($0) }
+        await browser.finishRestoration()
+        await other.finishRestoration()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let url = try XCTUnwrap(URL(string: "https://example.test/page"))
+        let privateTab = browser.newTab(isPrivate: true, select: false)
+        browser.togglePin(privateTab)
+        browser.haptics.toolbarAction(.addBookmark) { browser.toggleBookmark(for: tab) }()
+        browser.undoClose()
+        XCTAssertTrue(local.isEmpty)
+        browser.togglePin(tab)
+        browser.togglePin(tab)
+        XCTAssertEqual(local.count, 2)
+        let page = Bookmark(title: "Page", url: url)
+        browser.haptics.toolbarAction(.addBookmark) { browser.keepBookmark(page) }()
+        browser.keepBookmark(page)
+        browser.removeBookmark(page)
+        browser.removeBookmark(page)
+        XCTAssertEqual(local.count, 4)
+        browser.haptics.toolbarAction(.addReadingList) { browser.toggleReadingList("Page", url) }()
+        browser.removeReading(try XCTUnwrap(browser.readingList.first))
+        XCTAssertEqual(local.count, 6)
+        XCTAssertTrue(remote.isEmpty)
+        fixture.defaults.set("Strong", forKey: BrowserHaptics.Strength.key)
+        other.toggleBookmark("Page", url)
+        XCTAssertEqual(remote.count, 1)
+        XCTAssertGreaterThan(try XCTUnwrap(remote.first).intensity, try XCTUnwrap(local.first).intensity)
+        XCTAssertEqual(local.count, 6)
+        fixture.defaults.set("Off", forKey: BrowserHaptics.Strength.key)
+        browser.close(tab)
+        XCTAssertEqual(browser.tabCloseEvents, 1)
+        XCTAssertEqual(local.count, 6)
+        fixture.defaults.set("Standard", forKey: BrowserHaptics.Strength.key)
+        browser.undoClose()
+        browser.undoClose()
+        XCTAssertEqual(local.count, 7)
+        XCTAssertEqual(remote.count, 1)
+        await browser.noteLeaving().value
+        await other.noteLeaving().value
+    }
+
     func testSwipeCloseUsesStrongerFeedbackThanTappingClose() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
         let start = try XCTUnwrap(browser.selectedTab)
+        var impacts: [BrowserHaptics.Impact] = []
+        browser.haptics.output = { impacts.append($0) }
         let card = browser.newTab()
         browser.close(card, swiped: true)
-        XCTAssertEqual(browser.tabCloseFeedback, .medium)
-        browser.close(start)
-        XCTAssertEqual(browser.tabCloseFeedback, .soft)
+        let close = BrowserControl(title: "Close", symbol: "xmark", feedback: .actionOwned) { browser.close(start) }
+        close.activation(using: browser.haptics)()
+        XCTAssertEqual(impacts.map(\.style), [.light, .medium, .soft])
+        XCTAssertGreaterThan(try XCTUnwrap(impacts.first { $0.style == .medium }).intensity,
+                             try XCTUnwrap(impacts.last).intensity)
         await browser.noteLeaving().value
     }
 
@@ -344,10 +441,12 @@ extension BrowserSessionTests {
         let recentWrites = fixture.defaults.writeCount("browser.recentlyClosed.v1")
 
         let batch = Set(browser.tabs[1...20].map(\.id))
+        var impacts: [BrowserHaptics.Impact] = []
+        browser.haptics.output = { impacts.append($0) }
         browser.close(batch)
         XCTAssertEqual(browser.tabCloseEvents, 1)
-        XCTAssertEqual(browser.tabCloseFeedback, .medium)
         browser.close(batch)
+        XCTAssertEqual(impacts.map(\.style), [.medium])
         XCTAssertEqual(browser.tabCloseEvents, 1)
         await browser.noteLeaving().value
 

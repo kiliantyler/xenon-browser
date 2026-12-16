@@ -220,6 +220,5 @@ struct BrowserWalkthrough: View {
         .padding(.horizontal, 26)
         .padding(.vertical, 12)
         .frame(maxWidth: 464)
-        .sensoryFeedback(.impact(weight: .light), trigger: step)
     }
 }

@@ -18,6 +18,7 @@ same rules before handoff, even if the request never mentioned styling or motion
 
 **Local rules.**
 
+- Follow the [haptics rules](XenonApp/AGENTS.md#haptics) for every new or changed interaction.
 - Animate changes to Xenon’s controls and pages by default. Use the shared `browserAnimation` and control styles,
   follow the finger during drags, and tie haptics to the action they acknowledge. Respect Reduce Motion.
   Keep startup, typing, web content and privacy changes immediate.
