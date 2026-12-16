@@ -2,6 +2,6 @@
   "name": "xenonbrowser-site",
   "private": true,
   "dependencies": {
-    "@xenonbrowser/design": "0.2.0"
+    "@xenonbrowser/design": "github:xenonbrowser/design#9f1141715734e11415ed23551c77d0624c65530c"
   }
 }

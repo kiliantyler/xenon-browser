@@ -18,7 +18,7 @@ const source = (name) => fileURLToPath(new URL(`src/${name}`, import.meta.url));
 // the stylesheets' relative ../assets/ URLs stay local. Resolved on use: Vercel's Ignored Build Step runs this file
 // before installing dependencies.
 const DESIGN_DIR = "vendor/xenon-design";
-const DESIGN_FILES = { styles: "src/styles", assets: "src/assets", "NOTICE.md": "NOTICE.md" };
+export const DESIGN_FILES = { styles: "src/styles", assets: "src/assets", "NOTICE.md": "NOTICE.md" };
 export const designRoot = () => dirname(createRequire(import.meta.url).resolve("@xenonbrowser/design/package.json"));
 
 /** The installed package file served at `name` (such as vendor/xenon-design/styles/tokens.css), if it is one. */
@@ -457,6 +457,16 @@ export async function fetchReleases() {
   }
 }
 
+/**
+ * Whether the commit at HEAD in `siteDir`'s checkout changed what the site builds from: the site itself, including the
+ * package.json that pins @xenonbrowser/design, and the repository's pnpm lockfile and workspace, which hold that pin's
+ * resolution. A failed diff, such as a shallow clone without HEAD^, counts as changed.
+ */
+export function siteChanged(siteDir) {
+  return spawnSync("git", ["diff", "--quiet", "HEAD^", "HEAD", "--", ".", "../pnpm-lock.yaml", "../pnpm-workspace.yaml"],
+    { cwd: siteDir }).status !== 0;
+}
+
 // A new TestFlight build can revise the notes without changing the version.
 export function wantsBuild({ changed, releases, published }) {
   if (changed) return true;
@@ -844,8 +854,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (args[0] === "--ignore") {
     let wanted = true;
     try {
-      const changed = spawnSync("git", ["diff", "--quiet", "HEAD^", "HEAD", "--", ".", "../pnpm-lock.yaml",
-        "../pnpm-workspace.yaml"]).status !== 0;
+      const changed = siteChanged(fileURLToPath(new URL(".", import.meta.url)));
       if (!changed) {
         const served = await (await fetch(`${SITE_ORIGIN}/changelog/index.json`)).json();
         const published = served.releases;
