@@ -12,7 +12,8 @@ import { build } from "../site/build.mjs";
 
 const first = { tag: "v1.5.0", version: "1.5.0", sha: "a".repeat(40), number: "1",
   notes: "### New\n- Save tabs.\n- Restore windows.", delta: "### New\n- Restore windows." };
-const second = { ...first, number: "2", sha: "b".repeat(40), notes: first.notes + "\n- Pin tabs.", delta: "- Pin tabs." };
+const second = { ...first, number: "2", sha: "b".repeat(40),
+  notes: first.notes + "\n- Pin tabs.", delta: first.delta + "\n- Pin tabs." };
 
 function scratch(t) {
   const dir = mkdtempSync(join(tmpdir(), "xenon-builds-"));
@@ -20,7 +21,7 @@ function scratch(t) {
   return dir;
 }
 
-test("installed copies retain their own cumulative notes and reject stale archive resources", t => {
+test("installed copies keep version notes for TestFlight and cumulative notes for the App Store", t => {
   const one = scratch(t);
   const two = scratch(t);
   const releases = [{ tag_name: first.tag, ...publication([first]) }];
@@ -30,6 +31,15 @@ test("installed copies retain their own cumulative notes and reject stale archiv
   assert.match(page(one), /Installed build 1[\s\S]*Save tabs\.[\s\S]*Restore windows\./u);
   assert.doesNotMatch(page(one), /Pin tabs/u);
   assert.match(page(two), /Installed build 2[\s\S]*Pin tabs/u);
+  assert.ok(receipt.hashes["testflight/1.5.0.html"], "missing signed TestFlight version page");
+  const beta = join(one, "testflight");
+  for (const html of [page(beta), readFileSync(join(beta, "index.html"), "utf8")]) {
+    assert.match(html, /Restore windows\./u);
+    assert.doesNotMatch(html, /Save tabs\./u);
+  }
+  const rebuilt = page(join(two, "testflight"));
+  assert.match(rebuilt, /Installed build 2[\s\S]*Restore windows\.[\s\S]*Pin tabs\./u);
+  assert.doesNotMatch(rebuilt, /Save tabs\./u);
   verifyPackage(one, receipt, first);
   assert.throws(() => verifyPackage(one, receipt, second), /mismatch/u);
   writeFileSync(join(one, "1.5.0.html"), page(two));

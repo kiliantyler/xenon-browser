@@ -296,8 +296,13 @@ To correct the latest stable version while Apple still accepts builds for it, ch
 Scheduler or dispatch `release.yml` on `main` with the existing tag, the full current head SHA and `rebuild=true`.
 The commit must be newer than the last published build. The workflow verifies and publishes that commit with the
 next Apple build number. It leaves the version tag at the original commit. Testers get the changes since the
-previous build. The app bundles changes since the preceding App Store commit before signing. Each archive
-keeps its own copy. The release and website keep showing the public build while its replacement is internal.
+previous build in TestFlight’s “What to Test”. In Xenon, What’s New shows all changes for the installed
+version on TestFlight and all changes since the preceding App Store release on the App Store. Each archive
+contains both offline pages and their indexes so the same build can be promoted without re-signing.
+The release job builds these pages from the website source at dispatch, including its stylesheet, assets
+and search script. In the app, Changelog searches the installed version and up to three previous releases.
+Older releases opens the complete history online. Reload stays on the chosen copy.
+The release and website keep showing the public build while its replacement is internal.
 A build-only update keeps the current version's What's New dismissal. Preserve the trailing TestFlight build
 comment and preceding compressed build history on the GitHub release. The last comment identifies the processed commit for the next rebuild and for public distribution.
 If a job fails after upload, rerun the failed jobs before starting another build.

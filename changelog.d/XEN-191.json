@@ -1,0 +1,5 @@
+{"entries":[
+  {"category":"Fixed","summary":"On TestFlight, What’s New shows only changes for the version you installed."},
+  {"category":"Fixed","summary":"Tapping Changelog again or reloading keeps you on the same list of releases."},
+  {"category":"Changed","summary":"You can search and filter recent releases in What’s New even when you’re offline."}
+]}

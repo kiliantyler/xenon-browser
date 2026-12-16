@@ -40,12 +40,12 @@ final class BrowserApplication: NSObject, UIApplicationDelegate {
         Self.profile.downloads.reconnect()
         // The same binary can move from TestFlight to the App Store. Resolve each launch without delaying it.
         Task {
-            if await Self.showsTestFlightFeedback() { Self.profile.isTestFlight = true }
+            if await Self.detectTestFlight() { Self.profile.isTestFlight = true }
         }
         return true
     }
 
-    nonisolated private static func showsTestFlightFeedback() async -> Bool {
+    nonisolated private static func detectTestFlight() async -> Bool {
         #if XENON_DEV && XENON_PREVIEW_FEEDBACK
         return true
         #else
