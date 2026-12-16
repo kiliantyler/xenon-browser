@@ -39,8 +39,9 @@ same rules before handoff, even if the request never mentioned styling or motion
   in the words of someone using the browser, or a `skip` reason when nobody using it can see the change. CI refuses
   the pull request without one, and the release prints the notes in TestFlight and the GitHub release.
 - xenonbrowser.com takes its brand tokens, the Unbounded font and the X, stars and warp artwork from
-  [`@xenonbrowser/design`](https://github.com/xenonbrowser/design), pinned to an exact version in `site/package.json`.
-  Change shared styles or artwork there and update the pin; keep only site-specific composition in `site/src/`. Use the
+  [`@xenonbrowser/design`](https://github.com/xenonbrowser/design), pinned to a release's full commit in
+  `site/package.json`. Change shared styles or artwork there, then update the pin with `pnpm design-update` (see
+  [Design updates](site/README.md#design-updates)); keep only site-specific composition in `site/src/`. Use the
   package's `--xn-*` tokens instead of brand hex values, and never copy its font or artwork into `site/src/`:
   `site/build.test.mjs` runs the package's shared audit on the built site and offline changelog. See
   [site/README.md](site/README.md#shared-design).

@@ -224,8 +224,9 @@ The app posts a completion notice for a background download only when notificati
 
 ## Tool updates
 
-`pnpm tool-updates` compares the XcodeGen pin and every commit-pinned action and `@maudecode/ci` with upstream, and
-exits 1 when one is behind. It reads the GitHub API, so set `GITHUB_TOKEN` (for example `GITHUB_TOKEN=$(gh auth token)`)
+`pnpm tool-updates` compares the XcodeGen pin and every commit-pinned action, `@maudecode/ci` and the site's
+`@xenonbrowser/design` with upstream, and exits 1 when one is behind. Update the design package with
+`pnpm design-update` ([Design updates](site/README.md#design-updates)). It reads the GitHub API, so set `GITHUB_TOKEN` (for example `GITHUB_TOKEN=$(gh auth token)`)
 to avoid the anonymous rate limit. To update XcodeGen, set `version` and `sha256` in `scripts/xcodegen.cjs` (the SHA-256
 of the release's `xcodegen.zip`), run `pnpm xcodegen generate` and commit the regenerated project. Xcode is pinned in
 `.github/actions/setup-ios` and follows the `xcode-27` runner image; `project.yml`'s `xcodeVersion` stays at 16.0 until

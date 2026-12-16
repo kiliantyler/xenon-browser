@@ -24,20 +24,42 @@ Everything in `src/` that is not a page is served as it is:
 ## Shared design
 
 The brand tokens, the Unbounded heading face (with its SIL Open Font License) and the X, stars and warp artwork come
-from [`@xenonbrowser/design`](https://github.com/xenonbrowser/design), pinned to an exact version in `package.json`
-here and locked in the repository's `pnpm-lock.yaml`. `build.mjs` copies the package's `styles/`, `assets/` and
-`NOTICE.md` to `/vendor/xenon-design/` in the site and in the app's offline changelog, and `src/style.css` imports its
-font, token and theme stylesheets from there. `<body data-xn-surface="marketing">` selects the package's dark
-marketing theme; the light-appearance product previews on the home page are marked `data-xn-surface="app"`.
+from [`@xenonbrowser/design`](https://github.com/xenonbrowser/design), pinned in `package.json` here to the full source
+commit of one of its releases (`github:xenonbrowser/design#<commit>`) and locked in the repository's `pnpm-lock.yaml`.
+`build.mjs` copies the package's `styles/`, `assets/` and `NOTICE.md` to `/vendor/xenon-design/` in the site and in
+the app's offline changelog, and `src/style.css` imports its font, token and theme stylesheets from there.
+`<body data-xn-surface="marketing">` selects the package's dark marketing theme; the light-appearance product previews
+on the home page are marked `data-xn-surface="app"`.
 
 Keep site-specific composition, media and behaviour in `src/`. Use the package's `--xn-*` tokens for brand values
 and never copy its font or artwork into `src/`: `build.test.mjs` runs the package's shared audit on the built site and
 offline changelog, and fails on hardcoded brand colours, duplicate fonts or logos, missing notices and broken local
 asset URLs.
 
-To update or roll back the design, change the version in `package.json`, run `pnpm install` at the repository root
-and rerun the site tests. The lockfile and `package.json` change together, so CI runs the site suite and Vercel
-rebuilds the site. Nothing is fetched from a design service when the site or the app loads.
+Nothing is fetched from a design service when the site or the app loads.
+
+### Design updates
+
+The website's maintainers own the pin: they review and merge every design update here, and the design repository
+only publishes releases. `pnpm design-update`, run from the repository root, is the one updater for it
+(`pnpm tool-updates` lists the pin but proposes nothing).
+
+1. `pnpm design-update` compares the pin with the design repository's releases. It reports `current`, exits 1 naming
+   the newest stable release, or stops with the reason when a release's tag, version, commit or manifest disagree, or
+   when the pinned commit no longer matches a release. It never proposes prereleases or drafts.
+2. On a new branch, `node scripts/design-update.mjs --write > "$TMPDIR/design-update.md"` pins that release's commit,
+   runs `pnpm install` and checks `package.json`, `pnpm-lock.yaml` and the installed files against the release with
+   the design package's shared update-proposal check. A failed check puts both files back. `--releases <file>` reads
+   a reviewed release list instead of GitHub.
+3. Commit only `site/package.json` and `pnpm-lock.yaml`, as `build(site): update Xenon Design to <version>`, and open a
+   pull request with the printed body. It names the release, its commit, the served files that change and the visual
+   comparison to attach: the Vercel preview against xenonbrowser.com at desktop, phone and iPhone Duo sizes. A
+   lockfile change runs every CI suite, the site build and its shared design audit included, and Vercel builds the
+   preview because its ignored build step counts `pnpm-lock.yaml`.
+4. Merge by hand once the screenshots are reviewed. Nothing merges or deploys an update on its own.
+
+To hold an update, leave its pull request open or close it. To roll one back, revert its merge commit, or pin an
+earlier release's commit, run `pnpm install` and rerun the site tests. Either way the site redeploys from main.
 
 `vercel.json` deploys `site/` as its own Vercel project, with `site` as the project's root directory: it runs the
 build, serves `dist/` with clean URLs and adds the security headers, including a content security policy that allows
