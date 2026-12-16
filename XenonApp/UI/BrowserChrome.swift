@@ -338,7 +338,8 @@ struct BrowserChrome: View {
         let hidden = tab.controls != .shown && !isEditing
         let pageControls = PageControls(controls, in: size, hasButtons: buttonSlots > 0, direction: direction,
                                         editingAddress: isEditing || tab.wantsAddressFocus,
-                                        offersFeedbackIntro: onStartPage && !tab.isPrivate && !hidden && buttons.contains(.feedback))
+                                        offersFeedbackIntro: !browser.profile.feedbackTipSeen && !tab.isPrivate && !hidden
+                                            && buttons.contains(.feedback))
         let bottom = BrowserLayout.pageBottom(
             pane: size, placement: controls, hasButtons: buttonSlots > 0, safeBottom: safeBottom,
             previousExpanded: tab.pageBottom.expanded, controls: tab.controls, editing: isEditing)
@@ -443,7 +444,8 @@ struct BrowserChrome: View {
         }
         // The rail leaves while editing. Keep its resting gutter so the start page
         // doesn't reflow under the keyboard or during the rail's return.
-        .preference(key: PageControls.self, value: onStartPage || tab.pageError != nil || pageControls.editingAddress ? [tab.id: pageControls] : [:])
+        .preference(key: PageControls.self, value: onStartPage || tab.pageError != nil || pageControls.editingAddress
+                    || pageControls.offersFeedbackIntro ? [tab.id: pageControls] : [:])
         .foregroundStyle(.primary)
         .labelStyle(.iconOnly)
         .frame(width: size.width, height: size.height + band)

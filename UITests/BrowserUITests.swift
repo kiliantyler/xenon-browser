@@ -78,10 +78,11 @@ class BrowserUITests: XCTestCase {
     }
 
     /// Keep the same proxy so elements queried before the restart still refer to this application.
-    func relaunchUsingSavedValue(for key: String) throws {
+    func relaunchUsingSavedValue(for key: String, overriding overrides: [String: String] = [:]) throws {
         let application = try XCTUnwrap(running)
         application.terminate()
         _ = try XCTUnwrap(arguments.removeValue(forKey: key))
+        arguments.merge(overrides) { _, value in value }
         launch(application)
     }
 
