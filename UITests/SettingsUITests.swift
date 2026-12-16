@@ -142,6 +142,10 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertEqual(answers.value as? String, original)
     }
 
+    private var walkthroughForwardEdge: XCUICoordinate {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.21))
+    }
+
     func testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.walkthrough.seen": "NO", "-xenon.pill.bottom": "NO",
@@ -159,7 +163,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts["example.org"].appears())
         XCTAssertTrue(welcome.exists)
 
-        let forward = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.21))
+        let forward = walkthroughForwardEdge
         let back = app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.21))
         forward.tap()
         // A programmatic page change exposes its controls while they are still sliding.
@@ -210,6 +214,70 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.staticTexts["You’re set"].appears())
         forward.tap()
         XCTAssertTrue(app.buttons["Finish walkthrough"].isHittable)
+    }
+
+    func testWalkthroughPowerFeaturesCarryTabLayoutIntoSettings() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.walkthrough.seen": "NO", "-xenon.pill.bottom": "NO", "-xenon.pill.onRight": "YES"],
+                  usingSavedValuesFor: ["-xenon.tabs.layout"])
+        let dots = app.otherElements["Step 1 of 7"]
+        XCTAssertTrue(dots.appears())
+        dots.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        let next = app.buttons["Next"]
+        let finish = app.staticTexts["You’re set"]
+        XCTAssertTrue(finish.appears())
+        let explore = app.buttons["Explore power features"]
+        XCTAssertTrue(explore.appears(), "You’re set must offer the optional power walkthrough")
+        explore.tap()
+        let move = app.staticTexts["Move the buttons"]
+        XCTAssertTrue(move.appears())
+        let back = app.buttons["Back"].firstMatch
+        back.tap()
+        XCTAssertTrue(finish.appears())
+        explore.tap()
+        let center = windowFrame.midX
+        move.waitForFrame { abs($0.midX - center) <= 1 }
+        let handle = app.otherElements["Move buttons"]
+        XCTAssertTrue(handle.appears())
+        let origin = handle.frame
+        let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: -200, dy: -36)))
+        handle.waitForFrame { $0.midX < center && $0.midY < origin.midY }
+
+        func swipe(from title: String, to destination: String) {
+            app.staticTexts[title].swipeLeft()
+            XCTAssertTrue(app.staticTexts[destination].appears(), "Expected \(destination)")
+        }
+        swipe(from: "Move the buttons", to: "Bangs")
+        for example in ["!g Google", "!ddg DuckDuckGo", "!b Brave Search", "!w Wikipedia"] {
+            XCTAssertTrue(app.staticTexts[example].appears(), example)
+        }
+        swipe(from: "Bangs", to: "Tab groups and Search Tabs")
+        swipe(from: "Tab groups and Search Tabs", to: "Tab layout")
+        let picker = app.buttons["Tab Layout"]
+        let original = try XCTUnwrap(picker.value as? String)
+        let choice = original == "Tiles" ? "Stack" : "Tiles"
+        picker.tap()
+        app.buttons[choice].tap()
+        back.tap()
+        XCTAssertTrue(app.staticTexts["Tab groups and Search Tabs"].appears())
+        next.tap()
+        XCTAssertTrue(picker.appears())
+        XCTAssertEqual(picker.value as? String, choice)
+        swipe(from: "Tab layout", to: "Website Settings")
+        swipe(from: "Website Settings", to: "Lock private tabs")
+        swipe(from: "Lock private tabs", to: "Open Links in Apps")
+        swipe(from: "Open Links in Apps", to: "Make it yours")
+        walkthroughForwardEdge.tap()
+        XCTAssertTrue(app.staticTexts["Make it yours"].exists)
+        app.buttons["Finish walkthrough"].tap()
+        XCTAssertTrue(app.buttons["Xenon menu"].appears())
+        openSettings()
+        openSettingsPage("Toolbars")
+        revealSettingsControl(picker)
+        XCTAssertEqual(picker.value as? String, choice)
+        picker.tap()
+        app.buttons[original].tap()
     }
 
     func testWalkthroughCanBeSkippedAndReplayedFromAbout() throws {

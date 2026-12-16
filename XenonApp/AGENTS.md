@@ -102,10 +102,19 @@ gesture, label, icon, location, default, eligibility rule or behavior changes.
 | The page menu | Reader, Find on Page, Translate, Share, Add to Reading List and Website Settings titles and symbols |
 | Search | Search providers, default engine, Kagi account requirements, suggestion defaults, data sent while typing and private tab behavior |
 | Privacy | Ad and tracker blocking, site exceptions in the page menu and Answer Cookie Popups (on unless turned off in the walkthrough or Settings) |
-| You’re set | Eligibility for Default Browser and the system settings shortcut |
+| You’re set | Eligibility for Default Browser and the system settings shortcut, Finish and optional Explore power features |
+| Move the buttons | Local practice handle on either edge, Move Aside and the bottom bar alternative |
+| Bangs | Search shortcuts and names from BangShortcut defaults, Kagi’s own bangs |
+| Tab groups and Search Tabs | Group pages, finding tabs by title or address in the Tabs menu |
+| Tab layout | Settings → Toolbars → Tab Layout, Stack and Tiles |
+| Website Settings | Per-site page menu controls and Privacy & Security protections |
+| Lock private tabs | Private Browsing lock, device authentication method and owner confirmation |
+| Open Links in Apps | Per-site permission and the Open Links in Apps settings page |
+| Make it yours | Toolbars, Browser Theme, App Icon, Import & Export and Finish |
 | Entry and replay | First window of a new install, upgrades and incoming links, Skip, Back, Next, side taps, swipes, dots, Finish, Settings → About → Replay Walkthrough and Settings search |
 
 Use the real Settings bindings. Verify replay preserves choices, a change survives dismissal, and an ordinary relaunch
 leaves the browser available. Run `testWalkthroughCanBeSkippedAndReplayedFromAbout`,
-`testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage` and the affected feature tests.
+`testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage`,
+`testWalkthroughPowerFeaturesCarryTabLayoutIntoSettings` and the affected feature tests.
 Record the steps checked and any needed corrections in the PR. Keep this list in sync when adding or removing steps.

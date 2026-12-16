@@ -30,15 +30,24 @@ struct BrowserWalkthrough: View {
         _step = State(initialValue: highlights.first.map(Step.highlight) ?? (feedbackOnly ? .feedback : .welcome))
     }
 
-    private var steps: [Step] {
+    @State private var exploring = false
+
+    private var essentials: [Step] {
         if !highlights.isEmpty { return highlights.map(Step.highlight) }
         return [Step.welcome, .feedback, .toolbars, .tabs, .menu, .search, .privacy, .finish]
             .filter { $0 != .feedback || (includesFeedback && browser.profile.isTestFlight) }
     }
 
+    // Append the optional pages only on request. Keep the essentials for swiping back.
+    private var pages: [Step] { exploring ? essentials + Step.power : essentials }
+    private var steps: [Step] { Step.power.contains(step) ? Step.power : essentials }
+
     private enum Step: Hashable {
         case highlight(ReleaseNotes.Highlight)
         case welcome, feedback, toolbars, tabs, menu, search, privacy, finish
+        case moveButtons, bangs, groups, tabLayout, website, lock, links, customize
+
+        static let power: [Step] = [.moveButtons, .bangs, .groups, .tabLayout, .website, .lock, .links, .customize]
 
         var title: String {
             switch self {
@@ -51,6 +60,14 @@ struct BrowserWalkthrough: View {
             case .search: "Search"
             case .privacy: "Privacy"
             case .finish: "You’re set"
+            case .moveButtons: "Move the buttons"
+            case .bangs: "Bangs"
+            case .groups: "Tab groups and Search Tabs"
+            case .tabLayout: "Tab layout"
+            case .website: SettingsPage.websiteSettings.title
+            case .lock: "Lock private tabs"
+            case .links: SettingsPage.openLinks.title
+            case .customize: "Make it yours"
             }
         }
 
@@ -61,6 +78,14 @@ struct BrowserWalkthrough: View {
             case .menu: ToolbarButton.pageMenu.symbol
             case .search: "magnifyingglass"
             case .privacy: "shield.lefthalf.filled"
+            case .moveButtons: "arrow.up.and.down.and.arrow.left.and.right"
+            case .bangs: "exclamationmark.circle"
+            case .groups: SettingsPage.tabGroups.symbol
+            case .tabLayout: "square.grid.2x2"
+            case .website: SettingsPage.websiteSettings.symbol
+            case .lock: "lock"
+            case .links: SettingsPage.openLinks.symbol
+            case .customize: SettingsPage.browserTheme.symbol
             default: "checkmark"
             }
         }
@@ -81,6 +106,24 @@ struct BrowserWalkthrough: View {
         case .search: "Choose where your searches go."
         case .privacy: "Xenon blocks ads and trackers. If a site breaks, open the page menu and turn off blocking for that site."
         case .finish: "You can replay this tour in Settings under About."
+        case .moveButtons:
+            atBottom ? "Your buttons sit in a bar along the bottom. Change the layout in Settings → Toolbars."
+                : "Drag the handle up, down or across to the other edge. Move Aside in the page menu tucks the address out of the way."
+        case .bangs:
+            "Type a bang, a shortcut like !w, before a search to send it straight to another site."
+                + (browser.preferences.searchEngine.resolvesBangs ? " Kagi’s own bangs work too." : "")
+        case .groups:
+            "Tab groups keep sets of tabs on separate pages in the tab overview. In the Tabs menu, Search Tabs finds a tab by title or address."
+        case .tabLayout:
+            "Choose Stack to flip through tabs one at a time or Tiles to see them in a grid."
+        case .website:
+            "In the page menu, set blocking, dark pages, zoom and desktop view for one site. Settings → Privacy & Security offers stricter blocking, script blocking and fingerprint protection."
+        case .lock:
+            "Keep private tabs hidden until you unlock them each time you return to Xenon."
+        case .links:
+            "Links stay in Xenon unless you allow them to open in an app. Xenon asks once per site and remembers your choice in Settings → Open Links in Apps."
+        case .customize:
+            "Choose page menu items and buttons in Settings → Toolbars. Try Browser Theme and App Icon, or bring bookmarks from another browser with Import & Export."
         }
     }
 
@@ -103,11 +146,15 @@ struct BrowserWalkthrough: View {
                         ScrollViewReader { pager in
                             ScrollView(.horizontal) {
                                 HStack(spacing: 0) {
-                                    ForEach(steps, id: \.self) { item in
+                                    ForEach(pages, id: \.self) { item in
                                         page(item, size: viewport.size, compact: compact, top: space.safeAreaInsets.top)
                                             .frame(width: viewport.size.width, height: viewport.size.height)
                                             // Scroll position can name a page before its controls reach their tap targets.
                                             .accessibilityHidden(item != step || paging)
+                                            .onAppear {
+                                                // Scroll only after Explore has mounted its first target.
+                                                if item == .moveButtons && step == .finish { show(.moveButtons) }
+                                            }
                                     }
                                 }
                                 .scrollTargetLayout()
@@ -118,6 +165,8 @@ struct BrowserWalkthrough: View {
                             .onScrollPhaseChange { _, phase in
                                 paging = phase != .idle
                                 if phase == .interacting { swipeStart = step }
+                                // Removing the page during the slide interrupts the return to You’re set.
+                                if phase == .idle && step == .finish { exploring = false }
                                 if phase == .idle, let start = swipeStart {
                                     if step != start { browser.haptics.play(.tap) }
                                     swipeStart = nil
@@ -141,6 +190,7 @@ struct BrowserWalkthrough: View {
         .onChange(of: step, initial: true) {
             // The pager mounts neighbouring illustrations before their lesson is shown.
             if step == .feedback { browser.profile.acknowledgeFeedbackTip() }
+            if step == .finish && motion == nil && !paging { exploring = false }
         }
         .overlay(alignment: .topTrailing) {
             BrowserControl(dismissing: closeTitle) {
@@ -183,7 +233,7 @@ struct BrowserWalkthrough: View {
                 .background { sideTaps(item, width: size.width) }
             ScrollView {
                 lesson(item)
-                    .fixedSize(horizontal: false, vertical: !highlights.isEmpty)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 440)
                     .padding(.horizontal, 22)
                     .padding(.vertical, 12)
@@ -278,6 +328,8 @@ struct BrowserWalkthrough: View {
             }
             Text(item.title)
                 .font(.system(highlights.isEmpty ? .largeTitle : .title, design: .rounded, weight: .bold))
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             Text(detail(item))
                 .font(.body).lineSpacing(3)
@@ -295,9 +347,9 @@ struct BrowserWalkthrough: View {
                         .padding(16).background(theme.panel, in: .rect(cornerRadius: 22))
                 case nil: EmptyView()
                 }
-            case .welcome, .toolbars, .tabs, .menu:
+            case .welcome, .toolbars, .tabs, .menu, .moveButtons:
                 PracticeBrowser(lesson: item, active: item == step, bar: atBottom, onRight: onRight,
-                                hasHandle: hasHandle)
+                                hasHandle: hasHandle || (item == .moveButtons && !atBottom))
                     .frame(maxWidth: 334)
                 if item == .toolbars {
                     pickerRow("Hide Toolbars", ToolbarHidingPicker(compact: window.layout == .compact))
@@ -334,6 +386,26 @@ struct BrowserWalkthrough: View {
                     }
                     .buttonStyle(.bordered)
                 }
+                Text("Want more? See what Xenon can do for power users.")
+            case .bangs:
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(BangShortcut.defaults.filter { ["g", "ddg", "b", "w"].contains($0.key) }) { bang in
+                        Text(verbatim: "!\(bang.key) \(bang.name)")
+                    }
+                }
+                .font(.body.weight(.medium))
+                Text("Settings → Search").font(.footnote)
+            case .groups:
+                Text("Settings → Tab Groups").font(.footnote)
+            case .tabLayout:
+                pickerRow("Tab Layout", TabLayoutPicker())
+                    .padding(16).background(theme.panel, in: .rect(cornerRadius: 22))
+            case .lock:
+                PrivateLockToggle()
+                    .multilineTextAlignment(.leading)
+                    .padding(16).background(theme.panel, in: .rect(cornerRadius: 22))
+            case .website, .links, .customize:
+                EmptyView()
             }
         }
         .multilineTextAlignment(.center)
@@ -362,21 +434,30 @@ struct BrowserWalkthrough: View {
 
     private func move(_ distance: Int) {
         let target = index + distance
-        guard distance != 0, steps.indices.contains(target) else { return }
-        withAnimation(motion) { step = steps[target] }
+        guard distance != 0 else { return }
+        if step == .moveButtons && target == -1 {
+            show(.finish)
+        } else if steps.indices.contains(target) {
+            show(steps[target])
+        }
+    }
+
+    private func show(_ destination: Step) {
+        withAnimation(motion) { step = destination }
         browser.haptics.play(.tap)
     }
 
     private var navigation: some View {
         let final = step == steps.last
+        let first = index == 0 && step != .moveButtons
         let finish = highlights.isEmpty ? "Finish walkthrough" : "Finish What’s New"
         return HStack {
             BrowserControl(title: "Back", symbol: "chevron.backward", feedback: .actionOwned) { move(-1) }
                 .floatingBrowserControl(in: Circle())
                 .padding(6)
-                .opacity(index == 0 ? 0 : 1)
-                .disabled(index == 0)
-                .accessibilityHidden(index == 0)
+                .opacity(first ? 0 : 1)
+                .disabled(first)
+                .accessibilityHidden(first)
             Spacer(minLength: 0)
             HStack(spacing: 0) {
                 ForEach(steps, id: \.self) { item in
@@ -399,6 +480,13 @@ struct BrowserWalkthrough: View {
             .accessibilityLabel("Step \(index + 1) of \(steps.count)")
             .accessibilityAdjustableAction { move($0 == .increment ? 1 : -1) }
             Spacer(minLength: 0)
+            if step == .finish {
+                BrowserControl(title: "Explore power features", symbol: "sparkles", feedback: .actionOwned) {
+                    exploring = true
+                }
+                .floatingBrowserControl(in: Circle())
+                .padding(.trailing, 6)
+            }
             BrowserControl(title: final ? finish : "Next",
                            symbol: final ? "checkmark" : "arrow.forward",
                            feedback: final ? .automatic : .actionOwned) {
@@ -439,6 +527,9 @@ struct BrowserWalkthrough: View {
         @State private var movingTab: String?
         @State private var frames: [String: CGRect] = [:]
         @GestureState private var vertical: CGFloat = 0
+        @GestureState private var drag: CGSize = .zero
+        @State private var practiceRight: Bool?
+        @State private var fraction = 0.5
 
         private var trailing: Bool { onRight == (direction == .leftToRight) }
         private var host: String {
@@ -453,7 +544,9 @@ struct BrowserWalkthrough: View {
                 } else if lesson == .menu && expanded {
                     menu
                 }
-                if lesson == .toolbars || lesson == .tabs {
+                if lesson == .moveButtons && !bar {
+                    movableButtons
+                } else if lesson == .toolbars || lesson == .tabs || lesson == .moveButtons {
                     controls
                 } else {
                     address
@@ -465,7 +558,8 @@ struct BrowserWalkthrough: View {
             // TabPan takes precedence over the enclosing horizontal pager, including
             // swipes in a direction where this lesson has no action.
             // Stop the hint at touch-down without a second drag competing for the swipe.
-            .gesture(TabPan(axis: .horizontal, browsing: true, onTouch: { touched = true }, action: pan))
+            .gesture(TabPan(axis: .horizontal, browsing: true, enabled: lesson != .moveButtons,
+                            onTouch: { touched = true }, action: pan))
             .geometryGroup()
             .animation(motion, value: expanded)
             .animation(motion, value: hidden)
@@ -501,6 +595,44 @@ struct BrowserWalkthrough: View {
             .overlay {
                 if lesson == .welcome { hint(x: direction == .leftToRight ? -90 : 90) }
             }
+        }
+
+        private var movableButtons: some View {
+            GeometryReader { pane in
+                let right = practiceRight ?? onRight
+                let row = BrowserLayout.addressFrame(pane: pane.size, lane: nil, atTop: false)
+                let pill = BrowserLayout.pillFrame(onRight: right, fraction: fraction, pane: pane.size,
+                                                   address: row, buttons: 1)
+                address
+                    .position(x: row.midX, y: row.midY)
+                buttons
+                    .contentShape(Rectangle())
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Move buttons")
+                    .accessibilityValue((right ? "Right edge, " : "Left edge, ") + fraction.formatted(.percent) + " down")
+                    .accessibilityAdjustableAction { adjustment in
+                        place(right, at: min(1, max(0, fraction + (adjustment == .increment ? -0.1 : 0.1))))
+                    }
+                    .accessibilityAction(named: "Move to the other edge") { place(!right, at: fraction) }
+                    .highPriorityGesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
+                        .updating($drag) { value, offset, _ in offset = value.translation }
+                        .onEnded { value in
+                            let point = CGPoint(x: pill.midX + value.translation.width, y: pill.midY + value.translation.height)
+                            let rest = BrowserLayout.pillRest(droppedAt: point, pane: pane.size, address: row, buttons: 1)
+                            place(rest.onRight, at: rest.fraction)
+                        })
+                    .position(x: pill.midX + drag.width, y: pill.midY + drag.height)
+            }
+            .frame(height: 244)
+        }
+
+        private func place(_ right: Bool, at height: Double) {
+            guard right != (practiceRight ?? onRight) || height != fraction else { return }
+            withAnimation(motion) {
+                practiceRight = right
+                fraction = height
+            }
+            browser.haptics.play(.tap)
         }
 
         private var controls: some View {
