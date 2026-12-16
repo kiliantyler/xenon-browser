@@ -1,6 +1,26 @@
 import XCTest
 
 final class EdgeToolbarUITests: BrowserUITests {
+    func testToolbarTrayScrollsFromAButtonWithoutAddingIt() {
+        configure(["-xenon.pill.bottom": "NO"])
+        let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
+        XCTAssertTrue(handle.appears())
+        // Move before lifting. If opening waits for release this moves the whole pill instead.
+        let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.8, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -60)))
+        let items = app.descendants(matching: .any)
+        let tile = items["toolbar.tray.history"].firstMatch
+        XCTAssertTrue(tile.appears())
+        let initialY = tile.frame.midY
+        tile.swipeUp()
+        let scrolled = NSPredicate { _, _ in !tile.exists || tile.frame.midY < initialY - 44 }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: scrolled, object: nil)],
+                                      timeout: uiTimeout), .completed, "A vertical swipe on a tile must scroll the tray")
+        XCTAssertFalse(items["toolbar.slot.history"].firstMatch.exists)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(handle.appears())
+    }
+
     func testCustomizeToolbarFromTheHandle() {
         configure(["-xenon.pill.bottom": "NO"])
         openPrivateTab()
@@ -31,8 +51,9 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue((preview.value as? String)?.contains("Search, Handle") == true)
         app.buttons["Toolbar Buttons"].tap()
         let reset = app.buttons["Reset Toolbar Buttons"]
-        let form = app.collectionViews.firstMatch
-        for _ in 0..<5 where !reset.isHittable { form.swipeUp(velocity: .fast) }
+        // Reset is the final row, so the first swipe cannot overshoot it.
+        app.collectionViews.firstMatch.swipeUp(velocity: .fast)
+        revealSettingsControl(reset)
         XCTAssertTrue(reset.isHittable)
         reset.tap()
         app.navigationBars["Toolbar Buttons"].buttons.firstMatch.tap()

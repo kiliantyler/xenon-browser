@@ -2,18 +2,23 @@ import SwiftUI
 import XenonCore
 
 /// The page and the walkthrough supply different storage. Neither needs a second set of editing rules.
-struct ToolbarEditor: View {
+struct ToolbarEditor<Resting: View>: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserTheme) private var theme
     @Environment(\.browserAnimation) private var motion
     @Binding var stored: String
     let pane: CGSize
     let placement: BrowserLayout.Controls
+    let editing: Bool
+    let drag: CGSize
     var settings: (() -> Void)?
     let done: () -> Void
+    @ViewBuilder let resting: () -> Resting
 
     @Namespace private var space
-    @GestureState private var lift: (button: ToolbarButton, point: CGPoint)?
+    @GestureState private var moving: (button: ToolbarButton, point: CGPoint)?
+    @State private var adding: (button: ToolbarButton, point: CGPoint)?
+    private var lift: (button: ToolbarButton, point: CGPoint)? { moving ?? adding }
     @State private var scroll: CGFloat = 0
     private let side = BrowserLayout.editingSlot
     private var buttons: [ToolbarButton] { ToolbarButton.stored(stored) }
@@ -22,26 +27,35 @@ struct ToolbarEditor: View {
     }
 
     var body: some View {
-        let (pill, tray) = frames
+        let pill = editing ? frames.pill : placement.buttons
         ZStack {
-            Color.black.opacity(0.36)
-                .onTapGesture(perform: done)
-                .accessibilityHidden(true)
-            palette
-                .frame(width: tray.width, height: tray.height)
-                .background(theme.paper, in: RoundedRectangle(cornerRadius: 26))
-                .clipShape(RoundedRectangle(cornerRadius: 26))
-                .geometryGroup()
-                .position(x: tray.midX, y: tray.midY)
-                .transition(.opacity.combined(with: .offset(x: placement.onRight ? 24 : -24)))
-            rail
-                .frame(width: pill.width, height: pill.height)
-                .clipShape(Capsule())
-                .floatingBrowserControl()
-                .geometryGroup()
-                .position(x: pill.midX, y: pill.midY)
-                .transition(.scale(scale: 44 / side).combined(with: .opacity))
-            if let lift {
+            if editing {
+                Color.black.opacity(0.32)
+                    .ignoresSafeArea()
+                    .onTapGesture(perform: done)
+                    .accessibilityHidden(true)
+                let tray = frames.tray
+                palette
+                    .frame(width: tray.width, height: tray.height)
+                    .background(theme.paper.opacity(0.85), in: .rect(cornerRadius: 28))
+                    .clipShape(.rect(cornerRadius: 28))
+                    .floatingBrowserControl(in: RoundedRectangle(cornerRadius: 28))
+                    .geometryGroup()
+                    .transition(.scale(scale: 0.84, anchor: placement.onRight ? .trailing : .leading)
+                        .combined(with: .opacity))
+                    .position(x: tray.midX, y: tray.midY)
+            }
+            // Keep the same glass and clip throughout the hold, expansion and return.
+            ZStack {
+                if editing { rail } else { resting() }
+            }
+            .frame(width: pill.width, height: pill.height)
+            .clipShape(Capsule())
+            .floatingBrowserControl()
+            .geometryGroup()
+            .offset(editing ? .zero : drag)
+            .position(x: pill.midX, y: pill.midY)
+            if editing, let lift {
                 glyph(lift.button)
                     .background(theme.panel, in: Circle())
                     .shadow(radius: 5, y: 2)
@@ -53,38 +67,62 @@ struct ToolbarEditor: View {
         }
         .frame(width: pane.width, height: pane.height)
         .coordinateSpace(name: space)
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isModal)
-        .accessibilityAction(.escape, done)
-        .animation(motion, value: buttons)
+        .accessibilityAddTraits(editing ? .isModal : [])
+        .onChange(of: editing) { adding = nil; scroll = 0 }
+        .animation(motion, value: editing)
+        .animation(editing ? motion : nil, value: stored)
     }
 
     private var palette: some View {
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 4) {
                 if let settings {
-                    BrowserControl(title: "Toolbar Settings", symbol: SettingsPage.toolbars.symbol,
+                    BrowserControl(title: "Toolbar Settings", symbol: "gearshape",
                                    feedback: .actionOwned, action: settings)
                 }
-                Spacer()
+                Spacer(minLength: 0)
+                ViewThatFits(in: .horizontal) {
+                    Text("Customize Toolbar")
+                    Text("Toolbar")
+                    EmptyView()
+                }
+                .font(.headline)
+                .foregroundStyle(theme.ink)
+                .lineLimit(1)
+                Spacer(minLength: 0)
                 BrowserControl(title: "Done", symbol: "checkmark", feedback: .actionOwned, action: done)
+                    .foregroundStyle(theme.paper)
+                    .background { Circle().fill(theme.tint).padding(5) }
             }
             .foregroundStyle(theme.tint)
             .padding(.horizontal, 8)
-            Divider()
+            .padding(.vertical, 6)
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 80), spacing: 6)], spacing: 12) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 82), spacing: 6, alignment: .top)], spacing: 12) {
                     ForEach(ToolbarButton.allCases.filter { $0 != .feedback && !buttons.contains($0) }) { item in
                         let enabled = ToolbarButton.canAdd(item, to: buttons)
                         VStack(spacing: 4) {
-                            glyph(item).background(theme.mist, in: RoundedRectangle(cornerRadius: 16))
-                            Text(item.title).font(.caption).multilineTextAlignment(.center)
+                            Image(systemName: item.symbol)
+                                .font(.title2.weight(.medium))
+                                .foregroundStyle(theme.tint)
+                                .frame(width: 52, height: 52)
+                                .background(theme.panel, in: .rect(cornerRadius: 16))
+                                .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(theme.tint.opacity(0.12)) }
+                            Text(item.title).font(.caption.weight(.medium)).multilineTextAlignment(.center)
                                 .foregroundStyle(theme.ink).fixedSize(horizontal: false, vertical: true)
                         }
                         .frame(maxWidth: .infinity)
                         .contentShape(Rectangle())
                         .opacity(enabled && lift?.button != item ? 1 : 0.4)
-                        .simultaneousGesture(drag(item, fromTray: true), isEnabled: enabled)
+                        .gesture(TabPan(space: space, enabled: enabled) { point, ended in
+                            guard enabled else { return }
+                            if ended {
+                                adding = nil
+                                if let point, let target = index(for: item, at: point) { drop(item, at: target) }
+                            } else if let point {
+                                adding = (item, point)
+                            }
+                        })
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(item.title)
                         .accessibilityIdentifier("toolbar.tray." + item.rawValue)
@@ -92,7 +130,9 @@ struct ToolbarEditor: View {
                         .disabled(!enabled)
                     }
                 }
-                .padding(12)
+                .padding(.horizontal, 10)
+                .padding(.top, 4)
+                .padding(.bottom, 18)
             }
         }
     }
@@ -134,7 +174,7 @@ struct ToolbarEditor: View {
                 }
         }
         .contentShape(Rectangle())
-        .highPriorityGesture(drag(item, fromTray: false))
+        .highPriorityGesture(moveGesture(item))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.title)
         .accessibilityIdentifier("toolbar.slot." + item.rawValue)
@@ -145,16 +185,13 @@ struct ToolbarEditor: View {
         }
     }
 
-    private func drag(_ item: ToolbarButton, fromTray: Bool) -> some Gesture {
+    private func moveGesture(_ item: ToolbarButton) -> some Gesture {
         DragGesture(minimumDistance: 10, coordinateSpace: .named(space))
-            .updating($lift) { value, state, _ in
-                if fromTray && state == nil && abs(value.translation.width) < abs(value.translation.height) { return }
-                state = (item, value.location)
-            }
+            .updating($moving) { value, state, _ in state = (item, value.location) }
             .onEnded { value in
                 if let target = index(for: item, at: value.location) {
                     drop(item, at: target)
-                } else if !fromTray && frames.tray.contains(value.location) {
+                } else if frames.tray.contains(value.location) {
                     remove(item)
                 }
             }
@@ -182,5 +219,51 @@ struct ToolbarEditor: View {
         guard order != ToolbarButton.store(buttons) else { return }
         stored = order
         browser.haptics.play(.tap)
+    }
+}
+
+/// A press starts on touch-down. Crossing the pill's drag threshold disarms it
+/// until lift-off, even if the finger returns to the starting point.
+private struct ToolbarHold: ViewModifier {
+    @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.browserAnimation) private var motion
+    @GestureState private var stationary: Bool?
+    @State private var preparing = false
+    let open: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                Circle()
+                    .fill(.tint.opacity(0.18))
+                    .overlay { Circle().strokeBorder(.tint, lineWidth: 2) }
+                    .frame(width: 40, height: 40)
+                    .opacity(preparing ? 1 : 0)
+                    .scaleEffect(preparing || motion == nil ? 1 : 0.65)
+                    .animation(motion?.speed(2), value: preparing)
+                    .allowsHitTesting(false)
+            }
+            .simultaneousGesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                .updating($stationary) { value, still, _ in
+                    let delta = value.translation
+                    still = still != false && hypot(delta.width, delta.height) < 10
+                })
+            .task(id: stationary) {
+                guard stationary == true else { preparing = false; return }
+                do {
+                    try await Task.sleep(for: .milliseconds(280))
+                    preparing = true
+                    browser.haptics.play(.pull(.first))
+                    try await Task.sleep(for: .milliseconds(220))
+                    open()
+                } catch { preparing = false }
+            }
+            .accessibilityAction(named: "Customize Toolbar", open)
+    }
+}
+
+extension View {
+    func toolbarHold(_ open: @escaping () -> Void) -> some View {
+        modifier(ToolbarHold(open: open))
     }
 }

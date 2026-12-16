@@ -21,6 +21,11 @@
       "patterns": ["\\.adjust\\(toNormalizedSliderPosition:\\s*(?:0|1)(?:\\.0+)?\\s*\\)"],
       "message": "test-audit ready: reveal the entire slider, drag the thumb to the track end and verify the selected value before checking its effect."
     },
+    "heavy-lazy-swipe-target": {
+      "paths": ["UITests"],
+      "patterns": ["for\\s+_\\s+in\\s+[^\\n{]+\\s+where\\s+!\\w+\\.isHittable\\s*\\{\\s*\\w+\\.swipeUp\\(velocity:\\s*\\.fast\\)"],
+      "message": "test-audit heavy: check existence before hittability when flinging to a lazy footer. Use revealSettingsControl for Settings."
+    },
     "leak-cookie-override": {
       "paths": ["UITests"],
       "multiline": true,
