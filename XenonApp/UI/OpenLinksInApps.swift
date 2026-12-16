@@ -152,7 +152,6 @@ struct OpenLinksSettings: View {
 
     var body: some View {
         Form {
-            NavigationLink("Apps to Offer") { AppsToOffer().settingsPage("Apps to Offer") }
             Section {
                 ForEach(browser.linkRules.sites.keys.sorted(), id: \.self) { site in
                     let rule = browser.linkRules.sites[site]
@@ -165,8 +164,9 @@ struct OpenLinksSettings: View {
                     rows.forEach { browser.linkRules.sites[sites[$0]] = nil }
                 }
                 others($browser.linkRules.otherSites)
+                NavigationLink("Your Apps") { YourApps().settingsPage("Your Apps") }
             } header: {
-                Text("Universal Links")
+                Text("Site Links")
             } footer: {
                 Text(Self.note(browser.linkRules.otherSites, asks: "before opening a link in an app it offers"))
             }
@@ -183,7 +183,7 @@ struct OpenLinksSettings: View {
                 }
                 others($browser.linkRules.otherSchemes)
             } header: {
-                Text("Deeplinks")
+                Text("Pages Opening Apps")
             } footer: {
                 Text(Self.note(browser.linkRules.otherSchemes, asks: "before a page opens another app"))
             }
@@ -196,7 +196,7 @@ struct OpenLinksSettings: View {
             Button("Reset All", role: .destructive) { browser.linkRules = LinkRules() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Saved site and scheme choices and manual app offers will be removed.")
+            Text("Saved site and scheme choices and apps you added will be removed.")
         }
     }
 
@@ -229,7 +229,7 @@ struct OpenLinksSettings: View {
     }
 }
 
-private struct AppsToOffer: View {
+private struct YourApps: View {
     @EnvironmentObject private var browser: BrowserStore
     @State private var search = ""
 
@@ -246,8 +246,8 @@ private struct AppsToOffer: View {
                         Label {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(app.name)
-                                Text(detected ? "Detected" : browser.linkRules.offered[app.name] == true
-                                     ? "Manually offered" : "Not detected")
+                                Text(detected ? "Found" : browser.linkRules.offered[app.name] == true
+                                     ? "Added by you" : "Not found")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -257,8 +257,8 @@ private struct AppsToOffer: View {
                     }
                 }
             } header: {
-                Text("iOS tells Xenon about only some installed apps. Turn on an app you have, and Xenon offers it "
-                     + "for links to its site.")
+                Text("Xenon can't see every app you have installed. Turn on the apps you have, "
+                     + "and Xenon will ask whether to open their links there.")
                     .font(.footnote)
                     .textCase(nil)
             }
