@@ -64,6 +64,8 @@ final class FilterLists: ObservableObject {
     @Published private(set) var failed = Set<String>()
     @Published private var snapshot: Snapshot
     @Published private var choices: [String: Bool]
+    // A saved snapshot alone is no proof of coverage after a cold cache miss.
+    private var liveOwners = Set<String>()
     private var revision = 0
     private var operation: Task<[Part]?, Never>?
 
@@ -120,6 +122,7 @@ final class FilterLists: ObservableObject {
             }
             if cached.count == saved.count {
                 failed = saved.failures
+                liveOwners = Set(saved.owners.joined())
                 return cached
             }
         }
@@ -183,6 +186,13 @@ final class FilterLists: ObservableObject {
                                               downloading: downloading, excluding: rejected)
             guard !Task.isCancelled else { return nil }
             let next = prepared.snapshot
+            // Missing contains only selected sources that exhausted every fallback.
+            // Keep the live set if even one of those sources still has working rules.
+            // activeRules already excludes opted-out owners.
+            if !liveOwners.isDisjoint(with: next.missing) {
+                failed = next.failures
+                return nil
+            }
             if prepared.unchanged {
                 // The working rules are unchanged, but a failed update or recovery changes Settings.
                 publish(next)
@@ -209,12 +219,6 @@ final class FilterLists: ObservableObject {
                 }
                 continue
             }
-            if lists.isEmpty, !rejected.isEmpty, old.owners.joined().contains(where: next.selection.contains) {
-                // activeRules already drops opted-out sources. Keep the remaining live protection
-                // if WebKit refused every replacement, even when the selection changed.
-                failed = next.failures
-                return nil
-            }
             do {
                 try Task.checkCancellation()
                 if !prepared.accepted.isEmpty {
@@ -225,6 +229,7 @@ final class FilterLists: ObservableObject {
                 if !Task.isCancelled { failed = next.failures.union(prepared.accepted.keys) }
                 return nil
             }
+            liveOwners = Set(next.owners.joined())
             publish(next)
             if old.identifier != next.identifier { await remove(old, from: store) }
             return lists

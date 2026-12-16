@@ -638,13 +638,16 @@ final class BrowserPrivacyTests: XCTestCase {
         // The tracker must survive even when the disabled list declared it first.
         try edition("1", rule: "/ad.png$image\n/tracker.png$image").write(to: ads)
         try edition("1", rule: "/tracker.png$image").write(to: trackers)
+        let sibling = fixture.directory.appending(path: "other.txt")
+        try edition("1", rule: "/other.png$image").write(to: sibling)
         let gate = AsyncStream<Void>.makeStream()
         defer { gate.continuation.finish() }
         let hold = CurrentValueSubject<Bool, Never>(false)
         let filters = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
-                                  bundled: ["easylist": ads, "easyprivacy": trackers], store: fixture.ruleStore,
+                                  bundled: ["easylist": ads, "easyprivacy": trackers, "ubo-privacy": sibling],
+                                  store: fixture.ruleStore,
                                   compiler: { store, id, json in
-            if hold.value {
+            if hold.value && json.contains("tracker") {
                 var iterator = gate.stream.makeAsyncIterator()
                 _ = await iterator.next()
                 throw CocoaError(.fileWriteUnknown)
