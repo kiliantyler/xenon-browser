@@ -113,7 +113,8 @@ struct ToolbarEditor<Resting: View>: View {
                         }
                         .frame(maxWidth: .infinity)
                         .contentShape(Rectangle())
-                        .opacity(enabled && lift?.button != item ? 1 : 0.4)
+                        // Preserve the source frame and its recognizer while only the lifted copy is visible.
+                        .opacity(adding?.button == item ? 0 : enabled ? 1 : 0.4)
                         .gesture(TabPan(space: space, enabled: enabled) { point, ended in
                             guard enabled else { return }
                             if ended {
@@ -175,10 +176,12 @@ struct ToolbarEditor<Resting: View>: View {
         }
         .contentShape(Rectangle())
         .highPriorityGesture(moveGesture(item))
+        .gesture(TapGesture().onEnded { done() }, isEnabled: item == .handle)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.title)
         .accessibilityIdentifier("toolbar.slot." + item.rawValue)
         .accessibilityActions {
+            if item == .handle { Button("Done", action: done) }
             if index > 0 { Button("Move Up") { drop(item, at: index - 1) } }
             if index + 1 < buttons.count { Button("Move Down") { drop(item, at: index + 1) } }
             if item != .handle { Button("Remove") { remove(item) } }
@@ -227,7 +230,7 @@ struct ToolbarEditor<Resting: View>: View {
 private struct ToolbarHold: ViewModifier {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserAnimation) private var motion
-    @GestureState private var stationary: Bool?
+    @GestureState private var pressing = false
     @State private var preparing = false
     let open: () -> Void
 
@@ -243,20 +246,17 @@ private struct ToolbarHold: ViewModifier {
                     .animation(motion?.speed(2), value: preparing)
                     .allowsHitTesting(false)
             }
-            .simultaneousGesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                .updating($stationary) { value, still, _ in
-                    let delta = value.translation
-                    still = still != false && hypot(delta.width, delta.height) < 10
-                })
-            .task(id: stationary) {
-                guard stationary == true else { preparing = false; return }
+            .simultaneousGesture(LongPressGesture(minimumDuration: 0.5, maximumDistance: 10)
+                .updating($pressing) { value, state, _ in state = value }
+                .onEnded { _ in open() })
+            .task(id: pressing) {
+                preparing = false
+                guard pressing else { return }
                 do {
                     try await Task.sleep(for: .milliseconds(280))
                     preparing = true
                     browser.haptics.play(.pull(.first))
-                    try await Task.sleep(for: .milliseconds(220))
-                    open()
-                } catch { preparing = false }
+                } catch { return }
             }
             .accessibilityAction(named: "Customize Toolbar", open)
     }

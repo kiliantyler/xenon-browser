@@ -17,8 +17,8 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: scrolled, object: nil)],
                                       timeout: uiTimeout), .completed, "A vertical swipe on a tile must scroll the tray")
         XCTAssertFalse(items["toolbar.slot.history"].firstMatch.exists)
-        app.buttons["Done"].tap()
-        XCTAssertTrue(handle.appears())
+        items["toolbar.slot.handle"].firstMatch.tap()
+        XCTAssertTrue(handle.appears(), "Tapping the editing handle should close the tray and leave the toolbar visible")
     }
 
     func testCustomizeToolbarFromTheHandle() {
@@ -51,9 +51,12 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue((preview.value as? String)?.contains("Search, Handle") == true)
         app.buttons["Toolbar Buttons"].tap()
         let reset = app.buttons["Reset Toolbar Buttons"]
-        // Reset is the final row, so the first swipe cannot overshoot it.
-        app.collectionViews.firstMatch.swipeUp(velocity: .fast)
-        revealSettingsControl(reset)
+        // Reset is the final row, so a fling cannot overshoot it.
+        let form = app.collectionViews.firstMatch
+        for _ in 0..<5 {
+            if reset.exists && reset.isHittable { break }
+            form.swipeUp(velocity: .fast)
+        }
         XCTAssertTrue(reset.isHittable)
         reset.tap()
         app.navigationBars["Toolbar Buttons"].buttons.firstMatch.tap()
