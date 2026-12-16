@@ -91,6 +91,24 @@ public struct BrowserLayout {
         CGSize(width: 46, height: CGFloat(buttons + (handle ? 1 : 0)) * 44 + 2)
     }
 
+    public static let editingSlot: CGFloat = 56
+
+    /// A short pane scrolls the contents of the pill, keeping full-sized drop targets.
+    public static func toolbarEditor(pane: CGSize, placement: Controls, slots: Int) -> (pill: CGRect, tray: CGRect) {
+        let side = editingSlot
+        let right = placement.onRight
+        let height = min(CGFloat(slots) * side, pane.height)
+        let edge = right ? placement.buttons.maxX - side : placement.buttons.minX
+        let y = min(max(0, placement.buttons.midY - height / 2), pane.height - height)
+        let pill = CGRect(x: edge, y: y, width: side, height: height)
+        let width = min(340, max(0, (right ? pill.minX : pane.width - pill.maxX) - 24))
+        let trayHeight = min(480, pane.height - 16)
+        let tray = CGRect(x: right ? pill.minX - width - 12 : pill.maxX + 12,
+                          y: min(max(8, pill.midY - trayHeight / 2), pane.height - trayHeight - 8),
+                          width: width, height: trayHeight)
+        return (pill, tray)
+    }
+
     /// The address pill in a pane's safe content coordinates. `lane` is the pane's free status band.
     /// While its text is edited, a pill inside the pane takes the pane's width. At rest at the bottom
     /// it dips into a home-indicator safe area (`safeBottom`), stopping clear of the indicator.
@@ -543,7 +561,9 @@ public enum ToolbarHiding: String, CaseIterable, Sendable {
 }
 
 /// A setting that is a choice of items in an order, stored as their names with commas between.
-public protocol StoredOrder: RawRepresentable, CaseIterable, Equatable where RawValue == String {}
+public protocol StoredOrder: RawRepresentable, CaseIterable, Equatable where RawValue == String {
+    static func canAdd(_ item: Self, to shown: [Self]) -> Bool
+}
 
 extension StoredOrder {
     /// The stored items in their order: each once, unknown names dropped.
@@ -551,6 +571,27 @@ extension StoredOrder {
         raw.split(separator: ",").reduce(into: []) { shown, name in
             if let item = Self(rawValue: String(name)), !shown.contains(item) { shown.append(item) }
         }
+    }
+
+    public static func canAdd(_ item: Self, to shown: [Self]) -> Bool { !shown.contains(item) }
+
+    public static func insert(_ item: Self, at index: Int, into shown: [Self]) -> String {
+        guard canAdd(item, to: shown), (0...shown.count).contains(index) else { return store(shown) }
+        var edited = shown
+        edited.insert(item, at: index)
+        return store(edited)
+    }
+
+    /// The destination is the final index, after lifting the moving items.
+    public static func move(_ items: [Self], to index: Int, in shown: [Self]) -> String {
+        var edited = shown.filter { !items.contains($0) }
+        guard (0...edited.count).contains(index) else { return store(shown) }
+        edited.insert(contentsOf: shown.filter(items.contains), at: index)
+        return store(edited)
+    }
+
+    public static func remove(_ items: [Self], from shown: [Self]) -> String {
+        store(shown.filter { !items.contains($0) })
     }
 
     public static func store(_ shown: [Self]) -> String {
@@ -573,6 +614,15 @@ public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
 
     /// The room a button takes against `limit`. The handle is no button and takes none.
     public var weight: Int { self == .backForward ? 2 : self == .handle ? 0 : 1 }
+
+    public static func canAdd(_ item: Self, to shown: [Self]) -> Bool {
+        item != .feedback && !shown.contains(item) && shown.reduce(item.weight) { $0 + $1.weight } <= limit
+    }
+
+    /// Settings can hide the handle. In-place editing must preserve its own entry point.
+    public static func remove(_ item: Self, from shown: [Self]) -> String {
+        item == .handle ? store(shown) : remove([item], from: shown)
+    }
 
     /// Reserve a side slot for TestFlight without changing the saved order or offering it in the editor.
     public static func fitting(_ raw: String, room: Int, bar: Bool = false, testFlight: Bool = false)

@@ -1486,7 +1486,26 @@ struct TabPan: UIGestureRecognizerRepresentable {
     var browsing = false
     var enabled = true
     var onTouch: (() -> Void)?
-    let action: (CGPoint, CGFloat, CGFloat, Bool) -> Void
+    private let tracking: (space: Namespace.ID, update: (CGPoint?, Bool) -> Void)?
+    private let action: ((CGPoint, CGFloat, CGFloat, Bool) -> Void)?
+
+    init(axis: Axis, browsing: Bool = false, enabled: Bool, onTouch: (() -> Void)? = nil,
+         action: @escaping (CGPoint, CGFloat, CGFloat, Bool) -> Void) {
+        self.axis = axis
+        self.browsing = browsing
+        self.enabled = enabled
+        self.onTouch = onTouch
+        self.action = action
+        tracking = nil
+    }
+
+    init(space: Namespace.ID, enabled: Bool, track: @escaping (CGPoint?, Bool) -> Void) {
+        axis = .horizontal
+        browsing = true
+        self.enabled = enabled
+        tracking = (space, track)
+        action = nil
+    }
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
@@ -1504,6 +1523,18 @@ struct TabPan: UIGestureRecognizerRepresentable {
     }
 
     func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        // A tile lifts on a horizontal pan but follows both axes, even outside its
+        // scroll view. A cancelled pan never supplies a drop point.
+        if let (space, track) = tracking {
+            switch pan.state {
+            case .began, .changed, .ended:
+                track(context.converter.location(in: .named(space)), pan.state == .ended)
+            case .cancelled, .failed: track(nil, true)
+            default: break
+            }
+            return
+        }
+        guard let action else { return }
         let held = context.coordinator
         let delta = pan.translation(in: nil)
         let velocity = pan.velocity(in: nil)

@@ -110,7 +110,7 @@ struct BrowserWalkthrough: View {
         case .finish: "You can replay this tour in Settings under About."
         case .moveButtons:
             atBottom ? "Your buttons sit in a bar along the bottom. Change the layout in Settings → Toolbars."
-                : "Drag the handle up, down or across. Move Aside in the page menu tucks the address away."
+                : "Drag the handle to move the buttons. Hold it to customize the toolbar. Move Aside in the page menu tucks the address away."
         case .bangs:
             "Type a bang, a shortcut like !w, before a search to send it straight to another site."
                 + (browser.preferences.searchEngine.resolvesBangs ? " Kagi’s own bangs work too." : "")
@@ -535,6 +535,8 @@ struct BrowserWalkthrough: View {
         @GestureState private var dragging = false
         @State private var dragCenter: CGPoint?
         @State private var practiceRight: Bool?
+        @State private var practiceButtons = "handle,tabs"
+        @State private var customizing = false
         @State private var fraction = 0.5
 
         private var trailing: Bool { onRight == (direction == .leftToRight) }
@@ -613,36 +615,54 @@ struct BrowserWalkthrough: View {
                 let bottom = BrowserLayout.pillFrame(onRight: true, fraction: 1, pane: pane.size, address: row, buttons: 1)
                 address
                     .position(x: row.midX, y: row.midY)
-                buttons
-                    .contentShape(Rectangle())
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Move buttons")
-                    .accessibilityValue((right ? "Right edge, " : "Left edge, ") + fraction.formatted(.percent) + " down")
-                    .accessibilityAdjustableAction { adjustment in
-                        place(right, at: min(1, max(0, fraction + (adjustment == .increment ? -0.1 : 0.1))))
-                    }
-                    .accessibilityAction(named: "Move to the other edge") { place(!right, at: fraction) }
-                    .highPriorityGesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
-                        .updating($dragging) { _, held, _ in held = true }
-                        .onChanged { value in
-                            dragCenter = CGPoint(
-                                x: min(bottom.midX, max(top.midX, pill.midX + value.translation.width)),
-                                y: min(bottom.midY, max(top.midY, pill.midY + value.translation.height))
-                            )
+                let placement = BrowserLayout.controls(pane: pane.size, lane: nil, addressAtTop: false,
+                                                       atBottom: false, beside: false, onRight: right,
+                                                       fraction: fraction, handle: true) { _, _ in 1 }
+                let shift = dragCenter.map { CGSize(width: $0.x - pill.midX, height: $0.y - pill.midY) }
+                ToolbarEditor(stored: $practiceButtons, pane: pane.size, placement: placement, editing: customizing,
+                              drag: shift ?? .zero, done: {
+                                  withAnimation(motion) { customizing = false }
+                                  browser.haptics.play(.close)
+                              }) {
+                    buttonContents
+                        .contentShape(Rectangle())
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Move buttons")
+                        .accessibilityAction(named: "Customize Toolbar", practiceCustomization)
+                        .accessibilityValue((right ? "Right edge, " : "Left edge, ") + fraction.formatted(.percent) + " down")
+                        .accessibilityAdjustableAction { adjustment in
+                            place(right, at: min(1, max(0, fraction + (adjustment == .increment ? -0.1 : 0.1))))
                         }
-                        .onEnded { value in
-                            let point = CGPoint(x: pill.midX + value.translation.width, y: pill.midY + value.translation.height)
-                            let rest = BrowserLayout.pillRest(droppedAt: point, pane: pane.size, address: row, buttons: 1)
-                            place(rest.onRight, at: rest.fraction)
-                        })
-                    // The gesture resets before the snap completes. Animate from the last
-                    // displayed center, including when a drag is cancelled.
-                    .position(dragCenter ?? CGPoint(x: pill.midX, y: pill.midY))
-                    .onChange(of: dragging) {
-                        if !dragging { withAnimation(motion) { dragCenter = nil } }
-                    }
+                        .accessibilityAction(named: "Move to the other edge") { place(!right, at: fraction) }
+                        .simultaneousGesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
+                            .updating($dragging) { _, held, _ in held = true }
+                            .onChanged { value in
+                                dragCenter = CGPoint(
+                                    x: min(bottom.midX, max(top.midX, pill.midX + value.translation.width)),
+                                    y: min(bottom.midY, max(top.midY, pill.midY + value.translation.height))
+                                )
+                            }
+                            .onEnded { value in
+                                guard !customizing else { return }
+                                let point = CGPoint(x: pill.midX + value.translation.width, y: pill.midY + value.translation.height)
+                                let rest = BrowserLayout.pillRest(droppedAt: point, pane: pane.size, address: row, buttons: 1)
+                                place(rest.onRight, at: rest.fraction)
+                            })
+
+                        // The gesture resets before the snap completes. Animate from the last
+                        // displayed center, including when a drag is cancelled.
+                        .onChange(of: dragging) {
+                            if !dragging { withAnimation(motion) { dragCenter = nil } }
+                        }
+                }
             }
             .frame(height: 224)
+        }
+
+        private func practiceCustomization() {
+            practiceButtons = "handle,tabs"
+            withAnimation(motion) { customizing = true }
+            browser.haptics.play(.open)
         }
 
         private func place(_ right: Bool, at height: Double) {
@@ -694,7 +714,7 @@ struct BrowserWalkthrough: View {
                 }, isEnabled: lesson == .toolbars)
         }
 
-        private var buttons: some View {
+        private var buttonContents: some View {
             let layout = bar ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
             return layout {
                 if hasHandle {
@@ -706,6 +726,10 @@ struct BrowserWalkthrough: View {
                         .accessibilityLabel("Hide toolbars")
                         .help("Hide toolbars")
                         .overlay { hint() }
+                    } else if lesson == .moveButtons {
+                        ToolbarButton.preview([.handle], bar: false, scale: 1)
+                            .contentShape(Rectangle())
+                            .toolbarHold(practiceCustomization)
                     } else {
                         ToolbarButton.preview([.handle], bar: false, scale: 1).accessibilityHidden(true)
                     }
@@ -728,6 +752,10 @@ struct BrowserWalkthrough: View {
                     ToolbarButton.tabCount("3").frame(width: 44, height: 44).accessibilityHidden(true)
                 }
             }
+        }
+
+        private var buttons: some View {
+            buttonContents
             .padding(4)
             .floatingBrowserControl()
             .overlay {

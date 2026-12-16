@@ -1,6 +1,88 @@
 import XCTest
 
 final class EdgeToolbarUITests: BrowserUITests {
+    func testShortEditingRailScrollsToTheLastButton() throws {
+        configure(["-xenon.pill.bottom": "NO",
+                   "-xenon.pill.buttons": "tabs,handle,share,reload,bookmarks,newTab,find,newPrivateTab,history"])
+        try XCTSkipUnless(app.frame.height < 504, "Requires a pane shorter than nine editing slots")
+        let items = app.descendants(matching: .any)
+        let grip = items["Move buttons"].firstMatch
+        XCTAssertTrue(grip.appears())
+        grip.press(forDuration: 0.7)
+        let middle = items["toolbar.slot.bookmarks"].firstMatch
+        XCTAssertTrue(middle.appears())
+        let last = items["toolbar.slot.history"].firstMatch
+        XCTAssertFalse(last.exists && last.isHittable)
+        middle.swipeUp()
+        let reached = NSPredicate { _, _ in last.exists && last.isHittable }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: reached, object: nil)],
+                                      timeout: uiTimeout), .completed, "A swipe must reveal the last saved button")
+        app.buttons["Done"].tap()
+    }
+
+    func testToolbarTrayScrollsFromAButtonWithoutAddingIt() {
+        configure(["-xenon.pill.bottom": "NO"])
+        let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
+        XCTAssertTrue(handle.appears())
+        // Move before lifting. If opening waits for release this moves the whole pill instead.
+        let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.8, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -60)))
+        let items = app.descendants(matching: .any)
+        let tile = items["toolbar.tray.history"].firstMatch
+        XCTAssertTrue(tile.appears())
+        let initialY = tile.frame.midY
+        tile.swipeUp()
+        let scrolled = NSPredicate { _, _ in !tile.exists || tile.frame.midY < initialY - 44 }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: scrolled, object: nil)],
+                                      timeout: uiTimeout), .completed, "A vertical swipe on a tile must scroll the tray")
+        XCTAssertFalse(items["toolbar.slot.history"].firstMatch.exists)
+        items["toolbar.slot.handle"].firstMatch.tap()
+        XCTAssertTrue(handle.appears(), "Tapping the editing handle should close the tray and leave the toolbar visible")
+    }
+
+    func testCustomizeToolbarFromTheHandle() {
+        configure(["-xenon.pill.bottom": "NO"])
+        openPrivateTab()
+        app.buttons["Cancel"].firstMatch.tap()
+        let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
+        XCTAssertTrue(handle.appears())
+        handle.press(forDuration: 0.65)
+        let settings = app.buttons["Toolbar Settings"]
+        XCTAssertTrue(settings.appears(), "Holding the handle should open Customize Toolbar")
+
+        let items = app.descendants(matching: .any)
+        let share = items["toolbar.slot.share"].firstMatch
+        let grip = items["toolbar.slot.handle"].firstMatch
+        share.press(forDuration: 0.15, thenDragTo: grip)
+        share.waitForFrame { $0.midY < grip.frame.midY }
+
+        let search = items["toolbar.slot.search"].firstMatch
+        items["toolbar.tray.search"].firstMatch.press(forDuration: 0.15, thenDragTo: share)
+        search.waitForFrame { $0.midY < share.frame.midY }
+        share.press(forDuration: 0.15, thenDragTo: items["toolbar.tray.bookmarks"].firstMatch)
+        XCTAssertTrue(items["toolbar.tray.share"].firstMatch.appears())
+        XCTAssertFalse(share.exists)
+
+        settings.tap()
+        let toolbars = app.navigationBars["Toolbars"]
+        XCTAssertTrue(toolbars.appears())
+        let preview = items["Toolbar preview"].firstMatch
+        XCTAssertTrue((preview.value as? String)?.contains("Search, Handle") == true)
+        app.buttons["Toolbar Buttons"].tap()
+        let reset = app.buttons["Reset Toolbar Buttons"]
+        // Reset is the final row, so a fling cannot overshoot it.
+        let form = app.collectionViews.firstMatch
+        for _ in 0..<5 {
+            if reset.exists && reset.isHittable { break }
+            form.swipeUp(velocity: .fast)
+        }
+        XCTAssertTrue(reset.isHittable)
+        reset.tap()
+        app.navigationBars["Toolbar Buttons"].buttons.firstMatch.tap()
+        toolbars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["Search Settings"].appears())
+    }
+
     func testExistingTesterCanDismissTheTipAndGiveGeneralFeedbackAfterRelaunch() throws {
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "NO",
                    "-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "tabs,search"])
