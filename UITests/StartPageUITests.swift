@@ -1,11 +1,12 @@
 import XCTest
 
 final class StartPageUITests: BrowserUITests {
-    @MainActor private func openScrollableStartPage(favoriteCount: Int = 180) throws {
+    @MainActor private func openScrollableStartPage(favoriteCount: Int = 180, secondTitle: String = "Tile 2") throws {
         XCUIDevice.shared.orientation = .portrait
         // Leave enough rows to scroll a full drag even in the widest iPad grid.
         let favorites = (1...favoriteCount).map { index in
-            ["id": UUID().uuidString, "title": "Tile \(index)", "address": "https://example.test/\(index)",
+            ["id": UUID().uuidString, "title": index == 2 ? secondTitle : "Tile \(index)",
+             "address": "https://example.test/\(index)",
              "icon": ["mark": ["_0": "X", "colour": 0]]] as [String: Any]
         }
         let data = try JSONSerialization.data(withJSONObject: favorites)
@@ -18,6 +19,43 @@ final class StartPageUITests: BrowserUITests {
         openTab(named: "New Tab")
         app.buttons["Cancel"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Add favorite"].appears())
+    }
+
+    @MainActor func testFavoriteMenuKeepsTheTitleAndRemovalVisible() throws {
+        // XL exposes the same clipping on the Duo cover even without a system footer.
+        configure(["-UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryXL"])
+        let title = "example.com"
+        try openScrollableStartPage(favoriteCount: 2, secondTitle: title)
+        let tile = app.buttons[title].firstMatch
+        let first = app.buttons["Tile 1"].firstMatch
+        let caption = tile.staticTexts[title].frame
+        let menu = app.collectionViews.containing(.button, identifier: "Edit Favorite").firstMatch
+        let remove = menu.buttons["Remove from Favorites"]
+        for direction in ["Move Earlier", "Move Later"] {
+            tile.press(forDuration: 1)
+            let move = menu.buttons[direction]
+            XCTAssertTrue(move.appears())
+            XCTAssertTrue(menu.buttons["Add Bookmark"].isHittable)
+            XCTAssertTrue(menu.buttons["Add to Reading List"].isHittable)
+            XCTAssertTrue(move.isHittable)
+            XCTAssertTrue(remove.exists && remove.isHittable, "Removal must be available without scrolling")
+            let visible = menu.frame.intersection(app.frame)
+            XCTAssertLessThanOrEqual(remove.frame.maxY, visible.maxY - move.frame.height,
+                                     "Leave a full row clear below Remove from Favorites")
+            let preview = app.otherElements["Preview"].firstMatch.frame
+            XCTAssertGreaterThanOrEqual(preview.width, caption.width + 2 * caption.height,
+                                        "Keep both ends of the title inside the rounded preview")
+            if direction == "Move Earlier" {
+                move.tap()
+                tile.waitForFrame { $0.maxX < first.frame.minX }
+            } else {
+                remove.tap()
+                XCTAssertTrue(tile.waitForNonExistence(timeout: uiTimeout))
+                first.press(forDuration: 1)
+                XCTAssertTrue(remove.appears() && remove.isHittable)
+                XCTAssertFalse(menu.buttons["Move Earlier"].exists || menu.buttons["Move Later"].exists)
+            }
+        }
     }
 
     @MainActor private func scrollStartPage() {
