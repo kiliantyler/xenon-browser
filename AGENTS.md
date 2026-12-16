@@ -53,6 +53,8 @@ same rules before handoff, even if the request never mentioned styling or motion
 - CI routes each change to its suites through `.github/ci-suites.json`; `CI Gate` is the required check. Every
   tracked path needs a rule there: `scripts/ci-routing.test.cjs` fails CI for a path no rule names, so a change that
   adds a file a rule does not cover adds or extends a rule in the same change. Hosted CI boots no simulator, so UI tests run locally.
+- CI holds the `ios` suite on draft pull requests, so open app PRs as drafts and mark them ready (`gh pr ready`) after
+  the review round.
 
 **Validation.** Read the [native test workflow](README.md#native-test-workflow) before adding or changing tests.
 Use the `Xenon` scheme. Preview `pnpm test:affected --dry-run` or use `pnpm test:focus` while editing.
