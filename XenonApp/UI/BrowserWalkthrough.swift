@@ -215,7 +215,7 @@ struct BrowserWalkthrough: View {
 
     private func page(_ item: Step, size: CGSize, compact: Bool, top: CGFloat) -> some View {
         let width = compact ? size.width * 0.36 : size.width
-        let fraction = feedbackOnly ? 0.5 : item == .menu || item == .tabs ? 0.26 : 0.33
+        let fraction = feedbackOnly ? 0.5 : item == .menu || item == .tabs || item == .moveButtons ? 0.26 : 0.33
         let artHeight = highlights.isEmpty ? min(320, max(124, size.height * fraction)) : 124
         let height = compact ? size.height : artHeight
         let layout = compact ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
@@ -387,6 +387,10 @@ struct BrowserWalkthrough: View {
                     .buttonStyle(.bordered)
                 }
                 Text("Want more? See what Xenon can do for power users.")
+                BrowserControl(title: "Explore power features", symbol: "sparkles", feedback: .actionOwned) {
+                    exploring = true
+                }
+                .floatingBrowserControl(in: Circle())
             case .bangs:
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(BangShortcut.defaults.filter { ["g", "ddg", "b", "w"].contains($0.key) }) { bang in
@@ -480,13 +484,6 @@ struct BrowserWalkthrough: View {
             .accessibilityLabel("Step \(index + 1) of \(steps.count)")
             .accessibilityAdjustableAction { move($0 == .increment ? 1 : -1) }
             Spacer(minLength: 0)
-            if step == .finish {
-                BrowserControl(title: "Explore power features", symbol: "sparkles", feedback: .actionOwned) {
-                    exploring = true
-                }
-                .floatingBrowserControl(in: Circle())
-                .padding(.trailing, 6)
-            }
             BrowserControl(title: final ? finish : "Next",
                            symbol: final ? "checkmark" : "arrow.forward",
                            feedback: final ? .automatic : .actionOwned) {
@@ -527,7 +524,8 @@ struct BrowserWalkthrough: View {
         @State private var movingTab: String?
         @State private var frames: [String: CGRect] = [:]
         @GestureState private var vertical: CGFloat = 0
-        @GestureState private var drag: CGSize = .zero
+        @GestureState private var dragging = false
+        @State private var dragCenter: CGPoint?
         @State private var practiceRight: Bool?
         @State private var fraction = 0.5
 
@@ -603,6 +601,8 @@ struct BrowserWalkthrough: View {
                 let row = BrowserLayout.addressFrame(pane: pane.size, lane: nil, atTop: false)
                 let pill = BrowserLayout.pillFrame(onRight: right, fraction: fraction, pane: pane.size,
                                                    address: row, buttons: 1)
+                let top = BrowserLayout.pillFrame(onRight: false, fraction: 0, pane: pane.size, address: row, buttons: 1)
+                let bottom = BrowserLayout.pillFrame(onRight: true, fraction: 1, pane: pane.size, address: row, buttons: 1)
                 address
                     .position(x: row.midX, y: row.midY)
                 buttons
@@ -615,24 +615,36 @@ struct BrowserWalkthrough: View {
                     }
                     .accessibilityAction(named: "Move to the other edge") { place(!right, at: fraction) }
                     .highPriorityGesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
-                        .updating($drag) { value, offset, _ in offset = value.translation }
+                        .updating($dragging) { _, held, _ in held = true }
+                        .onChanged { value in
+                            dragCenter = CGPoint(
+                                x: min(bottom.midX, max(top.midX, pill.midX + value.translation.width)),
+                                y: min(bottom.midY, max(top.midY, pill.midY + value.translation.height))
+                            )
+                        }
                         .onEnded { value in
                             let point = CGPoint(x: pill.midX + value.translation.width, y: pill.midY + value.translation.height)
                             let rest = BrowserLayout.pillRest(droppedAt: point, pane: pane.size, address: row, buttons: 1)
                             place(rest.onRight, at: rest.fraction)
                         })
-                    .position(x: pill.midX + drag.width, y: pill.midY + drag.height)
+                    // The gesture resets before the snap completes. Animate from the last
+                    // displayed center, including when a drag is cancelled.
+                    .position(dragCenter ?? CGPoint(x: pill.midX, y: pill.midY))
+                    .onChange(of: dragging) {
+                        if !dragging { withAnimation(motion) { dragCenter = nil } }
+                    }
             }
-            .frame(height: 244)
+            .frame(height: 224)
         }
 
         private func place(_ right: Bool, at height: Double) {
-            guard right != (practiceRight ?? onRight) || height != fraction else { return }
+            let moved = right != (practiceRight ?? onRight) || height != fraction
             withAnimation(motion) {
+                dragCenter = nil
                 practiceRight = right
                 fraction = height
             }
-            browser.haptics.play(.tap)
+            if moved { browser.haptics.play(.tap) }
         }
 
         private var controls: some View {

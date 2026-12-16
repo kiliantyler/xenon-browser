@@ -228,6 +228,10 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(finish.appears())
         let explore = app.buttons["Explore power features"]
         XCTAssertTrue(explore.appears(), "You’re set must offer the optional power walkthrough")
+        let invitation = app.staticTexts["Want more? See what Xenon can do for power users."]
+        XCTAssertTrue(invitation.appears())
+        XCTAssertEqual(explore.frame.midX, invitation.frame.midX, accuracy: 1, "Center Explore below its invitation")
+        XCTAssertTrue((0...explore.frame.height).contains(explore.frame.minY - invitation.frame.maxY))
         explore.tap()
         let move = app.staticTexts["Move the buttons"]
         XCTAssertTrue(move.appears())
