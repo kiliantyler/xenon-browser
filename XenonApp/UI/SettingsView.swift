@@ -1635,11 +1635,9 @@ private struct SupportBackSwipe: UIViewControllerRepresentable {
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let navigationController, navigationController.transitionCoordinator == nil,
                   navigationController.viewControllers.count > 1,
-                  let top = navigationController.topViewController, view.isDescendant(of: top.view),
-                  let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
-            let velocity = pan.velocity(in: top.view)
-            let inward = top.view.effectiveUserInterfaceLayoutDirection == .rightToLeft ? -velocity.x : velocity.x
-            return inward > abs(velocity.y)
+                  let top = navigationController.topViewController else { return false }
+            // UIKit already recognizes the direction. A flick can still report zero velocity here.
+            return view.isDescendant(of: top.view)
         }
 
         override func viewDidDisappear(_ animated: Bool) {
