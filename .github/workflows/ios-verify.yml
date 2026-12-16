@@ -37,5 +37,5 @@ jobs:
           xcodebuild build-for-testing -project Xenon.xcodeproj -scheme Xenon
           -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
           -derivedDataPath "$RUNNER_TEMP/XenonDerivedData"
-      - name: Verify the built Dark Reader runtime and the licenses Settings credits
+      - name: Verify bundled third-party files and licences
         run: scripts/third-party.sh --check "$RUNNER_TEMP/XenonDerivedData/Build/Products/Debug-iphonesimulator/Xenon.app"
