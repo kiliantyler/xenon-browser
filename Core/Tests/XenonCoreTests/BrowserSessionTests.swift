@@ -12,19 +12,6 @@ import XenonCore
 
 @MainActor
 final class BrowserSessionTests: XCTestCase {
-    /// Light unless a test asks otherwise: Dark Pages follows the window, so the host's own appearance never decides a result.
-    func showing(_ view: WKWebView, style: UIUserInterfaceStyle = .light) throws -> UIWindow {
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        let host = UIViewController()
-        host.view = view
-        window.rootViewController = host
-        window.overrideUserInterfaceStyle = style
-        window.isHidden = false
-        return window
-    }
-
-
     func testReconnectedWindowKeepsItsStartPageDeadlineUnlessALinkArrived() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

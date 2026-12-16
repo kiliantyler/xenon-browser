@@ -172,6 +172,8 @@ final class BrowserPrivacyTests: XCTestCase {
         let downloads = DownloadStore(directory: fixture.directory.appending(path: "Downloads"))
         tab.downloads = downloads
         let view = tab.displayWebView()
+        let window = try showing(view)
+        defer { window.isHidden = true; window.rootViewController = nil }
         let url = try page.url()
         await completedNavigation(of: tab) { tab.load(url) }
         let done = expectation(description: "The download completed and WebKit restored the page")
