@@ -26,7 +26,7 @@ struct PrivateLock: View {
             Label("Private Browsing Is Locked", systemImage: "lock")
         } actions: {
             HStack(spacing: 16) {
-                BrowserControl(title: "Unlock with " + Self.method.name, symbol: Self.method.symbol) {
+                BrowserControl(title: "Unlock with " + Self.method.name, symbol: Self.method.symbol, feedback: .silent) {
                     Task { await browser.unlockPrivate() }
                 }
                 .frame(width: 52, height: 52)

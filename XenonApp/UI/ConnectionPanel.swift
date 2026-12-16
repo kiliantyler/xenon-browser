@@ -78,7 +78,7 @@ struct ConnectionPanel: View {
             .settingsPage("Connection")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    BrowserControl(title: "Close", symbol: "xmark") { dismiss() }
+                    BrowserControl(dismissing: "Close") { dismiss() }
                 }
             }
         }

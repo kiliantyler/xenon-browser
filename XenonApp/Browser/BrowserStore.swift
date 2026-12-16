@@ -12,7 +12,7 @@ final class BrowserStore: ObservableObject {
     @Published private(set) var tabOpenEvents = 0
     /// One event per manual close, even when a single action closes a whole group.
     @Published private(set) var tabCloseEvents = 0
-    private(set) var tabCloseFeedback: UIImpactFeedbackGenerator.FeedbackStyle = .soft
+    let haptics: BrowserHaptics
     /// The tab in front. None when the last tab of the page that was up has been closed: the overview is up then.
     @Published var selectedTabID: UUID? {
         didSet {
@@ -439,6 +439,7 @@ final class BrowserStore: ObservableObject {
         self.session = session
         let defaults = profile.defaults
         self.defaults = defaults
+        haptics = BrowserHaptics(defaults: defaults)
         recentlyClosed = profile.snapshots.pendingValue(forKey: session.closed)
             ?? Self.read(defaults, [ClosedTab].self, key: session.closed) ?? []
         groups = profile.snapshots.pendingValue(forKey: session.groups)
@@ -698,7 +699,10 @@ final class BrowserStore: ObservableObject {
     @discardableResult
     func newTab(isPrivate: Bool = false, select: Bool = true, url: URL? = nil) -> BrowserTab {
         let tab = insertTab(isPrivate: isPrivate, select: select, url: url)
-        if select && !isLocked(tab) { tabOpenEvents += 1 }
+        if select && !isLocked(tab) {
+            tabOpenEvents += 1
+            haptics.play(.open)
+        }
         return tab
     }
 
@@ -792,6 +796,7 @@ final class BrowserStore: ObservableObject {
         tab.isPinned.toggle()
         tabs = orderedByPin(tabs)
         persistSession()
+        haptics.play(.pin)
     }
 
     /// A drop and an accessibility move both target another tab, never a filtered offset.
@@ -895,7 +900,7 @@ final class BrowserStore: ObservableObject {
         let remaining = tabs.filter { !ids.contains($0.id) }
         if !transferring, scriptOpenerID == nil {
             rememberClosedTabs(ids)
-            tabCloseFeedback = swiped || tabs.count - remaining.count > 1 ? .medium : .soft
+            haptics.play(swiped || tabs.count - remaining.count > 1 ? .swipeOrBulkClose : .close)
             tabCloseEvents += 1
         }
         let opener = remaining.first { $0.id == scriptOpenerID && $0.set == closing.set }
@@ -962,8 +967,10 @@ final class BrowserStore: ObservableObject {
     }
 
     func clearClosed() {
+        let changed = !recentlyClosed.isEmpty || !undoTabs.isEmpty
         undoTabs.removeAll()
         removeClosed(Set(recentlyClosed.map(\.id)))
+        if changed { haptics.play(.discard) }
     }
 
     func reopen(_ closed: ClosedTab, in tab: BrowserTab? = nil) {
@@ -992,6 +999,7 @@ final class BrowserStore: ObservableObject {
         removeClosed(Set(entries.map(\.id)))
         if let front { select(front) }
         persistSession()
+        haptics.play(.reopen)
     }
 
     struct Notice: Identifiable {
@@ -1032,7 +1040,7 @@ final class BrowserStore: ObservableObject {
     /// Keep just the changed item. Undo must not roll back an unrelated visit or reorder.
     private func keep<Item: Identifiable & Equatable & Encodable & Sendable>(
         _ item: Item, in list: ReferenceWritableKeyPath<BrowserStore, [Item]>, key: String,
-        first: Bool = true, message: String, action: String
+        first: Bool = true, message: String, action: String, imported: Bool = false
     ) {
         let old = self[keyPath: list].first { $0.id == item.id }
         if let index = self[keyPath: list].firstIndex(where: { $0.id == item.id }) {
@@ -1041,6 +1049,7 @@ final class BrowserStore: ObservableObject {
             self[keyPath: list].insert(item, at: first ? 0 : self[keyPath: list].count)
         }
         persist(self[keyPath: list], key: key)
+        if !imported, old != item { haptics.play(.libraryChange) }
         offerUndo(for: key, message: old == nil ? message : "Changes saved", action: action) { store in
             guard let index = store[keyPath: list].firstIndex(of: item) else { return }
             if let old {
@@ -1048,6 +1057,7 @@ final class BrowserStore: ObservableObject {
                 store[keyPath: list][index] = old
             } else { store[keyPath: list].remove(at: index) }
             store.persist(store[keyPath: list], key: key)
+            store.haptics.play(.libraryChange)
         }
     }
 
@@ -1057,11 +1067,13 @@ final class BrowserStore: ObservableObject {
         guard let index = self[keyPath: list].firstIndex(where: { $0.id == id }) else { return }
         let item = self[keyPath: list].remove(at: index)
         persist(self[keyPath: list], key: key)
+        haptics.play(.libraryChange)
         offerUndo(for: key, message: message, action: "Undo removal") { store in
             guard !store[keyPath: list].contains(where: { $0.id == id }),
                   !store.hasNewerCopy(of: item, in: store[keyPath: list]) else { return }
             store[keyPath: list].insert(item, at: min(index, store[keyPath: list].count))
             store.persist(store[keyPath: list], key: key)
+            store.haptics.play(.libraryChange)
         }
     }
 
@@ -1136,9 +1148,13 @@ final class BrowserStore: ObservableObject {
         if let page = readingList.first(where: { savedDestination($0.url) == savedDestination(url) }) {
             removeReading(page)
         } else {
-            keep(Bookmark(title: title, url: url), in: \.readingList, key: Keys.readingList,
-                 message: "Added to Reading List", action: "Undo reading list save")
+            keepReading(Bookmark(title: title, url: url))
         }
+    }
+
+    private func keepReading(_ page: Bookmark, imported: Bool = false) {
+        keep(page, in: \.readingList, key: Keys.readingList,
+             message: "Added to Reading List", action: "Undo reading list save", imported: imported)
     }
 
     func removeReading(_ page: Bookmark) {
@@ -1346,8 +1362,8 @@ final class BrowserStore: ObservableObject {
                 let url = Kagi.withoutToken(item.page)
                 let title = url.host ?? url.absoluteString
                 switch item.action {
-                case .bookmark where !isBookmarked(url): toggleBookmark(title, url)
-                case .reading where !isInReadingList(url): toggleReadingList(title, url)
+                case .bookmark where !isBookmarked(url): keepBookmark(Bookmark(title: title, url: url), imported: true)
+                case .reading where !isInReadingList(url): keepReading(Bookmark(title: title, url: url), imported: true)
                 default: break
                 }
             }
@@ -1487,6 +1503,7 @@ final class BrowserStore: ObservableObject {
             folders.append(path)
         }
         persist(folders, key: Keys.folders)
+        haptics.play(.libraryChange)
     }
 
     private func preparedBookmarks(_ pages: [Bookmark], folders paths: [Bookmark.Path]) async
@@ -1669,9 +1686,9 @@ final class BrowserStore: ObservableObject {
         }
     }
 
-    func keepBookmark(_ page: Bookmark) {
+    func keepBookmark(_ page: Bookmark, imported: Bool = false) {
         guard page.path.isEmpty || folders.contains(page.path) else { return }
-        keep(page, in: \.bookmarks, key: Keys.bookmarks, message: "Bookmark saved", action: "Undo bookmark")
+        keep(page, in: \.bookmarks, key: Keys.bookmarks, message: "Bookmark saved", action: "Undo bookmark", imported: imported)
     }
 
     func removeBookmark(_ page: Bookmark) {
@@ -1742,9 +1759,12 @@ final class BrowserStore: ObservableObject {
         profile.invalidateHistory()
         if profile.hydrateLibrary != nil, id == nil { profile.removedDates.append(range) }
         let old = history.first { $0.id == id }
+        var removedVisits = false
         history = history.compactMap { entry in
             if let id, entry.id != id { return entry }
-            return entry.excluding(range)
+            let remaining = entry.excluding(range)
+            if remaining?.visitCount != entry.visitCount { removedVisits = true }
+            return remaining
         }.sorted { $0.lastVisitedAt > $1.lastVisitedAt }
         notice = nil
         if let old {
@@ -1757,13 +1777,16 @@ final class BrowserStore: ObservableObject {
                 store.history.append(old)
                 store.history.sort { $0.lastVisitedAt > $1.lastVisitedAt }
                 store.persist(store.history, key: Keys.history)
+                store.haptics.play(.libraryChange)
             }
         }
         persist(history, key: Keys.history)
         protectChanges()
+        if removedVisits { haptics.play(.discard) }
     }
 
     func clearHistory() {
+        let changed = !history.isEmpty || !pastSearches.isEmpty
         notice = nil
         profile.invalidateHistory()
         if profile.hydrateLibrary != nil { profile.clearedHistory = true }
@@ -1773,6 +1796,7 @@ final class BrowserStore: ObservableObject {
         persist(pastSearches, key: Keys.searches)
         siteIcons.clear()
         protectChanges()
+        if changed { haptics.play(.discard) }
     }
 
     func websiteData() async -> [WKWebsiteDataRecord] {

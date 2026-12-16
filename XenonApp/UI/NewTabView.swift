@@ -11,7 +11,7 @@ struct StartPageMark: View {
     static let side: CGFloat = 80
     @Environment(\.browserTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var taps = 0
+    @EnvironmentObject private var browser: BrowserStore
     @State private var progress = 1.0
     @State private var startAngle = 0.0
 
@@ -26,7 +26,7 @@ struct StartPageMark: View {
         Button {
             startAngle = angle.remainder(dividingBy: 360)
             progress = 0
-            taps += 1
+            browser.haptics.play(.tap)
         } label: {
             TimelineView(.animation(paused: progress >= 1)) { frame in
                 let glow = sin(.pi * progress)
@@ -55,7 +55,6 @@ struct StartPageMark: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Make Xenon sparkle")
         .help("Make Xenon sparkle")
-        .sensoryFeedback(.impact(weight: .light), trigger: taps)
     }
 
     private static func sparks(_ progress: Double) -> some View {
@@ -464,7 +463,7 @@ struct FavoriteEditor: View {
             .settingsPage(bookmark != nil ? "Edit Bookmark" : isNew ? "Add favorite" : "Edit Favorite")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    BrowserControl(title: "Close", symbol: "xmark") { dismiss() }
+                    BrowserControl(dismissing: "Close") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(isNew ? "Add" : "Save", action: keep).disabled(kept == nil || photos.loading || (bookmark != nil && destination == nil))
@@ -750,7 +749,7 @@ struct StartCard: View {
         .help(title)
         .overlay(alignment: .trailing) {
             if let dismiss {
-                BrowserControl(title: dismiss.title, symbol: "xmark", action: dismiss.action)
+                BrowserControl(dismissing: dismiss.title, action: dismiss.action)
                     .foregroundStyle(.secondary)
                     .padding(.trailing, 4)
             }

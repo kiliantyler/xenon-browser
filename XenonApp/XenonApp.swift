@@ -124,6 +124,7 @@ private final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObj
         let connected = BrowserApplication.profile.connect(session.persistentIdentifier)
         if scene.activationState == .background { connected.noteBackgrounding() }
         if let item = options.shortcutItem { connected.pendingEntry = BrowserEntry.link(item.type) }
+        connected.haptics.connect(to: windowScene)
         browser = connected
         Self.disconnected.removeValue(forKey: session.persistentIdentifier)
     }
@@ -147,6 +148,7 @@ private final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObj
         Self.activeScenes.remove(self)
         guard let browser, browser.profile.windows.contains(browser) else { return }
         browser.noteBackgrounding()
+        browser.haptics.connect(to: nil)
         Self.disconnected[scene.session.persistentIdentifier] = browser
         self.browser = nil
     }

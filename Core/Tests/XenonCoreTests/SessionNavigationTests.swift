@@ -235,6 +235,8 @@ extension BrowserSessionTests {
         let moving = source.newTab(url: URL(string: "https://moving.example/"))
         let view = moving.displayWebView()
         let secret = source.newTab(isPrivate: true, select: false)
+        source.haptics.output = { _ in XCTFail("Transferring is not a close") }
+        destination.haptics.output = { _ in XCTFail("Receiving is not a new tab") }
         XCTAssertFalse(destination.reorder(secret.id, onto: target.id))
         XCTAssertTrue(destination.reorder(moving.id, onto: target.id))
         XCTAssertTrue(destination.selectedTab === moving)
@@ -452,6 +454,8 @@ extension BrowserSessionTests {
         child.uiDelegate?.webViewDidClose?(view)
         XCTAssertTrue(browser.selectedTab === window)
         let front = browser.newTab()
+        var impacts: [BrowserHaptics.Impact] = []
+        browser.haptics.output = { impacts.append($0) }
         child.uiDelegate?.webViewDidClose?(child)
         XCTAssertEqual(browser.tabCloseEvents, 0)
         XCTAssertEqual(browser.tabs.map(\.id), [source.id, front.id])
@@ -465,6 +469,7 @@ extension BrowserSessionTests {
         orphan.uiDelegate?.webViewDidClose?(orphan)
         XCTAssertTrue(browser.selectedTab === front)
         XCTAssertEqual(browser.tabs.map(\.id), [front.id])
+        XCTAssertEqual(impacts.map(\.style), [.soft], "Only the user closing the opener should play")
     }
 
     func testChildCallbackStaysLiveButOutOfSavedBrowsingData() async throws {

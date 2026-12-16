@@ -162,7 +162,7 @@ struct ReadingLink<Content: View>: View {
                 .frame(maxWidth: .infinity)
                 .settingsPage(page.title)
                 .toolbar {
-                    BrowserControl(title: "Close offline article", symbol: "xmark") { showing = false }
+                    BrowserControl(dismissing: "Close offline article") { showing = false }
                 }
                 .task {
                     article = await browser.offlineText(page)
@@ -190,7 +190,7 @@ private struct HistoryRange: View {
                 Button("Clear All History", role: .destructive) { all = true; confirming = true }
             }
             .settingsPage("Clear history")
-            .toolbar { BrowserControl(title: "Cancel", symbol: "xmark") { dismiss() } }
+            .toolbar { BrowserControl(dismissing: "Cancel") { dismiss() } }
             .confirmationDialog(all ? "Clear all browsing history?" :
                 "Clear visits from \(start.formatted(date: .abbreviated, time: .omitted)) through \(end.formatted(date: .abbreviated, time: .omitted))?",
                                 isPresented: $confirming, titleVisibility: .visible) {
@@ -462,12 +462,12 @@ struct LibraryList: View {
         }
         if kind == .history && !browser.history.isEmpty {
             ToolbarItem(placement: placement) {
-                BrowserControl(title: "Clear history", symbol: "trash") { clearing = true }
+                BrowserControl(confirming: "Clear history") { clearing = true }
             }
         }
         if kind == .bookmarks && folder.count < 64 {
             ToolbarItem(placement: placement) {
-                BrowserControl(title: "New Folder", symbol: "folder.badge.plus") {
+                BrowserControl(confirming: "New Folder", symbol: "folder.badge.plus") {
                     folderName = ""
                     renaming = nil
                     naming = true
@@ -477,7 +477,7 @@ struct LibraryList: View {
         if kind == .recentlyClosed {
             if !browser.recentlyClosed.isEmpty {
                 ToolbarItem(placement: placement) {
-                    BrowserControl(title: "Clear All", symbol: "trash") { confirmsClear = true }
+                    BrowserControl(confirming: "Clear All") { confirmsClear = true }
                 }
             }
         } else {
@@ -489,7 +489,7 @@ struct LibraryList: View {
         }
         if embedded {
             ToolbarItem(placement: bottomRail ? .bottomBar : .confirmationAction) {
-                BrowserControl(title: "Close", symbol: "xmark", action: finish)
+                BrowserControl(dismissing: "Close", action: finish)
             }
         }
     }
@@ -513,7 +513,7 @@ struct LibraryList: View {
                     readingStatus.pickerStyle(.menu).labelsHidden().tint(ink)
                 }
                 SheetSearchField(prompt: "Title or address", query: $query) { filtering = false }
-                BrowserControl(title: "Close filter", symbol: "xmark.circle") { filtering = false }
+                BrowserControl(dismissing: "Close filter", symbol: "xmark.circle") { filtering = false }
                     .imageScale(.large)
             }
         }
@@ -593,11 +593,10 @@ struct TransferRow: View {
                 }
             }
             if item.failure != nil, item.retryRequest != nil {
-                BrowserControl(title: "Retry \(item.name)", symbol: "arrow.clockwise") { downloads.retry(item) }
+                BrowserControl(title: "Retry \(item.name)", symbol: "arrow.clockwise", feedback: .silent) { downloads.retry(item) }
             }
             if !item.finishing {
-                BrowserControl(title: item.failure == nil ? "Cancel \(item.name)" : "Dismiss \(item.name)",
-                               symbol: "xmark") { downloads.cancel(item) }
+                BrowserControl(dismissing: item.failure == nil ? "Cancel \(item.name)" : "Dismiss \(item.name)") { downloads.cancel(item) }
             }
         }
     }

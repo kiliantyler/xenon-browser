@@ -64,6 +64,28 @@ prompts and purchase dialogs under system control.
   orientations, keyboard, split panes and toolbar positions where relevant. Inspect real screenshots and frame-by-frame
   recordings for motion. Report the states tested and any gaps. Attach evidence to the PR, never to the app bundle.
 
+### Haptics
+
+Use `BrowserControl` for ordinary actions. Its button and UIKit tap share one completed activation.
+For toolbar and menu equivalents, reuse `toolbarAction`. Leave tuning, preferences and playback in
+`BrowserHaptics`. A guarded, destructive, asynchronous or shared action owns its confirmation at
+the point it succeeds. A custom gesture reports a semantic event at commitment. Never observe
+press state or model changes to infer a tap. Keep animation independent.
+
+```swift
+BrowserControl(title: "Add favorite", symbol: "plus") { adding = true }
+BrowserControl(title: "Close tab", symbol: "xmark", feedback: .actionOwned) { browser.close(tab) }
+BrowserControl(title: "Reload", symbol: "arrow.clockwise", feedback: .silent, action: tab.reloadOrStop)
+```
+
+Use `BrowserControl(confirming: "Clear history") { clearing = true }` to open a confirmation.
+Its successful action owns the feedback. Opening or cancelling the dialog stays quiet.
+Use `BrowserControl(dismissing: "Cancel") { dismiss() }` when simply leaving a sheet, cancelling,
+clearing a field or dismissing a notice. Keep typing, scrolling, page navigation, automatic changes,
+imports and system feedback silent.
+Check each new or changed interaction for one confirmation on success, none on cancellation or failure,
+and none with Haptic Strength off. Explain any nonstandard omission in the PR.
+
 ### Keep the walkthrough current
 
 When a change touches any item below, review the corresponding step in

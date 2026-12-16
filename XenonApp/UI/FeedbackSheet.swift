@@ -61,7 +61,7 @@ struct FeedbackModalView: View {
             .settingsPage(title, usesSheetRail: true)
             .toolbar {
                 ToolbarItem(placement: bottomRail ? .bottomBar : .cancellationAction) {
-                    BrowserControl(title: "Close", symbol: "xmark") { dismiss() }
+                    BrowserControl(dismissing: "Close") { dismiss() }
                 }
                 .sheetRail()
                 ToolbarItem(placement: .principal) {
@@ -125,6 +125,7 @@ struct FeedbackModalView: View {
 
 /// Native iOS `Form` feedback composer for both Page Problem and General Feedback modes.
 struct FeedbackComposerView: View {
+    @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserAnimation) private var motion
     @Environment(\.browserTheme) private var theme
     @Environment(\.bottomSheetRail) private var bottomRail
@@ -180,7 +181,7 @@ struct FeedbackComposerView: View {
             if store.confirmation == nil {
                 ToolbarItem(placement: bottomRail ? .bottomBar : .confirmationAction) {
                     BrowserControl(title: store.isLocked ? "Retry" : "Send with AI triage",
-                                   symbol: store.isLocked ? "arrow.clockwise" : "paperplane.fill") {
+                                   symbol: store.isLocked ? "arrow.clockwise" : "paperplane.fill", feedback: .silent) {
                         Task { await store.send(snapshot: reviewedSnapshot) }
                     }
                     .disabled(!store.canSend || (!store.isLocked && draft.includeDiagnostics && reviewedSnapshot == nil))
@@ -238,10 +239,12 @@ struct FeedbackComposerView: View {
                     Text(store.alreadyReceived
                          ? "This report was already received. Keep your copy or discard it."
                          : "Your earlier report may already have arrived. Review this copy before sending. Xenon will reuse its original request ID to prevent a duplicate.")
-                    BrowserControl(title: "Discard Saved Report", symbol: "trash") { confirmDiscard = true }
+                    BrowserControl(confirming: "Discard Saved Report") { confirmDiscard = true }
                         .confirmationDialog("Discard this saved report?", isPresented: $confirmDiscard, titleVisibility: .visible) {
                             Button("Discard Report", role: .destructive) {
-                                if store.discardLegacyReport() { dismiss() }
+                                guard store.discardLegacyReport() else { return }
+                                browser.haptics.play(.discard)
+                                dismiss()
                             }
                         }
                 }
@@ -378,7 +381,7 @@ struct FeedbackComposerView: View {
                         ProgressView().frame(width: 44, height: 44)
                     } else {
                         BrowserControl(title: "Attach Current Page Screenshot", symbol: "camera.viewfinder",
-                                       action: attachCurrentPage)
+                                       feedback: .silent, action: attachCurrentPage)
                     }
                 }
             }
