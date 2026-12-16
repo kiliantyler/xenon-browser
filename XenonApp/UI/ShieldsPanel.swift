@@ -31,7 +31,7 @@ struct SiteSettingsPanel: View {
             Form {
                 Section {
                     Toggle(isOn: Binding(get: { browser.shieldsAreEnabled(for: tab.url) },
-                                         set: { _ in browser.toggleShields(for: tab) })) {
+                                         set: { _ in browser.toggleShields(for: tab, feedback: .silent) })) {
                         Label("Content Blockers", systemImage: "shield.lefthalf.filled")
                     }
                     .disabled(browser.preferences.privacy.shieldLevel == .off)
