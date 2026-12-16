@@ -137,13 +137,16 @@ export function decodeReceipt(encoded, identity) {
   return archive;
 }
 
-// The design package is not in Git. Restore the version the renderer pinned: the release tools may have a newer one.
+// The design package is not in Git. Restore the release the renderer pinned, by npm version or, since XEN-92, by its
+// commit: the release tools may have a newer one. A Git pin keeps the design repository's committed version, so the
+// installed package is the renderer's when this checkout, which installed it, pins the same.
 export function designAt(renderer) {
   const site = JSON.parse(execFileSync("git", ["show", renderer + ":site/package.json"], { cwd: import.meta.dirname }));
   const pin = site.dependencies["@xenonbrowser/design"];
-  if (!/^\d+\.\d+\.\d+$/u.test(pin)) throw new Error("Invalid design pin: " + pin);
+  if (!/^(?:\d+\.\d+\.\d+|github:xenonbrowser\/design#[0-9a-f]{40})$/u.test(pin)) throw new Error("Invalid design pin: " + pin);
   const root = designRoot();
-  if (JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version === pin) return root;
+  const installed = JSON.parse(readFileSync(fileURLToPath(new URL("../site/package.json", import.meta.url)), "utf8"));
+  if (installed.dependencies["@xenonbrowser/design"] === pin) return root;
   const temp = mkdtempSync(join(tmpdir(), "xenon-design-"));
   const [{ filename }] = JSON.parse(execFileSync("npm", ["pack", "--json", "--pack-destination", temp,
     "@xenonbrowser/design@" + pin], { cwd: temp, encoding: "utf8" }));
