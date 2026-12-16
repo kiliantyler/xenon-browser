@@ -54,6 +54,9 @@ bundle_filters() {
     if [ "$1" = --copy ]; then
         mkdir -p "$cache" "$resources"
         /usr/bin/plutil -extract filters json -o "$resources/catalog.json" scripts/third-party.json
+    else
+        # Only verification has Node. Once the records match, the loop below checks the packaged defaults.
+        node "$(dirname "$0")/check-filter-catalog.mjs" "$resources/catalog.json"
     fi
     count=$(manifest filters)
     index=0
