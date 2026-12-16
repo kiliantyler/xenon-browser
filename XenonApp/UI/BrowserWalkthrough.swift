@@ -66,7 +66,7 @@ struct BrowserWalkthrough: View {
         if highlights.isEmpty {
             content
         } else {
-            content.presentationDetents(typeSize >= .xxLarge ? [.large] : [.height(570), .large])
+            content.presentationDetents(typeSize >= .xxLarge ? [.large] : [.height(600), .large])
         }
     }
 
@@ -74,8 +74,8 @@ struct BrowserWalkthrough: View {
         GeometryReader { space in
             let compact = space.size.height < (feedbackOnly ? 380 : 470) && space.size.width > 540
             let artworkWidth = compact ? space.size.width * 0.36 : nil
-            let ratio = highlights.isEmpty ? (feedbackOnly ? 0.5 : 0.37) : 0.29
-            let height = compact ? space.size.height : min(360, max(148, space.size.height * ratio))
+            let tourHeight = min(360, max(148, space.size.height * (feedbackOnly ? 0.5 : 0.37)))
+            let height = compact ? space.size.height : (highlights.isEmpty ? tourHeight : 124)
             let layout = compact ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
             let page = { (item: Step) in
                 layout {
@@ -153,11 +153,8 @@ struct BrowserWalkthrough: View {
     }
 
     @ViewBuilder private func illustration(_ step: Step, width: CGFloat) -> some View {
-        if case .highlight(let item) = step {
-            preview(item.preview)
-                .frame(maxWidth: 270)
-                .padding(.horizontal, 24)
-                .accessibilityElement(children: .ignore)
+        if case .highlight = step {
+            theme.headerMark(size: 76)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         } else if step == .welcome {
@@ -234,6 +231,10 @@ struct BrowserWalkthrough: View {
                 .foregroundStyle(theme.ink.opacity(0.8))
             switch step {
             case .highlight(let item):
+                preview(item.preview)
+                    .frame(maxWidth: 270)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
                 switch item.control {
                 case .cookieAnswers:
                     CookiePopupToggle()
