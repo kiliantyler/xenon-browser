@@ -59,8 +59,10 @@ class BrowserUITests: XCTestCase {
         running = nil
     }
 
-    func configure(_ overrides: [String: String], file: StaticString = #filePath, line: UInt = #line) {
+    func configure(_ overrides: [String: String], usingSavedValuesFor keys: [String] = [],
+                   file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertNil(running, "Configure the scenario before opening the app", file: file, line: line)
+        for key in keys { arguments.removeValue(forKey: key) }
         arguments.merge(overrides) { _, value in value }
     }
 

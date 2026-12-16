@@ -104,8 +104,8 @@ struct TabOverview: View {
                         .accessibilityIdentifier("browser.previewGrid")
                         // A scroll view starts at its first page whatever its position names, and a display that
                         // folds leaves it between two.
-                        .onAppear { settle(pager) }
-                        .onChange(of: proxy.size) { settle(pager) }
+                        .onAppear { pager.settle(on: page) }
+                        .onChange(of: proxy.size) { pager.settle(on: page) }
                     }
                     .overlay(alignment: .bottom) { bar(shape) }
                 }
@@ -145,14 +145,6 @@ struct TabOverview: View {
             if flying != nil { try? await Task.sleep(for: .milliseconds(250)) }
             arrive(at: nil)
         }
-    }
-
-    /// Put the pager squarely on its page.
-    private func settle(_ pager: ScrollViewProxy) {
-        guard let page else { return }
-        var jump = Transaction()
-        jump.disablesAnimations = true
-        withTransaction(jump) { pager.scrollTo(page, anchor: .leading) }
     }
 
     private func show(_ set: TabSet) {
@@ -1478,11 +1470,22 @@ private struct TabCard: View {
     }
 }
 
+extension ScrollViewProxy {
+    /// Put the pager squarely on its page.
+    func settle<Page: Hashable>(on page: Page?) {
+        guard let page else { return }
+        var jump = Transaction()
+        jump.disablesAnimations = true
+        withTransaction(jump) { scrollTo(page, anchor: .leading) }
+    }
+}
+
 /// Choose the axis before the outer group pager begins. Only browsing accepts both directions.
-private struct TabPan: UIGestureRecognizerRepresentable {
+struct TabPan: UIGestureRecognizerRepresentable {
     let axis: Axis
     var browsing = false
     var enabled = true
+    var onTouch: (() -> Void)?
     let action: (CGPoint, CGFloat, CGFloat, Bool) -> Void
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
@@ -1490,6 +1493,7 @@ private struct TabPan: UIGestureRecognizerRepresentable {
     func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
         context.coordinator.axis = axis
         context.coordinator.browsing = browsing
+        context.coordinator.onTouch = onTouch
         pan.isEnabled = enabled
     }
 
@@ -1520,6 +1524,12 @@ private struct TabPan: UIGestureRecognizerRepresentable {
         var start = CGPoint.zero
         var axis = Axis.horizontal
         var browsing = false
+        var onTouch: (() -> Void)?
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            onTouch?()
+            return true
+        }
 
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
             guard let pan = recognizer as? UIPanGestureRecognizer else { return false }

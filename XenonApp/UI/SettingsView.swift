@@ -742,6 +742,18 @@ private struct TabGroupSettings: View {
     }
 }
 
+struct ToolbarHidingPicker: View {
+    let compact: Bool
+    @AppStorage(ToolbarHiding.key) private var hideFolded = ToolbarHiding.onScroll.rawValue
+    @AppStorage(ToolbarHiding.openKey) private var hideOpen = ToolbarHiding.onScroll.rawValue
+
+    var body: some View {
+        let selection = compact ? $hideFolded : $hideOpen
+        choice("Hide Toolbars", selection, ToolbarHiding.allCases.map(\.rawValue))
+            .accessibilityValue(selection.wrappedValue)
+    }
+}
+
 private struct ToolbarSettings: View {
     @Environment(\.browserWindow) private var window
     @AppStorage(ToolbarOptions.rightKey) private var onRight = true
@@ -753,8 +765,6 @@ private struct ToolbarSettings: View {
     @AppStorage(ToolbarOptions.tabsOpenKey) private var tabsOpen = ToolbarOptions.tabsOpen[0]
     @AppStorage(AddressPosition.foldedKey) private var foldedAddress = AddressPosition.foldedDefault
     @AppStorage(AddressPosition.openKey) private var openAddress = AddressPosition.openDefault
-    @AppStorage(ToolbarHiding.key) private var hideFolded = ToolbarHiding.onScroll.rawValue
-    @AppStorage(ToolbarHiding.openKey) private var hideOpen = ToolbarHiding.onScroll.rawValue
     /// The layout picked here; until one is, the layout the window uses now.
     @State private var picked: ToolbarLayout?
 
@@ -789,7 +799,7 @@ private struct ToolbarSettings: View {
                 }
                 .pickerStyle(.segmented)
                 choice("Address", compact ? $foldedAddress : $openAddress, AddressPosition.choices)
-                choice("Hide Toolbars", compact ? $hideFolded : $hideOpen, ToolbarHiding.allCases.map(\.rawValue))
+                ToolbarHidingPicker(compact: compact)
                 Toggle("Move Buttons Clear of Camera", isOn: compact ? $clearsCameraFolded : $clearsCameraOpen)
                 if !compact {
                     Toggle("Address Beside Buttons", isOn: $beside).disabled(!atBottom)
@@ -1501,7 +1511,7 @@ private struct AboutSettings: View {
                         Label("What’s New", systemImage: "sparkles")
                     }
                     .sheet(isPresented: $replaysHighlights) {
-                        BrowserWalkthrough.highlights(browser.profile.replayHighlights)
+                        BrowserWalkthrough(highlights: browser.profile.replayHighlights)
                     }
                 }
                 Button(action: showNotes) { Label("Release Notes", systemImage: "doc.text") }
@@ -1613,6 +1623,52 @@ private struct LicenseText<Notice: View>: View {
     }
 }
 
+/// Hiding the system Back button also blocks UIKit's back swipe. Keep the native
+/// transition and its cancellation, changing only who allows it to start.
+private struct SupportBackSwipe: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) {}
+
+    final class Controller: UIViewController, UIGestureRecognizerDelegate {
+        private weak var swipe: UIGestureRecognizer?
+        private weak var previousDelegate: UIGestureRecognizerDelegate?
+        private var wasEnabled = false
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard let navigationController, navigationController.viewControllers.count > 1 else { return }
+            let recognizer: UIGestureRecognizer?
+            // Match the other Settings pages. Since iOS 26 a swipe can start anywhere in the page.
+            if #available(iOS 26, *), let content = navigationController.interactiveContentPopGestureRecognizer {
+                recognizer = content
+            } else {
+                recognizer = navigationController.interactivePopGestureRecognizer
+            }
+            guard let gesture = recognizer, gesture.delegate !== self else { return }
+            swipe = gesture
+            previousDelegate = gesture.delegate
+            wasEnabled = gesture.isEnabled
+            gesture.delegate = self
+            gesture.isEnabled = true
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let navigationController, navigationController.transitionCoordinator == nil,
+                  navigationController.viewControllers.count > 1,
+                  let top = navigationController.topViewController else { return false }
+            // UIKit already recognizes the direction. A flick can still report zero velocity here.
+            return view.isDescendant(of: top.view)
+        }
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            guard let swipe, swipe.delegate === self else { return }
+            swipe.delegate = previousDelegate
+            swipe.isEnabled = wasEnabled
+        }
+    }
+}
+
 private struct SupportSettings: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.purchase) private var purchase
@@ -1720,6 +1776,7 @@ private struct SupportSettings: View {
         .ignoresSafeArea(edges: .top)
         .barOverSky()
         .navigationBarBackButtonHidden()
+        .background { SupportBackSwipe().allowsHitTesting(false) }
         .toolbar {
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
             ToolbarItem(placement: .topBarLeading) {
