@@ -34,7 +34,41 @@ enum ToolbarOptions {
     static let standardKeyboardKey = "xenon.address.standardKeyboard"
 }
 
+extension BrowserControl {
+    static func showToolbars(onRight: Bool, isPrivate: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                if isPrivate { Image(systemName: "hand.raised.fill").imageScale(.small) }
+                Image(systemName: onRight ? "chevron.compact.left" : "chevron.compact.right")
+            }
+            .font(.footnote.weight(.semibold))
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .foregroundStyle(.secondary)
+            .frame(width: BrowserLayout.recallNubSize.width, height: BrowserLayout.recallNubSize.height)
+            .floatingBrowserControl()
+            .frame(width: 44, height: 60)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isPrivate ? "Show toolbars, Private Browsing" : "Show toolbars")
+        .accessibilityIdentifier("Show toolbars")
+    }
+}
+
 extension ToolbarButton {
+    @MainActor static func tabCount(_ count: String) -> some View {
+        Image(systemName: ToolbarButton.tabs.symbol)
+            .overlay(alignment: .bottomTrailing) {
+                // The badge sits on a symbol of fixed size, so it stops growing where it would cover it.
+                Text(count).font(.caption2.bold().monospacedDigit())
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .minimumScaleFactor(0.6).lineLimit(1)
+                    .frame(minWidth: 15, maxWidth: 25, minHeight: 15)
+                    .background(.background, in: Capsule())
+                    .offset(x: 6, y: 5)
+            }
+    }
+
     var title: String {
         switch self {
         case .backForward: "Back and Forward"
@@ -376,20 +410,9 @@ struct BrowserChrome: View {
                 // that goes anywhere new brings the toolbars, and the address, back.
                 let nub = BrowserLayout.recallNubFrame(pane: size, placement: controls)
                 let inward: CGFloat = controls.onRight ? -1 : 1
-                Button { tab.controls = .shown } label: {
-                    VStack(spacing: 4) {
-                        if tab.isPrivate { Image(systemName: "hand.raised.fill").imageScale(.small) }
-                        Image(systemName: controls.onRight ? "chevron.compact.left" : "chevron.compact.right")
-                    }
-                    .font(.footnote.weight(.semibold))
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    .foregroundStyle(.secondary)
-                    .frame(width: nub.width, height: nub.height)
-                    .floatingBrowserControl()
-                    .frame(width: 44, height: 60)
-                    .contentShape(Rectangle())
+                BrowserControl.showToolbars(onRight: controls.onRight, isPrivate: tab.isPrivate) {
+                    tab.controls = .shown
                 }
-                .buttonStyle(.plain)
                 // The nub follows the finger, though not off its own edge.
                 .offset(x: inward * max(inward * drag.width, 0), y: drag.height)
                 .highPriorityGesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
@@ -404,9 +427,7 @@ struct BrowserChrome: View {
                             tab.controls = .shown
                         }
                     })
-                .accessibilityLabel(tab.isPrivate ? "Show toolbars, Private Browsing" : "Show toolbars")
                 .accessibilityValue(tab.displayHost ?? "")
-                .accessibilityIdentifier("Show toolbars")
                 .accessibilityActions { moveActions }
                 .help("Show toolbars. Drag to move the buttons.")
                 .position(x: nub.midX, y: nub.midY + band)
@@ -604,16 +625,7 @@ struct BrowserChrome: View {
         case .tabs:
             let count = String(browser.siblings(of: tab).count)
             Button(action: browser.haptics.toolbarAction(.tabs, perform: showTabs)) {
-                Image(systemName: button.symbol)
-                    .overlay(alignment: .bottomTrailing) {
-                        // The badge sits on a symbol of fixed size, so it stops growing where it would cover it.
-                        Text(count).font(.caption2.bold().monospacedDigit())
-                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                            .minimumScaleFactor(0.6).lineLimit(1)
-                            .frame(minWidth: 15, maxWidth: 25, minHeight: 15)
-                            .background(.background, in: Capsule())
-                            .offset(x: 6, y: 5)
-                    }
+                ToolbarButton.tabCount(count)
             }
                 .accessibilityLabel("Tabs")
                 .accessibilityValue(count)

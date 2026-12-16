@@ -11,6 +11,11 @@ struct BrowserWalkthrough: View {
     @AppStorage(ToolbarOptions.suggestionsKey) private var suggestions = true
     @AppStorage(ToolbarButton.key) private var storedButtons = ToolbarButton.standard
     @AppStorage(ToolbarOptions.rightKey) private var onRight = true
+    @AppStorage(ToolbarOptions.bottomKey) private var atBottom = false
+    @Environment(\.browserWindow) private var window
+    @Environment(\.layoutDirection) private var direction
+    @State private var swipeStart: Step?
+    @State private var paging = false
     let feedbackOnly: Bool
     @State private var step: Step
     // Keep the step list stable while this presentation records that the lesson was seen.
@@ -26,70 +31,108 @@ struct BrowserWalkthrough: View {
         Step.allCases.filter { $0 != .feedback || (includesFeedback && browser.profile.isTestFlight) }
     }
 
-    private enum Step: Int, CaseIterable {
-        case welcome, feedback, search, privacy, tabs
+    private enum Step: CaseIterable {
+        case welcome, feedback, toolbars, tabs, menu, search, privacy, finish
 
         var title: String {
             switch self {
             case .welcome: "Welcome to Xenon"
             case .feedback: "Send feedback"
-            case .search: "Search your way"
-            case .privacy: "Fewer distractions"
-            case .tabs: "Find your tabs"
+            case .toolbars: "Hide the toolbars"
+            case .tabs: "Your tabs"
+            case .menu: "The page menu"
+            case .search: "Search"
+            case .privacy: "Privacy"
+            case .finish: "You’re set"
             }
         }
 
-        var detail: String {
+        var symbol: String {
             switch self {
-            case .welcome: "Search or open a site from the address bar. Swipe across it to switch tabs without leaving the page."
-            case .feedback: "Tap the speech bubble in the side toolbar to report a problem with a page or share an idea for Xenon."
-            case .search: "Choose where your searches go. You can change this anytime in Settings."
-            case .privacy: "Xenon can block ads and trackers. If a site needs an exception, tap the sliders in the address bar."
-            case .tabs: "Tap the tab count to see your pages. Open the Tabs menu and choose Search Tabs to find one by title or address."
+            case .toolbars: ToolbarButton.hideToolbars.symbol
+            case .tabs: ToolbarButton.tabs.symbol
+            case .menu: ToolbarButton.pageMenu.symbol
+            case .search: "magnifyingglass"
+            case .privacy: "shield.lefthalf.filled"
+            default: "checkmark"
             }
+        }
+    }
+
+    private var hasHandle: Bool { !atBottom && ToolbarButton.named(storedButtons).contains(.handle) }
+
+    private func detail(_ item: Step) -> String {
+        let hide = atBottom ? "Swipe the buttons down" : hasHandle ? "Tap the handle" : "Swipe the buttons off the edge"
+        return switch item {
+        case .welcome: "Type a search or site in the address bar. Swipe across it to switch tabs."
+        case .feedback: "Tap the speech bubble in the side toolbar to report a problem or share an idea."
+        case .toolbars:
+            "\(hide) or scroll down to hide the toolbars. Tap the side arrow to bring them back."
+        case .tabs: "Tap the tab count to see your tabs and swipe one away to close it. Private tabs keep visits out of History."
+        case .menu: "Tap the menu to read, find, translate or share a page. You can also save it for later or change this site’s settings."
+        case .search: "Choose where your searches go."
+        case .privacy: "Xenon blocks ads and trackers. If a site breaks, open the page menu and turn off blocking for that site."
+        case .finish: "You can replay this tour in Settings under About."
         }
     }
 
     var body: some View {
         GeometryReader { space in
             let compact = space.size.height < (feedbackOnly ? 380 : 470) && space.size.width > 540
-            let artworkWidth = compact ? space.size.width * 0.36 : nil
-            let height = compact ? space.size.height : min(360, max(148, space.size.height * (feedbackOnly ? 0.5 : 0.37)))
-            let layout = compact ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-            layout {
-                illustration(width: artworkWidth ?? space.size.width)
-                    .frame(maxWidth: .infinity)
-                    .frame(width: artworkWidth, height: height)
+            if feedbackOnly {
+                page(.feedback, size: space.size, compact: compact, top: space.safeAreaInsets.top)
+            } else {
                 VStack(spacing: 0) {
-                    ScrollView {
-                        lesson
-                            .frame(maxWidth: 440)
-                            .frame(maxWidth: .infinity)
-                            .padding(.horizontal, 22)
-                            .padding(.vertical, 12)
+                    GeometryReader { viewport in
+                        ScrollViewReader { pager in
+                            ScrollView(.horizontal) {
+                                HStack(spacing: 0) {
+                                    ForEach(steps, id: \.self) { item in
+                                        page(item, size: viewport.size, compact: compact, top: space.safeAreaInsets.top)
+                                            .frame(width: viewport.size.width, height: viewport.size.height)
+                                            // Scroll position can name a page before its controls reach their tap targets.
+                                            .accessibilityHidden(item != step || paging)
+                                    }
+                                }
+                                .scrollTargetLayout()
+                            }
+                            .scrollIndicators(.hidden)
+                            .scrollTargetBehavior(.paging)
+                            .scrollPosition(id: Binding<Step?>(get: { step }, set: { if let target = $0 { step = target } }))
+                            .onScrollPhaseChange { _, phase in
+                                paging = phase != .idle
+                                if phase == .interacting { swipeStart = step }
+                                if phase == .idle, let start = swipeStart {
+                                    if step != start { browser.haptics.play(.tap) }
+                                    swipeStart = nil
+                                }
+                            }
+                            .accessibilityScrollAction { edge in
+                                if edge == .leading { move(-1) }
+                                if edge == .trailing { move(1) }
+                            }
+                            .onChange(of: viewport.size) { pager.settle(on: step) }
+                        }
                     }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .id(step)
-                    if !feedbackOnly { navigation }
+                    // Page by the screen width. Landscape safe-area insets would otherwise
+                    // leave part of the neighbouring illustration inside the scroll view.
+                    .ignoresSafeArea(.container, edges: .horizontal)
+                    navigation
+                        .padding(.leading, compact ? space.size.width * 0.36 : 0)
                 }
-                .padding(.top, compact ? 48 : 0)
             }
-            .animation(motion, value: step)
-            .background(alignment: .top) {
-                theme.horizon(markSize: StartPageMark.side, centerY: height / 2 + space.safeAreaInsets.top)
-                    .frame(width: artworkWidth, height: height + space.safeAreaInsets.top + 26)
-                    .mask(LinearGradient(colors: [.black, .black, compact ? .clear : .black], startPoint: .leading, endPoint: .trailing))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .ignoresSafeArea()
+        }
+        .onChange(of: step, initial: true) {
+            // The pager mounts neighbouring illustrations before their lesson is shown.
+            if step == .feedback { browser.profile.acknowledgeFeedbackTip() }
+        }
+        .overlay(alignment: .topTrailing) {
+            BrowserControl(dismissing: feedbackOnly ? "Dismiss feedback tip" : "Skip walkthrough") {
+                browser.profile.acknowledgeFeedbackTip()
+                dismiss()
             }
-            .overlay(alignment: .topTrailing) {
-                BrowserControl(dismissing: feedbackOnly ? "Dismiss feedback tip" : "Skip walkthrough") {
-                    browser.profile.acknowledgeFeedbackTip()
-                    dismiss()
-                }
-                .floatingBrowserControl(in: Circle())
-                .padding(12)
-            }
+            .floatingBrowserControl(in: Circle())
+            .padding(12)
         }
         .foregroundStyle(theme.ink)
         .background {
@@ -99,7 +142,50 @@ struct BrowserWalkthrough: View {
         .statusClusterInCorner()
     }
 
-    @ViewBuilder private func illustration(width: CGFloat) -> some View {
+    private func page(_ item: Step, size: CGSize, compact: Bool, top: CGFloat) -> some View {
+        let width = compact ? size.width * 0.36 : size.width
+        let fraction = feedbackOnly ? 0.5 : item == .menu || item == .tabs ? 0.26 : 0.33
+        let height = compact ? size.height : min(320, max(124, size.height * fraction))
+        let layout = compact ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+        return layout {
+            illustration(item, width: width)
+                .frame(width: width, height: height)
+                .background {
+                    theme.horizon(markSize: StartPageMark.side, centerY: height / 2 + top)
+                        .frame(width: width, height: height + top + 26)
+                        .mask(LinearGradient(colors: [.black, .black, compact ? .clear : .black],
+                                             startPoint: .leading, endPoint: .trailing))
+                        .offset(y: (26 - top) / 2)
+                        .allowsHitTesting(false)
+                }
+                .background { sideTaps(item, width: size.width) }
+            ScrollView {
+                lesson(item)
+                    .frame(maxWidth: 440)
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, minHeight: compact ? size.height - 48 : size.height - height, alignment: .top)
+                    .background { sideTaps(item, width: size.width) }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .padding(.top, compact ? 48 : 0)
+        }
+        .coordinateSpace(name: item)
+    }
+
+    @ViewBuilder private func sideTaps(_ item: Step, width: CGFloat) -> some View {
+        if !feedbackOnly {
+            Color.clear.contentShape(Rectangle())
+                .onTapGesture(coordinateSpace: .named(item)) { point in
+                    let x = direction == .rightToLeft ? width - point.x : point.x
+                    if x < width / 4 { move(-1) }
+                    if x > width * 0.75 { move(1) }
+                }
+                .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder private func illustration(_ step: Step, width: CGFloat) -> some View {
         if step == .welcome {
             StartPageMark()
         } else if step == .feedback {
@@ -114,9 +200,8 @@ struct BrowserWalkthrough: View {
                     .offset(x: onRight ? offset : -offset)
             }
             .accessibilityHidden(true)
-            .onAppear { browser.profile.acknowledgeFeedbackTip() }
         } else {
-            Image(systemName: step == .search ? "magnifyingglass" : step == .privacy ? "shield.lefthalf.filled" : ToolbarButton.tabs.symbol)
+            Image(systemName: step.symbol)
                 .font(.system(size: 46, weight: .semibold, design: .rounded))
                 .contentTransition(motion == nil ? .identity : .symbolEffect(.replace))
                 .frame(width: 100, height: 100)
@@ -125,27 +210,31 @@ struct BrowserWalkthrough: View {
         }
     }
 
-    private var lesson: some View {
+    private func lesson(_ item: Step) -> some View {
         VStack(spacing: 14) {
-            Text(step.title)
+            Text(item.title)
                 .font(.system(.largeTitle, design: .rounded, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
-            Text(step.detail)
+            Text(detail(item))
                 .font(.body).lineSpacing(3)
                 .foregroundStyle(theme.ink.opacity(0.8))
-            switch step {
-            case .welcome:
-                HStack {
-                    Image(systemName: ToolbarButton.pageMenu.symbol)
-                    Spacer()
-                    Text("xenonbrowser.com").font(.callout.weight(.medium))
-                    Spacer()
-                    Image(systemName: "arrow.clockwise")
+            switch item {
+            case .welcome, .toolbars, .tabs, .menu:
+                PracticeBrowser(lesson: item, active: item == step, bar: atBottom, onRight: onRight,
+                                hasHandle: hasHandle)
+                    .frame(maxWidth: 334)
+                if item == .toolbars {
+                    LabeledContent {
+                        ToolbarHidingPicker(compact: window.layout == .compact)
+                            .labelsHidden().pickerStyle(.menu)
+                            .accessibilityIdentifier("Hide Toolbars")
+                    } label: {
+                        Text("Hide Toolbars").accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 54)
+                    .background(theme.panel, in: .rect(cornerRadius: 22))
                 }
-                .padding(.horizontal, 18).frame(maxWidth: 318, minHeight: 50)
-                .floatingBrowserControl()
-                .accessibilityHidden(true)
-                .padding(.top, 8)
             case .feedback:
                 EmptyView()
             case .search:
@@ -174,9 +263,7 @@ struct BrowserWalkthrough: View {
                 }
                 .multilineTextAlignment(.leading)
                 .padding(16).background(theme.panel, in: .rect(cornerRadius: 22))
-                Label("Private tabs keep visits out of History.", systemImage: "hand.raised.fill")
-                    .font(.subheadline)
-            case .tabs:
+            case .finish:
                 if browser.defaultBrowser.eligible, browser.defaultBrowser.status != true {
                     Button(action: browser.openDefaultApps) {
                         Label("Make Xenon Your Default Browser", systemImage: "arrow.up.right")
@@ -188,37 +275,336 @@ struct BrowserWalkthrough: View {
         .multilineTextAlignment(.center)
     }
 
+    private var index: Int { steps.firstIndex(of: step) ?? 0 }
+
+    private func move(_ distance: Int) {
+        let target = index + distance
+        guard distance != 0, steps.indices.contains(target) else { return }
+        withAnimation(motion) { step = steps[target] }
+        browser.haptics.play(.tap)
+    }
+
     private var navigation: some View {
-        let index = steps.firstIndex(of: step) ?? 0
+        let final = step == steps.last
         return HStack {
-            BrowserControl(title: "Back", symbol: "chevron.backward") {
-                step = steps[max(0, index - 1)]
-            }
-            .floatingBrowserControl(in: Circle())
-            .padding(6)
-            .opacity(step == .welcome ? 0 : 1)
-            .disabled(step == .welcome)
-            .accessibilityHidden(step == .welcome)
-            Spacer()
-            HStack(spacing: 7) {
+            BrowserControl(title: "Back", symbol: "chevron.backward", feedback: .actionOwned) { move(-1) }
+                .floatingBrowserControl(in: Circle())
+                .padding(6)
+                .opacity(index == 0 ? 0 : 1)
+                .disabled(index == 0)
+                .accessibilityHidden(index == 0)
+            Spacer(minLength: 0)
+            HStack(spacing: 0) {
                 ForEach(steps, id: \.self) { item in
                     Capsule().fill(item == step ? theme.tint : theme.ink.opacity(0.25))
-                        .frame(width: item == step ? 22 : 7, height: 7)
+                        .frame(width: item == step ? 20 : 7, height: 7)
+                        .frame(maxWidth: 26, minHeight: 44)
+                }
+            }
+            .animation(motion, value: step)
+            .contentShape(Rectangle())
+            .overlay {
+                GeometryReader { area in
+                    Color.clear.contentShape(Rectangle()).onTapGesture { point in
+                        let x = direction == .rightToLeft ? area.size.width - point.x : point.x
+                        move(Int(x * CGFloat(steps.count) / area.size.width) - index)
+                    }
                 }
             }
             .accessibilityElement()
             .accessibilityLabel("Step \(index + 1) of \(steps.count)")
-            Spacer()
-            BrowserControl(title: step == .tabs ? "Finish walkthrough" : "Next",
-                           symbol: step == .tabs ? "checkmark" : "arrow.forward") {
-                if index + 1 < steps.count { step = steps[index + 1] } else { dismiss() }
+            .accessibilityAdjustableAction { move($0 == .increment ? 1 : -1) }
+            Spacer(minLength: 0)
+            BrowserControl(title: final ? "Finish walkthrough" : "Next",
+                           symbol: final ? "checkmark" : "arrow.forward",
+                           feedback: final ? .automatic : .actionOwned) {
+                if final { dismiss() } else { move(1) }
             }
             .foregroundStyle(.white)
             .padding(6)
             .background(theme.badgeGradient(isPrivate: false), in: Circle())
         }
-        .padding(.horizontal, 26)
+        .padding(.horizontal, 22)
         .padding(.vertical, 12)
         .frame(maxWidth: 464)
+    }
+
+    /// ToolbarPreview scales an entire window for Settings. Here the controls need full-size
+    /// touch targets and sample content, without a BrowserTab or any page actions.
+    private struct PracticeBrowser: View {
+        @EnvironmentObject private var browser: BrowserStore
+        @Environment(\.browserTheme) private var theme
+        @Environment(\.browserAnimation) private var motion
+        @Environment(\.layoutDirection) private var direction
+        @Environment(\.browserWindow) private var window
+        let lesson: Step
+        let active: Bool
+        let bar: Bool
+        let onRight: Bool
+        let hasHandle: Bool
+
+        @State private var alternate = false
+        @State private var hidden = false
+        @State private var expanded = false
+        private static let samples = ["xenonbrowser.com", "example.org", "example.net"]
+        @State private var tabs = samples
+        @State private var selected: PageMenuItem?
+        @State private var touched = false
+        @State private var demonstrated = false
+        @State private var offset: CGFloat = 0
+        @State private var movingTab: String?
+        @State private var frames: [String: CGRect] = [:]
+        @GestureState private var vertical: CGFloat = 0
+
+        private var trailing: Bool { onRight == (direction == .leftToRight) }
+        private var host: String {
+            if lesson == .tabs { return tabs.first ?? Self.samples[0] }
+            return Self.samples[alternate ? 1 : 0]
+        }
+
+        var body: some View {
+            VStack(spacing: 8) {
+                if lesson == .tabs && expanded {
+                    stack
+                } else if lesson == .menu && expanded {
+                    menu
+                }
+                if lesson == .toolbars || lesson == .tabs {
+                    controls
+                } else {
+                    address
+                }
+            }
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+            .coordinateSpace(name: lesson.title)
+            // TabPan takes precedence over the enclosing horizontal pager, including
+            // swipes in a direction where this lesson has no action.
+            // Stop the hint at touch-down without a second drag competing for the swipe.
+            .gesture(TabPan(axis: .horizontal, browsing: true, onTouch: { touched = true }, action: pan))
+            .geometryGroup()
+            .animation(motion, value: expanded)
+            .animation(motion, value: hidden)
+        }
+
+        private var address: some View {
+            HStack(spacing: 0) {
+                if lesson == .menu {
+                    BrowserControl(title: "Practice page menu", symbol: ToolbarButton.pageMenu.symbol) {
+                        expanded.toggle()
+                    }
+                    .overlay { hint() }
+                } else {
+                    Image(systemName: ToolbarButton.pageMenu.symbol)
+                        .frame(width: 44).accessibilityHidden(true)
+                }
+                let domain = Text(verbatim: host)
+                    .font(.callout.weight(.medium))
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity)
+                if lesson == .welcome {
+                    domain.offset(x: offset).clipped()
+                        .accessibilityAdjustableAction { switchTab(forward: $0 == .increment) }
+                } else {
+                    domain
+                }
+                Image(systemName: "arrow.clockwise")
+                    .frame(width: 44).accessibilityHidden(true)
+            }
+            .padding(.horizontal, 4)
+            .frame(minHeight: 50)
+            .floatingBrowserControl()
+            .overlay {
+                if lesson == .welcome { hint(x: direction == .leftToRight ? -90 : 90) }
+            }
+        }
+
+        private var controls: some View {
+            let layout = bar ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+            return Group {
+                if hidden {
+                    // Keep the button's accessibility frame on the arrow, not the whole practice area.
+                    HStack(spacing: 0) {
+                        if trailing { Spacer() }
+                        BrowserControl.showToolbars(onRight: onRight, action: browser.haptics.action { hidden = false })
+                            .help("Show toolbars")
+                        if !trailing { Spacer() }
+                    }
+                    .accessibilityElement(children: .contain)
+                } else {
+                    layout {
+                        if !bar && !trailing { buttons }
+                        address
+                        if bar || trailing { buttons }
+                    }
+                }
+            }
+            .frame(minHeight: bar ? 110 : hasHandle ? 96 : 140)
+            .contentShape(Rectangle())
+            .highPriorityGesture(DragGesture(minimumDistance: 12)
+                .updating($vertical) { value, shift, _ in
+                    if abs(value.translation.height) > abs(value.translation.width) {
+                        shift = value.translation.height
+                    }
+                }
+                .onEnded { value in
+                    let delta = value.translation
+                    guard lesson == .toolbars, !hidden, abs(delta.height) > abs(delta.width) else { return }
+                    if bar && delta.height > 30 ||
+                        delta.height < -30 && ToolbarHiding.current(folded: window.layout == .compact) != .never {
+                        hide()
+                    }
+                }, isEnabled: lesson == .toolbars)
+        }
+
+        private var buttons: some View {
+            let layout = bar ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+            return layout {
+                if hasHandle {
+                    if lesson == .toolbars {
+                        Button(action: hide) {
+                            ToolbarButton.preview([.handle], bar: false, scale: 1)
+                        }
+                        .buttonStyle(BrowserIconButtonStyle())
+                        .accessibilityLabel("Hide toolbars")
+                        .help("Hide toolbars")
+                        .overlay { hint() }
+                    } else {
+                        ToolbarButton.preview([.handle], bar: false, scale: 1).accessibilityHidden(true)
+                    }
+                }
+                if bar || !hasHandle {
+                    ToolbarButton.preview([.backForward, .share], bar: bar, scale: 1).accessibilityHidden(true)
+                }
+                if lesson == .tabs {
+                    Button(action: browser.haptics.toolbarAction(.tabs) {
+                        expanded.toggle()
+                    }) {
+                        ToolbarButton.tabCount(String(tabs.count))
+                    }
+                    .buttonStyle(BrowserIconButtonStyle())
+                    .accessibilityLabel(ToolbarButton.tabs.title)
+                    .accessibilityValue(String(tabs.count))
+                    .help(ToolbarButton.tabs.title)
+                    .overlay { hint() }
+                } else {
+                    ToolbarButton.tabCount("3").frame(width: 44, height: 44).accessibilityHidden(true)
+                }
+            }
+            .padding(4)
+            .floatingBrowserControl()
+            .overlay {
+                if lesson == .toolbars && !hasHandle {
+                    hint(x: bar ? 0 : onRight ? 44 : -44, y: bar ? 42 : 0)
+                }
+            }
+            .geometryGroup()
+            .offset(x: !bar && lesson == .toolbars ? offset : 0, y: bar ? max(0, vertical) : 0)
+        }
+
+        private var stack: some View {
+            VStack(spacing: 0) {
+                ForEach(tabs, id: \.self) { site in
+                    Label(site, systemImage: "globe")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(theme.panel, in: .rect(cornerRadius: 16))
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(lesson.title)) } action: {
+                            frames[site] = $0
+                        }
+                        .offset(x: movingTab == site ? offset : 0)
+                        .accessibilityAction(named: "Close tab") { close(site) }
+                }
+            }
+            .clipShape(.rect(cornerRadius: 16))
+        }
+
+        private var menu: some View {
+            let items: [PageMenuItem] = [.reader, .find, .translate, .share, .readingList, .shields]
+            return VStack(spacing: 0) {
+                ForEach(items) { item in
+                    Button(action: browser.haptics.action {
+                        withAnimation(motion) { selected = item }
+                    }) {
+                        Label(item.title, systemImage: item.symbol)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .padding(.horizontal, 14)
+                            .background(selected == item ? theme.tint.opacity(0.18) : .clear, in: .rect(cornerRadius: 12))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected == item ? .isSelected : [])
+                }
+            }
+            .padding(4)
+            .floatingBrowserControl(in: .rect(cornerRadius: 18))
+        }
+
+        private func pan(start: CGPoint, distance: CGFloat, speed: CGFloat, ended: Bool) {
+            if !ended {
+                if lesson == .tabs, expanded, movingTab == nil {
+                    movingTab = tabs.first { frames[$0]?.contains(start) == true }
+                }
+                offset = distance
+                return
+            }
+            withAnimation(motion) {
+                if lesson == .welcome, abs(distance) >= 50 {
+                    switchTab(forward: (distance < 0) == (direction == .leftToRight))
+                } else if lesson == .toolbars, !bar, !hidden, (onRight ? distance : -distance) > 30 {
+                    hide()
+                } else if let site = movingTab, abs(distance) > 70 || abs(speed) > 600 {
+                    close(site)
+                    return
+                }
+                offset = 0
+                movingTab = nil
+            }
+        }
+
+        private func close(_ site: String) {
+            guard tabs.contains(site) else { return }
+            movingTab = site
+            browser.haptics.play(.swipeOrBulkClose)
+            withAnimation(motion) { offset = offset > 0 ? 360 : -360 } completion: {
+                withAnimation(motion) {
+                    tabs.removeAll { $0 == site }
+                    if tabs.isEmpty {
+                        expanded = false
+                        tabs = Self.samples
+                    }
+                    movingTab = nil
+                    offset = 0
+                }
+            }
+        }
+
+        private func switchTab(forward: Bool) {
+            guard forward != alternate else { return }
+            alternate = forward
+            browser.haptics.play(.tap)
+        }
+
+        private func hide() {
+            hidden = true
+            browser.haptics.play(.tap)
+        }
+
+        @ViewBuilder private func hint(x: CGFloat = 0, y: CGFloat = 0) -> some View {
+            if active && !touched {
+                Circle().fill(theme.tint.opacity(0.65))
+                    .overlay { Circle().stroke(.white, lineWidth: 2) }
+                    .frame(width: 22, height: 22)
+                    .scaleEffect(demonstrated ? 0.65 : 1)
+                    .offset(x: demonstrated ? x / 2 : -x / 2, y: demonstrated ? y : 0)
+                    .opacity(demonstrated ? 0 : 1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .onAppear {
+                        if motion != nil && !demonstrated {
+                            withAnimation(.easeInOut(duration: 1.1).delay(0.5)) { demonstrated = true }
+                        }
+                    }
+            }
+        }
     }
 }

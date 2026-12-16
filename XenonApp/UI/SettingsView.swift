@@ -742,6 +742,18 @@ private struct TabGroupSettings: View {
     }
 }
 
+struct ToolbarHidingPicker: View {
+    let compact: Bool
+    @AppStorage(ToolbarHiding.key) private var hideFolded = ToolbarHiding.onScroll.rawValue
+    @AppStorage(ToolbarHiding.openKey) private var hideOpen = ToolbarHiding.onScroll.rawValue
+
+    var body: some View {
+        let selection = compact ? $hideFolded : $hideOpen
+        choice("Hide Toolbars", selection, ToolbarHiding.allCases.map(\.rawValue))
+            .accessibilityValue(selection.wrappedValue)
+    }
+}
+
 private struct ToolbarSettings: View {
     @Environment(\.browserWindow) private var window
     @AppStorage(ToolbarOptions.rightKey) private var onRight = true
@@ -753,8 +765,6 @@ private struct ToolbarSettings: View {
     @AppStorage(ToolbarOptions.tabsOpenKey) private var tabsOpen = ToolbarOptions.tabsOpen[0]
     @AppStorage(AddressPosition.foldedKey) private var foldedAddress = AddressPosition.foldedDefault
     @AppStorage(AddressPosition.openKey) private var openAddress = AddressPosition.openDefault
-    @AppStorage(ToolbarHiding.key) private var hideFolded = ToolbarHiding.onScroll.rawValue
-    @AppStorage(ToolbarHiding.openKey) private var hideOpen = ToolbarHiding.onScroll.rawValue
     /// The layout picked here; until one is, the layout the window uses now.
     @State private var picked: ToolbarLayout?
 
@@ -789,7 +799,7 @@ private struct ToolbarSettings: View {
                 }
                 .pickerStyle(.segmented)
                 choice("Address", compact ? $foldedAddress : $openAddress, AddressPosition.choices)
-                choice("Hide Toolbars", compact ? $hideFolded : $hideOpen, ToolbarHiding.allCases.map(\.rawValue))
+                ToolbarHidingPicker(compact: compact)
                 Toggle("Move Buttons Clear of Camera", isOn: compact ? $clearsCameraFolded : $clearsCameraOpen)
                 if !compact {
                     Toggle("Address Beside Buttons", isOn: $beside).disabled(!atBottom)
