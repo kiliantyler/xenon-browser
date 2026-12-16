@@ -108,7 +108,7 @@ struct BrowserWalkthrough: View {
         case .finish: "You can replay this tour in Settings under About."
         case .moveButtons:
             atBottom ? "Your buttons sit in a bar along the bottom. Change the layout in Settings → Toolbars."
-                : "Drag the handle up, down or across to the other edge. Move Aside in the page menu tucks the address out of the way."
+                : "Drag the handle up, down or across. Move Aside in the page menu tucks the address away."
         case .bangs:
             "Type a bang, a shortcut like !w, before a search to send it straight to another site."
                 + (browser.preferences.searchEngine.resolvesBangs ? " Kagi’s own bangs work too." : "")
@@ -215,8 +215,13 @@ struct BrowserWalkthrough: View {
 
     private func page(_ item: Step, size: CGSize, compact: Bool, top: CGFloat) -> some View {
         let width = compact ? size.width * 0.36 : size.width
-        let fraction = feedbackOnly ? 0.5 : item == .menu || item == .tabs || item == .moveButtons ? 0.26 : 0.33
-        let artHeight = highlights.isEmpty ? min(320, max(124, size.height * fraction)) : 124
+        let fraction = feedbackOnly ? 0.5 : item == .menu || item == .tabs ? 0.26 : 0.33
+        let artHeight = if item == .moveButtons {
+            // Leave the practice address and the entire drag range above the pager.
+            min(320, max(104, size.height * 0.2))
+        } else {
+            highlights.isEmpty ? min(320, max(124, size.height * fraction)) : 124
+        }
         let height = compact ? size.height : artHeight
         let layout = compact ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
         return layout {
