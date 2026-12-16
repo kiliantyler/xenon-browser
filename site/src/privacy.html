@@ -1,7 +1,13 @@
     <section class="wrap hero plain">
       <h1>Privacy policy</h1>
+<!--prelaunch-->
       <p class="lead">Xenon Browser has no account, no advertising, and no analytics. Nothing leaves your device to the developer unless you choose to send a feedback report.</p>
       <time datetime="2026-12-15">Updated 15 December 2026</time>
+<!--/prelaunch-->
+<!--launch-->
+      <p class="lead">Xenon Browser needs no account and has no advertising or analytics. Xenon Sync is optional. It encrypts what you sync on your devices, and <a href="#sync">Xenon Sync and Xenon Accounts</a> lists what its service can still see.</p>
+      <time datetime="2026-12-16">Updated 16 December 2026</time>
+<!--/launch-->
     </section>
 <!--main-->
     <div class="wrap prose">
@@ -25,6 +31,23 @@
         <p>If you share analytics with app developers in your device’s settings, Apple may send the developer crash reports under Apple’s privacy policy.</p>
       </section>
 
+<!--launch-->
+      <section aria-labelledby="sync">
+        <h2 id="sync">Xenon Sync and Xenon Accounts</h2>
+        <p>Xenon Sync is optional and separate from browsing. A Xenon Account syncs {{syncInventory}}. Everything you sync is encrypted on your devices before it leaves them, and the service stores only data it cannot read. Only your connected browsers and your <a href="/sync#recovery">recovery kit</a> can unlock it.</p>
+        <ul>
+          <li><strong>Sign-in.</strong> A Xenon Account uses passkeys, never a password. The service keeps each passkey’s public key and a hash of its credential ID.</li>
+          <li><strong>Optional email.</strong> If you add an email address for sign-in codes, the service keeps only a keyed fingerprint of it. To send a code, it passes the address to Resend for that message and keeps nothing else of it.</li>
+          <li><strong>What the service can see.</strong> Encryption hides content, not activity. The service sees when each device connects and writes, how many changes and bytes it sends, which device approved another, and the size and dates of restore points. It never sees bookmark titles, addresses, tab contents, device names or your email address.</li>
+          <li><strong>Providers.</strong> Convex runs the account service and keeps its backups for 35 days. Vercel serves the account portal and status page. Resend delivers email codes. Each processes data under its own terms. The <a href="https://github.com/xenonbrowser/sync/blob/main/PRIVACY.md">Xenon Sync privacy policy</a> lists every record the service keeps, how long, and each provider’s own retention.</li>
+          <li><strong>Aggregate reporting.</strong> The service counts what it does as daily totals, such as accounts created, with no account, device, address or time finer than the day. It can send those totals to PostHog, rounded down to tens, and sends nothing while it has fewer than 10 accounts.</li>
+          <li><strong>Deletion.</strong> Deleting your account stops every sign-in and device at once, then erases the account’s records. Backups keep a copy until they expire after 35 days.</li>
+        </ul>
+        <p>Feedback reports, optional diagnostics, App Store purchases and website tips are separate from Xenon Accounts. None of them needs an account or is linked to one.</p>
+        <p>A <a href="/sync#self-host">self-hosted Xenon Sync server</a> keeps your synced data under its operator’s control and never contacts the Xenon Account service.</p>
+      </section>
+
+<!--/launch-->
       <section aria-labelledby="feedback">
         <h2 id="feedback">Feedback and AI triage</h2>
         <p>Feedback is optional. Check your message, links and images for personal details before sending. You can close the form without sending anything.</p>
@@ -45,6 +68,9 @@
       <section aria-labelledby="site">
         <h2 id="site">This website</h2>
         <p>This site sets no cookies, uses no analytics or tracking, and loads scripts, styles, and images only from xenonbrowser.com. Our hosting provider handles requests for pages and files. The <a href="#feedback">feedback section</a> explains what the support form sends.</p>
+<!--launch-->
+        <p>This site has no sign-in. You sign in to a Xenon Account only at account.xenonbrowser.com, a separate site whose session ends after 15 minutes or when you sign out.</p>
+<!--/launch-->
       </section>
 
       <section aria-labelledby="changes">

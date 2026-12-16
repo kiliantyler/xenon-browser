@@ -1527,9 +1527,25 @@ body:has(.xe-radio:not(#xe-0):checked) .show .media::before {
 /* Shared help and privacy copy. */
 .prose { padding-bottom: clamp(3rem, 8vw, 5rem); }
 .prose section + section { margin-top: 2.75rem; }
-.prose ul { padding-left: 1.25rem; margin: 0 0 1rem; color: var(--xn-brand-haze); }
+.prose :is(ul, ol) { padding-left: 1.25rem; margin: 0 0 1rem; color: var(--xn-brand-haze); }
 .prose li { margin-bottom: 0.75rem; max-width: 60ch; }
 .prose strong { color: var(--xn-brand-ice); }
+
+/* Xenon Sync: the account and status icons under the heading, and one row per app or extension. */
+.sync-actions { justify-content: center; margin-top: 1.5rem; }
+.prose .sync-clients { list-style: none; padding: 0; }
+.sync-clients > li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0;
+  padding-block: 1rem;
+  border-bottom: 1px solid rgb(180 218 255 / 0.2);
+}
+.sync-clients > li:last-child { border-bottom: 0; }
+.sync-clients h4 { margin: 0 0 0.35rem; font-size: 1rem; color: var(--xn-brand-ice); }
+.sync-clients :is(p, ol) { margin: 0.35rem 0 0; }
 
 /* Support and Privacy share one reading column. The FAQ has its own topic rail. */
 body:has(main > .prose:not(.faq)) {
