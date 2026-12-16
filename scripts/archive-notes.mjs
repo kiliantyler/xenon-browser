@@ -9,7 +9,7 @@ import { isDeepStrictEqual } from "node:util";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import ios from "@maudecode/ci/lib/ios.js";
 import { uploadReceipt } from "./upload-receipts.mjs";
-import { buildAppBundle, fetchReleases } from "../site/build.mjs";
+import { buildAppBundle, designFile, fetchReleases } from "../site/build.mjs";
 import { appleClient, bundleId as xenonBundleId, storeBase } from "./distribution.mjs";
 import { releaseSources } from "../site/repository.mjs";
 import { generateReleaseNotes } from "./release-notes.mjs";
@@ -145,8 +145,10 @@ export function restoreNotes(directory, archive, identity) {
     if (!name.split("/").every(part => /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/u.test(part))) {
       throw new Error("Invalid archive resource path");
     }
-    const bytes = archive.pages[name] ?? execFileSync("git", ["show", archive.renderer + ":site/src/" + name],
-      { cwd: import.meta.dirname, maxBuffer: 16 * 1024 * 1024 });
+    // The design package is not in Git. Its pinned version supplies the same bytes, which verifyPackage checks.
+    const design = designFile(name);
+    const bytes = archive.pages[name] ?? (design ? readFileSync(design) : execFileSync("git",
+      ["show", archive.renderer + ":site/src/" + name], { cwd: import.meta.dirname, maxBuffer: 16 * 1024 * 1024 }));
     const path = join(directory, name);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, bytes);

@@ -188,6 +188,12 @@ importers:
         specifier: 6.12.0
         version: 6.12.0
 
+  site:
+    dependencies:
+      '@xenonbrowser/design':
+        specifier: 0.2.0
+        version: 0.2.0
+
 packages:
 
   '@maudecode/ci@https://codeload.github.com/MaudeCode/.github/tar.gz/3e379810a1269406aab0b5452d232e2b43fd81b9':
@@ -206,6 +212,9 @@ packages:
     resolution: {integrity: sha512-xA+neBh1bqkqaS3b48T2UHZnDsTIpb9B0h+TdBzynjF/ymCpYndhfY10RqW0qSKB1HqqQA83mINVhAdwA+mETg==}
     cpu: [x64]
     os: [win32]
+
+  '@xenonbrowser/design@0.2.0':
+    resolution: {integrity: sha512-yY7vfaAhOsBNCgJ1NTtT01Fsd0SY803N7FbT24I2WmuRgWfNFd4PPEw4i61cz57fAYtQkqitlFEfNtjG2d3IIA==}
 
   consent-o-matic@https://codeload.github.com/cavi-au/Consent-O-Matic/tar.gz/8ca8500d26434c586039e126ad091e1bfccd205d:
     resolution: {gitHosted: true, integrity: sha512-bW9o6whUCdjtmbU1U1L08H8hSdqdscrexjcD3AX83zthHRpR6vdQWzGD08lAQYMV4hjzpYTHFYDoDkaqTLEjlA==, tarball: https://codeload.github.com/cavi-au/Consent-O-Matic/tar.gz/8ca8500d26434c586039e126ad091e1bfccd205d}
@@ -230,6 +239,8 @@ snapshots:
 
   '@rollup/rollup-win32-x64-msvc@4.66.0':
     optional: true
+
+  '@xenonbrowser/design@0.2.0': {}
 
   consent-o-matic@https://codeload.github.com/cavi-au/Consent-O-Matic/tar.gz/8ca8500d26434c586039e126ad091e1bfccd205d: {}
 

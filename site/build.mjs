@@ -1,8 +1,9 @@
 // Builds xenonbrowser.com into dist/: each page in src/ wrapped in src/layout.html,
 // static changelog pages (/changelog, /changelog/<version>, /changelog/latest, /changelog/index.json),
-// beside the other files in src/.
+// beside the other files in src/ and the pinned @xenonbrowser/design package in /vendor/xenon-design/.
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +12,27 @@ import { REPO, releaseSources } from "./repository.mjs";
 
 const SITE_ORIGIN = "https://xenonbrowser.com";
 const source = (name) => fileURLToPath(new URL(`src/${name}`, import.meta.url));
+
+// The pinned @xenonbrowser/design package (site/package.json) supplies the tokens, the Unbounded font and the X
+// artwork. Its styles, assets (with the font's licence) and NOTICE.md sit side by side in /vendor/xenon-design/, so
+// the stylesheets' relative ../assets/ URLs stay local. Resolved on use: Vercel's Ignored Build Step runs this file
+// before installing dependencies.
+const DESIGN_DIR = "vendor/xenon-design";
+const DESIGN_FILES = { styles: "src/styles", assets: "src/assets", "NOTICE.md": "NOTICE.md" };
+const designRoot = () => dirname(createRequire(import.meta.url).resolve("@xenonbrowser/design/package.json"));
+
+/** The installed package file served at `name` (such as vendor/xenon-design/styles/tokens.css), if it is one. */
+export function designFile(name) {
+  const [top, ...rest] = name.startsWith(`${DESIGN_DIR}/`) ? name.slice(DESIGN_DIR.length + 1).split("/") : [];
+  return Object.hasOwn(DESIGN_FILES, top ?? "") ? join(designRoot(), DESIGN_FILES[top], ...rest) : undefined;
+}
+
+function copyDesign(output) {
+  const root = designRoot();
+  for (const [to, from] of Object.entries(DESIGN_FILES)) {
+    cpSync(join(root, from), join(output, DESIGN_DIR, to), { recursive: true });
+  }
+}
 
 const template = (file) => readFileSync(source(file), "utf8").replaceAll("{{repository}}", REPO);
 
@@ -540,7 +562,7 @@ function renderContributionPage(env) {
       </div>
       <div class="pledge-emblem tip-emblem" aria-hidden="true">
         <span class="emblem-glow"></span>
-        <img src="/symbol.svg" alt="" width="180" height="180">
+        <img src="/vendor/xenon-design/assets/symbol.svg" alt="" width="180" height="180">
       </div>
     </section>`,
     content: `    <div class="wrap tips">
@@ -652,6 +674,7 @@ export function build(output, options = {}) {
     recursive: true,
     filter: (path) => !path.endsWith(".html") && !path.endsWith("/releases.json"),
   });
+  copyDesign(output);
 
   const env = options.env ?? process.env;
   const intakeOrigin = normalizeIntakeOrigin(options.intakeOrigin ?? env.XENON_INTAKE_ORIGIN ?? "");
@@ -719,7 +742,7 @@ function manifestFor(releases) {
 function stylesheetAssets(css) {
   const assets = new Set();
   for (const match of css.matchAll(/url\(\s*["']?\/([^"')]+)["']?\s*\)/gu)) {
-    assets.add(match[1]);
+    if (!match[1].startsWith(`${DESIGN_DIR}/`)) assets.add(match[1]);
   }
   return [...assets].sort();
 }
@@ -727,7 +750,7 @@ function stylesheetAssets(css) {
 function prepareAppBundleHtml(html, localPaths) {
   return html
     .replace(/\s*<link rel="(?:icon|apple-touch-icon)" href="\/icon\.png">\n?/gu, "\n")
-    .replace(/\s*<link rel="preload" href="\/fonts\/Unbounded\.woff2"[^>]*>\n?/gu, "\n")
+    .replace(/\s*<link rel="preload" href="\/vendor\/xenon-design\/assets\/fonts\/Unbounded\.woff2"[^>]*>\n?/gu, "\n")
     // Root-relative links inherit the bundle scheme. The explicit full-history link is already HTTPS.
     .replace(/(<a\b[^>]*\bhref=")(\/[^"]*)"/gu, (link, prefix, path) =>
       localPaths.has(path) ? link : prefix + SITE_ORIGIN + path + '"');
@@ -735,7 +758,7 @@ function prepareAppBundleHtml(html, localPaths) {
 
 /**
  * Builds the offline changelog bundle copied into the iOS app: raw `style.css`, its referenced
- * static assets (font and SVGs), `icon.png`, the `/changelog` index, and up to `limit` (default 4)
+ * static assets, the pinned design package, `icon.png`, the `/changelog` index, and up to `limit` (default 4)
  * version pages. When `current` is passed (for a release not yet tagged on GitHub), it is
  * prepended as the newest release.
  */
@@ -780,6 +803,7 @@ export function buildAppBundle(output, options = {}) {
   writeFileSync(join(output, "style.css"), css);
   cpSync(source("icon.png"), join(output, "icon.png"));
   cpSync(source("site.js"), join(output, "site.js"));
+  copyDesign(output);
   for (const asset of stylesheetAssets(css)) {
     const dest = join(output, asset);
     mkdirSync(dirname(dest), { recursive: true });
@@ -813,13 +837,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     return idx !== -1 ? args[idx + 1] : undefined;
   };
 
-  // `--ignore` is Vercel's Ignored Build Step: exit 0 skips the build, 1 runs it. A push that leaves site/ alone
-  // needs none. The release workflow's deploy hook does: it builds main's head, whatever that commit touched, to
-  // publish a release's notes, and Vercel does not say which of the two started a build. Not knowing builds.
+  // `--ignore` is Vercel's Ignored Build Step: exit 0 skips the build, 1 runs it. A push that leaves site/ and the
+  // pnpm files that pin its design package alone needs none. The release workflow's deploy hook does: it builds
+  // main's head, whatever that commit touched, to publish a release's notes, and Vercel does not say which of the two
+  // started a build. Not knowing builds.
   if (args[0] === "--ignore") {
     let wanted = true;
     try {
-      const changed = spawnSync("git", ["diff", "--quiet", "HEAD^", "HEAD", "--", "."]).status !== 0;
+      const changed = spawnSync("git", ["diff", "--quiet", "HEAD^", "HEAD", "--", ".", "../pnpm-lock.yaml",
+        "../pnpm-workspace.yaml"]).status !== 0;
       if (!changed) {
         const served = await (await fetch(`${SITE_ORIGIN}/changelog/index.json`)).json();
         const published = served.releases;

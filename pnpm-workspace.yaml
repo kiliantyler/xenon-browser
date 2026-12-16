@@ -1,5 +1,13 @@
+# xenonbrowser.com (site/) pins @xenonbrowser/design in its own package.json, so Vercel's site root sees it.
+packages:
+  - site
+
 # Give Xcode’s script sandbox the same paths as its declared inputs, without symlink targets.
 nodeLinker: hoisted
+
+# The first-party design package is reviewed in its own repository, so its pinned release needs no waiting period.
+minimumReleaseAgeExclude:
+  - "@xenonbrowser/design@0.2.0"
 
 # Xenon ships the extension sources. Its webpack build and native file watcher never run.
 overrides:

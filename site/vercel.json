@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "npx --yes \"$(node -p \"require('../package.json').packageManager\")\" install --frozen-lockfile",
   "buildCommand": "node build.mjs",
   "outputDirectory": "dist",
   "ignoreCommand": "node build.mjs --ignore",

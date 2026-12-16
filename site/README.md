@@ -4,6 +4,7 @@ The public home page, FAQ, privacy policy, support page, and custom `404.html` /
 WebGL script (`duo3d.js`): `build.mjs` wraps each page in `src/` in `src/layout.html` and writes the result to `dist/`.
 
 ```sh
+pnpm install --frozen-lockfile
 node site/build.mjs
 node --test site/build.test.mjs
 ```
@@ -11,8 +12,7 @@ node --test site/build.test.mjs
 Everything in `src/` that is not a page is served as it is:
 
 - `icon.png` is the app icon, rendered at 360 px by Icon Composer's `ictool` (`--platform iOS --rendition Default`).
-  `symbol.svg` is the icon's Symbol layer as it is, and `warp.svg` is its field of streaks, redrawn wide and
-  transparent to sit behind text. Replace all three when the icon changes.
+  Replace it when the icon changes.
 - `shots/` holds light and dark captures (`*-light.webp`, `*-dark.webp`, and the looping `reading-*.mp4` and `tabs-*.mp4` clips) of the
   app on iPhone 18 Pro, iPad Air 11-inch and iPhone Duo simulators, switched automatically with `prefers-color-scheme`.
   Use the free Default theme in both appearances and the shipping toolbar order from `ToolbarButton.standard`.
@@ -20,13 +20,30 @@ Everything in `src/` that is not a page is served as it is:
   Capture Website Settings fully expanded. Check the sheet meets the device frame along both sides and the bottom.
   Update posters, reduced-motion fallbacks, alt text, video labels and footer attribution with each capture change.
 - `og-image.png` is the 1200×630 Open Graph preview card for link shares.
-- `fonts/Unbounded.woff2` is the heading face, Unbounded under the SIL Open Font License (`fonts/Unbounded-LICENSE.txt`),
-  cut down to the Latin characters the pages use.
+
+## Shared design
+
+The brand tokens, the Unbounded heading face (with its SIL Open Font License) and the X, stars and warp artwork come
+from [`@xenonbrowser/design`](https://github.com/xenonbrowser/design), pinned to an exact version in `package.json`
+here and locked in the repository's `pnpm-lock.yaml`. `build.mjs` copies the package's `styles/`, `assets/` and
+`NOTICE.md` to `/vendor/xenon-design/` in the site and in the app's offline changelog, and `src/style.css` imports its
+font, token and theme stylesheets from there. `<body data-xn-surface="marketing">` selects the package's dark
+marketing theme; the light-appearance product previews on the home page are marked `data-xn-surface="app"`.
+
+Keep site-specific composition, media and behaviour in `src/`. Use the package's `--xn-*` tokens for brand values
+and never copy its font or artwork into `src/`: `build.test.mjs` runs the package's shared audit on the built site and
+offline changelog, and fails on hardcoded brand colours, duplicate fonts or logos, missing notices and broken local
+asset URLs.
+
+To update or roll back the design, change the version in `package.json`, run `pnpm install` at the repository root
+and rerun the site tests. The lockfile and `package.json` change together, so CI runs the site suite and Vercel
+rebuilds the site. Nothing is fetched from a design service when the site or the app loads.
 
 `vercel.json` deploys `site/` as its own Vercel project, with `site` as the project's root directory: it runs the
 build, serves `dist/` with clean URLs and adds the security headers, including a content security policy that allows
-only this site's own scripts, styles, images, media and fonts. It skips a build
-(`node build.mjs --ignore`) when a push does not change `site/` and the changelog it serves already lists every
+only this site's own scripts, styles, images, media and fonts. It installs the
+pinned packages with the repository's pnpm version, and skips a build (`node build.mjs --ignore`) when a push changes
+neither `site/` nor the repository's pnpm lockfile or workspace, and the changelog it serves already lists every
 release with the same notes, distribution, selected build and publication date.
 
 On Vercel (`VERCEL=1`) or with `FETCH_RELEASES=1`, a failed GitHub read fails the build. Local previews use
