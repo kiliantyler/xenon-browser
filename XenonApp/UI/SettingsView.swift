@@ -335,10 +335,16 @@ private struct SettingsSurface: ViewModifier {
 }
 
 extension View {
+    /// The opening spring can expose the sheet below the content's own background.
+    func sheetSurface(_ theme: XenonTheme) -> some View {
+        presentationBackground { theme.canvas }
+    }
+
     /// The sheet owns the sky. A nested library list can scroll independently below its fixed selector.
     @ViewBuilder func skySheet(_ title: String?, theme: XenonTheme?, skyHeight: CGFloat = 176) -> some View {
         if let theme {
             self
+                .sheetSurface(theme)
                 .scrollContentBackground(.hidden)
                 .mask {
                     // The header sits in the bar, whose bottom edge is this view's top. Its controls end 6 points

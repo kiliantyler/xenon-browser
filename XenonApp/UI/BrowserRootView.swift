@@ -263,12 +263,15 @@ struct BrowserRootView: View {
                 }
             }) { presentation in
                 let tab = presentation.tab
+                // The tab list chooses its own palette when switching groups.
+                let palette = tab.isPrivate && presentation.destination != .tabs ? privateTheme : regularTheme
                 Group {
                     switch presentation.destination {
                     case .highlights:
                         BrowserWalkthrough(highlights: browser.profile.highlights)
                     case .feedbackIntro:
                         BrowserWalkthrough(feedbackOnly: true)
+                            .sheetSurface(palette)
                             .presentationDetents([.height(420), .large])
                     case .feedback:
                         feedbackSheet(for: tab)
@@ -279,6 +282,7 @@ struct BrowserRootView: View {
                                 opensFeedbackAfterShields = true
                                 sheet = nil
                             }
+                            .sheetSurface(palette)
                             .presentationDetents([.medium, .large])
                             .presentationDragIndicator(.visible)
                         }
@@ -295,6 +299,7 @@ struct BrowserRootView: View {
                                     }
                                 }
                         }
+                        .sheetSurface(palette)
                     case .tabs:
                         TabList(page: tab.set) {
                             sheet = nil
@@ -312,8 +317,7 @@ struct BrowserRootView: View {
                         }
                     }
                 }
-                // The tab list chooses its own palette when switching groups.
-                .browserPalette(tab.isPrivate && presentation.destination != .tabs ? privateTheme : regularTheme)
+                .browserPalette(palette)
             }
             .sheet(isPresented: Binding(
                 get: { feedbackPresentation != nil },
