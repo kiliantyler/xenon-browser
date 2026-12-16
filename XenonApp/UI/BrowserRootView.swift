@@ -23,6 +23,7 @@ struct BrowserRootView: View {
     @Environment(\.privateBrowserTheme) private var privateTheme
     @State private var settingsFromPrivate = false
     @State private var settingsTabID: UUID?
+    @State private var settingsPage: SettingsPage?
     @State private var showsSettings = false
     /// Deferred until the Settings sheet finishes dismissing so a freshly mounted `WKWebView`
     /// paints into an unoccluded window instead of stalling behind the sheet transition.
@@ -130,7 +131,8 @@ struct BrowserRootView: View {
         }
     }
 
-    private func openSettings(isPrivate: Bool, tab: BrowserTab?) {
+    private func openSettings(isPrivate: Bool, tab: BrowserTab?, page: SettingsPage? = nil) {
+        settingsPage = page
         settingsTabID = tab?.isPrivate == isPrivate ? tab?.id : nil
         settingsFromPrivate = isPrivate
         showsSettings = true
@@ -350,6 +352,7 @@ struct BrowserRootView: View {
                 }
             }) {
                 SettingsView(
+                    page: settingsPage,
                     onShowPage: revealPage,
                     onShowReleaseNotes: {
                         opensReleaseNotes = true
@@ -525,7 +528,7 @@ struct BrowserRootView: View {
                               showsNotices: !showsTabOverview && !showsSettings && sheet == nil,
                               showTabs: showTabs, openPageFeedback: {
                                   presentPageFeedback(for: tab)
-                              }, openSettings: { openSettings(isPrivate: tab.isPrivate, tab: tab) })
+                              }, openSettings: { openSettings(isPrivate: tab.isPrivate, tab: tab, page: $0) })
             }
         }
         // While focus is inside a pane, as when its address is being edited, the keyboard's commands act on it.

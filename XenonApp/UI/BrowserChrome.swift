@@ -133,7 +133,7 @@ extension ToolbarButton {
     var detail: String? {
         switch self {
         case .backForward: "Forward shows only when there's a page ahead."
-        case .handle: "Tap it to hide the toolbars. Dragging it moves the buttons, as dragging any of them does."
+        case .handle: "Tap to hide the toolbars. Drag to move the buttons. Hold to customize the toolbar."
         case .search: "Starts typing an address."
         case .bookmarks: "Opens your bookmarks."
         case .reload: "Stops a page that's still loading."
@@ -335,7 +335,9 @@ struct BrowserChrome: View {
     let showsNotices: Bool
     let showTabs: () -> Void
     let openPageFeedback: () -> Void
-    let openSettings: () -> Void
+    let openSettings: (SettingsPage?) -> Void
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var customizing = false
 
     private var recall = HiddenToolbarPreferences()
     @AppStorage(ToolbarOptions.rightKey) private var storedRight = true
@@ -478,7 +480,7 @@ struct BrowserChrome: View {
                     .transition(.scale(scale: 0.4, anchor: atTop ? .top : .bottom).combined(with: .opacity))
             }
             // With no buttons, the pill goes away.
-            if !hidden && !isEditing && buttonSlots > 0 {
+            if !hidden && !isEditing && !customizing && (buttonSlots > 0 || (!controls.bar && hasHandle)) {
                 Group {
                     if controls.bar {
                         buttonBar(buttons)
@@ -528,7 +530,22 @@ struct BrowserChrome: View {
                 .padding(.bottom, pageControls.insets.bottom)
             }
         }
+        .accessibilityHidden(customizing)
+        .overlay {
+            if customizing {
+                ToolbarEditor(stored: $storedButtons, pane: size, placement: controls,
+                              settings: { finishCustomizing(); openSettings(.toolbars) },
+                              done: finishCustomizing)
+                    .offset(y: band / 2)
+            }
+        }
         .offset(y: -band)
+        .onChange(of: tab.id) { finishCustomizing() }
+        .onChange(of: scenePhase) { if scenePhase == .background { finishCustomizing() } }
+        .onChange(of: hidden || isEditing || !showsNotices || !hasHandle || controls.bar) { _, unavailable in
+            if unavailable { finishCustomizing() }
+        }
+        .onDisappear(perform: finishCustomizing)
         .animation(motion, value: hidden)
         .animation(motion, value: recall.style)
         .animation(motion, value: isEditing)
@@ -540,9 +557,9 @@ struct BrowserChrome: View {
         .animation(motion, value: atBottom)
         .animation(motion, value: tab.controlsAside)
         // Moved aside for a page, the controls return to their places with the next one.
-        .onChange(of: tab.url) { tab.controlsAside = false }
+        .onChange(of: tab.url) { tab.controlsAside = false; finishCustomizing() }
         // A page opened from the start page under the keyboard ends the typing.
-        .onChange(of: tab.isLoading) { _, loading in if loading { isEditing = false } }
+        .onChange(of: tab.isLoading) { _, loading in if loading { isEditing = false; finishCustomizing() } }
         .statusBarHidden(hidden)
         // The page keeps its own bottom bars clear of what these controls take of its bottom edge. A tab that
         // takes this pane's place is told too, whatever the tab before it was told.
@@ -620,18 +637,38 @@ struct BrowserChrome: View {
         })
     }
 
+    private func customize() {
+        guard !customizing, showsNotices else { return }
+        withAnimation(motion) { customizing = true }
+        browser.haptics.play(.open)
+    }
+
+    private func finishCustomizing() {
+        guard customizing else { return }
+        withAnimation(motion) { customizing = false }
+        browser.haptics.play(.close)
+    }
+
     private var handle: some View {
         Capsule().fill(.tertiary)
             .frame(width: 30, height: 7)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
             // A tap sends the toolbars away, for a page that does not scroll.
-            .onTapGesture { tab.controls = .away }
-            .help("Hide toolbars. Drag to move the buttons.")
+            .gesture(LongPressGesture(minimumDuration: 0.5, maximumDistance: 10)
+                .exclusively(before: TapGesture())
+                .onEnded { gesture in
+                    switch gesture {
+                    case .first: customize()
+                    case .second: tab.controls = .away
+                    }
+                })
+            .help("Tap to hide the toolbars. Drag to move the buttons. Hold to customize.")
             .accessibilityElement()
             .accessibilityLabel("Move buttons")
             .accessibilityHint("Hides the toolbars. Swipe up or down to move the buttons along the edge.")
             .accessibilityAction { tab.controls = .away }
+            .accessibilityAction(named: "Customize Toolbar", customize)
             .accessibilityValue(handleValue)
             .accessibilityAdjustableAction { direction in
                 fraction = min(max(fraction + (direction == .increment ? -0.1 : 0.1), 0), 1)
@@ -729,7 +766,7 @@ struct BrowserChrome: View {
         case .desktopSite: tab.toggleDesktopSite()
         case .contentBlockers: browser.toggleShields(for: tab)
         case .hideToolbars: tab.controls = .away
-        case .settings: openSettings()
+        case .settings: openSettings(nil)
         case .favorites: showSheet(.favorites, tab)
         case .downloads: showSheet(.downloads, tab)
         case .siteSettings: showSheet(.shields, tab)
@@ -751,7 +788,7 @@ struct BrowserChrome: View {
                     if section.inOneRow {
                         // The browser's own items share one row with Settings, so a phone shows them all.
                         ControlGroup {
-                            browserShortcuts(haptics: browser.haptics, openSettings: openSettings) {
+                            browserShortcuts(haptics: browser.haptics, openSettings: { openSettings(nil) }) {
                                 ForEach(shown.items) { menuItem($0) }
                             }
                         }

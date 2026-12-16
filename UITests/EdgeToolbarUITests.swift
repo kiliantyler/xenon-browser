@@ -1,6 +1,45 @@
 import XCTest
 
 final class EdgeToolbarUITests: BrowserUITests {
+    func testCustomizeToolbarFromTheHandle() {
+        configure(["-xenon.pill.bottom": "NO"])
+        openPrivateTab()
+        app.buttons["Cancel"].firstMatch.tap()
+        let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
+        XCTAssertTrue(handle.appears())
+        handle.press(forDuration: 0.65)
+        let settings = app.buttons["Toolbar Settings"]
+        XCTAssertTrue(settings.appears(), "Holding the handle should open Customize Toolbar")
+
+        let items = app.descendants(matching: .any)
+        let share = items["toolbar.slot.share"].firstMatch
+        let grip = items["toolbar.slot.handle"].firstMatch
+        share.press(forDuration: 0.15, thenDragTo: grip)
+        share.waitForFrame { $0.midY < grip.frame.midY }
+
+        let search = items["toolbar.slot.search"].firstMatch
+        items["toolbar.tray.search"].firstMatch.press(forDuration: 0.15, thenDragTo: share)
+        search.waitForFrame { $0.midY < share.frame.midY }
+        share.press(forDuration: 0.15, thenDragTo: items["toolbar.tray.bookmarks"].firstMatch)
+        XCTAssertTrue(items["toolbar.tray.share"].firstMatch.appears())
+        XCTAssertFalse(share.exists)
+
+        settings.tap()
+        let toolbars = app.navigationBars["Toolbars"]
+        XCTAssertTrue(toolbars.appears())
+        let preview = items["Toolbar preview"].firstMatch
+        XCTAssertTrue((preview.value as? String)?.contains("Search, Handle") == true)
+        app.buttons["Toolbar Buttons"].tap()
+        let reset = app.buttons["Reset Toolbar Buttons"]
+        let form = app.collectionViews.firstMatch
+        for _ in 0..<5 where !reset.isHittable { form.swipeUp(velocity: .fast) }
+        XCTAssertTrue(reset.isHittable)
+        reset.tap()
+        app.navigationBars["Toolbar Buttons"].buttons.firstMatch.tap()
+        toolbars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["Search Settings"].appears())
+    }
+
     func testExistingTesterCanDismissTheTipAndGiveGeneralFeedbackAfterRelaunch() throws {
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "NO",
                    "-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "tabs,search"])

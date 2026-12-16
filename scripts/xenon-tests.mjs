@@ -26,6 +26,7 @@ const featureSuites = new Map([
   ["AddressSuggestionsPage", ["Address", "Xenon"]],
   ["TabOverview", ["TabOverview", "Xenon"]],
   ["LibraryView", ["Library", "PageTools"]],
+  ["ToolbarEditor", ["EdgeToolbar", "Settings", "Viewport"]],
   ["BrowserWalkthrough", ["Settings"]],
 ]);
 

@@ -296,6 +296,38 @@ struct BrowserLayoutTests {
         #expect(layout.primary.union(companion).size == CGSize(width: 669, height: 860))
     }
 
+    @Test(arguments: [CGSize(width: 320, height: 568), CGSize(width: 844, height: 320),
+                      CGSize(width: 466, height: 562), CGSize(width: 951, height: 600)])
+    func toolbarEditorKeepsBothSurfacesInsideThePane(pane: CGSize) {
+        let bounds = CGRect(origin: .zero, size: pane)
+        for right in [true, false] {
+            for fraction in [0.0, 1.0] {
+                let placement = BrowserLayout.controls(pane: pane, lane: nil, addressAtTop: false, atBottom: false,
+                                                       beside: false, onRight: right, fraction: fraction,
+                                                       handle: true) { room, _ in min(room, 8) }
+                let (pill, tray) = BrowserLayout.toolbarEditor(pane: pane, placement: placement, slots: 9)
+                #expect(bounds.contains(pill) && bounds.contains(tray))
+                #expect(right ? tray.maxX < pill.minX : tray.minX > pill.maxX)
+                #expect(pill.width == 56 && pill.height == min(504, pane.height))
+                #expect(tray.width >= 160 && tray.height >= 200)
+            }
+        }
+    }
+
+    @Test func toolbarEditsRespectTheWeightedLimitAndKeepTheHandleWhileEditing() {
+        let buttons: [ToolbarButton] = [.tabs, .handle, .share, .reload, .find, .history, .search]
+        let full = ToolbarButton.insert(.backForward, at: 1, into: buttons)
+        #expect(full == "tabs,backForward,handle,share,reload,find,history,search")
+        #expect(ToolbarButton.insert(.bookmarks, at: 0, into: ToolbarButton.named(full)) == full)
+        #expect(!ToolbarButton.canAdd(.backForward, to: buttons + [.bookmarks]))
+        #expect(!ToolbarButton.canAdd(.feedback, to: buttons))
+        #expect(!ToolbarButton.canAdd(.tabs, to: buttons))
+        #expect(ToolbarButton.remove(.handle, from: buttons) == "tabs,handle,share,reload,find,history,search")
+        let moved = ToolbarButton.move([.handle], to: 3, in: buttons)
+        #expect(moved == "tabs,share,reload,handle,find,history,search")
+        #expect(ToolbarButton.remove(.reload, from: ToolbarButton.named(moved)) == "tabs,share,handle,find,history,search")
+    }
+
     @Test func storedToolbarButtonsKeepTheirOrderAndTheHandleWhereItWasPut() {
         #expect(ToolbarButton.stored(ToolbarButton.standard) == [.backForward, .handle, .share, .tabs])
         // A name twice and an unknown name are repaired. A handle that was taken off stays off.
