@@ -16,6 +16,16 @@
       "patterns": ["^class BrowserUITests\\b(?![\\s\\S]*\"-xenon\\.tabs\\.layout\"\\s*:\\s*\"Stack\")"],
       "message": "test-audit leak: default the launch fixture to Stack. Override it for Tiles."
     },
+    "leak-website-settings": {
+      "paths": ["UITests/BrowserUITests.swift"],
+      "multiline": true,
+      "blankPattern": "//[^\\n]*|/\\*[\\s\\S]*?\\*/",
+      "patterns": [
+        "^class BrowserUITests\\b(?![\\s\\S]*\\barguments\\s*=\\s*\\[[^\\]]*\"-browser\\.sites\\.v1\"\\s*:\\s*\"<7b7d>\")",
+        "^class BrowserUITests\\b(?![\\s\\S]*\\barguments\\s*=\\s*\\[[^\\]]*\"-browser\\.shieldExceptions\\.v1\"\\s*:\\s*\"<5b5d>\")"
+      ],
+      "message": "test-audit leak: start BrowserUITests with empty site settings and shield exceptions. Either can enable Reset This Website."
+    },
     "heavy-ui-launch": {
       "paths": ["UITests"],
       "excludePaths": ["UITests/BrowserUITests.swift"],
