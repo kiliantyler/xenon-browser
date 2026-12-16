@@ -619,6 +619,14 @@ final class BrowserPrivacyTests: XCTestCase {
     }
 
     func testAdOptOutKeepsTrackersBlockedWithoutWaitingForCompilation() async throws {
+        try await checkAdOptOut(afterRejection: false)
+    }
+
+    func testFailedOptOutRebuildKeepsRemainingTrackerProtection() async throws {
+        try await checkAdOptOut(afterRejection: true)
+    }
+
+    private func checkAdOptOut(afterRejection: Bool) async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let local = try LocalPageFixture { path in
@@ -650,7 +658,13 @@ final class BrowserPrivacyTests: XCTestCase {
         await completedNavigation(of: tab) { tab.load(before); _ = tab.displayWebView() }
         XCTAssertEqual(local.count("/ad.png?slot=/before"), 0)
         hold.value = true
-        browser.preferences.privacy.blockAds = false
+        if afterRejection {
+            gate.continuation.finish()
+            let source = try XCTUnwrap(filters.sources.first { $0.id == "easylist" })
+            await browser.setFilter(source, enabled: false)
+        } else {
+            browser.preferences.privacy.blockAds = false
+        }
         let after = try local.url("/after")
         await completedNavigation(of: tab) { tab.load(after) }
         XCTAssertEqual(local.count("/ad.png?slot=/after"), 1)

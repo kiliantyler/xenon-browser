@@ -209,8 +209,9 @@ final class FilterLists: ObservableObject {
                 }
                 continue
             }
-            if lists.isEmpty, old.count > 0, old.selection == next.selection, !rejected.isEmpty {
-                // A store-wide failure must not clear the working rules in open tabs.
+            if lists.isEmpty, !rejected.isEmpty, old.owners.joined().contains(where: next.selection.contains) {
+                // activeRules already drops opted-out sources. Keep the remaining live protection
+                // if WebKit refused every replacement, even when the selection changed.
                 failed = next.failures
                 return nil
             }
