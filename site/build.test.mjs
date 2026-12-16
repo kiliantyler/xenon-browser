@@ -138,7 +138,7 @@ test("the Xenon Sync launch adds /sync to the navigation and explains accounts, 
   assert.match(privacy, /<time datetime="2026-12-16">Updated 16 December 2026<\/time>/u);
   assert.doesNotMatch(privacy, /Xenon Browser has no account|Nothing leaves your device/u);
   for (const disclosure of [/keyed fingerprint/u, /passkey/u, /Encryption hides content, not activity/u, /Convex/u,
-    /Resend/u, /PostHog, rounded down to tens/u, /expire after 35 days/u, /Feedback reports, optional diagnostics, App Store purchases and website tips are separate/u,
+    /Resend/u, /PostHog, rounded down to tens/u, /expire after 7 days/u, /random IDs for 35 days/u, /delivery logs in the US for 30 days/u, /US for 12 months/u, /Feedback reports, optional diagnostics, App Store purchases and website tips are separate/u,
     /This site has no sign-in/u]) {
     assert.match(main(privacy), disclosure);
   }
