@@ -2077,8 +2077,8 @@ private final class BundledChangelogSchemeHandler: NSObject, WKURLSchemeHandler 
         let url = urlSchemeTask.request.url
         requests[id] = Task {
             defer { requests[id] = nil }
-            let isTestFlight = await BrowserApplication.testFlight.value
-            guard !Task.isCancelled else { return }
+            // The distributor lookup can stall. Never hold a local page waiting for it.
+            let isTestFlight = BrowserApplication.profile.isTestFlight
             let resource = await Task.detached { () -> ReleaseNotes.BundledResource? in
                 guard let url, let directory = Bundle.main.url(forResource: "Changelog", withExtension: nil) else { return nil }
                 return ReleaseNotes.bundledResource(for: url, in: directory, isTestFlight: isTestFlight)
