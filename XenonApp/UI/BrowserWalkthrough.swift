@@ -15,7 +15,6 @@ struct BrowserWalkthrough: View {
     let feedbackOnly: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.layoutDirection) private var direction
-    @State private var controlBounds: [Step: CGRect] = [:]
     @State private var step: Step
     // Keep the step list stable while this presentation records that the lesson was seen.
     @State private var includesFeedback: Bool
@@ -83,16 +82,22 @@ struct BrowserWalkthrough: View {
                     illustration(item, width: artworkWidth ?? space.size.width)
                         .frame(maxWidth: .infinity)
                         .frame(width: artworkWidth, height: height)
+                        .background { pageTaps(item, width: space.size.width) }
                     VStack(spacing: 0) {
-                        ScrollView {
-                            lesson(item)
-                                .frame(maxWidth: 440)
-                                .frame(maxWidth: .infinity)
-                                .padding(.horizontal, 22)
-                                .padding(.vertical, 12)
+                        GeometryReader { bounds in
+                            ScrollView {
+                                lesson(item)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: 440)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.horizontal, 22)
+                                    .padding(.vertical, 12)
+                                    .frame(minHeight: bounds.size.height, alignment: .top)
+                                    .background { pageTaps(item, width: space.size.width) }
+                            }
+                            .scrollBounceBehavior(.basedOnSize)
+                            .id(item)
                         }
-                        .scrollBounceBehavior(.basedOnSize)
-                        .id(item)
                         if !feedbackOnly && highlights.isEmpty { navigation }
                     }
                     .padding(.top, compact ? 48 : 0)
@@ -108,14 +113,6 @@ struct BrowserWalkthrough: View {
                                 page(item)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                                     .coordinateSpace(name: item)
-                                    .contentShape(Rectangle())
-                                    .gesture(PageTap { point in
-                                        guard step == item, controlBounds[item]?.contains(point) != true else { return }
-                                        let fraction = point.x / space.size.width
-                                        let position = direction == .rightToLeft ? 1 - fraction : fraction
-                                        if position < 0.25 { move(-1) }
-                                        if position > 0.75 { move(1) }
-                                    })
                                     .accessibilityHidden(item != step)
                                     .tag(item)
                             }
@@ -228,12 +225,14 @@ struct BrowserWalkthrough: View {
     private func lesson(_ step: Step) -> some View {
         VStack(spacing: 14) {
             if !highlights.isEmpty {
-                Text("What’s New").font(.subheadline.bold()).foregroundStyle(theme.tint)
+                Text("What’s New").font(.subheadline.bold()).foregroundStyle(theme.tint).allowsHitTesting(false)
             }
             Text(step.title)
+                .allowsHitTesting(false)
                 .font(.system(highlights.isEmpty ? .largeTitle : .title, design: .rounded, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
             Text(step.detail)
+                .allowsHitTesting(false)
                 .font(.body).lineSpacing(3)
                 .foregroundStyle(theme.ink.opacity(0.8))
             switch step {
@@ -243,9 +242,6 @@ struct BrowserWalkthrough: View {
                     CookiePopupToggle()
                         .multilineTextAlignment(.leading)
                         .padding(16).background(theme.panel, in: .rect(cornerRadius: 22))
-                        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(step)) }) {
-                            controlBounds[step] = $0
-                        }
                 case nil: EmptyView()
                 }
             case .welcome:
@@ -302,33 +298,19 @@ struct BrowserWalkthrough: View {
         .multilineTextAlignment(.center)
     }
 
-    // A SwiftUI tap on the entire page can cancel a native switch before its value changes.
-    // Observe the tap without taking it away from controls or vertical scrolling.
-    private struct PageTap: UIGestureRecognizerRepresentable {
-        let action: (CGPoint) -> Void
-
-        final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-            func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-                var view = touch.view
-                while let current = view {
-                    if current is UIControl { return false }
-                    view = current.superview
+    // Keep tap handling behind the page. The switch gets its own touches, and drags
+    // still belong to the native pager and the vertical scroll view.
+    @ViewBuilder private func pageTaps(_ item: Step, width: CGFloat) -> some View {
+        if case .highlight = item {
+            Color.clear.contentShape(Rectangle())
+                .onTapGesture(coordinateSpace: .named(item)) { point in
+                    guard item == step else { return }
+                    let fraction = point.x / width
+                    let position = direction == .rightToLeft ? 1 - fraction : fraction
+                    if position < 0.25 { move(-1) }
+                    if position > 0.75 { move(1) }
                 }
-                return true
-            }
-        }
-
-        func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
-
-        func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer {
-            let tap = UITapGestureRecognizer()
-            tap.delegate = context.coordinator
-            tap.cancelsTouchesInView = false
-            return tap
-        }
-
-        func handleUIGestureRecognizerAction(_ tap: UITapGestureRecognizer, context: Context) {
-            action(context.converter.localLocation)
+                .accessibilityHidden(true)
         }
     }
 
