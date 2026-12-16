@@ -245,6 +245,7 @@ final class BrowserStore: ObservableObject {
         private func retireOwner(of session: Session) {
             for window in windows.allObjects where window.session.tabs == session.tabs {
                 window.retired = true
+                window.deferHighlights()
                 for tab in window.tabs { tab.endPageInteraction() }
                 window.undo = nil
                 window.launchPictureRequest = UUID()

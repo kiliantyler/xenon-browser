@@ -35,7 +35,12 @@ extension BrowserSessionTests {
         first.deferHighlights()
         XCTAssertFalse(first.beginHighlights())
         XCTAssertTrue(other.beginHighlights())
-        other.deferHighlights()
+        other.profile.discard(sceneID: "other")
+        let replacement = fixture.launch(sceneID: "replacement", sharing: first)
+        await replacement.finishRestoration()
+        XCTAssertTrue(replacement.beginHighlights(), "Discarding the presenting window must release its reservation")
+        other.dismissHighlights()
+        replacement.deferHighlights()
 
         let resumed = await fixture.browser()
         XCTAssertTrue(resumed.beginHighlights())
