@@ -378,13 +378,14 @@ class BrowserUITests: XCTestCase {
           document.body.style.paddingTop='env(safe-area-inset-top)';
           document.querySelector('main').style.paddingTop='calc(\(Self.fixtureScroll)px + 200px)';
         }
-        if(location.pathname=='/reader-scroll'||location.pathname=='/safe-area'){
+        if(location.pathname=='/reader-scroll'||location.pathname=='/safe-area'||location.pathname=='/pinned'){
           const position=document.createElement('p');
           position.style='position:fixed;top:70px;right:16px';
           document.body.append(position);
           const markPosition=()=>position.textContent='Scroll position '+Math.round(scrollY);
           addEventListener('scroll',markPosition);
-          addEventListener('load',()=>requestAnimationFrame(()=>{
+          if(location.pathname=='/pinned')markPosition();
+          else addEventListener('load',()=>requestAnimationFrame(()=>{
             scrollTo({top:\(Self.fixtureScroll),behavior:'instant'});
             markPosition();
           }),{once:true});
