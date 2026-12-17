@@ -103,6 +103,19 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(browser.newTab(select: false, url: url).url, url)
     }
 
+    func testAFailedPageSharesTheDestinationItCouldNotOpen() throws {
+        let earlier = try XCTUnwrap(URL(string: "https://earlier.example/"))
+        let destination = try XCTUnwrap(URL(string: "https://failed.example/article"))
+        let tab = BrowserTab(url: earlier, websiteDataStore: .nonPersistent())
+        let view = tab.displayWebView()
+        let attempt = try XCTUnwrap(view.loadHTMLString("", baseURL: nil))
+        tab.webView(view, didStartProvisionalNavigation: attempt)
+        tab.webView(view, didFailProvisionalNavigation: attempt, withError: URLError(
+            .cannotConnectToHost, userInfo: [NSURLErrorFailingURLErrorKey: destination]))
+        XCTAssertNotNil(tab.pageError)
+        XCTAssertEqual(tab.shareableURL, destination, "Share offers the address that failed, not the page before it")
+    }
+
     func testHTTPSFirstHonorsShieldsAndSiteExceptions() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
