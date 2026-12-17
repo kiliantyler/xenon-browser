@@ -128,7 +128,8 @@ const owners = {
   "UI/PrivateLock": shared,
   "UI/XenonTheme": [session, settings, journey("Settings", "testSwipingBackFromSupportReturnsToLockedTheme")],
   "UI/FeedbackSheet": [website, journey("EdgeToolbar", "testPrivatePageReportOffersTheAddressAndCanOmitIt"),
-    journey("EdgeToolbar", "testPrivatePageCanResumeAnOlderReportWithoutAddingTheCurrentAddress")],
+    journey("EdgeToolbar", "testPrivatePageCanResumeAnOlderReportWithoutAddingTheCurrentAddress"),
+    journey("Settings", "testSettingsAboutOffersBothTopicsAndLetsYouOptOutOfTriage")],
   SupportStore: [hosted + "/SupportStoreTests", journey("Settings", "testLockedBrowserThemeOpensSupportWithoutSelectingIt")],
 };
 const core = {

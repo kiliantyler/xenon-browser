@@ -29,6 +29,11 @@ extension XCUIElement {
         XCTAssertEqual(XCTWaiter.wait(for: [flipped], timeout: uiTimeout), .completed,
                        "\(self) stayed \(isOn ? "on" : "off") after one tap", file: file, line: line)
     }
+
+    /// Leaves a switch row on or off, flipping it only when a saved value left it the other way.
+    func setSwitch(on: Bool, file: StaticString = #filePath, line: UInt = #line) {
+        if (value as? String == "1") != on { flipSwitch(file: file, line: line) }
+    }
 }
 
 /// Each XCTest instance owns its launch configuration and its loopback server.
