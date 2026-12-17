@@ -177,6 +177,40 @@ test("mixed package and app tests also run the hosted suite on a test-only chang
     { native: true, pad: [], handset: [] });
 });
 
+test("the responsiveness checker adds no simulator selectors to a storage change", () => {
+  const paths = ["Core/Tests/XenonCoreTests/SessionLaunchTests.swift", "XenonApp/Browser/BrowserStore.swift"];
+  assert.deepEqual(plan([...paths, "scripts/check-responsiveness.mjs"]), plan(paths));
+  const checks = ["scripts/check-responsiveness.mjs", "scripts/third-party.test.mjs"];
+  assert.deepEqual(plan(checks), { native: false, pad: [], handset: [], checks });
+  assert.deepEqual(plan([...paths, ...checks]), { ...plan(paths), checks: ["scripts/third-party.test.mjs"] });
+});
+
+test("test:phone runs only named missing methods on the phone", t => {
+  const cwd = mkdtempSync(join(tmpdir(), "xenon-phone-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const method = "XenonUITests/XenonUITests/testReturnOpensTheCompletedLocalService";
+  const command = (name, body) => writeFileSync(join(cwd, name), "#!/bin/sh\nset -eu\n" + body, { mode: 0o755 });
+  command("git", 'echo fixture');
+  command("xcodebuild", `
+    if [ "$1" = build-for-testing ]; then
+      mkdir -p DerivedData/Build/Products
+      touch DerivedData/Build/Products/Fixture.xctestrun
+      exit 0
+    fi
+    printf "%s\\n" "$@" > args
+    while [ "$1" != -resultBundlePath ]; do shift; done
+    mkdir "$2"
+  `);
+  command("xcrun", `echo '{"devices":[],"testNodes":[{"nodeType":"Test Case","result":"Passed","nodeIdentifierURL":"test://com.apple.xcode/Xenon/${method}"}]}'`);
+  const run = id => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "phone", id],
+    { cwd, stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, XENON_IPHONE: "phone" } });
+  assert.throws(() => run("bad"), /Specify XenonTests/);
+  run(method);
+  const args = readFileSync(join(cwd, "args"), "utf8").split("\n");
+  assert.equal(args[args.indexOf("-destination") + 1], "platform=iOS Simulator,id=phone");
+  assert.deepEqual(args.filter(arg => arg.startsWith("-only-testing:")), ["-only-testing:" + method]);
+});
+
 test("a method-only edit selects its journey but a shared setup edit expands the class", () => {
   const source = `class FormsUITests: BrowserUITests {
     let name = "Name"
@@ -377,29 +411,31 @@ test("default validation reuses a clean success and invalidates it on changed in
   const cwd = mkdtempSync(join(tmpdir(), "xenon-receipt-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   mkdirSync(join(cwd, "scripts"));
-  writeFileSync(join(cwd, "scripts/check-responsiveness.mjs"), "");
-  writeFileSync(join(cwd, "Package.swift"), "first package");
+  writeFileSync(join(cwd, "scripts/check-responsiveness.mjs"),
+    'import {appendFileSync} from "node:fs"; appendFileSync("checked", process.env.HEAD_ID + "\\n");');
   const command = (name, source) => writeFileSync(join(cwd, name), "#!/bin/sh\nset -eu\n" + source, { mode: 0o755 });
   command("git", `case "$1" in
     merge-base) echo base ;;
-    ls-files) if [ "$2" = "-co" ]; then printf 'Package.swift\\0'; fi ;;
+    ls-tree) printf '100644 blob %s\\tPackage.swift\\0' "$INPUT"; printf '100644 blob %s\\tREADME.md\\0' "$HEAD_ID" ;;
     rev-parse) echo "$HEAD_ID" ;;
-    diff) printf 'Core/Sources/XenonCore/CertificateSummary.swift\\0' ;;
+    diff) printf '%s\\0' "$CHANGE" ;;
     status) printf '%s' "$DIRTY"  ;;
   esac`);
   command("xcodebuild", 'test "$1" = -version; echo "$XCODE"');
   command("xcrun", 'if [ "$1" = --show-sdk-path ]; then echo sdk; else echo "$HEAD_ID" >> calls; test "$FAIL" = no; fi');
   const run = (overrides, mode = "affected") => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), mode],
     { cwd, stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH,
-      HEAD_ID: "first", DIRTY: "", XCODE: "one", SDKROOT: "", TEST_POOL_HOST: "local", FAIL: "no", ...overrides } });
+      HEAD_ID: "first", INPUT: "pkg1", CHANGE: "Core/Sources/XenonCore/CertificateSummary.swift",
+      DIRTY: "", XCODE: "one", SDKROOT: "", TEST_POOL_HOST: "local", FAIL: "no", ...overrides } });
   run();
-  run();
-  run({ HEAD_ID: "staged", SDKROOT: "sdk" }, "prepush");
-  writeFileSync(join(cwd, "Package.swift"), "changed package");
-  run({ HEAD_ID: "changed" }, "prepush");
+  assert.match(run({ HEAD_ID: "docs" }).toString(), /Reusing verified validation from first for docs/);
+  run({ HEAD_ID: "second", INPUT: "pkg2" });
   run({ XCODE: "two" });
-  run({ HEAD_ID: "second" });
   assert.throws(() => run({ HEAD_ID: "second", DIRTY: " M file", FAIL: "yes" }));
-  run({ HEAD_ID: "second" });
-  assert.equal(readFileSync(join(cwd, "calls"), "utf8"), "first\nchanged\nfirst\nsecond\nsecond\nsecond\n");
+  run({ XCODE: "two" });
+  run({ HEAD_ID: "checker", CHANGE: "scripts/check-responsiveness.mjs" });
+  run({ HEAD_ID: "push" }, "prepush");
+  assert.deepEqual(readFileSync(join(cwd, "calls"), "utf8").trim().split("\n"),
+    ["first", "second", "first", "second", "first"]);
+  assert.match(readFileSync(join(cwd, "checked"), "utf8"), /checker\npush\n$/);
 });

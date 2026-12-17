@@ -91,8 +91,10 @@ PRs and prior decisions first. Audits never change labels, code or release statu
 - CI routes each change to its suites through `.github/ci-suites.json`; `CI Gate` is the required check. Every
   tracked path needs a rule there: `scripts/ci-routing.test.cjs` fails CI for a path no rule names, so a change that
   adds a file a rule does not cover adds or extends a rule in the same change. Ordinary PR CI builds the simulator tests without booting a device.
-- CI holds the `ios` suite on draft pull requests, so open app PRs as drafts and mark them ready (`gh pr ready`) after
-  the review round.
+- After focused proof and local review, push and open an app PR as a draft immediately. Start the
+  affected tests and any required DevApps delivery in parallel with review. Mark it ready after the
+  review round and corrections so iOS CI starts while other validation finishes. Require ready CI,
+  local results and any required device approval before merge.
 
 **Validation.** Read the [native test workflow](README.md#native-test-workflow) before adding or changing tests.
 Every agent, including Factory workers, uses `pnpm test` as the app PR gate. Preview with
@@ -100,7 +102,10 @@ Every agent, including Factory workers, uses `pnpm test` as the app PR gate. Pre
 and selects hosted tests, UI journeys and devices from the diff. Add `pnpm test:focus` for any changed
 behavior the selection misses and update its owner mapping. Preserve UI evidence for changed interactions
 and inspect revised wording on affected layouts. Use the Xenon scheme and the shared Simlock queue.
-Keep local runs serial. Never start or wait for a separate full regression for an ordinary PR.
+Keep local runs serial per checkout. Never dispatch or wait for a separate full regression for an
+ordinary PR. If a run is interrupted, keep the completed cases and pass only unrun selectors to
+`pnpm test:focus` on iPad or `pnpm test:phone` on iPhone. Report the original tested commit for any
+reused local results. Always require CI on the current PR head.
 Unknown native inputs select broader coverage automatically. [Hosted regression](README.md#hosted-regression) runs on
 five parallel GitHub-hosted Macs for main and manual CI. Releases reuse a complete pass on the selected
 commit or run the suite on three GetMac runners.
