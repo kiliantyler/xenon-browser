@@ -20,7 +20,14 @@ const phone = [
   shortRail,
 ];
 
-// Keep each class and its fixture together. Place the largest classes first, breaking
+// Mean first-attempt seconds per iPad UI method across GetMac runs 50055995952
+// and 50067331497, rounded by class. Count new tests even before they have timings.
+const getMacSeconds = {
+  AddressUITests: 51, EdgeToolbarUITests: 28, LibraryUITests: 40, PageToolsUITests: 32,
+  SettingsUITests: 39, StartPageUITests: 67, TabOverviewUITests: 24, ViewportUITests: 36, XenonUITests: 19,
+};
+
+// Keep each class and its fixture together. Place the most expensive classes first, breaking
 // ties in file order so independent machines always agree on the partition.
 export function regressionShards(files, total) {
   if (total !== 3 && total !== 5) throw new Error("Expected three or five regression shards");
@@ -38,24 +45,24 @@ export function regressionShards(files, total) {
       shards[1].pad.push(ui);
       return shards;
     }
-    classes.push({ id: ui + "/" + name, count });
+    const cost = total === 3 ? count * (getMacSeconds[name] ?? 35) : count;
+    classes.push({ id: ui + "/" + name, cost });
   }
   if (!classes.length) throw new Error("No UI test classes found");
-  // Reserve UI-method equivalents for hosted WebKit, package checks, and the
-  // second simulator plus phone selection (GetMac run 50055995952).
-  // On GitHub, leave the fifth Mac out of iPad balancing so it starts the phone immediately.
-  const loads = total === 5 ? [8, 2, 0, 0] : [8, 2, 16];
+  // Reserve seconds on GetMac for hosted iPad tests, package checks and the phone run.
+  // GitHub uses method counts and runs the phone independently on its fifth Mac.
+  const loads = total === 3 ? [360, 120, 300] : [8, 2, 0, 0];
   // Exercise WebKit on the hosted target before the address suite's loopback pages.
   const addressClass = classes.findIndex(item => item.id === ui + "/AddressUITests");
   if (addressClass >= 0) {
     const [item] = classes.splice(addressClass, 1);
     shards[0].pad.push(item.id);
-    loads[0] += item.count;
+    loads[0] += item.cost;
   }
-  for (const { id, count } of classes.sort((a, b) => b.count - a.count)) {
+  for (const { id, cost } of classes.sort((a, b) => b.cost - a.cost)) {
     const index = loads.indexOf(Math.min(...loads));
     shards[index].pad.push(id);
-    loads[index] += count;
+    loads[index] += cost;
   }
   return shards;
 }
@@ -387,7 +394,7 @@ function fast(prePush = false) {
 
 function buildArgs(derivedData) {
   return ["-project", "Xenon.xcodeproj", "-scheme", "Xenon", "-derivedDataPath", derivedData,
-    "-jobs", "3", "CODE_SIGNING_ALLOWED=NO"];
+    "-jobs", "3", "ARCHS=arm64", "CODE_SIGNING_ALLOWED=NO"];
 }
 
 function checkout() {

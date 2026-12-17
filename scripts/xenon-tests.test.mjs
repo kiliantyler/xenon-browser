@@ -221,6 +221,23 @@ for (const total of [3, 5]) test(`${total} regression shards partition every iPa
   assert.deepEqual(fallback.flatMap(s => s.handset), expectedPhone);
 });
 
+test("the release split reduces the longest first pass from GetMac run 50067331497", () => {
+  // Replay that run's class sizes and first attempts, independent of subsequent test additions.
+  const measured = {
+    Address: [8, 375], EdgeToolbar: [18, 534], Library: [6, 353], PageTools: [8, 261],
+    Settings: [23, 1131], StartPage: [7, 515], TabOverview: [13, 306], Viewport: [9, 303], Xenon: [9, 192],
+  };
+  const files = Object.entries(measured).map(([name, [count]]) => [
+    name + "UITests.swift", "class " + name + "UITests: BrowserUITests {" +
+      Array.from({ length: count }, (_, i) => "func test" + i + "() {}").join("\n") + "}",
+  ]);
+  const fixed = [435, 168, 300]; // App-hosted iPad tests, Swift package checks, phone invocation.
+  const costs = regressionShards(files, 3).map(({ pad }, i) => pad.reduce((seconds, id) =>
+    seconds + (id === "XenonTests" ? 0 : measured[id.split("/")[1].replace(/UITests$/, "")][1]), fixed[i]));
+  const previous = 168 + 1131 + 515 + 303; // Package checks, Settings, Start Page and Viewport.
+  assert.ok(Math.max(...costs) < previous, costs.join(", "));
+});
+
 for (const outcome of ["recovered", "persistent", "infrastructure", "startup", "stalled", "partial"]) {
   test("hosted regression retries only failing methods on the same device: " + outcome, t => {
     const cwd = mkdtempSync(join(tmpdir(), "xenon-retry-"));

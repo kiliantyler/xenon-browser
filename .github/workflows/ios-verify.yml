@@ -64,11 +64,12 @@ jobs:
         run: |
           swift test --xunit-output "$RUNNER_TEMP/xenon-core.xml"
           pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP"/xenon-core*.xml
-      # Each Mac builds locally so a shard never waits for another Mac or downloads its products.
+      # The generic simulator destination also builds Intel slices unless ARCHS is explicit.
+      # Each Apple silicon runner builds only the binaries it will use.
       - name: Build the app and its tests for the simulator
         run: >-
           xcodebuild build-for-testing -project Xenon.xcodeproj -scheme Xenon
-          -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+          -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
           -derivedDataPath "$RUNNER_TEMP/XenonDerivedData"
       - name: Verify bundled third-party files and licences
         run: scripts/third-party.sh --check "$RUNNER_TEMP/XenonDerivedData/Build/Products/Debug-iphonesimulator/Xenon.app"

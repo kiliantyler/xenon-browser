@@ -75,7 +75,7 @@ If command-line tools are selected instead of Xcode:
 ```sh
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
   xcodebuild -project Xenon.xcodeproj -scheme Xenon \
-  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+  -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
 ```
 
 Run the platform-independent tests with:
@@ -154,10 +154,13 @@ Every push to `main` runs full simulator regression on five GitHub-hosted Macs, 
 commits that might be selected for release. A newer push cancels the previous push. The suite router
 compares against the last successful run so changes from cancelled runs carry forward. Manual dispatches,
 including the daily full CI run through GitHub Scheduler, and retries have independent concurrency groups.
-Ordinary PR CI keeps the single GetMac package and simulator build job. No simulator job gets signing credentials.
+Ordinary PR CI keeps the single GetMac package and simulator build job. Simulator builds target arm64
+on Apple silicon. No simulator job gets signing credentials.
 
 On GitHub, four Macs split the iPad UI classes by test count and a fifth runs the iPhone selection
-independently. On GetMac, three Macs split the iPad tests and the third also runs the iPhone selection.
+independently. On GetMac, three Macs split iPad classes by estimated runtime. The runner multiplies
+each class's current test count by its measured average seconds per test. New classes use the overall
+average. The third Mac also runs the iPhone selection.
 Both plans reserve room for app-hosted iPad tests before the address journeys on the first Mac and
 for Swift package and static checks on the second Mac. An unfamiliar
 class layout sends the entire UI target to the second Mac so a new test cannot disappear from coverage.
