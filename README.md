@@ -343,7 +343,8 @@ WebKit and the system provide. Review that value before adding any other cryptog
 
 ### What’s New highlights
 
-Opt in from a feature PR by adding an entry to `ReleaseNotes.highlights` in
+Follow [What’s New and DevApps](AGENTS.md#whats-new-and-devapps) to decide when to preview a page and
+ask the owner. Implement it in the feature PR by adding an entry to `ReleaseNotes.highlights` in
 [ReleaseHighlights.swift](Core/Sources/XenonCore/ReleaseHighlights.swift). Give it a permanent ID, a heading,
 a benefit, a native preview and, optionally, a live control. Array order is page order. Keep earlier entries for
 people who skip releases. Written notes still use `changelog.d/` and open separately in Settings → About → Release Notes.

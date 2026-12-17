@@ -16,7 +16,45 @@ This file adds only what is local to this repository. A change to a shared rule 
 app-facing features in `Core/`, `Config/` and `UITests/` as well as `XenonApp/`. Review the feature against the
 same rules before handoff, even if the request never mentioned styling or motion.
 
-**Local rules.**
+## What’s New and DevApps
+
+Check the Kanvil ticket for `whats-new` and prior decisions when starting app work and again before a
+DevApps build. Follow any decision the owner already made. Apply the label only at the owner's request.
+Keep the usual release note for every shipped change. A highlight is optional.
+
+At DevApps delivery, send the verified install link (the receipt's exact `versionUrl`) and include
+any What’s New question in that same message. Never hold the build for an answer.
+
+- **With the label**, build a working [What’s New page](README.md#whats-new-highlights) in the feature PR
+  by default, even if the change falls outside the examples below. Include it in the Xenon Dev build.
+  Verify the page is visible, include the replay path (Settings → About → What’s New)
+  and ask **“Should this page stay in What’s New?”** The label requests a preview. Only a yes keeps it.
+- **Without the label**, ask **“Should I add this to What’s New?”** only if the change is important
+  enough to interrupt returning users. Say what they might miss in one sentence. Add a page in the
+  same PR only if the owner says yes.
+
+For an unlabeled change, ask when the page would teach a useful action or explain a consequential choice.
+These changes can qualify.
+
+- A new setting or toggle that changes everyday browsing, such as cleaning tracking links.
+- A new capability, such as restoring a closed tab group.
+- A gesture or shortcut people are unlikely to discover, such as holding the toolbar handle to edit buttons.
+- A changed default affecting privacy or navigation, especially when users can change it back.
+- A redesign that moves a familiar action or changes how to complete a common task.
+
+Without the label, skip routine fixes, performance work, cosmetic options, copy edits, internal changes
+and previously shipped features. A new toggle alone is insufficient. When in doubt, stay quiet.
+
+Ask while the feature PR is open. Record the question and any answer on the ticket so rebuilds and
+other agents do not ask again. Give the owner a chance to try the preview. If they decline or the
+feature reaches merge without an answer, omit the proposed page and its page-specific changes.
+Preserve the feature and release note. Respect any separate owner hold. Never delay a release for
+this process or require a minimum number of pages.
+
+Periodic audits may suggest overlooked candidates using the same criteria. Check existing pages, open
+PRs and prior decisions first. Audits never change labels, code or release status.
+
+## Local rules
 
 - Follow the [haptics rules](XenonApp/AGENTS.md#haptics) for every new or changed interaction.
 - Animate changes to Xenon’s controls and pages by default. Use the shared `browserAnimation` and control styles,
