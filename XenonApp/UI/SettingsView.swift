@@ -522,6 +522,7 @@ private struct PrivacySettings: View {
             Section {
                 blockerToggle($browser.preferences.privacy.shieldLevel)
                 Toggle("Global Privacy Control", isOn: $browser.preferences.privacy.sendGlobalPrivacyControl)
+                PrivacyControls.trackingToggle($browser.preferences.privacy.stripTrackingParameters)
                 CookiePopupToggle()
                 NavigationLink("Filter Lists") {
                     Form {

@@ -407,7 +407,7 @@ extension BrowserSessionTests {
         defer { fixture.remove() }
         let browser = await fixture.browser()
         let incoming = try XCTUnwrap(URL(string: "http://example.test:8080/path"))
-        browser.open(incoming)
+        browser.open(incoming.appending(queryItems: [URLQueryItem(name: "utm_source", value: "app")]))
         XCTAssertEqual(browser.selectedTab?.url, incoming)
         XCTAssertTrue(browser.preferences.privacy.upgradeConnections)
         let marker = UUID().uuidString
@@ -505,12 +505,13 @@ extension BrowserSessionTests {
     func testNewWindowSubmitsTheOriginalFormOnce() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
+        let action = "/receipt?utm_source=form"
         let local = try LocalPageFixture { path in
             let form = """
-            <form method="post" action="/receipt" target="_blank">
+            <form method="post" action="\(action)" target="_blank">
             <input name="note" value="one+two"></form>
             """
-            return ("text/html", Data((path == "/receipt" ? "<!doctype html><title>Receipt</title><p>Saved</p>" : form).utf8))
+            return ("text/html", Data((path == action ? "<!doctype html><title>Receipt</title><p>Saved</p>" : form).utf8))
         }
         let browser = await fixture.browser()
         await browser.prepareContentRules()
@@ -542,7 +543,7 @@ extension BrowserSessionTests {
         defer { observer.cancel(); titleObserver?.cancel() }
         _ = try await view.evaluateJavaScript("document.forms[0].submit()")
         await fulfillment(of: [opened, titled], timeout: 15)
-        XCTAssertEqual(local.submissions("/receipt"), ["POST note=one%2Btwo"])
+        XCTAssertEqual(local.submissions(action), ["POST note=one%2Btwo"])
         XCTAssertEqual(browser.selectedTab?.title, "Receipt")
         XCTAssertEqual(browser.selectedTab?.group, source.group)
         XCTAssertTrue(source.loadedWebView === view)
@@ -637,7 +638,7 @@ extension BrowserSessionTests {
         let source = try XCTUnwrap(browser.selectedTab)
         let page = try local.url("/article?code=ordinary")
         await completedNavigation(of: source) { source.load(page); _ = source.displayWebView() }
-        let callback = try local.url("/return?state=local&code=fixture-result")
+        let callback = try local.url("/return?state=local&code=fixture-result&utm_source=login")
         let view = try XCTUnwrap(source.onOpenWindow?(source.displayWebView().configuration, callback, nil))
         let child = try XCTUnwrap(browser.selectedTab)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

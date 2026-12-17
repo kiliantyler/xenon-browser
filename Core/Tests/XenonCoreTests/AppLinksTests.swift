@@ -269,7 +269,7 @@ final class LinkConsentTests: XCTestCase {
     func testSitesDoNotTakeATabForAnAppsWebView() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let (_, view, _) = try await openedPage(fixture)
+        let (_, view, _) = try await openedPage(fixture.browser())
         let agent = try await view.evaluateJavaScript("navigator.userAgent") as? String ?? ""
         // X's own test for an in-app web view.
         let inApp = try Regex(#"(?i)WebView|(iPhone|iPod|iPad)(?!.*Safari\/)|FB_\w|FB\w"#)
@@ -280,7 +280,7 @@ final class LinkConsentTests: XCTestCase {
     func testADesktopSiteSendsNoPhoneToken() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let (tab, view, page) = try await openedPage(fixture)
+        let (tab, view, page) = try await openedPage(fixture.browser())
         await completedNavigation(of: tab) { tab.toggleDesktopSite() }
         XCTAssertEqual(tab.url, try page.url())
         let agent = try await view.evaluateJavaScript("navigator.userAgent") as? String ?? ""
@@ -288,10 +288,28 @@ final class LinkConsentTests: XCTestCase {
         XCTAssertFalse(agent.contains("Mobile"), agent)
     }
 
+    func testTappedLinkIsCleanedBeforeTheFirstRequest() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let (tab, view, page) = try await openedPage(browser)
+        await completedNavigation(of: tab) {
+            view.evaluateJavaScript("""
+                const link = document.createElement('a');
+                link.href = '/article?q=swift&utm_source=mail';
+                document.body.append(link);
+                link.click();
+                """)
+        }
+        XCTAssertEqual(browser.selectedTab?.url, try page.url("/article?q=swift"))
+        XCTAssertEqual(page.count("/article?q=swift"), 1)
+        XCTAssertEqual(page.count("/article?q=swift&utm_source=mail"), 0)
+    }
+
     func testALinkMeantForSafariLoadsInTheTab() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let (tab, view, page) = try await openedPage(fixture)
+        let (tab, view, page) = try await openedPage(fixture.browser())
         let next = try page.url("/next")
         await completedNavigation(of: tab) {
             view.evaluateJavaScript("location.href = 'x-safari-\(next.absoluteString)'")
@@ -314,7 +332,7 @@ final class LinkConsentTests: XCTestCase {
         for script in frames {
             let fixture = try BrowserFixture()
             defer { fixture.remove() }
-            let (tab, view, page) = try await openedPage(fixture)
+            let (tab, view, page) = try await openedPage(fixture.browser())
             let start = try page.url()
             // The frame's link reaches the tab's own decision, which keeps the page.
             let asked = expectation(description: "The frame's link was decided")
@@ -331,8 +349,7 @@ final class LinkConsentTests: XCTestCase {
         }
     }
 
-    private func openedPage(_ fixture: BrowserFixture) async throws -> (BrowserTab, WKWebView, LocalPageFixture) {
-        let browser = await fixture.browser()
+    private func openedPage(_ browser: BrowserStore) async throws -> (BrowserTab, WKWebView, LocalPageFixture) {
         await browser.prepareContentRules()
         let page = try LocalPageFixture { _ in ("text/html", Data("<p>Page</p>".utf8)) }
         let url = try page.url()

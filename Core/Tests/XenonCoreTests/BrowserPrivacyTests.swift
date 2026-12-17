@@ -86,6 +86,23 @@ final class BrowserPrivacyTests: XCTestCase {
         }
     }
 
+    func testSharingUsesCurrentLinkSettingsWithoutChangingThePage() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let url = try XCTUnwrap(URL(string: "https://news.example.test/article?fbclid=abc"))
+        browser.preferences.privacy.stripTrackingParameters = false
+        browser.open(url)
+        let tab = try XCTUnwrap(browser.selectedTab)
+        XCTAssertEqual(tab.shareableURL, url)
+        browser.preferences.privacy.stripTrackingParameters = true
+        XCTAssertEqual(tab.shareableURL?.absoluteString, "https://news.example.test/article")
+        XCTAssertEqual(tab.url, url)
+        browser.toggleShields(for: tab, feedback: .silent)
+        XCTAssertEqual(tab.shareableURL, url)
+        XCTAssertEqual(browser.newTab(select: false, url: url).url, url)
+    }
+
     func testHTTPSFirstHonorsShieldsAndSiteExceptions() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

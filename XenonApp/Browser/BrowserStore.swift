@@ -1727,7 +1727,7 @@ final class BrowserStore: ObservableObject {
         tab.loadedWebView?.stopLoading()
         profile.updatePrivacy(reload: tab)
         // A parent domain's exception can still cover this site.
-        if feedback == .actionOwned, allowsBlocking(in: tab), wasEnabled != shieldsAreEnabled(for: tab.url) {
+        if feedback == .actionOwned, allowsBlocking(isPrivate: tab.isPrivate), wasEnabled != shieldsAreEnabled(for: tab.url) {
             haptics.play(.tap)
         }
     }
@@ -1899,7 +1899,8 @@ final class BrowserStore: ObservableObject {
         prefersBundled: Bool = false,
         restoring: Bool = false
     ) -> BrowserTab {
-        let tab = BrowserTab(url: url, title: title, isPrivate: isPrivate, group: group,
+        let destination = restoring ? url : url.map { cleanLink($0, isPrivate: isPrivate) }
+        let tab = BrowserTab(url: destination, title: title, isPrivate: isPrivate, group: group,
                              prefersBundled: prefersBundled, restoring: restoring, defaults: defaults, websiteDataStore: websiteDataStore)
         tab.isPinned = pinned && !isPrivate
         bind(tab)
@@ -1931,6 +1932,9 @@ final class BrowserStore: ObservableObject {
         tab.onCloseWindow = { [weak self] child, openerID in
             guard let self, tabs.contains(where: { $0 === child }) else { return }
             close([child.id], includingPinned: true, scriptOpenerID: openerID)
+        }
+        tab.cleanLink = { [weak self] url in
+            self?.cleanLink(url, isPrivate: isPrivate) ?? url
         }
         tab.linkVerdict = { [weak self] url in
             guard let self, !retired else { return .stay }
@@ -2049,12 +2053,17 @@ final class BrowserStore: ObservableObject {
         for tab in tabs { configure(tab) }
     }
 
-    private func allowsBlocking(in tab: BrowserTab) -> Bool {
-        !tab.isPrivate || (defaults.object(forKey: Self.privateBlockingKey) as? Bool ?? true)
+    func cleanLink(_ url: URL, isPrivate: Bool) -> URL {
+        guard url.query != nil, shieldsAreEnabled(for: url), allowsBlocking(isPrivate: isPrivate) else { return url }
+        return preferences.privacy.cleanedLink(url)
+    }
+
+    private func allowsBlocking(isPrivate: Bool) -> Bool {
+        !isPrivate || (defaults.object(forKey: Self.privateBlockingKey) as? Bool ?? true)
     }
 
     private func configure(_ tab: BrowserTab) {
-        let blocks = allowsBlocking(in: tab)
+        let blocks = allowsBlocking(isPrivate: tab.isPrivate)
         let privacy = preferences.privacy
         tab.configurePrivacy(
             ruleList: blocks ? currentRuleList : nil,

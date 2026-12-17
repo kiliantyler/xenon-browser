@@ -108,6 +108,10 @@ struct SiteSettingsPanel: View {
 struct PrivacyControls: View {
     @EnvironmentObject private var browser: BrowserStore
 
+    static func trackingToggle(_ enabled: Binding<Bool>) -> some View {
+        Toggle("Clean Tracking Links", isOn: enabled)
+    }
+
     var body: some View {
         Group {
             Picker("Protection level", selection: $browser.preferences.privacy.shieldLevel) {
@@ -115,6 +119,7 @@ struct PrivacyControls: View {
             }
             Toggle("Block ads", isOn: $browser.preferences.privacy.blockAds)
             Toggle("Block trackers", isOn: $browser.preferences.privacy.blockTrackers)
+            Self.trackingToggle($browser.preferences.privacy.stripTrackingParameters)
             Toggle("Block third-party cookies", isOn: $browser.preferences.privacy.blockThirdPartyCookies)
             Toggle("Fingerprint protection", isOn: $browser.preferences.privacy.blockFingerprinting)
             Toggle("Upgrade connections to HTTPS", isOn: $browser.preferences.privacy.upgradeConnections)

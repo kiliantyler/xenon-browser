@@ -12,6 +12,16 @@ struct ReleaseNotesTests {
         #expect(!ReleaseNotes.owed(running: "0.3.0", last: nil, usedBefore: false))
     }
 
+    #if SWIFT_PACKAGE
+    // The simulator uses a separate preview boundary for its placeholder version.
+    @Test func upgradingFromTheLastReleaseOffersLinkCleaning() throws {
+        var history = ReleaseNotes.HighlightHistory()
+        let pages = history.update(ReleaseNotes.highlights, running: "1.5.1", last: "1.5.0", usedBefore: true)
+        let page = try #require(pages.first { $0.id == "clean-tracking-links" })
+        #expect(page.control == .trackingLinks)
+    }
+    #endif
+
     @Test func curatedUpdatesFollowTheVersionsActuallyCrossed() {
         let catalog = [
             ReleaseNotes.Highlight(id: "size", after: "1.0.0", title: "Size", detail: "Resize", preview: .hiddenToolbars, control: .hiddenToolbars),

@@ -9,7 +9,10 @@ extension ReleaseNotes {
                   preview: .toolbarEditor),
         Highlight(id: "hidden-toolbars", after: previousRelease, title: "Choose what stays visible",
                   detail: "When the toolbars hide, keep the site’s address in view or resize the tab at the edge of the screen.",
-                  preview: .hiddenToolbars, control: .hiddenToolbars)
+                  preview: .hiddenToolbars, control: .hiddenToolbars),
+        Highlight(id: "clean-tracking-links", after: previousRelease, title: "Cleaner links",
+                  detail: "Xenon removes common tracking codes from links you open, copy and share. You can change this in Privacy & Security.",
+                  preview: .trackingLinks, control: .trackingLinks)
     ]
 
     // Xcode's simulator scheme uses a placeholder marketing version, before any shipping tag.
@@ -20,8 +23,8 @@ extension ReleaseNotes {
     #endif
 
     public struct Highlight: Hashable, Identifiable, Sendable {
-        public enum Preview: Sendable { case toolbarEditor, hiddenToolbars }
-        public enum Control: Sendable { case hiddenToolbars }
+        public enum Preview: Sendable { case toolbarEditor, hiddenToolbars, trackingLinks }
+        public enum Control: Sendable { case hiddenToolbars, trackingLinks }
 
         public let id: String
         let after: String

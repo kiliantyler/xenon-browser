@@ -296,6 +296,24 @@ struct BrowserWalkthrough: View {
 
     @ViewBuilder private func preview(_ kind: ReleaseNotes.Highlight.Preview, active: Bool) -> some View {
         switch kind {
+        case .trackingLinks:
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 0) {
+                    Text("example.com")
+                    Text("?utm_source=mail").strikethrough().foregroundStyle(theme.ink.opacity(0.7))
+                }
+                .font(.system(size: 14, weight: .medium))
+                Label("example.com", systemImage: "link")
+                    .foregroundStyle(theme.tint)
+            }
+            .font(.system(size: 16, weight: .semibold, design: .rounded))
+            .lineLimit(1).minimumScaleFactor(0.65)
+            .padding(18)
+            .background(theme.panel, in: .rect(cornerRadius: 22))
+            .shadow(color: theme.tint.opacity(0.22), radius: 14, y: 6)
+            .frame(maxWidth: 270)
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
         case .toolbarEditor:
             // Always demonstrate a side handle, including for bottom bars and custom layouts without one.
             PracticeBrowser(lesson: .moveButtons, active: active, bar: false, onRight: onRight,
@@ -329,18 +347,21 @@ struct BrowserWalkthrough: View {
             switch item {
             case .highlight(let highlight):
                 preview(highlight.preview, active: item == step)
-                switch highlight.control {
-                case .hiddenToolbars:
+                if let control = highlight.control {
                     VStack(spacing: 8) {
-                        pickerRow("Hidden Toolbars", recall.picker)
-                        recall.dimensions(haptics: browser.haptics)
+                        switch control {
+                        case .hiddenToolbars:
+                            pickerRow("Hidden Toolbars", recall.picker)
+                            recall.dimensions(haptics: browser.haptics)
+                        case .trackingLinks:
+                            PrivacyControls.trackingToggle($browser.preferences.privacy.stripTrackingParameters)
+                        }
                     }
                     .multilineTextAlignment(.leading)
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, control == .hiddenToolbars ? 8 : 16)
                     .background(theme.panel, in: .rect(cornerRadius: 22))
                     .animation(motion, value: recall.style)
-                case nil: EmptyView()
                 }
             case .welcome, .toolbars, .tabs, .menu, .moveButtons:
                 PracticeBrowser(lesson: item, active: item == step, bar: atBottom, onRight: onRight,

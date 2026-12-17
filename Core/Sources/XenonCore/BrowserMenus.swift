@@ -124,6 +124,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
                        ("Fill In Addresses", ["autocomplete"]), ("Show Start Page When Tapped", []),
                        ("Standard Keyboard", [])]
         case .privacy: [("Block Ads and Trackers", ["content blockers", "shields"]),
+                        ("Clean Tracking Links", ["utm", "tracking parameters"]),
                         ("Global Privacy Control", []), ("Answer Cookie Popups", ["cookies"]),
                         ("Filter Lists", ["protection", "fingerprint", "https", "scripts", "do not track"]),
                         ("Website Data", ["cookies", "storage"]), ("Clear History and Website Data", [])]

@@ -91,8 +91,9 @@ private struct PageActions: ViewModifier {
             browser.newTab(isPrivate: tab?.isPrivate ?? false, url: url)
             finish()
         }
-        Button("Copy Link", systemImage: "doc.on.doc") { UIPasteboard.general.url = url }
-        ShareLink(item: url)
+        let shareable = browser.cleanLink(Kagi.withoutToken(url), isPrivate: tab?.isPrivate ?? false)
+        Button("Copy Link", systemImage: "doc.on.doc") { UIPasteboard.general.url = shareable }
+        ShareLink(item: shareable)
     }
 
     @ViewBuilder private func actions() -> some View {
