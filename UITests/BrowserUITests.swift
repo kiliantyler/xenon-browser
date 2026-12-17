@@ -17,6 +17,18 @@ extension XCUIElement {
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: uiTimeout), .completed,
                        "Layout did not settle for \(self)", file: file, line: line)
     }
+
+    /// Turns a native switch row over with one tap and waits for the opposite value.
+    /// A tap in the middle can land on the draggable thumb and leave the switch as it was, so tap the open end of
+    /// the track instead. Call it on the row even when the row is itself exposed as a switch.
+    func flipSwitch(file: StaticString = #filePath, line: UInt = #line) {
+        let isOn = value as? String == "1"
+        switches.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: isOn ? 0.25 : 0.75, dy: 0.5)).tap()
+        let flipped = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", isOn ? "0" : "1"),
+                                                object: self)
+        XCTAssertEqual(XCTWaiter.wait(for: [flipped], timeout: uiTimeout), .completed,
+                       "\(self) stayed \(isOn ? "on" : "off") after one tap", file: file, line: line)
+    }
 }
 
 /// Each XCTest instance owns its launch configuration and its loopback server.

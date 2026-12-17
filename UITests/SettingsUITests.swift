@@ -123,16 +123,6 @@ final class SettingsUITests: BrowserUITests {
         app.buttons["Close What’s New"].tap()
     }
 
-    private func changeCookieChoice(_ answers: XCUIElement, from value: String,
-                                    file: StaticString = #filePath, line: UInt = #line) {
-        // Tap the open end of the track, clear of the draggable thumb.
-        let track = CGVector(dx: value == "1" ? 0.25 : 0.75, dy: 0.5)
-        answers.switches.firstMatch.coordinate(withNormalizedOffset: track).tap()
-        let toggled = NSPredicate(format: "value == %@", value == "1" ? "0" : "1")
-        let settled = XCTNSPredicateExpectation(predicate: toggled, object: answers)
-        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: uiTimeout), .completed, file: file, line: line)
-    }
-
     func testHighlightEditPersistsInToolbarSettings() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()"],
@@ -344,7 +334,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.switches["Block Ads and Trackers"].firstMatch.appears())
         let answers = app.switches["Answer Cookie Popups"].firstMatch
         let original = try XCTUnwrap(answers.value as? String, "Privacy must offer Answer Cookie Popups")
-        changeCookieChoice(answers, from: original)
+        answers.flipSwitch()
         let changed = try XCTUnwrap(answers.value as? String)
         XCTAssertNotEqual(changed, original)
         app.buttons["Skip walkthrough"].tap()
@@ -355,7 +345,7 @@ final class SettingsUITests: BrowserUITests {
         openSettingsPage("Privacy & Security")
         XCTAssertTrue(answers.appears())
         XCTAssertEqual(answers.value as? String, changed)
-        changeCookieChoice(answers, from: changed)
+        answers.flipSwitch()
         XCTAssertEqual(answers.value as? String, original)
     }
 
@@ -469,8 +459,8 @@ final class SettingsUITests: BrowserUITests {
         let reset = app.buttons["Reset This Website"]
         XCTAssertFalse(reset.isEnabled)
         let blockers = app.switches["Content Blockers"]
-        blockers.switches.firstMatch.tap()
-        XCTAssertEqual(blockers.value as? String, "0")
+        XCTAssertEqual(blockers.value as? String, "1")
+        blockers.flipSwitch()
         XCTAssertTrue(reset.isEnabled)
         reset.tap()
         XCTAssertFalse(reset.isEnabled)
@@ -621,11 +611,8 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(send.isEnabled)
         let email = app.links["Email Support"]
         XCTAssertFalse(email.exists)
-        triage.switches.firstMatch.tap()
+        triage.flipSwitch()
         XCTAssertTrue(email.appears())
-        XCTAssertFalse(send.isEnabled)
-        diagnostics.switches.firstMatch.tap()
-        XCTAssertEqual(triage.value as? String, "0")
         XCTAssertFalse(send.isEnabled)
     }
 

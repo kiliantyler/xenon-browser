@@ -42,7 +42,12 @@
       "paths": ["UITests"],
       "multiline": true,
       "patterns": ["\\b(\\w+) = app\\.switches\\[\"Answer Cookie Popups\"\\](?:(?!\\n    (?:private )?func )[\\s\\S])*?\\b\\1(?:\\.switches\\.firstMatch)?\\.tap\\("],
-      "message": "test-audit ready: use changeCookieChoice to tap the open switch track and wait for the new value on every page."
+      "message": "test-audit ready: use flipSwitch to tap the open switch track and wait for the new value on every page."
+    },
+    "ready-switch-center-tap": {
+      "paths": ["UITests"],
+      "patterns": ["\\bswitches(?:\\[[^\\]\\n]+\\])?(?:\\.firstMatch)?\\.tap\\(\\)"],
+      "message": "test-audit ready: a tap in the middle of a switch can land on its thumb and change nothing. Use flipSwitch, which taps the open track and waits for the opposite value."
     },
     "leak-update-sheet": {
       "paths": ["UITests/BrowserUITests.swift"],
