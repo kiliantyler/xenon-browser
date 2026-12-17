@@ -133,7 +133,7 @@ extension ToolbarButton {
     var detail: String? {
         switch self {
         case .backForward: "Forward shows only when there's a page ahead."
-        case .handle: "Tap it to hide the toolbars. Dragging it moves the buttons, as dragging any of them does."
+        case .handle: "Tap to hide the toolbars. Drag to move the buttons. Hold to customize the toolbar."
         case .search: "Starts typing an address."
         case .bookmarks: "Opens your bookmarks."
         case .reload: "Stops a page that's still loading."
@@ -335,7 +335,9 @@ struct BrowserChrome: View {
     let showsNotices: Bool
     let showTabs: () -> Void
     let openPageFeedback: () -> Void
-    let openSettings: () -> Void
+    let openSettings: (SettingsPage?) -> Void
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var customizing = false
 
     private var recall = HiddenToolbarPreferences()
     @AppStorage(ToolbarOptions.rightKey) private var storedRight = true
@@ -477,27 +479,16 @@ struct BrowserChrome: View {
                     .position(x: address.midX, y: address.midY + band)
                     .transition(.scale(scale: 0.4, anchor: atTop ? .top : .bottom).combined(with: .opacity))
             }
-            // With no buttons, the pill goes away.
-            if !hidden && !isEditing && buttonSlots > 0 {
-                Group {
-                    if controls.bar {
-                        buttonBar(buttons)
-                    } else {
-                        buttonPill(buttons, resting: pill, onRight: controls.onRight)
-                    }
-                }
-                .foregroundStyle(onStartPage ? theme.tint : Color.primary)
-                .buttonStyle(BrowserIconButtonStyle(symbolSize: 20))
-                .frame(width: pill.width, height: pill.height)
-                .clipShape(Capsule())
-                .floatingBrowserControl()
-                // Slots can return mid-transition as the keyboard releases space. Give them
-                // the moving pill's coordinate space, including buttons added on that frame.
-                .geometryGroup()
-                .offset(controls.bar ? .zero : drag)
-                .position(x: pill.midX, y: pill.midY + band)
-                .transition((controls.bar ? AnyTransition.offset(y: 90) : .offset(x: controls.onRight ? 90 : -90))
-                    .combined(with: .opacity))
+            if !hidden && !isEditing && controls.bar && buttonSlots > 0 {
+                buttonBar(buttons)
+                    .foregroundStyle(onStartPage ? theme.tint : Color.primary)
+                    .buttonStyle(BrowserIconButtonStyle(symbolSize: 20))
+                    .frame(width: pill.width, height: pill.height)
+                    .clipShape(Capsule())
+                    .floatingBrowserControl()
+                    .geometryGroup()
+                    .position(x: pill.midX, y: pill.midY + band)
+                    .transition(.offset(y: 90).combined(with: .opacity))
             }
         }
         // The rail leaves while editing. Keep its resting gutter so the start page
@@ -528,7 +519,28 @@ struct BrowserChrome: View {
                 .padding(.bottom, pageControls.insets.bottom)
             }
         }
+        .accessibilityHidden(customizing)
+        .overlay {
+            if !hidden && !isEditing && !controls.bar && (buttonSlots > 0 || hasHandle) {
+                ToolbarEditor(stored: $storedButtons, pane: size, placement: controls, editing: customizing,
+                              drag: drag, settings: { confirmCustomization(); openSettings(.toolbars) },
+                              done: confirmCustomization) {
+                    buttonPill(buttons, resting: pill, onRight: controls.onRight)
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(onStartPage ? theme.tint : Color.primary)
+                        .buttonStyle(BrowserIconButtonStyle(symbolSize: 20))
+                }
+                .offset(y: band / 2)
+                .transition(.offset(x: controls.onRight ? 90 : -90).combined(with: .opacity))
+            }
+        }
         .offset(y: -band)
+        .onChange(of: tab.id) { finishCustomizing() }
+        .onChange(of: scenePhase) { if scenePhase == .background { finishCustomizing() } }
+        .onChange(of: hidden || isEditing || !showsNotices || !hasHandle || controls.bar) { _, unavailable in
+            if unavailable { finishCustomizing() }
+        }
+        .onDisappear(perform: finishCustomizing)
         .animation(motion, value: hidden)
         .animation(motion, value: recall.style)
         .animation(motion, value: isEditing)
@@ -540,9 +552,9 @@ struct BrowserChrome: View {
         .animation(motion, value: atBottom)
         .animation(motion, value: tab.controlsAside)
         // Moved aside for a page, the controls return to their places with the next one.
-        .onChange(of: tab.url) { tab.controlsAside = false }
+        .onChange(of: tab.url) { tab.controlsAside = false; finishCustomizing() }
         // A page opened from the start page under the keyboard ends the typing.
-        .onChange(of: tab.isLoading) { _, loading in if loading { isEditing = false } }
+        .onChange(of: tab.isLoading) { _, loading in if loading { isEditing = false; finishCustomizing() } }
         .statusBarHidden(hidden)
         // The page keeps its own bottom bars clear of what these controls take of its bottom edge. A tab that
         // takes this pane's place is told too, whatever the tab before it was told.
@@ -572,9 +584,10 @@ struct BrowserChrome: View {
                 .accessibilityActions { if !hasHandle { moveActions } }
         }
         // The pill follows the finger, so the drag is measured against the screen.
-        .highPriorityGesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
+        .simultaneousGesture(DragGesture(minimumDistance: 10, coordinateSpace: .global)
             .updating($drag) { value, state, _ in state = value.translation }
             .onEnded { value in
+                guard !customizing else { return }
                 let move = value.translation
                 let outward = onRight ? move.width : -move.width
                 // A swipe off the pill's own edge sends the toolbars away.
@@ -620,14 +633,33 @@ struct BrowserChrome: View {
         })
     }
 
+    private func customize() {
+        guard !customizing, showsNotices else { return }
+        withAnimation(motion) { customizing = true }
+        browser.haptics.play(.open)
+    }
+
+    // Navigation and lifecycle changes only clean up. An explicit exit confirms the user's action.
+    private func confirmCustomization() {
+        guard customizing else { return }
+        finishCustomizing()
+        browser.haptics.play(.close)
+    }
+
+    private func finishCustomizing() {
+        guard customizing else { return }
+        withAnimation(motion) { customizing = false }
+    }
+
     private var handle: some View {
         Capsule().fill(.tertiary)
             .frame(width: 30, height: 7)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
             // A tap sends the toolbars away, for a page that does not scroll.
-            .onTapGesture { tab.controls = .away }
-            .help("Hide toolbars. Drag to move the buttons.")
+            .onTapGesture { if !customizing { tab.controls = .away } }
+            .toolbarHold(customize)
+            .help("Tap to hide the toolbars. Drag to move the buttons. Hold to customize.")
             .accessibilityElement()
             .accessibilityLabel("Move buttons")
             .accessibilityHint("Hides the toolbars. Swipe up or down to move the buttons along the edge.")
@@ -729,7 +761,7 @@ struct BrowserChrome: View {
         case .desktopSite: tab.toggleDesktopSite()
         case .contentBlockers: browser.toggleShields(for: tab)
         case .hideToolbars: tab.controls = .away
-        case .settings: openSettings()
+        case .settings: openSettings(nil)
         case .favorites: showSheet(.favorites, tab)
         case .downloads: showSheet(.downloads, tab)
         case .siteSettings: showSheet(.shields, tab)
@@ -751,7 +783,7 @@ struct BrowserChrome: View {
                     if section.inOneRow {
                         // The browser's own items share one row with Settings, so a phone shows them all.
                         ControlGroup {
-                            browserShortcuts(haptics: browser.haptics, openSettings: openSettings) {
+                            browserShortcuts(haptics: browser.haptics, openSettings: { openSettings(nil) }) {
                                 ForEach(shown.items) { menuItem($0) }
                             }
                         }

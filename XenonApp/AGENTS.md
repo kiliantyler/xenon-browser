@@ -103,7 +103,7 @@ gesture, label, icon, location, default, eligibility rule or behavior changes.
 | Search | Search providers, default engine, Kagi account requirements, suggestion defaults, data sent while typing and private tab behavior |
 | Privacy | Ad and tracker blocking, site exceptions in the page menu and Answer Cookie Popups (on unless turned off in the walkthrough or Settings) |
 | You’re set | Eligibility for Default Browser and the system settings shortcut, Finish and optional Explore power features |
-| Move the buttons | Local practice handle on either edge, Move Aside and the bottom bar alternative |
+| Move the buttons | Drag the local practice handle to either edge or hold it to customize the toolbar without changing saved buttons, Move Aside and the bottom bar alternative |
 | Bangs | Search shortcuts and names from BangShortcut defaults, Kagi’s own bangs |
 | Tab groups and Search Tabs | Group pages, finding tabs by title or address in the Tabs menu |
 | Tab layout | Settings → Toolbars → Tab Layout, Stack and Tiles |

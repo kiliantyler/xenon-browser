@@ -1847,6 +1847,18 @@ final class BrowserStore: ObservableObject {
     }
 
     func clearHistory() {
+        if removeHistory() { haptics.play(.discard) }
+    }
+
+    func clearHistoryAndWebsiteData() async {
+        var changed = removeHistory()
+        // WebKit doesn't report a removal count. Only check for records if history was empty.
+        if !changed { changed = !(await websiteData()).isEmpty }
+        await clearWebsiteData()
+        if changed { haptics.play(.discard) }
+    }
+
+    private func removeHistory() -> Bool {
         let changed = !history.isEmpty || !pastSearches.isEmpty
         notice = nil
         profile.invalidateHistory()
@@ -1857,7 +1869,7 @@ final class BrowserStore: ObservableObject {
         persist(pastSearches, key: Keys.searches)
         siteIcons.clear()
         protectChanges()
-        if changed { haptics.play(.discard) }
+        return changed
     }
 
     func websiteData() async -> [WKWebsiteDataRecord] {

@@ -336,6 +336,7 @@ extension BrowserSessionTests {
             tap()
             toolbar()
             haptics.play(.tap)
+            haptics.play(.pickup)
             haptics.play(.swipeOrBulkClose)
             for stage in [BrowserLayout.PullStage.first, .middle, .last, .armed, .resting] {
                 haptics.play(.pull(stage))
@@ -344,14 +345,15 @@ extension BrowserSessionTests {
                 XCTAssertTrue(impacts.isEmpty)
                 continue
             }
-            XCTAssertEqual(impacts.map(\.style), [.light, .light, .light, .medium, .light, .light, .light, .rigid])
-            guard impacts.count == 8 else { return }
+            XCTAssertEqual(impacts.map(\.style), [.light, .light, .light, .light, .medium, .light, .light, .light, .rigid])
+            guard impacts.count == 9 else { return }
             XCTAssertEqual(impacts[0], impacts[1])
             XCTAssertEqual(impacts[0], impacts[2])
+            XCTAssertEqual(impacts[0], impacts[3])
             if strength == .standard { XCTAssertEqual(impacts[0], initial) }
             let levels = impacts.map(\.intensity)
-            XCTAssertLessThan(levels[0], levels[3])
-            XCTAssertTrue(zip(levels.dropFirst(4), levels.dropFirst(5)).allSatisfy { $0 < $1 })
+            XCTAssertLessThan(levels[0], levels[4])
+            XCTAssertTrue(zip(levels.dropFirst(5), levels.dropFirst(6)).allSatisfy { $0 < $1 })
             XCTAssertTrue(levels.allSatisfy { $0 > 0 && $0 <= 1 })
             XCTAssertTrue(zip(previous, levels).allSatisfy { $0 < $1 })
             previous = levels

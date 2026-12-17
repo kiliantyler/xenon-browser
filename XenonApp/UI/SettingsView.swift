@@ -18,9 +18,18 @@ struct SettingsView: View {
     @FocusState private var searchFocused: Bool
     @State private var pageWidth: CGFloat?
     @Environment(\.browserAnimation) private var motion
+    @State private var path: [SettingsPage]
     let onShowPage: () -> Void
     let onShowReleaseNotes: () -> Void
     var onSendFeedback: (() -> Void)?
+
+    init(page: SettingsPage? = nil, onShowPage: @escaping () -> Void,
+         onShowReleaseNotes: @escaping () -> Void, onSendFeedback: (() -> Void)? = nil) {
+        _path = State(initialValue: page.map { [$0] } ?? [])
+        self.onShowPage = onShowPage
+        self.onShowReleaseNotes = onShowReleaseNotes
+        self.onSendFeedback = onSendFeedback
+    }
 
     static let appearanceKey = "xenon.appearance.theme"
     static let appearances = ["Automatic", "Light", "Dark"]
@@ -32,7 +41,7 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Form {
                 if query.trimmingCharacters(in: .whitespaces).isEmpty {
                     Section("Personalization") {
@@ -58,6 +67,9 @@ struct SettingsView: View {
             // Showing or hiding it lays the arriving page out again after the slide.
             .barOverSky()
             .toolbar { header }
+            .navigationDestination(for: SettingsPage.self) { page in
+                destination(page).settingsPage(page.title)
+            }
             .task {
                 catalog = await Task.detached { AppIconCatalog.bundled }.value
             }
@@ -157,9 +169,7 @@ struct SettingsView: View {
             }
         } else {
             ForEach(matches) { match in
-                NavigationLink {
-                    destination(match.page).settingsPage(match.page.title)
-                } label: {
+                NavigationLink(value: match.page) {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(match.control).font(.body.weight(.medium)).foregroundStyle(theme.ink)
@@ -185,9 +195,7 @@ struct SettingsView: View {
 
     private func pages(_ pages: SettingsPage...) -> some View {
         ForEach(pages) { page in
-            NavigationLink {
-                destination(page).settingsPage(page.title)
-            } label: {
+            NavigationLink(value: page) {
                 HStack {
                     Label { Text(page.title) } icon: { icon(page) }
                     if let value = currentValue(for: page) {
@@ -327,10 +335,16 @@ private struct SettingsSurface: ViewModifier {
 }
 
 extension View {
+    /// The opening spring can expose the sheet below the content's own background.
+    func sheetSurface(_ theme: XenonTheme) -> some View {
+        presentationBackground { theme.canvas }
+    }
+
     /// The sheet owns the sky. A nested library list can scroll independently below its fixed selector.
     @ViewBuilder func skySheet(_ title: String?, theme: XenonTheme?, skyHeight: CGFloat = 176) -> some View {
         if let theme {
             self
+                .sheetSurface(theme)
                 .scrollContentBackground(.hidden)
                 .mask {
                     // The header sits in the bar, whose bottom edge is this view's top. Its controls end 6 points
@@ -529,8 +543,7 @@ private struct PrivacySettings: View {
             Button("Clear History and Website Data", role: .destructive) {
                 isClearing = true
                 Task {
-                    browser.clearHistory()
-                    await browser.clearWebsiteData()
+                    await browser.clearHistoryAndWebsiteData()
                     isClearing = false
                 }
             }
@@ -1040,8 +1053,7 @@ private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View
     let rest: String
     var styled = false
     var choices = Array(Item.allCases)
-    var canAdd: (Item) -> Bool = { _ in true }
-    let save: ([Item]) -> Void
+    let save: (String) -> Void
     @ViewBuilder let footer: () -> Footer
     /// The sections under the two lists.
     @ViewBuilder let more: () -> More
@@ -1054,14 +1066,11 @@ private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View
                     row(item)
                 }
                 .onMove { from, to in
-                    var items = shown
-                    items.move(fromOffsets: from, toOffset: to)
-                    save(items)
+                    let index = to - from.count(in: 0..<to)
+                    save(Item.move(from.map { shown[$0] }, to: index, in: shown))
                 }
                 .onDelete { offsets in
-                    var items = shown
-                    items.remove(atOffsets: offsets)
-                    save(items)
+                    save(Item.remove(offsets.map { shown[$0] }, from: shown))
                 }
             } header: {
                 Text("Shown, top to bottom")
@@ -1076,10 +1085,10 @@ private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View
                             row(item)
                             Spacer()
                             BrowserControl(title: "Show " + item.title, symbol: "plus.circle.fill") {
-                                save(shown + [item])
+                                save(Item.insert(item, at: shown.count, into: shown))
                             }
                             .foregroundStyle(.green)
-                            .disabled(!canAdd(item))
+                            .disabled(!Item.canAdd(item, to: shown))
                         }
                     }
                 }
@@ -1115,8 +1124,7 @@ private struct ToolbarButtonSettings: View {
         let used = shown.reduce(0) { $0 + $1.weight }
         ShownItemsEditor(shown: shown, rest: "More Buttons",
                          choices: ToolbarButton.allCases.filter { $0 != .feedback },
-                         canAdd: { used + $0.weight <= ToolbarButton.limit },
-                         save: { stored = ToolbarButton.store($0) }) {
+                         save: { stored = $0 }) {
             Text("\(used) of \(ToolbarButton.limit), Back and Forward counting as two. A screen too small for them all shows the first that fit.")
         } more: {
             Section {
@@ -1327,7 +1335,7 @@ struct StartPageSettings: View {
 
     var body: some View {
         ShownItemsEditor(shown: StartSection.named(stored), rest: "More Sections", styled: true,
-                         save: { stored = StartSection.store($0) }) {
+                         save: { stored = $0 }) {
             Text("A section with nothing in it yet is left off the start page.")
         } more: {
             Section {

@@ -23,6 +23,7 @@ struct BrowserRootView: View {
     @Environment(\.privateBrowserTheme) private var privateTheme
     @State private var settingsFromPrivate = false
     @State private var settingsTabID: UUID?
+    @State private var settingsPage: SettingsPage?
     @State private var showsSettings = false
     /// Deferred until the Settings sheet finishes dismissing so a freshly mounted `WKWebView`
     /// paints into an unoccluded window instead of stalling behind the sheet transition.
@@ -130,7 +131,8 @@ struct BrowserRootView: View {
         }
     }
 
-    private func openSettings(isPrivate: Bool, tab: BrowserTab?) {
+    private func openSettings(isPrivate: Bool, tab: BrowserTab?, page: SettingsPage? = nil) {
+        settingsPage = page
         settingsTabID = tab?.isPrivate == isPrivate ? tab?.id : nil
         settingsFromPrivate = isPrivate
         showsSettings = true
@@ -261,12 +263,15 @@ struct BrowserRootView: View {
                 }
             }) { presentation in
                 let tab = presentation.tab
+                // The tab list chooses its own palette when switching groups.
+                let palette = tab.isPrivate && presentation.destination != .tabs ? privateTheme : regularTheme
                 Group {
                     switch presentation.destination {
                     case .highlights:
                         BrowserWalkthrough(highlights: browser.profile.highlights)
                     case .feedbackIntro:
                         BrowserWalkthrough(feedbackOnly: true)
+                            .sheetSurface(palette)
                             .presentationDetents([.height(420), .large])
                     case .feedback:
                         feedbackSheet(for: tab)
@@ -277,6 +282,7 @@ struct BrowserRootView: View {
                                 opensFeedbackAfterShields = true
                                 sheet = nil
                             }
+                            .sheetSurface(palette)
                             .presentationDetents([.medium, .large])
                             .presentationDragIndicator(.visible)
                         }
@@ -293,6 +299,7 @@ struct BrowserRootView: View {
                                     }
                                 }
                         }
+                        .sheetSurface(palette)
                     case .tabs:
                         TabList(page: tab.set) {
                             sheet = nil
@@ -310,8 +317,7 @@ struct BrowserRootView: View {
                         }
                     }
                 }
-                // The tab list chooses its own palette when switching groups.
-                .browserPalette(tab.isPrivate && presentation.destination != .tabs ? privateTheme : regularTheme)
+                .browserPalette(palette)
             }
             .sheet(isPresented: Binding(
                 get: { feedbackPresentation != nil },
@@ -350,6 +356,7 @@ struct BrowserRootView: View {
                 }
             }) {
                 SettingsView(
+                    page: settingsPage,
                     onShowPage: revealPage,
                     onShowReleaseNotes: {
                         opensReleaseNotes = true
@@ -525,7 +532,7 @@ struct BrowserRootView: View {
                               showsNotices: !showsTabOverview && !showsSettings && sheet == nil,
                               showTabs: showTabs, openPageFeedback: {
                                   presentPageFeedback(for: tab)
-                              }, openSettings: { openSettings(isPrivate: tab.isPrivate, tab: tab) })
+                              }, openSettings: { openSettings(isPrivate: tab.isPrivate, tab: tab, page: $0) })
             }
         }
         // While focus is inside a pane, as when its address is being edited, the keyboard's commands act on it.

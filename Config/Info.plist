@@ -52,6 +52,8 @@
 	<string>Allow sites you approve to use the microphone for calls and recording.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Share your location with sites you approve while using Xenon.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Xenon saves images you choose from websites to Photos.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
