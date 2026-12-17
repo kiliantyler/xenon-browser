@@ -192,6 +192,21 @@ test("a method-only edit selects its journey but a shared setup edit expands the
   assert.equal(changedMethods("FormsUITests", source, edit.replace("Name", "Address")), undefined);
 });
 
+test("a direct caller cannot mask other helper calls inside Swift string interpolation", () => {
+  const source = String.raw`class FormsUITests: BrowserUITests {
+    private func helper() -> String { "before" }
+    func testDirect() { print(helper()) }
+    func testRaw() { print(#"\#(helper())"#) }
+    func testNested() { print("\("x" + helper())") }
+    func testLiteral() { print("helper()") }
+}`;
+  assert.deepEqual(changedMethods("FormsUITests", source, source.replace("before", "after")), [
+    "XenonUITests/FormsUITests/testDirect",
+    "XenonUITests/FormsUITests/testRaw",
+    "XenonUITests/FormsUITests/testNested",
+  ]);
+});
+
 test("moving a switch helper selects direct and indirect callers across suites, including unchanged tests", () => {
   const shared = "UITests/BrowserUITests.swift";
   const settings = "UITests/SettingsUITests.swift";

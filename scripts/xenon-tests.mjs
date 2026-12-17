@@ -229,9 +229,10 @@ function uiMembers(text) {
 // didn't change. A reference outside a method can affect every test in scope.
 function callers({ methods, fixture }, changed) {
   const affected = new Set(changed);
-  // Keep interpolated strings because the interpolation can invoke a helper.
-  const references = source => source.replace(/"(?:\\.|[^"\\\n])*"|\/\/[^\n]*/g,
-    token => token.startsWith('"') && token.includes("\\(") ? token : " ");
+  // Interpolations can contain nested quotes and use raw-string delimiters.
+  // Keep those lines intact so stripping a literal never hides a caller.
+  const references = source => source.split("\n").map(line =>
+    /\\#*\(/.test(line) ? line : line.replace(/"(?:\\.|[^"\\])*"|\/\/.*/g, " ")).join("\n");
   const outside = references(fixture);
   const bodies = [...methods].map(([key, source]) => [key, references(source)]);
   // Set iteration visits newly discovered callers and terminates even for cycles.
