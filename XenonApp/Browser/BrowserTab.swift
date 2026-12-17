@@ -586,8 +586,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                   currentNavigation === navigation, loadedWebView === webView else { return }
             if !hasDrawn {
                 revealPage()
-            } else if failedNavigation == nil {
-                restorePosition()
+            } else if failedNavigation == nil, restorePosition() || finished {
+                // A drawn frame follows WebKit's return to the top for the new page, so this position holds.
+                // A page too short for it keeps it owed until the load finishes.
                 launchScroll = 0
             }
         }
@@ -1595,9 +1596,8 @@ extension BrowserTab: WKNavigationDelegate {
         if title != resolvedTitle { title = resolvedTitle }
         onNavigation?(self, url, resolvedTitle, countsAsVisit)
         notePinnedTop()
-        if hasDrawn, launchScroll > 0, restorePosition() {
-            launchScroll = 0
-        }
+        // WebKit can return the new page to the top after the load finishes, on its first drawn frame.
+        if hasDrawn, launchScroll > 0 { uncoverAfterPaint(in: webView) }
         if hasDrawn { capturePagePreview() }
         guard rawURL.scheme?.lowercased() != ReleaseNotes.bundledScheme else { return }
         let iconGeneration = siteIcons.generation
