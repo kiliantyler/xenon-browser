@@ -1,0 +1,3 @@
+{
+  "skip": "Moves launch reads of saved tabs and the library onto a dispatch thread, so one window's slow storage read cannot hold another window's restore. Nothing changes when storage answers normally."
+}

@@ -291,8 +291,10 @@ replay a form or add a history visit to recover a renderer.
 | Typing and Return | Zero synchronous full-library rankings. Share one ranking per tab, edit and library revision. | Type into a large imported library and submit while ranking. A stale result must never replace a newer edit. |
 | Main-thread work | Keep synchronous input, scene-change and store construction work under 16 ms each. Investigate any stall of 100 ms or more. | Measure app work separately from XCTest launch, keyboard and accessibility waits. |
 
-Keep file access, image work, Keychain, bulk parsing, merging and ranking off the UI actor. Keep defaults observer
-delivery on main. Never make a scene callback wait for a queue or let a late reply restore a cleared preview.
+Keep file access, image work, Keychain, bulk parsing, merging and ranking off the UI actor. Launch reads of saved
+state wait on a dispatch thread, so a stalled read never takes a Swift concurrency thread another window needs.
+Keep defaults observer delivery on main. Never make a scene callback wait for a queue or let a late reply restore a
+cleared preview.
 Use immutable inputs, reject stale results and preserve edits made during restore or import.
 
 Follow the [native test workflow](#native-test-workflow) and record the selected checks.

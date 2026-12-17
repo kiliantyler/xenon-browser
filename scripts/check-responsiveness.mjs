@@ -40,6 +40,8 @@ for (const scope of [/^    final class Profile\b[\s\S]*?^    \}/m, /^    (?:priv
   check("Browser/BrowserStore", [
     [/\b(?:jpegData|pngData|contentsOfFile)\b|\b(?:Self|BrowserStore)\.read\(defaults, \[(?:Bookmark|HistoryEntry|SavedTab)/,
       "Defer image work and library decoding until controls are usable."],
+    [/Task\.detached\s*\{[^}]*\bsource\./,
+      "Read saved state through SnapshotReader.offPool, so a held read never takes a thread another window needs."],
   ], scope);
 }
 // The start page is drawn once, from memory: its tiles never decode a picture and warming never asks a site.

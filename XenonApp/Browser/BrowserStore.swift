@@ -513,7 +513,7 @@ final class BrowserStore: ObservableObject {
         let source = SnapshotReader(defaults: defaults)
         let pending: [SavedTab]? = profile.snapshots.pendingValue(forKey: session.tabs)
         restoreSession = Task {
-            let saved = await Task.detached { pending ?? source.tabs(key: session.tabs) }.value
+            let saved = await source.offPool { pending ?? $0.tabs(key: session.tabs) }
             await restore(saved, replacing: start)
         }
         startPageReveal = Task { await revealStartPage() }
@@ -521,7 +521,7 @@ final class BrowserStore: ObservableObject {
         profile.started = true
         showsWalkthrough = profile.needsWalkthrough
         profile.hydrateLibrary = Task {
-            let library = await Task.detached { source.library() }.value
+            let library = await source.offPool { $0.library() }
             await hydrate(library)
         }
         profile.loadToken = Task {
@@ -536,6 +536,14 @@ final class BrowserStore: ObservableObject {
     /// UserDefaults supports concurrent reads. Only immutable values leave this reader.
     private struct SnapshotReader: @unchecked Sendable {
         let defaults: UserDefaults
+
+        /// Storage can stall. A read waits on a dispatch thread, never on one Swift concurrency's
+        /// fixed pool needs, so a held read cannot keep another window from restoring.
+        func offPool<T: Sendable>(_ work: @escaping @Sendable (Self) -> T) async -> T {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async { continuation.resume(returning: work(self)) }
+            }
+        }
 
         func tabs(key: String) -> [SavedTab] { read(defaults, [SavedTab].self, key: key) ?? [] }
 
