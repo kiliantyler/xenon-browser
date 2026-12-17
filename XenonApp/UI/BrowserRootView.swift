@@ -156,7 +156,8 @@ struct BrowserRootView: View {
     @State private var pageControls: [UUID: PageControls] = [:]
 
     private var offersHighlights: Bool {
-        scenePhase == .active && browser.canOfferHighlights && !showsTabOverview && !showsSettings &&
+        // Let the browser appear first. Startup suppresses the sheet's bottom-up transition.
+        hasOpened && scenePhase == .active && browser.canOfferHighlights && !showsTabOverview && !showsSettings &&
             sheet == nil && feedbackPresentation == nil && !pageControls.values.contains(where: \.editingAddress)
     }
 
@@ -236,7 +237,10 @@ struct BrowserRootView: View {
                     .onPreferenceChange(PageControls.self) { pageControls = $0 }
                     .onChange(of: offersHighlights, initial: true) { _, eligible in
                         if eligible, let tab = browser.selectedTab, browser.beginHighlights() {
-                            sheet = .init(destination: .highlights, tab: tab)
+                            // Start the slide after layout so building the pages can't consume the entrance.
+                            var transaction = Transaction()
+                            transaction.disablesAnimations = true
+                            withTransaction(transaction) { sheet = .init(destination: .highlights, tab: tab) }
                         }
                     }
                     .onChange(of: feedbackIntroTab) { _, id in
@@ -269,6 +273,7 @@ struct BrowserRootView: View {
                     switch presentation.destination {
                     case .highlights:
                         BrowserWalkthrough(highlights: browser.profile.highlights)
+                            .background { HighlightEntrance().allowsHitTesting(false) }
                     case .feedbackIntro:
                         BrowserWalkthrough(feedbackOnly: true)
                             .sheetSurface(palette)
@@ -655,6 +660,41 @@ extension EnvironmentValues {
     /// Puts one of the browser's sheets up for a tab, for a view that does not hold them.
     @Entry var showSheet: (BrowserSheet, BrowserTab) -> Void = { _, _ in }
     @Entry var browserWindow = BrowserWindow(size: ToolbarLayout.compact.sample(folds: false), folds: false)
+}
+
+/// Move the entire native sheet, including its rounded background and grabber, once its
+/// final frame is known. The presentation controller still owns detents and interactive dismissal.
+private struct HighlightEntrance: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        controller.shouldAnimate = context.environment.browserAnimation != nil
+        return controller
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {}
+
+    final class Controller: UIViewController {
+        var shouldAnimate = false
+
+        override func viewIsAppearing(_ animated: Bool) {
+            super.viewIsAppearing(animated)
+            guard shouldAnimate else { return }
+            shouldAnimate = false
+            var host: UIViewController = self
+            while let parent = host.parent { host = parent }
+            guard let sheet = host.presentationController?.presentedView,
+                  let container = sheet.superview else { return }
+            let travel = container.bounds.maxY - sheet.frame.minY
+            guard travel > 0 else { return }
+            let rise = CABasicAnimation(keyPath: "transform.translation.y")
+            rise.isAdditive = true
+            rise.fromValue = travel
+            rise.toValue = 0
+            rise.duration = 0.85
+            rise.timingFunction = CAMediaTimingFunction(controlPoints: 0.32, 0.05, 0.24, 1)
+            sheet.layer.add(rise, forKey: "highlightEntrance")
+        }
+    }
 }
 
 private struct PageActivity: View {

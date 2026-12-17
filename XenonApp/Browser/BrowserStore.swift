@@ -197,7 +197,6 @@ final class BrowserStore: ObservableObject {
             if defaults.object(forKey: Keys.walkthroughSeen) == nil {
                 defaults.set(last != nil || legacyInstall, forKey: Keys.walkthroughSeen)
             }
-            needsWalkthrough = !defaults.bool(forKey: Keys.walkthroughSeen)
             feedbackTipSeen = defaults.bool(forKey: Keys.feedbackTipSeen)
             let running = BrowserStore.version
             var history = ReleaseNotes.HighlightHistory(
@@ -206,8 +205,15 @@ final class BrowserStore: ObservableObject {
             )
             let pending = history.update(ReleaseNotes.highlights, running: running, last: last, usedBefore: legacyInstall)
             highlightHistory = history
-            highlights = pending
             replayHighlights = ReleaseNotes.Highlight.validated(ReleaseNotes.highlights, running: running)
+            #if XENON_DEV && XENON_PREVIEW_HIGHLIGHTS
+            // Preview the actual sheet on each cold launch without resetting history or user choices.
+            needsWalkthrough = false
+            highlights = replayHighlights
+            #else
+            needsWalkthrough = !defaults.bool(forKey: Keys.walkthroughSeen)
+            highlights = pending
+            #endif
             if !pending.isEmpty {
                 defaults.set(false, forKey: Keys.owesNotes)
             } else if ReleaseNotes.owed(running: running, last: last, usedBefore: legacyInstall) {

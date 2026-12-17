@@ -24,38 +24,38 @@ struct ReleaseNotesTests {
 
     @Test func curatedUpdatesFollowTheVersionsActuallyCrossed() {
         let catalog = [
-            ReleaseNotes.Highlight(id: "answers", after: "1.0.0", title: "Cookies", detail: "Decline", preview: .cookies, control: .cookieAnswers),
-            .init(id: "tabs", after: "1.1.1", title: "Tabs", detail: "Search", preview: .tabSearch),
-            .init(id: "more", after: "1.1.1", title: "Privacy", detail: "Change", preview: .cookies, control: .cookieAnswers)
+            ReleaseNotes.Highlight(id: "size", after: "1.0.0", title: "Size", detail: "Resize", preview: .hiddenToolbars, control: .hiddenToolbars),
+            .init(id: "buttons", after: "1.1.1", title: "Buttons", detail: "Move", preview: .toolbarEditor),
+            .init(id: "more", after: "1.1.1", title: "Style", detail: "Change", preview: .hiddenToolbars, control: .hiddenToolbars)
         ]
         var history = ReleaseNotes.HighlightHistory()
         func launch(_ running: String, from last: String?) -> [String] {
             history.update(catalog, running: running, last: last, usedBefore: false).map(\.id)
         }
-        #expect(launch("1.1.0", from: "1.0.0") == ["answers"])
+        #expect(launch("1.1.0", from: "1.0.0") == ["size"])
         history.dismiss()
         #expect(launch("1.1.1", from: "1.1.0").isEmpty)
-        #expect(launch("1.2.0", from: "1.1.1") == ["tabs", "more"])
+        #expect(launch("1.2.0", from: "1.1.1") == ["buttons", "more"])
         history.dismiss()
         #expect(launch("1.0.0", from: "1.2.0").isEmpty)
         #expect(launch("1.2.0", from: "1.0.0").isEmpty)
         history = .init()
-        #expect(launch("1.2.0", from: "1.0.0") == ["answers", "tabs", "more"])
-        #expect(launch("1.2.0", from: "1.2.0") == ["answers", "tabs", "more"])
+        #expect(launch("1.2.0", from: "1.0.0") == ["size", "buttons", "more"])
+        #expect(launch("1.2.0", from: "1.2.0") == ["size", "buttons", "more"])
         // Roll back before dismissal. The older app can only present the first batch.
-        #expect(launch("1.1.0", from: "1.2.0") == ["answers"])
+        #expect(launch("1.1.0", from: "1.2.0") == ["size"])
         history.dismiss()
         history = .init(seen: Array(history.seen), pending: Array(history.pending))
-        #expect(launch("1.2.0", from: "1.1.0") == ["tabs", "more"])
+        #expect(launch("1.2.0", from: "1.1.0") == ["buttons", "more"])
         history = .init()
         #expect(launch("1.2.0", from: nil).isEmpty)
         #expect(launch("1.2.0", from: "1.0.0").isEmpty)
     }
 
     @Test func invalidHighlightsCannotHideAValidNeighbor() {
-        let item = ReleaseNotes.Highlight(id: "tabs", after: "1.9.0", title: "Tabs", detail: "Search", preview: .tabSearch)
+        let item = ReleaseNotes.Highlight(id: "buttons", after: "1.9.0", title: "Buttons", detail: "Move", preview: .toolbarEditor)
         let catalog = [
-            ReleaseNotes.Highlight(id: "invalid", after: "1..2", title: "Bad", detail: "Bad", preview: .cookies),
+            ReleaseNotes.Highlight(id: "invalid", after: "1..2", title: "Bad", detail: "Bad", preview: .hiddenToolbars),
             item, item
         ]
         #expect(ReleaseNotes.Highlight.validated(catalog, running: "1.10.0") == [item])

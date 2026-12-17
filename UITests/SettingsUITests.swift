@@ -67,31 +67,34 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertFalse(app.buttons["Dismiss feedback tip"].exists)
     }
 
-    func testUpgradeHighlightsRespectAnOptOutAndReplayFromAbout() throws {
+    func testUpgradeHighlightsOfferIsolatedToolbarPracticeAndReplayFromAbout() {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()",
-                   "-xenon.privacy.cookiePopups": "NO"])
-        let answers = app.switches["Answer Cookie Popups"].firstMatch
-        XCTAssertTrue(answers.appears(), "The upgrade must offer the live switch without a tap")
-        XCTAssertEqual(answers.value as? String, "0")
-        app.buttons["Next"].tap()
-        XCTAssertTrue(app.staticTexts["Search your tabs"].appears())
-        app.buttons["Next"].tap()
-        let cleaning = app.switches["Clean Tracking Links"].firstMatch
-        XCTAssertTrue(cleaning.appears())
-        app.buttons["Back"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Search your tabs"].appears())
-        app.buttons["Back"].firstMatch.tap()
-        XCTAssertEqual(answers.value as? String, "0")
+                   "-xenon.pill.bottom": "YES", "-xenon.pill.buttons": "tabs,share"])
+        let title = app.staticTexts["Make the toolbar yours"]
+        XCTAssertTrue(title.appears(), "An upgrade should offer practice even with a bottom toolbar")
+        let handle = app.otherElements["Move buttons"].firstMatch
+        XCTAssertTrue(handle.appears())
+        handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).press(forDuration: 0.7)
+        let items = app.descendants(matching: .any)
+        let grip = items["toolbar.slot.handle"].firstMatch
+        XCTAssertTrue(grip.appears())
+        let search = items["toolbar.tray.search"].firstMatch
+        XCTAssertTrue(search.appears())
+        search.press(forDuration: 0.15, thenDragTo: grip)
+        XCTAssertTrue(items["toolbar.slot.search"].firstMatch.appears())
+        // The editor owns accessibility focus until Done returns it to the lesson.
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(title.appears(), "Dragging a button must not turn the page")
         app.buttons["Close What’s New"].tap()
-        XCTAssertTrue(answers.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(title.waitForNonExistence(timeout: uiTimeout))
 
         openSettings()
         openSettingsPage("About")
         XCTAssertTrue(app.buttons["Release Notes"].appears())
         openSettingsPage("What’s New")
-        XCTAssertTrue(answers.appears())
-        XCTAssertEqual(answers.value as? String, "0")
+        XCTAssertTrue(title.appears())
+        XCTAssertTrue(handle.appears())
         app.buttons["Close What’s New"].tap()
         XCTAssertTrue(app.buttons["Replay Walkthrough"].appears())
     }
@@ -99,18 +102,22 @@ final class SettingsUITests: BrowserUITests {
     func testHighlightsPageBySwipeAndSideTap() {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()"])
-        let first = app.staticTexts["Skip the cookie banner"]
-        let second = app.staticTexts["Search your tabs"]
+        let first = app.staticTexts["Make the toolbar yours"]
+        let second = app.staticTexts["Choose what stays visible"]
         XCTAssertTrue(first.appears())
-        let page = app.scrollViews.containing(.staticText, identifier: "Skip the cookie banner").firstMatch
+        let page = app.scrollViews.containing(.staticText, identifier: "Make the toolbar yours").firstMatch
         let right = page.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.18))
         right.tap()
         XCTAssertTrue(second.appears(), "Tapping the trailing edge should advance")
-        let nextPage = app.scrollViews.containing(.staticText, identifier: "Search your tabs").firstMatch
+        let nextPage = app.scrollViews.containing(.staticText, identifier: "Choose what stays visible").firstMatch
         nextPage.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.18)).tap()
         XCTAssertTrue(first.appears(), "Tapping the leading edge should go back")
         first.swipeLeft()
         XCTAssertTrue(second.appears(), "Swiping left should advance")
+        app.buttons["Next"].tap()
+        XCTAssertTrue(app.switches["Clean Tracking Links"].firstMatch.appears())
+        app.buttons["Back"].firstMatch.tap()
+        XCTAssertTrue(second.appears())
         second.swipeRight()
         XCTAssertTrue(first.appears(), "Swiping right should go back")
         app.buttons["Close What’s New"].tap()
@@ -126,25 +133,30 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: uiTimeout), .completed, file: file, line: line)
     }
 
-    func testHighlightEditPersistsInPrivacySettings() throws {
+    func testHighlightEditPersistsInToolbarSettings() throws {
         XCUIDevice.shared.orientation = .portrait
-        configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()"])
-        let answers = app.switches["Answer Cookie Popups"].firstMatch
-        XCTAssertTrue(answers.appears(), "The upgrade must offer the live switch without a tap")
-        let original = try XCTUnwrap(answers.value as? String)
-        changeCookieChoice(answers, from: original)
-        let changed = try XCTUnwrap(answers.value as? String)
-        XCTAssertNotEqual(changed, original)
+        configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()"],
+                  usingSavedValuesFor: ["-xenon.toolbars.hidden"])
+        app.buttons["Next"].tap()
+        let picker = app.buttons["Hidden Toolbars"]
+        XCTAssertTrue(picker.appears())
+        let original = try XCTUnwrap(picker.value as? String)
+        let changed = original == "Edge Tab" ? "Address Pill" : "Edge Tab"
+        picker.tap()
+        app.buttons[changed].tap()
+        XCTAssertTrue(app.staticTexts["Choose what stays visible"].exists)
+        XCTAssertEqual(picker.value as? String, changed)
         app.buttons["Close What’s New"].tap()
-        XCTAssertTrue(answers.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(picker.waitForNonExistence(timeout: uiTimeout))
 
         try relaunchUsingSavedValue(for: "-xenon.version")
         openSettings()
-        openSettingsPage("Privacy & Security")
-        XCTAssertTrue(answers.appears())
-        XCTAssertEqual(answers.value as? String, changed)
-        changeCookieChoice(answers, from: changed)
-        XCTAssertEqual(answers.value as? String, original)
+        openSettingsPage("Toolbars")
+        revealSettingsControl(picker)
+        XCTAssertEqual(picker.value as? String, changed)
+        picker.tap()
+        app.buttons[original].tap()
+        XCTAssertEqual(picker.value as? String, original)
     }
 
     private var walkthroughForwardEdge: XCUICoordinate {

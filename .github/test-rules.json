@@ -10,6 +10,12 @@
   "filePattern": "((?:Tests|Fixture)[.]swift|[.]test[.][cm]js)$",
   "baseline": ".github/test-rules-baseline.json",
   "rules": {
+    "ready-modal-toolbar-editor": {
+      "paths": ["UITests/SettingsUITests.swift"],
+      "multiline": true,
+      "patterns": ["let (\\w+) = app\\.staticTexts\\[[^\\n]+\\](?:(?!\\n    \\})[\\s\\S])*?\"toolbar\\.slot\\.\\w+\"(?:(?!\\n    \\}|\\.tap\\(\\)|dismiss\\()[\\s\\S])*?\\b\\1\\.(?:exists|appears\\()"],
+      "message": "test-audit ready: close the modal toolbar editor before checking the lesson behind it."
+    },
     "ready-website-settings-menu": {
       "paths": ["UITests/EdgeToolbarUITests.swift"],
       "multiline": true,

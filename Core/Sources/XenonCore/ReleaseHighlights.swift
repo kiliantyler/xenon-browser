@@ -4,12 +4,12 @@ extension ReleaseNotes {
     /// Ordered, compiled into the app. The previous shipping tag is known even before the
     /// release containing a feature has a number. A rebuild of that tag is not an upgrade.
     public static let highlights: [Highlight] = [
-        Highlight(id: "cookie-answers", after: previousRelease, title: "Skip the cookie banner",
-                  detail: "Keep only the cookies a site needs, without answering every time.",
-                  preview: .cookies, control: .cookieAnswers),
-        Highlight(id: "tab-search", after: previousRelease, title: "Search your tabs",
-                  detail: "Open the Tabs menu and choose Search Tabs. Type part of a title or address to jump back to a page.",
-                  preview: .tabSearch),
+        Highlight(id: "side-toolbar-editor", after: previousRelease, title: "Make the toolbar yours",
+                  detail: "Hold the handle on the side toolbar, then drag buttons in, out or into a new order. Try it here without changing your toolbar.",
+                  preview: .toolbarEditor),
+        Highlight(id: "hidden-toolbars", after: previousRelease, title: "Choose what stays visible",
+                  detail: "When the toolbars hide, keep the site’s address in view or resize the tab at the edge of the screen.",
+                  preview: .hiddenToolbars, control: .hiddenToolbars),
         Highlight(id: "clean-tracking-links", after: previousRelease, title: "Cleaner links",
                   detail: "Xenon removes common tracking codes from links you open, copy and share. You can change this in Privacy & Security.",
                   preview: .trackingLinks, control: .trackingLinks)
@@ -23,8 +23,8 @@ extension ReleaseNotes {
     #endif
 
     public struct Highlight: Hashable, Identifiable, Sendable {
-        public enum Preview: Sendable { case cookies, tabSearch, trackingLinks }
-        public enum Control: Sendable { case cookieAnswers, trackingLinks }
+        public enum Preview: Sendable { case toolbarEditor, hiddenToolbars, trackingLinks }
+        public enum Control: Sendable { case hiddenToolbars, trackingLinks }
 
         public let id: String
         let after: String
