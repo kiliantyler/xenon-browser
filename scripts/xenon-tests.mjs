@@ -1,4 +1,4 @@
-// Local Xenon simulator tests. Keep selection and result interpretation independent of Xcode.
+// Local and hosted Xenon simulator tests. Keep selection and result interpretation independent of Xcode.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
@@ -18,6 +18,37 @@ const phone = [
   ui + "/XenonUITests/testReturnOpensTheCompletedLocalService",
   shortRail,
 ];
+
+// Keep each class and its fixture together. Place the largest classes first, breaking
+// ties in file order so independent machines always agree on the partition.
+export function regressionShards(files) {
+  const shards = [
+    { pad: [hosted], handset: [] },
+    { pad: [], handset: [] },
+    { pad: [], handset: phone },
+  ];
+  const classes = [];
+  for (const [file, source] of files) {
+    const name = file.replace(/\.swift$/, "");
+    const declarations = [...source.matchAll(/\bclass\s+(\w+)\s*:/g)];
+    const count = source.match(/\bfunc\s+test\w*\s*\(/g)?.length ?? 0;
+    if (name === "BrowserUITests" && declarations.length === 1 && !count) continue;
+    if (declarations.length !== 1 || declarations[0][1] !== name || !name.endsWith("UITests") || !count) {
+      // New file conventions must not silently drop any UI tests.
+      shards[1].pad.push(ui);
+      return shards;
+    }
+    classes.push({ id: ui + "/" + name, count });
+  }
+  if (!classes.length) throw new Error("No UI test classes found");
+  const loads = shards.map(() => 0);
+  for (const { id, count } of classes.sort((a, b) => b.count - a.count)) {
+    const index = loads.indexOf(Math.min(...loads));
+    shards[index].pad.push(id);
+    loads[index] += count;
+  }
+  return shards;
+}
 
 // Keep the per-feature owners here. UI selectors cover interactions, while app-hosted
 // tests exercise the real store and WebKit without driving the accessibility tree.
@@ -331,14 +362,18 @@ async function full(pad, handset, parallel) {
   if (current.commit !== source.commit || current.dirty !== source.dirty) {
     throw new Error("Checkout changed during the build. Cannot attribute these binaries.");
   }
-  const products = join(derivedData, "Build/Products");
-  const runs = readdirSync(products).filter(file => file.endsWith(".xctestrun"));
-  if (runs.length !== 1) throw new Error("Expected exactly one test run specification in " + products);
-  const build = { ...source, xctestrun: join(products, runs[0]) };
+  const build = builtTests(derivedData, source);
   await runDestinations(() => simulate(all, pad, build), () => simulate(phone, handset, build), parallel);
 }
 
-async function simulate(selection, device, build) {
+function builtTests(derivedData, source) {
+  const products = join(derivedData, "Build/Products");
+  const runs = readdirSync(products).filter(file => file.endsWith(".xctestrun"));
+  if (runs.length !== 1) throw new Error("Expected exactly one test run specification in " + products);
+  return { ...source, xctestrun: join(products, runs[0]) };
+}
+
+async function simulate(selection, device, build, retries = 0) {
   const root = ".build/xenon-results";
   mkdirSync(root, { recursive: true });
   const dir = mkdtempSync(join(root, "run-"));
@@ -357,7 +392,17 @@ async function simulate(selection, device, build) {
   writeFileSync(join(dir, "results.json"), JSON.stringify(report, null, 2));
   describe(report);
   verify(report.tests, selection);
-  if (status !== 0 || report.tests.some(t => t.result === "Failed")) throw new Error("Check " + path);
+  const failed = report.tests.some(t => t.result === "Failed");
+  const id = report.devices.length === 1 && report.devices[0].deviceId;
+  if (build?.shard && (!id || (device.startsWith("id=") && device !== "id=" + id))) {
+    throw new Error("Unexpected regression simulator for " + path);
+  }
+  if (failed && retries && id && (status === 65 || status === 0)) {
+    const subset = failedSelection(report.tests);
+    console.warn("::warning::Retrying only failed tests on " + id + ": " + subset.join(", "));
+    return simulate(subset, "id=" + id, build, retries - 1);
+  }
+  if (status !== 0 || failed) throw new Error("Check " + path);
   return path;
 }
 
@@ -394,7 +439,7 @@ async function validate(selection, pad, handset) {
   }
 }
 
-function main([mode, ...args]) {
+async function main([mode, ...args]) {
   if (mode === "health") {
     if (!args.length) throw new Error("Specify one or more .xcresult paths");
     const reports = [...new Set(args.map(path => resolve(path)))].map(readBundle);
@@ -411,6 +456,16 @@ function main([mode, ...args]) {
   }
   const pad = process.env.XENON_IPAD ? "id=" + process.env.XENON_IPAD : "name=iPad Pro 11-inch (M5),OS=latest";
   const handset = process.env.XENON_IPHONE ? "id=" + process.env.XENON_IPHONE : "name=iPhone 18 Pro,OS=latest";
+  if (mode === "ci-shard") {
+    if (args.length !== 2 || !/^[123]$/.test(args[0])) throw new Error("Expected shard 1, 2 or 3 and DerivedData");
+    const files = readdirSync("UITests", { recursive: true }).filter(file => file.endsWith(".swift")).sort()
+      .map(file => [file, readFileSync(join("UITests", file), "utf8")]);
+    const shard = regressionShards(files)[Number(args[0]) - 1];
+    const build = builtTests(resolve(args[1]), { ...checkout(), shard: Number(args[0]) });
+    if (shard.pad.length) await simulate(shard.pad, pad, build, 2);
+    if (shard.handset.length) await simulate(shard.handset, handset, build, 2);
+    return;
+  }
   if (mode === "focus") {
     if (!args.length || args.some(id => !/^Xenon(?:UI)?Tests\/\w+(?:\/[^/]+)?$/.test(id))) {
       throw new Error("Specify XenonTests/Suite[/method] or XenonUITests/Suite[/method]");

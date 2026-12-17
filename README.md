@@ -94,7 +94,7 @@ git config core.hooksPath .githooks
 
 The hook runs the fast checks of the suites a push reaches. It reuses a successful Swift build when the package inputs and toolchain still match. Never push with `--no-verify`; fix what it reports and push again.
 
-CI (`.github/workflows/ci.yml`) runs on every pull request, every push to `main` and on manual dispatch. It routes each change through `.github/ci-suites.json`, following the shared [CI contract](https://github.com/MaudeCode/.github/blob/main/CI.md): documentation runs nothing, app changes run the `ios` suite (Swift package tests on macOS and a simulator build that boots no simulator), routing scripts, the suites file, release workflows and the Git hook run the `tooling` suite, the iOS verify workflow and its setup run the `ios` suite, and the CI workflow, shared setup, test configuration and toolchain run every suite. A change to the suites file is also routed by the file on `main` and runs the suites either version selects, so it cannot skip a suite by editing a rule. Every tracked path must match a rule: a path no rule names fails the routing test. A manual run runs every suite. `CI Gate` reports whether the selected suites passed and is the check `main` requires. UI tests stay on the local simulator pool.
+CI (`.github/workflows/ci.yml`) runs on every pull request, every push to `main` and on manual dispatch. It routes each change through `.github/ci-suites.json`, following the shared [CI contract](https://github.com/MaudeCode/.github/blob/main/CI.md): documentation runs nothing, app changes run the `ios` suite (Swift package tests and a simulator build, plus hosted regression outside PRs), routing scripts, the suites file, release workflows and the Git hook run the `tooling` suite, the iOS verify workflow and its setup run the `ios` suite, and the CI workflow, shared setup, test configuration and toolchain run every suite. A change to the suites file is also routed by the file on `main` and runs the suites either version selects, so it cannot skip a suite by editing a rule. Every tracked path must match a rule: a path no rule names fails the routing test. A manual run runs every suite. `CI Gate` reports whether the selected suites passed and is the check `main` requires. Ordinary PRs use the local simulator pool for targeted UI tests.
 
 ### Native test workflow
 
@@ -147,21 +147,26 @@ navigation before changing the fixture. Pass multiple single-device bundles to `
 repeated cases with failures or skips grouped by model and runtime. They may span different commits, so
 check the run metadata before drawing conclusions. Keep result bundles local.
 
-#### Background regression
+#### Hosted regression
 
-One designated Mac runs `scripts/xenon-regression.mjs` from main in a dedicated detached clone.
-Its scheduler fetches main and invokes the worker from the parent directory. Each invocation admits
-one group only when the local queue, memory pressure and Simlock allow it. It checks dependencies,
-the fast suite, the hosted iPad suite, each iPad UI class and the iPhone selection in sequence.
-A newer native main revision replaces unfinished work between groups. No PR waits for this worker.
-Failures stop that revision, identify failed cases in the local bundles and block publication.
+When a push to `main` selects the iOS suite, or CI is dispatched manually, `ios-verify.yml` runs three
+GetMac jobs in parallel. Each builds the selected commit and runs its own tests without signing credentials.
+Ordinary PR CI keeps the single package and simulator build job. The full suite never depends on a personal Mac.
 
-The release job named **Native regression** includes the commit resolved by preflight. The worker
-prioritizes that revision over main. A successful **Xenon / native regression** status for that SHA
-satisfies the gate. A failed result or missing evidence at timeout prevents upload and tagging.
-The internal-only TestFlight workflow keeps its separate policy. For a failure inspect the worker's
-`regression.json` and run `test:health` on the retained bundles. Rerun only failed methods and record
-both outcomes. A correction on main gets fresh regression coverage.
+The runner distributes iPad UI classes by test count. The first Mac also runs all app-hosted iPad tests,
+the second runs the Swift package and static checks, and the third runs the iPhone selection. An unfamiliar
+class layout sends the entire UI target to the second Mac so a new test cannot disappear from coverage.
+Each job keeps its own build products. See the `xenon-regression-*` artifacts for the selected tests,
+results and result bundles from each attempt.
+
+A failed simulator test gets at most two more attempts on the same device and build. Each attempt
+selects only the methods that just failed. A warning identifies the retries and the original failure
+remains in the results. Missing results, missing selectors, infrastructure errors and exhausted retries
+fail the job. A failed job leaves the other Macs running so they can report their own results.
+
+The release preflight reuses a successful `ios / native regression` check only on the exact release
+commit on `main`. Otherwise the release runs the same three jobs directly. All three must pass before
+publication. Internal-only TestFlight builds keep their separate policy.
 
 For copy changes verify screenshots on affected layouts for wrapping, clipping and obscured controls.
 Include the selected tests and evidence in the PR. Required CI still applies to the final head.
@@ -287,7 +292,7 @@ and [IOS.md](https://github.com/MaudeCode/.github/blob/main/IOS.md)). Dispatch `
 gh workflow run release.yml --repo xenonbrowser/browser --ref main -f tag=v0.1.0
 ```
 
-The workflow reuses the `ios` suite when CI already passed it on that commit and runs it otherwise. It then archives
+The workflow reuses [hosted regression](#hosted-regression) when CI passed it on that commit and runs it otherwise. It then archives
 `dev.kil.xenon` at that commit with the release's version and the next App Store Connect build number, uploads it to
 TestFlight from the `testflight` environment and waits for Apple to process it. Only then does it create the `vX.Y.Z`
 tag and the GitHub release. A failed release leaves no tag. Release the same version again after fixing the cause;

@@ -111,6 +111,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.ios == 'true'
     uses: ./.github/workflows/ios-verify.yml
+    with:
+      regression: ${{ github.event_name != 'pull_request' }}
 
   tooling:
     name: tooling / suite routing

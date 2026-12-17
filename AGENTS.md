@@ -90,7 +90,7 @@ PRs and prior decisions first. Audits never change labels, code or release statu
   holds design evidence only.
 - CI routes each change to its suites through `.github/ci-suites.json`; `CI Gate` is the required check. Every
   tracked path needs a rule there: `scripts/ci-routing.test.cjs` fails CI for a path no rule names, so a change that
-  adds a file a rule does not cover adds or extends a rule in the same change. Hosted CI boots no simulator, so UI tests run locally.
+  adds a file a rule does not cover adds or extends a rule in the same change. Ordinary PR CI builds the simulator tests without booting a device.
 - CI holds the `ios` suite on draft pull requests, so open app PRs as drafts and mark them ready (`gh pr ready`) after
   the review round.
 
@@ -100,9 +100,10 @@ Every agent, including Factory workers, uses `pnpm test` as the app PR gate. Pre
 and selects hosted tests, UI journeys and devices from the diff. Add `pnpm test:focus` for any changed
 behavior the selection misses and update its owner mapping. Preserve UI evidence for changed interactions
 and inspect revised wording on affected layouts. Use the Xenon scheme and the shared Simlock queue.
-Keep runs serial. Never start or wait for a separate full regression for an ordinary PR.
-Unknown native inputs select broader coverage automatically. The independent main worker owns complete
-regression and releases require its result on their exact commit. Record the selection and results in the PR.
+Keep local runs serial. Never start or wait for a separate full regression for an ordinary PR.
+Unknown native inputs select broader coverage automatically. [Hosted regression](README.md#hosted-regression) runs on
+three parallel GetMac runners. Releases reuse a complete pass on the selected commit or run it themselves.
+Record the selection and results in the PR.
 Inspect existing results with `pnpm test:health <bundle.xcresult>`.
 Rerun only failures with `pnpm test:failed <bundle.xcresult>` and report the original result separately.
 
