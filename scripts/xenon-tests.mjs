@@ -156,6 +156,7 @@ function compact(ids) {
 
 export function plan(paths, changedUI = new Map()) {
   const chosen = new Set();
+  const phoneMethods = new Set();
   const appChange = paths.some(path => /^XenonApp\/.+\.swift$/.test(path) || path.startsWith("Core/Sources/"));
   let native = false, handset = false;
   for (const entry of select(routes, paths).paths) {
@@ -172,7 +173,8 @@ export function plan(paths, changedUI = new Map()) {
     if (feature && Object.hasOwn(app ? owners : core, feature)) {
       for (const id of (app ? owners : core)[feature]) chosen.add(id);
       handset ||= phoneOwners.has(feature);
-    } else if (appChange && ["UITests/BrowserUITests.swift", "Xenon.xcodeproj/project.pbxproj"].includes(path)) {
+    } else if (appChange && (path === "Xenon.xcodeproj/project.pbxproj" ||
+        (path === "UITests/BrowserUITests.swift" && !changedUI.has(path)))) {
       // CI verifies regeneration. A project.yml change still takes the full fallback.
       if (path === "Xenon.xcodeproj/project.pbxproj") chosen.add(hosted);
       for (const id of smoke) chosen.add(id);
@@ -181,8 +183,11 @@ export function plan(paths, changedUI = new Map()) {
       const name = /^UITests\/(\w+UITests)\.swift$/.exec(path)?.[1];
       const ids = changedUI.get(path) ?? [name && name !== "BrowserUITests" ? ui + "/" + name : ui];
       // The short rail deliberately skips on iPad. A method-only edit must run on the phone.
-      for (const id of ids) if (id !== shortRail) chosen.add(id);
-      handset ||= ids.some(id => phone.some(test => test === id || test.startsWith(id + "/")));
+      for (const id of ids) {
+        if (id !== shortRail) chosen.add(id);
+        if (phone.includes(id)) phoneMethods.add(id);
+        else handset ||= phone.some(test => test.startsWith(id + "/"));
+      }
     } else if (suite && /^(BrowserSession|Session\w+)Tests$/.test(suite)) {
       for (const id of ["SessionNavigationTests", "SessionDarkPageTests"].includes(suite) ? sessionMethods(suite) : [session]) chosen.add(id);
       if (suite === "SessionDarkPageTests") chosen.add(privacy);
@@ -198,22 +203,75 @@ export function plan(paths, changedUI = new Map()) {
       return { native: true, pad: all, handset: phone, fallback: path };
     }
   }
-  return { native, pad: compact(chosen), handset: handset ? phone : [] };
+  return { native, pad: compact(chosen), handset: handset ? phone : [...phoneMethods] };
 }
 
-// Narrow only ordinary, isolated XCTest methods. A changed fixture, class, annotation,
-// unrecognized syntax or deletion without a replacement keeps the class-level run.
-export function changedMethods(name, before, after) {
-  function split(text) {
-    const methods = new Map();
-    const fixture = text.replace(/^    (?:@MainActor )?func (test\w+)\(\)[^{\n]*\{\n[\s\S]*?^    \}$/gm,
-      (source, method) => { methods.set(method, source); return ""; });
-    return { methods, fixture: fixture.replace(/^\s*\/\/.*$/gm, "").replace(/^\s*\n/gm, "") };
+function uiSources() {
+  return readdirSync("UITests", { recursive: true }).filter(file => file.endsWith(".swift")).sort()
+    .map(file => [file, readFileSync(join("UITests", file), "utf8")]);
+}
+
+// Only extract ordinary members in the suite's four-space layout. Lifecycle
+// overrides, properties and unfamiliar declarations stay in the fixture.
+function uiMembers(text) {
+  const methods = new Map();
+  const member = /^    (?:@MainActor )?(?:private )?func (\w+)\([^{}]*\{(?:[^\n]*\}|\n[\s\S]*?^    \})$/gm;
+  const fixture = text.replace(member, (source, method) => {
+    if (methods.has(method) || /^(setUp|tearDown)/.test(method)) return source;
+    if (method.startsWith("test") && !/func test\w+\(\)/.test(source)) return source;
+    methods.set(method, source);
+    return "";
+  }).replace(/^\s*\/\/.*$/gm, "").replace(/^\s*\n/gm, "");
+  return { methods, fixture };
+}
+
+// Follow helper references through other helpers, even when a caller's file
+// didn't change. A reference outside a method can affect every test in scope.
+function callers({ methods, fixture }, changed) {
+  const affected = new Set(changed);
+  // Keep interpolated strings because the interpolation can invoke a helper.
+  const references = source => source.replace(/"(?:\\.|[^"\\\n])*"|\/\/[^\n]*/g,
+    token => token.startsWith('"') && token.includes("\\(") ? token : " ");
+  const outside = references(fixture);
+  const bodies = [...methods].map(([key, source]) => [key, references(source)]);
+  // Set iteration visits newly discovered callers and terminates even for cycles.
+  for (const method of affected) {
+    const reference = new RegExp("\\b" + method + "\\b");
+    if (reference.test(outside)) return;
+    for (const [key, source] of bodies) {
+      if (!affected.has(key) && reference.test(source)) affected.add(key);
+    }
   }
-  const first = split(before), last = split(after);
+  return affected;
+}
+
+export function changedMethods(name, before, after, files = []) {
+  const first = uiMembers(before), last = uiMembers(after);
   if (first.fixture !== last.fixture) return;
-  const changed = [...last.methods].filter(([key, source]) => first.methods.get(key) !== source);
-  if (changed.length) return changed.map(([key]) => ui + "/" + name + "/" + key);
+  const changed = [...new Set([...first.methods.keys(), ...last.methods.keys()])]
+    .filter(key => first.methods.get(key) !== last.methods.get(key));
+  const affected = callers(last, changed);
+  if (!affected?.size) return;
+  const selected = new Set();
+  function addTests(suite, members, users) {
+    for (const method of members.methods.keys()) {
+      if (method.startsWith("test") && users.has(method)) selected.add(ui + "/" + suite + "/" + method);
+    }
+  }
+  if (name === "BrowserUITests") {
+    for (const [file, source] of files) {
+      if (file === "BrowserUITests.swift") continue;
+      const suite = /^(\w+UITests)\.swift$/.exec(file)?.[1];
+      if (!suite || !source.includes("class " + suite + ": BrowserUITests")) return;
+      const members = uiMembers(source);
+      const users = callers(members, affected);
+      if (!users) return;
+      addTests(suite, members, users);
+    }
+  } else {
+    addTests(name, last, affected);
+  }
+  if (selected.size) return [...selected];
 }
 
 function changedPlan() {
@@ -226,8 +284,10 @@ function changedPlan() {
   const methods = new Map();
   for (const path of paths) {
     const name = /^UITests\/(\w+UITests)\.swift$/.exec(path)?.[1];
-    if (!name || name === "BrowserUITests" || !existsSync(path) || !git(["ls-tree", base, "--", path])) continue;
-    methods.set(path, changedMethods(name, git(["show", base + ":" + path]), readFileSync(path, "utf8")));
+    if (!name || !existsSync(path) || !git(["ls-tree", base, "--", path])) continue;
+    const ids = changedMethods(name, git(["show", base + ":" + path]), readFileSync(path, "utf8"),
+      name === "BrowserUITests" ? uiSources() : []);
+    if (ids) methods.set(path, ids);
   }
   return plan(paths.map(path => path.startsWith("UITests/") && !existsSync(path) ? "UITests/" : path), methods);
 }
@@ -534,9 +594,7 @@ async function main([mode, ...args]) {
     if (args.length !== 3 || !Number.isInteger(index) || index < 1 || index > total) {
       throw new Error("Expected shard index, total shards and DerivedData");
     }
-    const files = readdirSync("UITests", { recursive: true }).filter(file => file.endsWith(".swift")).sort()
-      .map(file => [file, readFileSync(join("UITests", file), "utf8")]);
-    const shard = regressionShards(files, total)[index - 1];
+    const shard = regressionShards(uiSources(), total)[index - 1];
     const build = builtTests(resolve(args[2]), { ...checkout(), shard: index });
     // In the whole-bundle fallback, only one Mac runs UI tests. Preserve its
     // siblings' empty assignments explicitly for the artifact check.

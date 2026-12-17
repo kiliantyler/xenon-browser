@@ -127,7 +127,13 @@ unstaged and untracked work. It uses the CI paths, then selects feature owners i
 `scripts/xenon-tests.mjs`. All native changes run responsiveness and Swift package tests. Package-only
 logic can finish without a simulator. Cookie and dark-page behavior use hosted WebKit methods.
 Changes to common storage and browser controls exercise the hosted target, critical iPad journeys and
-iPhone responsiveness. A shared UI fixture or generated project change alongside app source adds representative journeys
+iPhone responsiveness. For changes to UI test helpers, the runner follows references through other
+helpers to the test methods that use them. It checks unchanged suites for callers of helpers in
+`BrowserUITests.swift`. A matching iPhone journey runs individually. Helper names are matched by
+identifier, so unrelated methods with the same name can add coverage.
+
+Changes to shared setup, or helper changes the runner cannot trace, keep broader coverage.
+A shared UI fixture or generated project change alongside app source adds representative journeys
 across every UI class. A standalone fixture change selects the UI target. Unmapped inputs and shared
 test origins expand to both iPad targets and the iPhone selection. The preview prints the fallback path.
 Check the plan against the change and add focused proof and an owner rule for missed behavior.
