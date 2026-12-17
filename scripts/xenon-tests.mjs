@@ -340,8 +340,9 @@ function readBundle(path, allowRelaunch = false) {
   return { devices, tests: cases(testNodes) };
 }
 
-// Xcode reports an Accessibility startup stall as a synthetic case. Require a
-// single path down the entire tree so a partially executed suite never restarts.
+// Xcode reports a pre-test runner startup crash as a synthetic case under
+// System Failures, sometimes without a symbolicated handleStalledWait: frame.
+// Require a single path down the entire tree so a partially executed suite never restarts.
 function startupStall(nodes) {
   while (nodes?.length === 1) {
     const [node] = nodes;
@@ -349,7 +350,7 @@ function startupStall(nodes) {
       const [issue] = node.children;
       return issue.nodeType === "Test Case" && !issue.nodeIdentifierURL && issue.result === "Failed"
         && failureMessages(issue.children).some(message =>
-          message.startsWith("The test runner crashed while preparing to run tests:") && message.includes("handleStalledWait:"));
+          message.startsWith("The test runner crashed while preparing to run tests:"));
     }
     if (node.nodeType === "Test Case") return false;
     nodes = node.children;
