@@ -10,7 +10,7 @@ final class ViewportUITests: BrowserUITests {
         XCTAssertEqual(page.frame.height, windowFrame.height, accuracy: 1)
         XCTAssertEqual(page.frame.maxY, windowFrame.maxY, accuracy: 1)
         XCTAssertTrue(page.frame.contains(CGPoint(x: address.frame.midX, y: address.frame.midY)))
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         app.buttons["Page Zoom"].tap()
         app.buttons["125%"].tap()
         assertVHMatchesWindow(in: page, zoom: 125)
@@ -19,7 +19,7 @@ final class ViewportUITests: BrowserUITests {
     func testZoomPickerReflectsTheSitesZoom() throws {
         let page = try openReadingFixture()
         func chooseSiteZoom(_ value: String) {
-            app.buttons["Xenon menu"].tap()
+            openPageMenu()
             chooseMenuItem("More Page Tools", "Website Settings")
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page Zoom'")).firstMatch.tap()
             app.buttons[value].tap()
@@ -27,7 +27,7 @@ final class ViewportUITests: BrowserUITests {
         }
         chooseSiteZoom("125%")
         assertVHMatchesWindow(in: page, zoom: 125)
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         app.buttons["Page Zoom"].tap()
         let selected = app.buttons["125%"].isSelected
         app.buttons["125%"].tap()
@@ -186,7 +186,7 @@ final class ViewportUITests: BrowserUITests {
         XCTAssertTrue(targets.contains(where: covers), "The fixture must start with a target under the controls")
         let pill = app.buttons["Tabs"].firstMatch
         let tabs = pill.frame, address = app.textFields.firstMatch.frame
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         chooseMenuItem("Move Aside")
         // The page does not scroll, and every target takes a tap once the controls stand aside.
         let aside = NSPredicate { _, _ in pill.frame != tabs }
@@ -201,7 +201,7 @@ final class ViewportUITests: BrowserUITests {
             target.tap()
             XCTAssertTrue(page.staticTexts["Tapped " + name].appears())
         }
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         chooseMenuItem("Put Back")
         let returned = NSPredicate { _, _ in pill.frame == tabs }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: returned, object: nil)], timeout: uiTimeout),

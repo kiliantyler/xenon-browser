@@ -25,7 +25,7 @@ final class AddressUITests: BrowserUITests {
         app.buttons["Close"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Website Settings"].waitForNonExistence(timeout: uiTimeout))
 
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         chooseMenuItem("More Page Tools", status)
         XCTAssertTrue(panel.appears())
     }
@@ -49,7 +49,7 @@ final class AddressUITests: BrowserUITests {
         openTab(named: "New Tab")
         openAddress(url.absoluteString)
         XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].appears())
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         chooseMenuItem("Tab Actions")
         app.buttons["Close Tab"].tap()
         openTab(named: "New Tab")
@@ -164,7 +164,7 @@ final class AddressUITests: BrowserUITests {
         XCTAssertTrue(saved.waitForNonExistence(timeout: uiTimeout))
         app.typeKey("[", modifierFlags: [.command, .shift])
         XCTAssertTrue(saved.appears())
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         chooseMenuItem("Tab Actions", "Close Tab")
         XCTAssertTrue(saved.waitForNonExistence(timeout: uiTimeout))
         awaitFixtureResponse(for: "/saved") { app.typeKey("t", modifierFlags: [.command, .shift]) }

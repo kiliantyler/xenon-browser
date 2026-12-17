@@ -3,7 +3,7 @@ import XCTest
 final class PageToolsUITests: BrowserUITests {
     func testReaderExplainsWhenThePageHasNoArticle() throws {
         let page = try openReadingFixture()
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         app.buttons["Show Reader"].tap()
 
         XCTAssertTrue(app.staticTexts["Reader isn’t available for this page."].appears())
@@ -17,10 +17,10 @@ final class PageToolsUITests: BrowserUITests {
         let savedPosition = page.staticTexts[prefix + String(Self.fixtureScroll)]
         XCTAssertTrue(savedPosition.appears(), "The live fixture must reach its starting scroll position")
 
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         app.buttons["Show Reader"].tap()
         XCTAssertTrue(position.waitForNonExistence(timeout: uiTimeout))
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         app.buttons["Hide Reader"].tap()
 
         XCTAssertTrue(savedPosition.appears(),
@@ -35,7 +35,7 @@ final class PageToolsUITests: BrowserUITests {
         let note = page.textFields["Fixture note"]
         XCTAssertTrue(note.appears())
         XCTAssertEqual(note.value as? String, "Keep this note")
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         let translate = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Translate to ")).firstMatch
         translate.tap()
 
@@ -47,9 +47,9 @@ final class PageToolsUITests: BrowserUITests {
 
     func testReadingOfflineAfterOriginStops() throws {
         _ = try openReadingFixture()
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         chooseMenuItem("Library", "Add to Reading List")
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         chooseMenuItem("Library", "Reading List")
         let item = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reading fixture'")).firstMatch
         XCTAssertTrue(item.appears())
@@ -108,7 +108,7 @@ final class PageToolsUITests: BrowserUITests {
         let sent = local.nextResponse(for: file)
         link.tap()
         wait(for: [sent], timeout: uiTimeout)
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         chooseMenuItem("Library", "Downloads")
         let retry = app.buttons["Retry \(name)"]
         XCTAssertTrue(retry.appears(), "An interrupted download must offer retry for its file")
@@ -132,7 +132,7 @@ final class PageToolsUITests: BrowserUITests {
         waitForAddressKeyboard()
         openAddress(url.absoluteString + "saved")
         XCTAssertTrue(app.webViews.staticTexts["Saved destination"].appears())
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         app.buttons["Add Bookmark"].tap()
         app.webViews.links["Continue"].tap()
         XCTAssertTrue(app.webViews.staticTexts["Long article"].appears())
@@ -174,9 +174,7 @@ final class PageToolsUITests: BrowserUITests {
         app.segmentedControls.buttons["Private"].tap()
         app.buttons["Private tab, Companion fixture"].firstMatch.press(forDuration: 1)
         app.buttons["Open in Split View"].tap()
-        let right = app.buttons.matching(identifier: "Xenon menu").element(boundBy: 1)
-        XCTAssertTrue(right.appears())
-        right.tap()
+        openPageMenu(app.buttons.matching(identifier: "Xenon menu").element(boundBy: 1))
         chooseMenuItem("More Page Tools", "Website Settings")
         XCTAssertTrue(app.navigationBars["Website Settings"].appears())
         let report = app.buttons["Report a Problem with This Page"]

@@ -220,8 +220,29 @@ class BrowserUITests: XCTestCase {
         ready(app.buttons[name]).tap()
     }
 
+    /// Taps a page menu button, the pane's own by default, and waits for the menu itself. A lost tap then fails
+    /// here, with what was on screen instead, and not later as some missing item.
+    func openPageMenu(_ button: XCUIElement? = nil, file: StaticString = #filePath, line: UInt = #line) {
+        let button = ready(button ?? app.buttons["Xenon menu"], file: file, line: line)
+        let tapped = button.frame
+        // The menu is a list of its own. Any one row may be clipped off a short screen and absent.
+        let menu = app.collectionViews.element(boundBy: app.collectionViews.count)
+        button.tap()
+        guard !menu.appears() else { return }
+        // Frames and counts only: URLs and page content stay out of diagnostics.
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let state = XCTAttachment(string: """
+            Menu button tapped at \(tapped), now \(button.exists ? "\(button.frame), hittable \(button.isHittable)" : "gone")
+            Collection views \(app.collectionViews.count), sheets \(app.sheets.count), alerts \(app.alerts.count), \
+            keyboards \(app.keyboards.count), SpringBoard alerts \(springboard.alerts.count)
+            """)
+        state.name = "Page menu after one tap"
+        add(state)
+        XCTFail("The page menu never presented after one tap", file: file, line: line)
+    }
+
     func openSettings() {
-        ready(app.buttons["Xenon menu"]).tap()
+        openPageMenu()
         chooseMenuItem("Settings")
         XCTAssertTrue(app.buttons["Done"].appears(within: controlTimeout))
     }
@@ -247,7 +268,7 @@ class BrowserUITests: XCTestCase {
     }
 
     func openTab(named title: String) {
-        ready(app.buttons["Xenon menu"]).tap()
+        openPageMenu()
         chooseMenuItem("Tab Actions", title)
         waitForAddressKeyboard()
     }
