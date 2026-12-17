@@ -124,10 +124,20 @@ these owners must extend the applicable deterministic checks. A timing sample al
 
 ## Main CI repair
 
+Keep main and manual regression on five GitHub-hosted Macs. Never switch these jobs to GetMac or
+suggest doing so, even for a retry or rollback. GetMac is reserved for PR checks and release fallback.
+
 When Factory assigns a failed `ci.yml` run, verify the repository, main branch, event and commit before
 acting. Ignore cancelled runs and PR checks. Read the failed job logs and `xenon-health-*` artifacts first.
 Use the matching `xenon-regression-*` bundles for navigation, startup and rendering evidence. Distinguish
 runner failures from failed tests. Treat a green retry as evidence of intermittency and investigate the cause.
+
+Merge verified fixes through the normal PR process. For every failure left on main, update the
+existing Kanvil ticket or open one if none covers it. If a fix needs an owner decision, record the
+blocker and next action on the ticket and finish the repair job without prompting the owner.
+Never widen timeouts to get a pass or bypass a check. Account for every failed job in the completed
+Factory report. Link downstream gate failures to their underlying cause and include the IDs of
+all tickets covering unrepaired jobs in `createdTaskIds`.
 
 Search Kanvil by test identifier and shared fixture before opening a ticket. Attach run and job links,
 commit, device, runtime, original result and each focused retry. Group cases only when they share an
