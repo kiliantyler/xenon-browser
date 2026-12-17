@@ -153,7 +153,8 @@ When a push to `main` selects the iOS suite, or CI is dispatched manually, `ios-
 GetMac jobs in parallel. Each builds the selected commit and runs its own tests without signing credentials.
 Ordinary PR CI keeps the single package and simulator build job. The full suite never depends on a personal Mac.
 
-The runner distributes iPad UI classes by test count. The first Mac also runs all app-hosted iPad tests,
+The runner balances iPad UI classes by test count with room for each Mac’s other work.
+The first Mac runs all app-hosted iPad tests before the address journeys,
 the second runs the Swift package and static checks, and the third runs the iPhone selection. An unfamiliar
 class layout sends the entire UI target to the second Mac so a new test cannot disappear from coverage.
 Each job keeps its own build products. See the `xenon-regression-*` artifacts for the selected tests,
@@ -162,7 +163,7 @@ results and result bundles from each attempt.
 A failed simulator test gets at most two more attempts on the same device and build. Each attempt
 selects only the methods that just failed. A warning identifies the retries and the original failure
 remains in the results. Missing results, missing selectors, infrastructure errors and exhausted retries
-fail the job. A failed job leaves the other Macs running so they can report their own results.
+fail the job. The phone selection and other Macs still report their own results after an iPad failure.
 
 The release preflight reuses a successful `ios / native regression` check only on the exact release
 commit on `main`. Otherwise the release runs the same three jobs directly. All three must pass before

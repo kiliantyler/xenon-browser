@@ -41,7 +41,16 @@ export function regressionShards(files) {
     classes.push({ id: ui + "/" + name, count });
   }
   if (!classes.length) throw new Error("No UI test classes found");
-  const loads = shards.map(() => 0);
+  // Reserve UI-method equivalents for hosted WebKit, package checks, and the
+  // second simulator plus phone selection (GetMac run 50055995952).
+  const loads = [8, 2, 16];
+  // Exercise WebKit on the hosted target before the address suite's loopback pages.
+  const addressClass = classes.findIndex(item => item.id === ui + "/AddressUITests");
+  if (addressClass >= 0) {
+    const [item] = classes.splice(addressClass, 1);
+    shards[0].pad.push(item.id);
+    loads[0] += item.count;
+  }
   for (const { id, count } of classes.sort((a, b) => b.count - a.count)) {
     const index = loads.indexOf(Math.min(...loads));
     shards[index].pad.push(id);
@@ -145,7 +154,8 @@ export function plan(paths, changedUI = new Map()) {
     if (!entry.suites.includes("ios")) continue;
     const path = entry.path;
     // Suite infrastructure may select all of hosted CI without changing any native binaries.
-    if (entry.rule !== null && (path.startsWith(".github/") || [".node-version", "package.json", "XenonApp/AGENTS.md"].includes(path))) continue;
+    if (entry.rule !== null && (path.startsWith(".github/") ||
+        [".node-version", "package.json", "XenonApp/AGENTS.md", "scripts/xenon-tests.mjs"].includes(path))) continue;
     native = true;
     const app = /^XenonApp\/(.+)\.swift$/.exec(path)?.[1];
     const model = /^Core\/Sources\/XenonCore\/(\w+)\.swift$/.exec(path)?.[1];
@@ -462,8 +472,16 @@ async function main([mode, ...args]) {
       .map(file => [file, readFileSync(join("UITests", file), "utf8")]);
     const shard = regressionShards(files)[Number(args[0]) - 1];
     const build = builtTests(resolve(args[1]), { ...checkout(), shard: Number(args[0]) });
-    if (shard.pad.length) await simulate(shard.pad, pad, build, 2);
-    if (shard.handset.length) await simulate(shard.handset, handset, build, 2);
+    const errors = [];
+    for (const [selection, device] of [[shard.pad, pad], [shard.handset, handset]]) {
+      if (!selection.length) continue;
+      try {
+        await simulate(selection, device, build, 2);
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    if (errors.length) throw new AggregateError(errors, "Simulator regression failed");
     return;
   }
   if (mode === "focus") {

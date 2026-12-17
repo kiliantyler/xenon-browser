@@ -198,6 +198,7 @@ test("three regression shards partition every iPad class and preserve the phone 
   const shards = regressionShards(files);
   assert.equal(shards.length, 3);
   const batches = shards.map(shard => shard.pad.filter(id => id.startsWith("XenonUITests/")));
+  assert.ok(shards.find(s => s.pad.includes("XenonTests")).pad.includes("XenonUITests/AddressUITests"));
   assert.ok(batches.every(batch => batch.length), "Each Mac must take some UI work");
   const suites = batches.flat().sort();
   assert.deepEqual(suites, files.filter(([file]) => file !== "BrowserUITests.swift")

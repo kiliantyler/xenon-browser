@@ -23,8 +23,9 @@ test("an app, package or project change runs only the iOS suite", () => {
   }
 });
 
-test("a CI script change runs only the tooling suite", () => {
+test("the simulator runner needs both its tooling tests and hosted iOS coverage", () => {
   assert.deepEqual(select(config, ["scripts/ci-routing.test.cjs"]).selected, ["tooling"]);
+  assert.deepEqual(select(config, ["scripts/xenon-tests.mjs"]).selected, ["ios", "tooling"]);
 });
 
 test("a site change runs only the site suite", () => {
