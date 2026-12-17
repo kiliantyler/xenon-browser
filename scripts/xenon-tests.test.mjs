@@ -269,23 +269,28 @@ test("default validation reuses a clean success and invalidates it on changed in
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   mkdirSync(join(cwd, "scripts"));
   writeFileSync(join(cwd, "scripts/check-responsiveness.mjs"), "");
+  writeFileSync(join(cwd, "Package.swift"), "first package");
   const command = (name, source) => writeFileSync(join(cwd, name), "#!/bin/sh\nset -eu\n" + source, { mode: 0o755 });
   command("git", `case "$1" in
     merge-base) echo base ;;
+    ls-files) if [ "$2" = "-co" ]; then printf 'Package.swift\\0'; fi ;;
     rev-parse) echo "$HEAD_ID" ;;
     diff) printf 'Core/Sources/XenonCore/CertificateSummary.swift\\0' ;;
     status) printf '%s' "$DIRTY"  ;;
   esac`);
   command("xcodebuild", 'test "$1" = -version; echo "$XCODE"');
-  command("xcrun", 'echo "$HEAD_ID" >> calls; test "$FAIL" = no');
-  const run = overrides => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "affected"],
+  command("xcrun", 'if [ "$1" = --show-sdk-path ]; then echo sdk; else echo "$HEAD_ID" >> calls; test "$FAIL" = no; fi');
+  const run = (overrides, mode = "affected") => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), mode],
     { cwd, stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH,
-      HEAD_ID: "first", DIRTY: "", XCODE: "one", TEST_POOL_HOST: "local", FAIL: "no", ...overrides } });
+      HEAD_ID: "first", DIRTY: "", XCODE: "one", SDKROOT: "", TEST_POOL_HOST: "local", FAIL: "no", ...overrides } });
   run();
   run();
+  run({ HEAD_ID: "staged", SDKROOT: "sdk" }, "prepush");
+  writeFileSync(join(cwd, "Package.swift"), "changed package");
+  run({ HEAD_ID: "changed" }, "prepush");
   run({ XCODE: "two" });
   run({ HEAD_ID: "second" });
   assert.throws(() => run({ HEAD_ID: "second", DIRTY: " M file", FAIL: "yes" }));
   run({ HEAD_ID: "second" });
-  assert.equal(readFileSync(join(cwd, "calls"), "utf8"), "first\nfirst\nsecond\nsecond\nsecond\n");
+  assert.equal(readFileSync(join(cwd, "calls"), "utf8"), "first\nchanged\nfirst\nsecond\nsecond\nsecond\n");
 });

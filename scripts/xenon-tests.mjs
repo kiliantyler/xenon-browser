@@ -1,5 +1,6 @@
 // Local Xenon simulator tests. Keep selection and result interpretation independent of Xcode.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -259,9 +260,37 @@ function run(command, args) {
   if (child.status !== 0) throw new Error(command + " exited with " + (child.signal || child.status));
 }
 
-function fast() {
+// The hook only needs proof that the package builds. Hash the small package inputs
+// so a successful test before staging still counts after the commit is created.
+function packageKey() {
+  const files = gitIn(process.cwd())(["ls-files", "-co", "--exclude-standard", "-z", "--",
+    "Package.swift", "Package.resolved", "Core"]).split("\0").filter(Boolean).sort();
+  if (!files.includes("Package.swift")) return;
+  const hash = createHash("sha256").update(execFileSync("xcodebuild", ["-version"]));
+  // /usr/bin/git exports the default SDKROOT to hooks. Compare the effective SDK in both environments.
+  const sdk = process.env.SDKROOT || execFileSync("xcrun", ["--show-sdk-path"], { encoding: "utf8" }).trim();
+  hash.update(JSON.stringify([process.env.DEVELOPER_DIR, process.env.TOOLCHAINS, sdk, process.arch]));
+  for (const file of files) {
+    if (!existsSync(file)) return;
+    hash.update(JSON.stringify(file)).update(createHash("sha256").update(readFileSync(file)).digest());
+  }
+  return hash.digest("hex");
+}
+
+function fast(prePush = false) {
   run("node", ["scripts/check-responsiveness.mjs"]);
-  run("xcrun", ["swift", "test", "--jobs", "3"]);
+  const receipt = ".build/xenon-package-build";
+  const key = packageKey();
+  if (prePush && key && existsSync(receipt) && readFileSync(receipt, "utf8") === key) {
+    console.log("Package build already verified");
+    return;
+  }
+  rmSync(receipt, { force: true });
+  run("xcrun", ["swift", ...(prePush ? ["build", "--build-tests"] : ["test"]), "--jobs", "3"]);
+  if (key && key === packageKey()) {
+    mkdirSync(".build", { recursive: true });
+    writeFileSync(receipt, key);
+  }
 }
 
 function buildArgs(derivedData) {
@@ -398,6 +427,7 @@ function main([mode, ...args]) {
   if (args.length) throw new Error("Unexpected arguments for " + mode);
   switch (mode) {
     case "fast": return fast();
+    case "prepush": return fast(true);
     case "phone": return simulate(phone, handset);
     case "integration": return simulate([hosted], pad);
     case "ui": return simulate([ui], pad);
@@ -409,7 +439,7 @@ function main([mode, ...args]) {
 if (import.meta.main) {
   const args = process.argv.slice(2);
   // A kernel lock survives neither a crash nor a killed process. Waiting here holds no lease.
-  if (process.platform === "darwin" && !args.includes("--dry-run") && args[0] !== "health" &&
+  if (process.platform === "darwin" && !args.includes("--dry-run") && !["health", "fast", "prepush"].includes(args[0]) &&
       process.env.XENON_TEST_LOCK !== process.cwd()) {
     mkdirSync(".build", { recursive: true });
     const child = spawnSync("/usr/bin/lockf", ["-k", ".build/xenon-test.lock", process.execPath, process.argv[1], ...args], {
