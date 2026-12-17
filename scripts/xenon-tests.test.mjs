@@ -165,7 +165,7 @@ test("package-only changes avoid simulators and WebKit owners keep their hosted 
   const phoneOnly = "XenonUITests/EdgeToolbarUITests/testShortEditingRailScrollsToTheLastButton";
   const rail = plan([path], new Map([[path, [phoneOnly]]]));
   assert.deepEqual(rail.pad, []);
-  assert.ok(rail.handset.includes(phoneOnly));
+  assert.deepEqual(rail.handset, [phoneOnly]);
 });
 
 test("mixed package and app tests also run the hosted suite on a test-only change", () => {
@@ -190,6 +190,69 @@ test("a method-only edit selects its journey but a shared setup edit expands the
   const edit = source.replace("edit()", "editTwice()");
   assert.deepEqual(changedMethods("FormsUITests", source, edit), ["XenonUITests/FormsUITests/testEdit"]);
   assert.equal(changedMethods("FormsUITests", source, edit.replace("Name", "Address")), undefined);
+});
+
+test("a direct caller cannot mask other helper calls inside Swift string interpolation", () => {
+  const source = String.raw`class FormsUITests: BrowserUITests {
+    private func helper() -> String { "before" }
+    func testDirect() { print(helper()) }
+    func testRaw() { print(#"\#(helper())"#) }
+    func testNested() { print("\("x" + helper())") }
+    func testLiteral() { print("helper()") }
+}`;
+  assert.deepEqual(changedMethods("FormsUITests", source, source.replace("before", "after")), [
+    "XenonUITests/FormsUITests/testDirect",
+    "XenonUITests/FormsUITests/testRaw",
+    "XenonUITests/FormsUITests/testNested",
+  ]);
+});
+
+test("moving a switch helper selects direct and indirect callers across suites, including unchanged tests", () => {
+  const shared = "UITests/BrowserUITests.swift";
+  const settings = "UITests/SettingsUITests.swift";
+  const base = `extension XCUIElement {
+}
+class BrowserUITests: XCTestCase {
+    override func setUp() {
+        launchApp()
+    }
+}`;
+  const added = base.replace("extension XCUIElement {", `extension XCUIElement {
+    func flipSwitch(file: StaticString = #filePath,
+                    line: UInt = #line) {
+        tap()
+    }`);
+  const settingsSource = action => `final class SettingsUITests: BrowserUITests {
+    func testChoice() { ${action} }
+    func testUnrelated() { openSettings() }
+}`;
+  const old = settingsSource("changeChoice()").replace("    func testChoice",
+    "    private func changeChoice() { choice.tap() }\n    func testChoice");
+  const current = settingsSource("choice.flipSwitch()");
+  const other = `final class EdgeToolbarUITests: BrowserUITests {
+    @MainActor func testShortEditingRailScrollsToTheLastButton() {
+        configureRail()
+    }
+    private func configureRail() { button.flipSwitch() }
+    func testOther() {
+        // No flipSwitch() here.
+        print("flipSwitch")
+        button.flipSwitchLater()
+    }
+}`;
+  const files = [["EdgeToolbarUITests.swift", other], ["SettingsUITests.swift", current]];
+  const users = changedMethods("BrowserUITests", base, added, files);
+  const direct = "XenonUITests/SettingsUITests/testChoice";
+  const rail = "XenonUITests/EdgeToolbarUITests/testShortEditingRailScrollsToTheLastButton";
+  assert.deepEqual(plan([shared, settings], new Map([
+    [shared, users], [settings, changedMethods("SettingsUITests", old, current)],
+  ])), { native: true, pad: [direct], handset: [rail] });
+  const edited = added.replace("tap()", "press()");
+  assert.deepEqual(plan([shared], new Map([[shared, changedMethods("BrowserUITests", added, edited, files)]])),
+    { native: true, pad: [direct], handset: [rail] });
+  assert.equal(changedMethods("BrowserUITests", base, added.replace("launchApp()", "choice.flipSwitch()"), files), undefined);
+  const setup = added.replace("launchApp()", "choice.flipSwitch()");
+  assert.equal(changedMethods("BrowserUITests", setup, setup.replace("tap()", "press()"), files), undefined);
 });
 
 for (const total of [3, 5]) test(`${total} regression shards partition every iPad class and preserve the phone selection`, () => {
