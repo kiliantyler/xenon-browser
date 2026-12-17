@@ -83,7 +83,9 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(search.appears())
         search.press(forDuration: 0.15, thenDragTo: grip)
         XCTAssertTrue(items["toolbar.slot.search"].firstMatch.appears())
-        XCTAssertTrue(title.exists, "Dragging a button must not turn the page")
+        // The editor owns accessibility focus until Done returns it to the lesson.
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(title.appears(), "Dragging a button must not turn the page")
         app.buttons["Close What’s New"].tap()
         XCTAssertTrue(title.waitForNonExistence(timeout: uiTimeout))
 

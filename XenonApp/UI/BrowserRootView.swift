@@ -156,7 +156,8 @@ struct BrowserRootView: View {
     @State private var pageControls: [UUID: PageControls] = [:]
 
     private var offersHighlights: Bool {
-        scenePhase == .active && browser.canOfferHighlights && !showsTabOverview && !showsSettings &&
+        // Let the browser appear first. Startup suppresses the sheet's bottom-up transition.
+        hasOpened && scenePhase == .active && browser.canOfferHighlights && !showsTabOverview && !showsSettings &&
             sheet == nil && feedbackPresentation == nil && !pageControls.values.contains(where: \.editingAddress)
     }
 
@@ -236,7 +237,7 @@ struct BrowserRootView: View {
                     .onPreferenceChange(PageControls.self) { pageControls = $0 }
                     .onChange(of: offersHighlights, initial: true) { _, eligible in
                         if eligible, let tab = browser.selectedTab, browser.beginHighlights() {
-                            sheet = .init(destination: .highlights, tab: tab)
+                            withAnimation(motion) { sheet = .init(destination: .highlights, tab: tab) }
                         }
                     }
                     .onChange(of: feedbackIntroTab) { _, id in
