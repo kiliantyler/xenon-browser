@@ -110,14 +110,39 @@ jobs:
     with:
       ref: ${{ needs.preflight.outputs.sha }}
 
+  # The local worker reads this job's resolved SHA as a priority request. It runs missing
+  # coverage even for older main commits. No simulator runs on a hosted CI machine.
+  regression:
+    name: Native regression ${{ needs.preflight.outputs.sha }}
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions: { statuses: read, contents: read }
+    steps:
+      - name: Require complete simulator evidence before publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.preflight.outputs.sha }}
+        run: |
+          while true; do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/status" \
+              --jq '.statuses[] | select(.context == "Xenon / native regression") | .state')
+            case "$state" in
+              success) exit 0 ;;
+              failure) echo "::error::Native regression failed on $SHA"; exit 1 ;;
+              pending|error|"") sleep 30 ;;
+              *) echo "::error::Unexpected regression status"; exit 1 ;;
+            esac
+          done
+
   # ios-build-number returns the number this commit already uploaded for the version, and ios-publish treats a build
   # App Store Connect already holds as done, so re-running this job, or dispatching the same version from the same
   # commit again, uploads nothing twice. ios-publish returns only after App Store Connect has processed the build.
   publish:
     name: Publish to TestFlight
-    needs: [preflight, freeze, ios]
+    needs: [preflight, freeze, ios, regression]
     # A skipped ios job means CI already passed the suite on this commit; a failed one stops the release.
-    if: ${{ !failure() && !cancelled() }}
+    if: ${{ !failure() && !cancelled() && needs.regression.result == 'success' }}
     permissions: { contents: write } # Private archive receipts
     uses: ./.github/workflows/ios-publish.yml
     with:

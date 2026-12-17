@@ -52,7 +52,9 @@ struct BrowserMenusTests {
         let iPadAir = CGSize(width: 820, height: 1180), phone = CGSize(width: 393, height: 852)
         #expect(ToolbarLayout(window: iPadAir) == .wide)
         #expect(ToolbarLayout(window: phone) == .compact)
+        #expect(ToolbarLayout(window: phone).title(folds: false) == "Compact")
         #expect(ToolbarLayout(window: iPadAir).title(folds: false) == "Wide")
+        #expect(ToolbarLayout(window: iPadAir).title(folds: true) == "Unfolded")
         #expect(ToolbarLayout(window: CGSize(width: 466, height: 562)).title(folds: true) == "Folded")
         for layout in ToolbarLayout.allCases {
             for folds in [true, false] { #expect(ToolbarLayout(window: layout.sample(folds: folds)) == layout) }
