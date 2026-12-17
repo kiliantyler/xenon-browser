@@ -7,11 +7,37 @@ import Testing
 
 @Suite("Privacy settings and content blocker rules")
 struct PrivacyTests {
+    @Test(arguments: [
+        ("https://example.test/?fbclid=123", "https://example.test/"),
+        ("http://example.test:8000/a%2fb?UtM_medium=one&gclid&%75tm_source=x#here", "http://example.test:8000/a%2fb#here"),
+        ("https://example.test/?q=a+b%26c&igsh=x&q=%2f&flag&empty=#utm_source=y",
+         "https://example.test/?q=a+b%26c&q=%2f&flag&empty=#utm_source=y"),
+        ("https://youtu.be/abc?si=abc&t=42", "https://youtu.be/abc?t=42"),
+        ("https://open.spotify.com/track/id?si=1", "https://open.spotify.com/track/id"),
+        ("https://x.com/name/status/1?s=20&t=123&ref_src=x", "https://x.com/name/status/1"),
+        ("https://notyoutube.com/?si=1&s=a&t=2&utm_id=3", "https://notyoutube.com/?si=1&s=a&t=2"),
+        ("https://example.test/?code=abc&state=ok&utm_campaign=x", "https://example.test/?code=abc&state=ok&utm_campaign=x"),
+        ("https://example.test/?fbclid=x#access_token=a", "https://example.test/?fbclid=x#access_token=a"),
+        ("https://example.test/?token=a&gclid=b", "https://example.test/?token=a&gclid=b"),
+        ("sample://example.test/?utm_medium=x", "sample://example.test/?utm_medium=x")
+    ])
+    func cleanTrackingLinks(input: String, expected: String) throws {
+        let url = try #require(URL(string: input))
+        #expect(PrivacySettings().cleanedLink(url).absoluteString == expected)
+    }
+
+    @Test func disabledLinkCleaningKeepsTheOriginalAddress() throws {
+        let url = try #require(URL(string: "https://example.test/?utm_source=app"))
+        #expect(PrivacySettings(stripTrackingParameters: false).cleanedLink(url) == url)
+        #expect(PrivacySettings(shieldLevel: .off).cleanedLink(url) == url)
+    }
+
     @Test func privacySettingsRoundTrip() throws {
         let original = PrivacySettings(
             shieldLevel: .aggressive,
             blockAds: false,
             blockTrackers: true,
+            stripTrackingParameters: false,
             blockThirdPartyCookies: false,
             blockFingerprinting: true,
             blockScripts: true,
@@ -29,6 +55,7 @@ struct PrivacyTests {
     @Test func missingSettingsUsePrivacyPreservingDefaults() throws {
         let settings = try JSONDecoder().decode(PrivacySettings.self, from: Data("{}".utf8))
         #expect(settings == PrivacySettings())
+        #expect(settings.stripTrackingParameters)
         let legacy = Data(#"{"upgradeConnections":false}"#.utf8)
         #expect(try JSONDecoder().decode(PrivacySettings.self, from: legacy).upgradeConnections)
     }

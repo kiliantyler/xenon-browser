@@ -294,10 +294,18 @@ struct BrowserWalkthrough: View {
         }
     }
 
-    // A miniature site or tab list, drawn with the active theme and no browsing data.
+    // A miniature example drawn with the active theme and no browsing data.
     private func preview(_ kind: ReleaseNotes.Highlight.Preview) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             switch kind {
+            case .trackingLinks:
+                HStack(spacing: 0) {
+                    Text("example.com")
+                    Text("?utm_source=mail").strikethrough().foregroundStyle(theme.ink.opacity(0.7))
+                }
+                .font(.system(size: 14, weight: .medium))
+                Label("example.com", systemImage: "link")
+                    .foregroundStyle(theme.tint)
             case .cookies:
                 HStack {
                     Image(systemName: "hand.raised.fill").foregroundStyle(theme.tint)
@@ -347,12 +355,16 @@ struct BrowserWalkthrough: View {
                     .frame(maxWidth: 270)
                     .accessibilityHidden(true)
                     .allowsHitTesting(false)
-                switch item.control {
-                case .cookieAnswers:
-                    CookiePopupToggle()
-                        .multilineTextAlignment(.leading)
-                        .padding(16).background(theme.panel, in: .rect(cornerRadius: 22))
-                case nil: EmptyView()
+                if let control = item.control {
+                    Group {
+                        switch control {
+                        case .cookieAnswers: CookiePopupToggle()
+                        case .trackingLinks:
+                            PrivacyControls.trackingToggle($browser.preferences.privacy.stripTrackingParameters)
+                        }
+                    }
+                    .multilineTextAlignment(.leading)
+                    .padding(16).background(theme.panel, in: .rect(cornerRadius: 22))
                 }
             case .welcome, .toolbars, .tabs, .menu, .moveButtons:
                 PracticeBrowser(lesson: item, active: item == step, bar: atBottom, onRight: onRight,
