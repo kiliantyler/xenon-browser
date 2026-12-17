@@ -298,8 +298,11 @@ lifts it however the release ended.
 A release's notes come from `changelog.d/`. Each change to the shipped app adds a fragment there, one line per change
 in the words of someone using the browser
 ([Release notes](https://github.com/MaudeCode/.github/blob/main/RELEASES.md#release-notes)), and CI refuses an app
-change without one. The release prints the fragments added since the last release as the TestFlight build's "What to
-Test" text. Each tagged version starts as a GitHub prerelease. The [distribution workflow](site/README.md#distribution-rollout)
+change without one. A new version starts after the preceding version’s last processed TestFlight build.
+A rebuild keeps the original tag, so the release and internal preview workflows read the build marker on
+the GitHub release. The changelog includes all changes for the current version, including its rebuilds.
+On a rebuild, “What to Test” covers just the changes since the preceding build of that version.
+Each tagged version starts as a GitHub prerelease. The [distribution workflow](site/README.md#distribution-rollout)
 checks which build people can install and promotes the existing release when that build reaches the App Store.
 
 To correct the latest stable version while Apple still accepts builds for it, choose **Publish new build** in
