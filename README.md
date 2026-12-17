@@ -83,13 +83,8 @@ Run the platform-independent tests with:
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun swift test
 ```
 
-The checked-in `XenonUITests` target checks the web viewport, the toolbars that hide while scrolling, the movable button pill, tab overview, settings route, and Website Settings panel on an iPad simulator. Run it together with `XenonTests` through the `Xenon` scheme, naming any installed iPad simulator:
-
-```sh
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
-  xcodebuild -project Xenon.xcodeproj -scheme Xenon \
-  -destination 'platform=iOS Simulator,name=iPad Pro 11-inch (M5)' CODE_SIGNING_ALLOWED=NO test
-```
+For app development use `pnpm test` from the [native test workflow](#native-test-workflow).
+It routes changes to the package, hosted app tests and UI automation using the Xenon scheme.
 
 Turn on the pre-push hook once per clone, after `pnpm install --frozen-lockfile`:
 
@@ -97,30 +92,27 @@ Turn on the pre-push hook once per clone, after `pnpm install --frozen-lockfile`
 git config core.hooksPath .githooks
 ```
 
-The hook runs the fast checks of the suites a push reaches. Never push with `--no-verify`; fix what it reports and push again.
+The hook runs the fast checks of the suites a push reaches. It reuses a successful Swift build when the package inputs and toolchain still match. Never push with `--no-verify`; fix what it reports and push again.
 
-CI (`.github/workflows/ci.yml`) runs on every pull request, every push to `main` and on manual dispatch. It routes each change through `.github/ci-suites.json`, following the shared [CI contract](https://github.com/MaudeCode/.github/blob/main/CI.md): documentation runs nothing, app changes run the `ios` suite (Swift package tests on macOS and a simulator build that boots no simulator), routing scripts, the suites file, release workflows and the Git hook run the `tooling` suite, the iOS verify workflow and its setup run the `ios` suite, and the CI workflow, shared setup, test configuration and toolchain run every suite. A change to the suites file is also routed by the file on `main` and runs the suites either version selects, so it cannot skip a suite by editing a rule. Every tracked path must match a rule: a path no rule names fails the routing test. A manual run runs every suite. `CI Gate` reports whether the selected suites passed and is the check `main` requires. UI tests stay local, as the command above shows.
+CI (`.github/workflows/ci.yml`) runs on every pull request, every push to `main` and on manual dispatch. It routes each change through `.github/ci-suites.json`, following the shared [CI contract](https://github.com/MaudeCode/.github/blob/main/CI.md): documentation runs nothing, app changes run the `ios` suite (Swift package tests on macOS and a simulator build that boots no simulator), routing scripts, the suites file, release workflows and the Git hook run the `tooling` suite, the iOS verify workflow and its setup run the `ios` suite, and the CI workflow, shared setup, test configuration and toolchain run every suite. A change to the suites file is also routed by the file on `main` and runs the suites either version selects, so it cannot skip a suite by editing a rule. Every tracked path must match a rule: a path no rule names fails the routing test. A manual run runs every suite. `CI Gate` reports whether the selected suites passed and is the check `main` requires. UI tests stay on the local simulator pool.
 
 ### Native test workflow
 
-Run these from the repository root. Use an existing simulator. The defaults are the iPad Pro 11-inch (M5)
-and iPhone 18 Pro on the latest installed runtime. Set `XENON_IPAD` and `XENON_IPHONE` to simulator UDIDs to
-pin the destinations. The runner limits builds to three jobs and runs one simulator suite at a time by default.
-If two idle simulators are available, set both UDIDs explicitly and use `pnpm test:full --parallel` to run
-the iPad and iPhone selections together after one build. Each destination still uses one worker. Both
-finish before the runner removes the build or reports a failure. Leave this off on a busy Mac.
+Run **`pnpm test` for every app PR**, from the repository root. Preview with `pnpm test --dry-run`.
+The shared agent wrapper leases named simulators through Simlock. Keep one worker and one destination
+at a time. The defaults are iPad Pro 11-inch (M5) and iPhone 18 Pro. Only set `XENON_IPAD` or
+`XENON_IPHONE` to pin a device already leased to this job.
 
 | Need | Command |
 | --- | --- |
 | One package behavior | `xcrun swift test --filter BrowserMenusTests/settingsSearchFinds` |
 | Responsiveness checks and package tests | `pnpm test:fast` |
-| Preview the native selection for this branch and working tree | `pnpm test:affected --dry-run` |
-| Run that selection | `pnpm test:affected` |
+| App PR validation | `pnpm test` (also `pnpm test:affected`) |
 | One hosted method | `pnpm test:focus XenonTests/BrowserSessionTests/testLaunchDoesNotReadTheLibraryOnMain` |
 | One UI feature | `pnpm test:focus XenonUITests/EdgeToolbarUITests` |
 | All hosted tests or all UI tests on iPad | `pnpm test:integration` or `pnpm test:ui` |
 | iPhone responsiveness selection | `pnpm test:phone` |
-| App PR validation | `pnpm test:full` or the [copy-only exception](#copy-only-app-revisions) |
+| Explicit complete local regression | `pnpm test:full` |
 | Inspect outcomes, skips, failures and slowest cases without launching anything | `pnpm test:health path/to/tests.xcresult` |
 | Rebuild and rerun failed methods on the original simulator | `pnpm test:failed path/to/tests.xcresult` |
 
@@ -129,18 +121,24 @@ For a package failure use `xcrun swift test --filter` with the failed test name.
 Keep the first failure and the focused rerun as separate evidence. If the runner failed before identifying a
 test, diagnose the build, simulator or crash log first. The rerun command refuses an empty selection.
 
-`test:affected` uses the merge base with `origin/main`, including staged, unstaged and untracked changes.
-It uses the CI path rules to exclude non-native work, then chooses feature suites for known views and UI
-test files. Shared app code, the loopback origin and unknown inputs select both iPad targets. Package
-source and manifest edits also run the fast checks. This selection is for development. For an app PR,
-`test:full` runs the fast checks and builds once for the complete iPad suite and the iPhone selection.
-Both destinations use the same explicit Xcode test run specification in an isolated build directory.
-The runner removes that directory afterward. Standalone runs reuse the checkout's incremental build cache
-and ask Xcode to check inputs again.
+The default command compares the merge base with `origin/main` to this checkout, including staged,
+unstaged and untracked work. It uses the CI paths, then selects feature owners in
+`scripts/xenon-tests.mjs`. All native changes run responsiveness and Swift package tests. Package-only
+logic can finish without a simulator. Cookie and dark-page behavior use hosted WebKit methods.
+Changes to common storage and browser controls exercise the hosted target, critical iPad journeys and
+iPhone responsiveness. A shared UI fixture or generated project change alongside app source adds representative journeys
+across every UI class. A standalone fixture change selects the UI target. Unmapped inputs and shared
+test origins expand to both iPad targets and the iPhone selection. The preview prints the fallback path.
+Check the plan against the change and add focused proof and an owner rule for missed behavior.
+
+A checkout serializes native commands and retains one incremental DerivedData tree. A clean repeat
+with the same commit, selection, destinations, Xcode and installed runtimes can reuse a successful
+default run while its bundles exist. Focused and explicit full runs always execute. The latter builds
+once and uses the same Xcode run specification on both devices.
 
 Each simulator run prints a fresh directory under `.build/xenon-results/` containing the Xcode result bundle,
 `run.json` (build commit, working tree state, destination and selection) and `results.json` (devices and cases).
-For a full run, `xctestrun` identifies the temporary build used by both destinations and `checkout` records
+For a full run, `xctestrun` identifies the incremental build used by both destinations and `checkout` records
 the source state at each invocation. Use a clean, stable checkout for evidence tied to a commit.
 Failed UI tests attach browser state, orientation and whether a local fixture was active. The runner includes
 failure messages from individual Swift Testing argument cases. Use the bundle's activity log to distinguish launch, input, fixture response and rendering failures. A reported
@@ -149,19 +147,24 @@ navigation before changing the fixture. Pass multiple single-device bundles to `
 repeated cases with failures or skips grouped by model and runtime. They may span different commits, so
 check the run metadata before drawing conclusions. Keep result bundles local.
 
-#### Copy-only app revisions
+#### Background regression
 
-Reuse a completed `pnpm test:full` run when the only native change since the tested commit is wording
-in existing UI. Review `git diff <tested-commit> HEAD` across all intervening commits. The previous run
-must cover all required cases with no unresolved failures. Report the original results and any focused retries.
+One designated Mac runs `scripts/xenon-regression.mjs` from main in a dedicated detached clone.
+Its scheduler fetches main and invokes the worker from the parent directory. Each invocation admits
+one group only when the local queue, memory pressure and Simlock allow it. It checks dependencies,
+the fast suite, the hosted iPad suite, each iPad UI class and the iPhone selection in sequence.
+A newer native main revision replaces unfinished work between groups. No PR waits for this worker.
+Failures stop that revision, identify failed cases in the local bundles and block publication.
 
-Run `pnpm test:full` if the baseline is missing or uncertain, or if behavior, layout code, formatting
-arguments, accessibility identifiers, native tests, dependencies or build settings changed.
+The release job named **Native regression** includes the commit resolved by preflight. The worker
+prioritizes that revision over main. A successful **Xenon / native regression** status for that SHA
+satisfies the gate. A failed result or missing evidence at timeout prevents upload and tagging.
+The internal-only TestFlight workflow keeps its separate policy. For a failure inspect the worker's
+`regression.json` and run `test:health` on the retained bundles. Rerun only failed methods and record
+both outcomes. A correction on main gets fresh regression coverage.
 
-For a qualifying revision, run the affected UI tests with `pnpm test:focus` on the updated app. Inspect
-screenshots of the changed text on each affected layout for wrapping, clipping and obscured controls.
-Record both commits, the scope of the diff and the focused results in the PR and attach the screenshots.
-Other changed components still need their own checks. Required CI must pass on the final head.
+For copy changes verify screenshots on affected layouts for wrapping, clipping and obscured controls.
+Include the selected tests and evidence in the PR. Required CI still applies to the final head.
 
 #### Adding a test
 
@@ -256,12 +259,14 @@ Keep file access, image work, Keychain, bulk parsing, merging and ranking off th
 delivery on main. Never make a scene callback wait for a queue or let a late reply restore a cleared preview.
 Use immutable inputs, reject stale results and preserve edits made during restore or import.
 
-Follow the [native test workflow](#native-test-workflow), including its [copy-only exception](#copy-only-app-revisions).
+Follow the [native test workflow](#native-test-workflow) and record the selected checks.
 The iOS job in CI Gate and the release verification job run the responsiveness script and package tests
 and compile the simulator tests without booting a simulator. Locally the full command also exercises both
 iPad targets, plus `BrowserSessionTests` and the stalled renderer, typing and Return interactions on iPhone.
 
 ### App PR and release checklist
+
+Apply each item to the affected behaviors on a PR and to the complete range before release.
 
 - [ ] Record the tested commit, simulator models, runtime, fixture sizes, CI Gate and local suite results.
 - [ ] Compare the same synthetic library and session on both builds. Use 10,000 bookmarks and 200 tabs for store
