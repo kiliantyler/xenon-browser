@@ -55,7 +55,7 @@ jobs:
           # it is reused; otherwise the ios job below runs it. The tooling suite tests CI routing, not the app.
           checks: |
             ci.yml: ios / *
-      # The release's notes: the changelog.d fragments added since the last release. Empty when there are none.
+      # Start after the preceding version's last processed build, including any rebuilds.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.check.outputs.sha }}
@@ -63,10 +63,11 @@ jobs:
           filter: blob:none
           persist-credentials: false
       - id: notes
-        uses: MaudeCode/.github/actions/release-notes@718a14062b526a77077ab99b8f20a4a731addc6a
+        uses: MaudeCode/.github/actions/release-notes@be1504ae0177793a11a91beb01e1083149ee01a0
         with:
           base: ${{ steps.check.outputs.previous-build }}
           mode: render
+          testflight: true
           tag: ${{ steps.check.outputs.tag }}
           sha: ${{ steps.check.outputs.sha }}
       - id: resolve-notes
@@ -74,6 +75,7 @@ jobs:
         # without --generate-notes so site/ and tooling PRs never appear in app changelogs.
         # Resolved once here so both the bundled offline changelog and the GitHub release share it.
         env:
+          PREVIOUS: ${{ steps.notes.outputs.previous }}
           TAG: ${{ steps.check.outputs.tag }}
           SHA: ${{ steps.check.outputs.sha }}
           NOTES: ${{ steps.notes.outputs.markdown }}
@@ -81,7 +83,7 @@ jobs:
           if [[ -n "$NOTES" ]]; then
             content="$NOTES"
           else
-            content="$(node scripts/release-notes.mjs --tag "$TAG" --sha "$SHA")"
+            content="$(node scripts/release-notes.mjs --tag "$TAG" --sha "$SHA" --prev "$PREVIOUS")"
           fi
           delimiter="EOF_$(openssl rand -hex 12)"
           {

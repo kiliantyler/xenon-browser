@@ -110,14 +110,16 @@ jobs:
           fi
       - id: notes
         if: steps.decision.outputs.should-upload == 'true'
-        uses: MaudeCode/.github/actions/release-notes@a7e8acfb59c4c4305f9ffaa5eebd8074873031a1
+        uses: MaudeCode/.github/actions/release-notes@be1504ae0177793a11a91beb01e1083149ee01a0
         with:
           mode: render
+          testflight: true
           tag: ${{ steps.select.outputs.tag }}
           sha: ${{ steps.select.outputs.sha }}
       - id: resolve-notes
         if: steps.decision.outputs.should-upload == 'true'
         env:
+          PREVIOUS: ${{ steps.notes.outputs.previous }}
           TAG: ${{ steps.select.outputs.tag }}
           SHA: ${{ steps.select.outputs.sha }}
           SUBJECT: ${{ steps.select.outputs.subject }}
@@ -127,7 +129,7 @@ jobs:
           if [[ -n "$NOTES_MD" ]]; then
             markdown="$NOTES_MD"
           else
-            markdown="$(node scripts/release-notes.mjs --tag "$TAG" --sha "$SHA")"
+            markdown="$(node scripts/release-notes.mjs --tag "$TAG" --sha "$SHA" --prev "$PREVIOUS")"
           fi
           printf '%s' "$NOTES_TEXT" > "$RUNNER_TEMP/notes.txt"
           whats_new="$(node scripts/testflight-internal.mjs whats-new --sha "$SHA" --subject "$SUBJECT" --notes-file "$RUNNER_TEMP/notes.txt")"
