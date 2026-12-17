@@ -437,11 +437,6 @@ function fast(prePush = false) {
   if (!prePush) run("xcrun", ["swift", "test", "--jobs", "3"]);
 }
 
-function buildArgs(derivedData) {
-  return ["-project", "Xenon.xcodeproj", "-scheme", "Xenon", "-derivedDataPath", derivedData,
-    "-jobs", "3", "ARCHS=arm64", "CODE_SIGNING_ALLOWED=NO"];
-}
-
 function checkout() {
   const git = gitIn(process.cwd());
   return { commit: git(["rev-parse", "HEAD"]).trim(), dirty: !!git(["status", "--porcelain"]) };
@@ -467,15 +462,22 @@ async function full(pad, handset, parallel) {
   }
   const source = checkout();
   fast();
-  // One locked DerivedData tree per checkout. Xcode checks its own build graph each time.
+  const build = buildLocalTests(source);
+  await runDestinations(() => simulate(all, pad, build), () => simulate(phone, handset, build), parallel);
+}
+
+// Compile without reserving a device. Once this process exits, the pool can
+// build another checkout while Simlock leases a simulator for XCTest.
+function buildLocalTests(source = checkout()) {
   const derivedData = resolve("DerivedData");
-  run("xcodebuild", ["build-for-testing", ...buildArgs(derivedData), "-destination", "platform=iOS Simulator," + pad]);
+  run("xcodebuild", ["build-for-testing", "-project", "Xenon.xcodeproj", "-scheme", "Xenon",
+    "-derivedDataPath", derivedData, "-destination", "generic/platform=iOS Simulator",
+    "-jobs", "3", "ARCHS=arm64", "CODE_SIGNING_ALLOWED=NO"]);
   const current = checkout();
   if (current.commit !== source.commit || current.dirty !== source.dirty) {
     throw new Error("Checkout changed during the build. Cannot attribute these binaries.");
   }
-  const build = builtTests(derivedData, source);
-  await runDestinations(() => simulate(all, pad, build), () => simulate(phone, handset, build), parallel);
+  return builtTests(derivedData, source);
 }
 
 function builtTests(derivedData, source) {
@@ -485,26 +487,24 @@ function builtTests(derivedData, source) {
   return { ...source, xctestrun: join(products, runs[0]) };
 }
 
-async function simulate(selection, device, build, retries = 0, reports) {
+async function simulate(selection, device, build = buildLocalTests(), retries = 0, reports) {
   const root = ".build/xenon-results";
   mkdirSync(root, { recursive: true });
   const dir = mkdtempSync(join(root, "run-"));
   const path = join(dir, "tests.xcresult");
-  const current = checkout();
-  const action = build ? "test-without-building" : "test";
-  const metadata = { ...(build ?? current), checkout: current, selection, device, action };
+  const action = "test-without-building";
+  const metadata = { ...build, checkout: checkout(), selection, device, action };
   writeFileSync(join(dir, "run.json"), JSON.stringify(metadata, null, 2));
   console.log("Results", path, metadata);
-  const inputs = build ? ["-xctestrun", build.xctestrun] : buildArgs(resolve("DerivedData"));
-  const args = [action, ...inputs, "-destination", "platform=iOS Simulator," + device,
+  const args = [action, "-xctestrun", build.xctestrun, "-destination", "platform=iOS Simulator," + device,
     "-parallel-testing-enabled", "NO", "-resultBundlePath", path, ...selection.map(id => "-only-testing:" + id)];
   const [status, signal] = await once(spawn("xcodebuild", args, { stdio: "inherit" }), "close");
   if (!existsSync(path)) throw new Error(`No result bundle for ${device} (xcodebuild ${signal ?? status})`);
   // The relaunch and all focused retries pin the simulator by ID.
-  const report = readBundle(path, build?.shard && status === 65 && !device.startsWith("id="));
+  const report = readBundle(path, build.shard && status === 65 && !device.startsWith("id="));
   writeFileSync(join(dir, "results.json"), JSON.stringify(report, null, 2));
   const id = report.devices.length === 1 && report.devices[0].deviceId;
-  if (build?.shard && (!id || (device.startsWith("id=") && device !== "id=" + id))) {
+  if (build.shard && (!id || (device.startsWith("id=") && device !== "id=" + id))) {
     throw new Error("Unexpected regression simulator for " + path);
   }
   if (report.stalled) {
@@ -558,8 +558,11 @@ async function validate(selection, pad, handset) {
   rmSync(receipt, { force: true });
   fast();
   const bundles = [];
-  if (selection.pad.length) bundles.push(await simulate(selection.pad, pad));
-  if (selection.handset.length) bundles.push(await simulate(selection.handset, handset));
+  if (selection.pad.length || selection.handset.length) {
+    const build = buildLocalTests(source);
+    if (selection.pad.length) bundles.push(await simulate(selection.pad, pad, build));
+    if (selection.handset.length) bundles.push(await simulate(selection.handset, handset, build));
+  }
   if (key && JSON.stringify(checkout()) === JSON.stringify(source)) {
     mkdirSync(".build", { recursive: true });
     writeFileSync(receipt, JSON.stringify({ key, commit: source.commit, bundles }));
