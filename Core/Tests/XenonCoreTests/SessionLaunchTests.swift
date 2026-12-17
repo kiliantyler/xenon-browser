@@ -183,13 +183,15 @@ extension BrowserSessionTests {
         try fixture.write([BrowserFixture.Tab(title: "Front", url: page, group: nil, selected: true)],
                           key: "browser.session.v1")
         let reading = expectation(description: "The saved tabs are being read")
-        reading.assertForOverFulfill = false
-        let held = DispatchGroup()
-        held.enter()
+        let held = DispatchSemaphore(value: 0)
+        let first = OSAllocatedUnfairLock(initialState: true)
+        // Only this window's first read waits, and every exit releases it.
         fixture.defaults.beforeSessionRead = {
+            guard first.withLock({ defer { $0 = false }; return $0 }) else { return }
             reading.fulfill()
-            if held.wait(timeout: .now() + 15) != .success { XCTFail("The saved tabs were never released") }
+            if !Self.signalled(held) { XCTFail("The saved tabs were never released") }
         }
+        defer { held.signal() }
         let browser = fixture.launch()
         await fulfillment(of: [reading], timeout: 15)
         // Another window of the profile is ready, so this one still owes only its own saved tabs.
@@ -201,7 +203,7 @@ extension BrowserSessionTests {
         var readyAtSwap: Bool?
         let swap = browser.$tabs.dropFirst().first().sink { _ in readyAtSwap = browser.startPageReady }
         defer { swap.cancel() }
-        held.leave()
+        held.signal()
         await browser.finishRestoration()
         XCTAssertEqual(readyAtSwap, false)
         XCTAssertEqual(browser.tabs.map(\.url), [page])
