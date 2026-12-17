@@ -101,7 +101,8 @@ CI (`.github/workflows/ci.yml`) runs on every pull request, every push to `main`
 
 Run **`pnpm test` for every app PR**, from the repository root. Preview with `pnpm test --dry-run`.
 The shared agent wrapper leases named simulators through Simlock. Keep one worker and one destination
-at a time. The defaults are iPad Pro 11-inch (M5) and iPhone 18 Pro. Only set `XENON_IPAD` or
+at a time per checkout. Independent checkouts can use separate leases concurrently.
+The defaults are iPad Pro 11-inch (M5) and iPhone 18 Pro. Only set `XENON_IPAD` or
 `XENON_IPHONE` to pin a device already leased to this job.
 
 | Need | Command |
@@ -115,7 +116,7 @@ at a time. The defaults are iPad Pro 11-inch (M5) and iPhone 18 Pro. Only set `X
 | iPhone responsiveness selection | `pnpm test:phone` |
 | Explicit complete local regression | `pnpm test:full` |
 | Inspect outcomes, skips, failures and slowest cases without launching anything | `pnpm test:health path/to/tests.xcresult` |
-| Rebuild and rerun failed methods on the original simulator | `pnpm test:failed path/to/tests.xcresult` |
+| Rebuild and rerun failed methods on the original simulator model and runtime | `pnpm test:failed path/to/tests.xcresult` |
 
 `test:focus` takes one or more Xcode identifiers. Quote Swift Testing signatures containing parentheses.
 For a package failure use `xcrun swift test --filter` with the failed test name. Verify it actually ran.
@@ -138,14 +139,16 @@ across every UI class. A standalone fixture change selects the UI target. Unmapp
 test origins expand to both iPad targets and the iPhone selection. The preview prints the fallback path.
 Check the plan against the change and add focused proof and an owner rule for missed behavior.
 
-A checkout serializes native commands and retains one incremental DerivedData tree. A clean repeat
-with the same commit, selection, destinations, Xcode and installed runtimes can reuse a successful
-default run while its bundles exist. Focused and explicit full runs always execute. The latter builds
-once and uses the same Xcode run specification on both devices.
+A checkout serializes native commands and retains one incremental DerivedData tree. Local simulator
+runs build once for a generic arm64 simulator with `build-for-testing`. The build slot is released
+before `test-without-building` requests a lease for each selected destination. Another checkout can
+compile while tests run. A clean repeat with the same commit, selection, destinations, Xcode and
+installed runtimes can reuse a successful default run while its bundles exist. Focused and explicit
+full runs always execute.
 
 Each simulator run prints a fresh directory under `.build/xenon-results/` containing the Xcode result bundle,
 `run.json` (build commit, working tree state, destination and selection) and `results.json` (devices and cases).
-For a full run, `xctestrun` identifies the incremental build used by both destinations and `checkout` records
+`xctestrun` identifies the build shared by the selected destinations and `checkout` records
 the source state at each invocation. Use a clean, stable checkout for evidence tied to a commit.
 Failed UI tests attach browser state, orientation and whether a local fixture was active. The runner includes
 failure messages from individual Swift Testing argument cases. Use the bundle's activity log to distinguish launch, input, fixture response and rendering failures. A reported

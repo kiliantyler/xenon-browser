@@ -94,28 +94,41 @@ test("parallel validation starts both destinations and preserves both failures b
   });
 });
 
-// Exercise the CLI boundary without an Apple toolchain. The checkout moves between destinations.
-test("full validation retains one incremental build for both simulator results", t => {
+// The pool charges "test" for a build slot until XCTest exits. Exercise the
+// actual CLI arguments without an Apple toolchain or an allocated simulator.
+const focusMethod = "XenonUITests/SettingsUITests/testSettingsSurface";
+for (const [mode, args, devices] of [
+  ["affected", [], ["pad", "phone"]],
+  ["focus", [focusMethod], ["pad"]],
+  ["failed", ["previous.xcresult"], ["original"]],
+  ["full", [], ["pad", "phone"]],
+]) test(`local ${mode} builds once before requesting any simulator`, t => {
   const cwd = mkdtempSync(join(tmpdir(), "xenon-run-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   mkdirSync(join(cwd, "scripts"));
   writeFileSync(join(cwd, "scripts/check-responsiveness.mjs"), "");
   const command = (name, body) => writeFileSync(join(cwd, name), "#!/bin/sh\nset -eu\n" + body, { mode: 0o755 });
-  command("git", 'if [ "$1" = rev-parse ]; then cat head; fi');
+  command("git", `case "$1" in
+    rev-parse) cat head ;;
+    diff) printf 'XenonApp/Browser/BrowserStore.swift\\0' ;;
+  esac`);
   writeFileSync(join(cwd, "head"), "built");
   command("xcodebuild", `
+    if [ "$1" = -version ]; then echo fixture; exit 0; fi
     action=$1
     artifact=implicit
     : > selectors
     while [ "$#" -gt 0 ]; do
       case "$1" in
         -derivedDataPath) output=$2 ;;
+        -destination) destination=$2 ;;
         -xctestrun) artifact=$2 ;;
         -resultBundlePath) bundle=$2 ;;
         -only-testing:*) echo "$1" >> selectors ;;
       esac
       shift
     done
+    echo "$action $destination" >> actions
     if [ "$action" = build-for-testing ]; then
       mkdir -p "$output/Build/Products"
       echo "$output/Build/Products/Fresh.xctestrun" > product
@@ -126,9 +139,14 @@ test("full validation retains one incremental build for both simulator results",
       echo newer > head
     fi
   `);
-  // Return one synthetic case under each requested selector. Only the build identity is under test.
+  // Return one synthetic case under each requested selector.
   writeFileSync(join(cwd, "xcrun"), `#!${process.execPath}
-    if (process.argv[2] === "xcresulttool") {
+    if (process.argv.at(-1) === "previous.xcresult") {
+      console.log(JSON.stringify({ devices: [{ deviceId: "original" }], testNodes: [
+        { nodeType: "Test Case", result: "Failed", nodeIdentifierURL: "test://com.apple.xcode/Xenon/${focusMethod}" },
+        { nodeType: "Test Case", result: "Passed", nodeIdentifierURL: "test://com.apple.xcode/Xenon/${focusMethod}Other" },
+      ] }));
+    } else if (process.argv[2] === "xcresulttool") {
       const ids = require("node:fs").readFileSync("selectors", "utf8").trim().split("\\n");
       const testNodes = ids.map(id => ({
         nodeType: "Test Case", result: "Passed",
@@ -137,17 +155,22 @@ test("full validation retains one incremental build for both simulator results",
       console.log(JSON.stringify({ devices: [], testNodes }));
     }
   `, { mode: 0o755 });
-  execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "full"],
-    { cwd, env: { ...process.env, PATH: cwd + ":" + process.env.PATH } });
+  execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), mode, ...args],
+    { cwd, env: { ...process.env, PATH: cwd + ":" + process.env.PATH, XENON_IPAD: "pad", XENON_IPHONE: "phone" } });
+  assert.deepEqual(readFileSync(join(cwd, "actions"), "utf8").trim().split("\n"), [
+    "build-for-testing generic/platform=iOS Simulator",
+    ...devices.map(id => "test-without-building platform=iOS Simulator,id=" + id),
+  ]);
+  if (args.length) assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim(), "-only-testing:" + focusMethod);
   const product = readFileSync(join(cwd, "product"), "utf8").trim();
   assert.equal(existsSync(product), true, "The next build must be able to reuse its products");
-  assert.deepEqual(readFileSync(join(cwd, "consumed"), "utf8").trim().split("\n"), [product, product]);
+  assert.deepEqual(readFileSync(join(cwd, "consumed"), "utf8").trim().split("\n"), devices.map(() => product));
   const root = join(cwd, ".build/xenon-results");
   const records = readdirSync(root, { recursive: true }).filter(name => name.endsWith("run.json"))
     .map(name => JSON.parse(readFileSync(join(root, name), "utf8")));
-  assert.deepEqual(records.map(r => r.xctestrun), [product, product]);
-  assert.deepEqual(records.map(r => r.commit), ["built", "built"]);
-  assert.deepEqual(records.map(r => r.checkout.commit).sort(), ["built", "newer"]);
+  assert.deepEqual(records.map(r => r.xctestrun), devices.map(() => product));
+  assert.deepEqual(records.map(r => r.commit), devices.map(() => "built"));
+  assert.deepEqual(records.map(r => r.checkout.commit).sort(), ["built", "newer"].slice(0, devices.length));
 });
 
 test("package-only changes avoid simulators and WebKit owners keep their hosted cases", () => {
