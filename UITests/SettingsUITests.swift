@@ -587,13 +587,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testSettingsAboutOffersBothTopicsAndLetsYouOptOutOfTriage() {
-        seedLibrary("-xenon.feedback.draft.v1", Data("""
-            {"draft":{"requestId":"\(UUID())","mode":"general","kind":"bug","title":"","notes":"General feedback",
-            "includeDiagnostics":false,"siteSharing":"omit","images":[],"problems":[],"areas":[]},"refused":false}
-            """.utf8))
-        app.buttons["Xenon menu"].tap()
-        app.buttons["Settings"].tap()
-        XCTAssertTrue(app.buttons["Done"].appears(within: controlTimeout))
+        openSettings()
         openSettingsPage("About")
         XCTAssertTrue(app.buttons["Send Feedback"].appears(within: controlTimeout))
         app.buttons["Send Feedback"].tap()
@@ -601,19 +595,36 @@ final class SettingsUITests: BrowserUITests {
         app.buttons["Xenon in General"].tap()
         XCTAssertTrue(app.navigationBars["Send Feedback"].appears())
         XCTAssertTrue(app.staticTexts["Area"].appears(within: controlTimeout))
+        // Complete the app's own saved draft through the sheet, so each edit below passes its revision check.
+        // A launch argument for the draft key would hide the app's writes and refuse every edit after the first.
+        // The draft outlives the launch, so set each switch from whatever an earlier run left.
+        let message = app.descendants(matching: .any).matching(identifier: "feedback.message").firstMatch
+        XCTAssertTrue(message.appears())
+        message.tap()
+        message.typeText("General feedback")
+        // The iPad keyboard covers the switches below, and a drag that starts on it types.
+        let hide = app.keyboards.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@", "Hide keyboard"))
+        hide.firstMatch.tap()
+        waitForKeyboardDismissal()
         let diagnostics = app.switches["Include Browser Diagnostics"]
         revealSettingsControl(diagnostics)
-        XCTAssertTrue(diagnostics.isHittable)
+        diagnostics.setSwitch(on: false)
         let triage = app.switches["AI triage"]
         revealSettingsControl(triage)
-        XCTAssertEqual(triage.value as? String, "1")
+        triage.setSwitch(on: true)
         let send = app.buttons["feedback.sendButton"]
-        XCTAssertTrue(send.isEnabled)
+        XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: controlTimeout))
         let email = app.links["Email Support"]
         XCTAssertFalse(email.exists)
         triage.flipSwitch()
         XCTAssertTrue(email.appears())
         XCTAssertFalse(send.isEnabled)
+        // Each later edit must still save: a refused one leaves the switch as it was and shows the error.
+        diagnostics.flipSwitch()
+        XCTAssertEqual(triage.value as? String, "0")
+        XCTAssertFalse(send.isEnabled)
+        let changedElsewhere = NSPredicate(format: "label BEGINSWITH %@", "This report changed in another window")
+        XCTAssertFalse(app.staticTexts.matching(changedElsewhere).firstMatch.exists)
     }
 
     func testAcknowledgementsCreditAComponentWithItsLicence() {
