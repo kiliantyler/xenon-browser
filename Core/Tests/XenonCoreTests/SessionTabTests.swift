@@ -498,7 +498,7 @@ extension BrowserSessionTests {
         ]
         try fixture.write(seeded, key: "browser.history.v1")
         try fixture.write([
-            BrowserFixture.Tab(title: "Front", url: frontURL, group: nil, selected: true),
+            BrowserFixture.Tab(title: "Front", url: try local.url("/front?utm_source=saved"), group: nil, selected: true),
             BrowserFixture.Tab(title: "Background", url: backgroundURL, group: nil, selected: nil),
             BrowserFixture.Tab(title: "Split", url: splitURL, group: nil, selected: nil)
         ], key: "browser.session.v1")

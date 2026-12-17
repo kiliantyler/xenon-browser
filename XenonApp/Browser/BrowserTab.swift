@@ -1883,7 +1883,9 @@ extension BrowserTab: WKNavigationDelegate {
                 var request = navigationAction.request
                 request.url = destination
                 ownLoad = destination
-                track(webView.load(request))
+                // Replacing a restoration request must not turn it into a new history visit.
+                let restoring = navigationAction.navigationType == .other && reconstruction != nil
+                track(webView.load(request), restoring: restoring)
                 return (.cancel, preferences)
             }
         }
