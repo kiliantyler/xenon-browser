@@ -778,7 +778,7 @@ final class BrowserStore: ObservableObject {
             tab.wantsAddressFocus = url == nil
             // Let WebKit start its content process alongside the keyboard, before the first
             // address is submitted. A restored tab still waits until its page is displayed.
-            if url == nil, !isLocked(tab) { _ = tab.displayWebView() }
+            if url == nil, !isLocked(tab) { tab.prewarm() }
         }
         persistSession()
         return tab

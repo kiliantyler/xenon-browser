@@ -197,6 +197,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var recovering = false
     /// Whether the main frame has committed the page being loaded; until then WebKit still holds the last page's trust.
     @Published private(set) var committed = false
+    /// Whether a new tab's page process has answered. A slow machine can take seconds to launch one.
+    @Published private(set) var pageProcessReady = false
     private var finished = false
     private var hasRenderedDocument = false
     private var loadedFromForm = false
@@ -265,6 +267,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             forURLScheme: ReleaseNotes.bundledScheme
         )
         return activate(configuration)
+    }
+
+    /// Starts a new tab's page process alongside the keyboard, and records when it answers.
+    func prewarm() {
+        let webView = displayWebView()
+        Task { [weak self] in
+            _ = try? await webView.evaluateJavaScript("0")
+            self?.pageProcessReady = true
+        }
     }
 
     /// WebKit owns the initial navigation in a new window, including any form data.

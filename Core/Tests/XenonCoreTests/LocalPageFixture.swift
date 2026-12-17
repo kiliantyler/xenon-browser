@@ -65,6 +65,9 @@ final class LocalPageFixture: @unchecked Sendable {
     private let queue = DispatchQueue(label: "XenonTests.LocalPage")
     private let lock = NSLock()
     private var requests: [String: [String]] = [:]
+    /// Connections accepted that have not yet delivered a complete request.
+    private var unfinished = 0
+    private var responses: [String: Int] = [:]
     private var awaitingResponse: [String: XCTestExpectation] = [:]
 
     init(timeout: TimeInterval = 15, truncateFirst: String? = nil, allowsCrossOrigin: Bool = false,
@@ -78,6 +81,7 @@ final class LocalPageFixture: @unchecked Sendable {
         listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
         listener.newConnectionHandler = { [weak self] connection in
             guard let self else { return connection.cancel() }
+            lock.withLock { unfinished += 1 }
             connection.start(queue: queue)
             receive(connection, header: Data(), respond: respond)
         }
@@ -100,6 +104,12 @@ final class LocalPageFixture: @unchecked Sendable {
     func count(_ path: String) -> Int { submissions(path).count }
 
     func submissions(_ path: String) -> [String] { lock.withLock { requests[path, default: []] } }
+
+    /// Connections still without a complete request, complete requests for `path` and responses finished for it,
+    /// so a stalled navigation can say whether nothing arrived, the request was incomplete or the response never finished.
+    func traffic(_ path: String) -> (unfinished: Int, requests: Int, responses: Int) {
+        lock.withLock { (unfinished, requests[path, default: []].count, responses[path, default: 0]) }
+    }
 
     /// Register before navigation so even a fast loopback response is observed.
     func nextResponse(for path: String) -> XCTestExpectation {
@@ -129,12 +139,16 @@ final class LocalPageFixture: @unchecked Sendable {
                     $0.hasPrefix("cookie:") || $0.hasPrefix("referer:")
                 }) { identifyingRequests.insert(path) }
                 requests[path, default: []].append("\(fields[0]) \(parts[1])")
+                unfinished -= 1
                 return awaitingResponse.removeValue(forKey: path)
+            }
+            let finish = {
+                self.lock.withLock { self.responses[path, default: 0] += 1 }
+                sent?.fulfill()
             }
             guard let reply = respond(path) else {
                 connection.cancel()
-                sent?.fulfill()
-                return
+                return finish()
             }
             let cors = allowsCrossOrigin ? "Access-Control-Allow-Origin: *\r\n" : ""
             let head = "HTTP/1.1 200 OK\r\n\(cors)Content-Type: \(reply.mime)\r\nContent-Length: \(reply.body.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
@@ -142,7 +156,7 @@ final class LocalPageFixture: @unchecked Sendable {
             let body = truncated ? reply.body.prefix(reply.body.count / 2) : reply.body
             connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { error in
                 connection.cancel()
-                if error == nil { sent?.fulfill() }
+                if error == nil { finish() }
             })
         }
     }
