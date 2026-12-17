@@ -252,6 +252,10 @@ class BrowserUITests: XCTestCase {
         // Use the resolved row for fixture setup. The completion test submits Return itself.
         let open = app.buttons[address + ", Open Address"]
         XCTAssertTrue(open.appears())
+        // A slow machine can still be launching WebKit's page process for a new tab. Time the request from when the
+        // tab can send it, so a failure says whether WebKit or the page stalled.
+        XCTAssertTrue(app.buttons.matching(identifier: "OpenAddress.ready")[address + ", Open Address"].appears(),
+                      "WebKit did not start the tab's page process")
         guard let path = URL(string: address)?.path else { return XCTFail("Missing path") }
         awaitFixtureResponse(for: path.isEmpty ? "/" : path) { open.tap() }
         // The page can answer while the address field and the controls are still moving.
@@ -264,13 +268,18 @@ class BrowserUITests: XCTestCase {
     func awaitFixtureResponse(for route: String, after action: () -> Void,
                               file: StaticString = #filePath, line: UInt = #line) {
         guard let origin else { return XCTFail("Missing local origin", file: file, line: line) }
+        let before = origin.traffic(route)
         let sent = origin.nextResponse(for: route)
         action()
         let result = XCTWaiter.wait(for: [sent], timeout: uiTimeout)
-        if result != .completed {
-            XCTFail("Fixture response \(result), requests received: \(origin.count(route)), app state: \(app.state.rawValue)",
-                    file: file, line: line)
-        }
+        guard result != .completed else { return }
+        let after = origin.traffic(route)
+        let stage = app.state != .runningForeground ? "the app left the foreground, state \(app.state.rawValue)"
+            : after.responses > before.responses ? "the response finished late"
+            : after.requests > before.requests ? "the request arrived but its response did not finish"
+            : after.connections > before.connections ? "a connection opened without a complete request"
+            : "no request reached the fixture"
+        XCTFail("Fixture response \(result.rawValue) for \(route): \(stage)", file: file, line: line)
     }
 
     /// A page that does not scroll, with a target in each corner and one in the middle of its footer. The page
