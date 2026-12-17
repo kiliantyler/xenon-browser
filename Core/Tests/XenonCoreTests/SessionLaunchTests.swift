@@ -408,13 +408,15 @@ extension BrowserSessionTests {
         XCTAssertNil(tab.lastError, "The cover deadline must not fail an active network navigation")
         XCTAssertTrue(view.isLoading)
 
-        let scrolled = expectation(description: "Saved scroll position was restored after early cover retirement")
-        let scrollObserver = view.scrollView.publisher(for: \.contentOffset)
-            .first(where: { $0.y > 0 })
-            .sink { _ in scrolled.fulfill() }
-        defer { scrollObserver.cancel() }
+        // At launch the empty document can lay out taller than the view before the page commits. WebKit keeps
+        // that size until the page's first frame, which for this page comes after the load finishes and
+        // returns it to the top.
+        view.scrollView.contentSize = CGSize(width: view.bounds.width, height: 2 * view.bounds.height)
         await completedNavigation(of: tab) { releaseOnce() }
-        await fulfillment(of: [scrolled], timeout: 15)
+        // The tab restores the position two frames after the page loads; these two frames run after its own.
+        _ = try await view.callAsyncJavaScript(
+            "await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))",
+            contentWorld: .defaultClient)
         XCTAssertNil(tab.lastError)
         XCTAssertEqual(tab.url, slowURL)
         XCTAssertGreaterThan(view.scrollView.contentOffset.y, 0,
