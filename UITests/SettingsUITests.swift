@@ -350,9 +350,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testSettingsSurface() {
-        let menu = app.buttons["Xenon menu"]
-        XCTAssertTrue(menu.appears())
-        menu.tap()
+        openPageMenu()
 
         let settings = app.buttons["Settings"]
         XCTAssertTrue(settings.appears(within: controlTimeout))
@@ -384,7 +382,7 @@ final class SettingsUITests: BrowserUITests {
 
     func testWebsiteSettingsPanel() throws {
         _ = try openReadingFixture()
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         chooseMenuItem("More Page Tools", "Website Settings")
 
         // The site's own switches, and the way into the filter lists.
@@ -452,7 +450,7 @@ final class SettingsUITests: BrowserUITests {
 
     func testWebsiteSettingsNameInheritedValuesAndResetOnlyThisSite() throws {
         _ = try openReadingFixture()
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         chooseMenuItem("More Page Tools", "Website Settings")
         XCTAssertTrue(app.staticTexts["Default (100%)"].appears(),
                       "Default names the zoom the site inherits")

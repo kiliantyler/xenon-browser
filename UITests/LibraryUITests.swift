@@ -29,12 +29,12 @@ final class LibraryUITests: BrowserUITests {
 
     func testBookmarkConfirmationUndoesTheSaveInThePresentingTab() throws {
         _ = try openReadingFixture()
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         chooseMenuItem("Add Bookmark")
         let undo = app.buttons["Undo bookmark"]
         XCTAssertTrue(undo.appears(), "Saving a bookmark must offer Undo over the page")
         undo.tap()
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         XCTAssertTrue(app.buttons["Add Bookmark"].appears())
     }
 
@@ -46,7 +46,7 @@ final class LibraryUITests: BrowserUITests {
         let size = app.frame.size
         try XCTSkipUnless([size.width, size.height].sorted() == [466, 678], "Requires the Duo cover display")
         XCUIDevice.shared.orientation = .portrait
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         chooseMenuItem("Library", "History")
         let filter = app.buttons["Filter"]
         let clear = app.buttons["Clear history"]
@@ -69,7 +69,7 @@ final class LibraryUITests: BrowserUITests {
         [{"id":"62E01356-D3F5-4CB1-A59B-639339DA3DE5","title":"Atlas","url":"https://a.test","createdAt":720014400},
          {"id":"F04182DE-E7DA-4EB6-AC79-189FD29C6D90","title":"Birch","url":"https://b.test","createdAt":719755200}]
         """.utf8))
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         chooseMenuItem("Library", "Bookmarks")
         let filter = app.buttons["Filter"]
         XCTAssertTrue(filter.appears())
@@ -116,7 +116,7 @@ final class LibraryUITests: BrowserUITests {
         [{"id":"62E01356-D3F5-4CB1-A59B-639339DA3DE5","title":"Latest","url":"https://a.test","lastVisitedAt":720014400,"visitCount":1},
          {"id":"F04182DE-E7DA-4EB6-AC79-189FD29C6D90","title":"Earlier","url":"https://b.test","lastVisitedAt":719755200,"visitCount":1}]
         """.utf8))
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         chooseMenuItem("Library", "History")
         let latest = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Latest,'")).firstMatch
         XCTAssertTrue(latest.appears())

@@ -98,11 +98,16 @@
       "paths": ["UITests/BrowserUITests.swift"],
       "multiline": true,
       "patterns": [
-        "app\\.buttons\\[\"(?:Tabs|Xenon menu)\"\\](?:\\.firstMatch)?\\.tap\\(",
+        "app\\.buttons\\[\"Tabs\"\\](?:\\.firstMatch)?\\.tap\\(",
         "chooseMenuItem\\(\"Tab Actions\"\\)\\s+app\\.buttons\\[",
         "let (\\w+) = app\\.textFields\\.firstMatch\\s+\\1\\.typeText\\("
       ],
       "message": "test-audit ready: use ready for the exact tab control or field, and pass submenu items through chooseMenuItem."
+    },
+    "ready-page-menu": {
+      "paths": ["UITests"],
+      "patterns": ["\"Xenon menu\"(?:\\]|\\))[^\\n]*\\.tap\\("],
+      "message": "test-audit ready: open a page menu with openPageMenu, which waits for the presented menu, so a lost tap fails as the tap."
     },
     "ready-menu-visibility": {
       "paths": ["UITests/BrowserUITests.swift"],

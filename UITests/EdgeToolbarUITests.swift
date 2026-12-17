@@ -208,7 +208,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         let lifted = NSPredicate { _, _ in deals.frame.maxY <= address.frame.minY }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: lifted, object: nil)], timeout: uiTimeout),
                        .completed, "The fixture must start with the site's tab bar held above the address")
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         chooseMenuItem("Move Aside")
         // With the address at the top, nothing of Xenon's is left for the site's bar to stand clear of.
         let lowered = NSPredicate { _, _ in
@@ -318,7 +318,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
         XCTAssertTrue(handle.appears())
         let rested = handle.frame
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         chooseMenuItem("Move Aside")
         let aside = NSPredicate { _, _ in handle.exists && handle.frame != rested }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: aside, object: nil)], timeout: uiTimeout),
@@ -364,7 +364,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertTrue(handle.appears(), file: file, line: line)
         if aside {
             let rested = handle.frame
-            app.buttons["Xenon menu"].tap()
+            openPageMenu()
             chooseMenuItem("Move Aside")
             let moved = NSPredicate { _, _ in handle.exists && handle.frame != rested }
             XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: moved, object: nil)], timeout: uiTimeout),

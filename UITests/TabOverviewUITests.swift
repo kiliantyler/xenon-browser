@@ -217,7 +217,7 @@ final class TabOverviewUITests: BrowserUITests {
         awaitFixtureResponse(for: "/") { undo.tap() }
         XCTAssertTrue(article.appears())
         XCTAssertEqual(tabs.value as? String, count)
-        app.buttons["Xenon menu"].tap()
+        openPageMenu()
         chooseMenuItem("Tab Actions")
         app.buttons["Close Tab"].tap()
     }
