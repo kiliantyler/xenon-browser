@@ -76,6 +76,11 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertEqual(answers.value as? String, "0")
         app.buttons["Next"].tap()
         XCTAssertTrue(app.staticTexts["Search your tabs"].appears())
+        app.buttons["Next"].tap()
+        let cleaning = app.switches["Clean Tracking Links"].firstMatch
+        XCTAssertTrue(cleaning.appears())
+        app.buttons["Back"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Search your tabs"].appears())
         app.buttons["Back"].firstMatch.tap()
         XCTAssertEqual(answers.value as? String, "0")
         app.buttons["Close What’s New"].tap()

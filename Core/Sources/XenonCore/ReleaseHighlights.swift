@@ -9,7 +9,10 @@ extension ReleaseNotes {
                   preview: .cookies, control: .cookieAnswers),
         Highlight(id: "tab-search", after: previousRelease, title: "Search your tabs",
                   detail: "Open the Tabs menu and choose Search Tabs. Type part of a title or address to jump back to a page.",
-                  preview: .tabSearch)
+                  preview: .tabSearch),
+        Highlight(id: "clean-tracking-links", after: previousRelease, title: "Cleaner links",
+                  detail: "Xenon removes common tracking codes from links you open, copy and share. You can change this in Privacy & Security.",
+                  preview: .trackingLinks, control: .trackingLinks)
     ]
 
     // Xcode's simulator scheme uses a placeholder marketing version, before any shipping tag.
@@ -20,8 +23,8 @@ extension ReleaseNotes {
     #endif
 
     public struct Highlight: Hashable, Identifiable, Sendable {
-        public enum Preview: Sendable { case cookies, tabSearch }
-        public enum Control: Sendable { case cookieAnswers }
+        public enum Preview: Sendable { case cookies, tabSearch, trackingLinks }
+        public enum Control: Sendable { case cookieAnswers, trackingLinks }
 
         public let id: String
         let after: String
