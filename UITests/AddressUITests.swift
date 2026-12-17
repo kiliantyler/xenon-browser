@@ -139,9 +139,7 @@ final class AddressUITests: BrowserUITests {
         app.typeKey("]", modifierFlags: .command)
         XCTAssertTrue(saved.appears())
         // Reload asks the page again.
-        let reloaded = try XCTUnwrap(origin).nextResponse(for: "/saved")
-        app.typeKey("r", modifierFlags: .command)
-        wait(for: [reloaded], timeout: uiTimeout)
+        awaitFixtureResponse(for: "/saved") { app.typeKey("r", modifierFlags: .command) }
         // Find on Page opens the page's find bar.
         app.typeKey("f", modifierFlags: .command)
         XCTAssertTrue(app.searchFields.firstMatch.appears())
@@ -169,9 +167,7 @@ final class AddressUITests: BrowserUITests {
         app.buttons["Xenon menu"].tap()
         chooseMenuItem("Tab Actions", "Close Tab")
         XCTAssertTrue(saved.waitForNonExistence(timeout: uiTimeout))
-        let reopened = try XCTUnwrap(origin).nextResponse(for: "/saved")
-        app.typeKey("t", modifierFlags: [.command, .shift])
-        wait(for: [reopened], timeout: uiTimeout)
+        awaitFixtureResponse(for: "/saved") { app.typeKey("t", modifierFlags: [.command, .shift]) }
         XCTAssertTrue(saved.appears())
         XCTAssertEqual(tabs.value as? String, count)
     }

@@ -8,7 +8,9 @@ final class LibraryUITests: BrowserUITests {
         """.utf8))
         openSettingsFromEmptyOverview()
         openSettingsPage("History")
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Saved page,'")).firstMatch.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Saved page,'")).firstMatch
+        // With no tab to reuse, the choice also creates the web view and its content process.
+        awaitFixtureResponse(for: "/saved") { row.tap() }
         XCTAssertTrue(app.webViews.staticTexts["Saved destination"].appears())
         XCTAssertTrue(app.buttons["Tab options"].waitForNonExistence(timeout: uiTimeout))
         XCTAssertTrue(app.buttons["Tabs"].firstMatch.isHittable)

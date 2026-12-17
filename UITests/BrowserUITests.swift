@@ -240,19 +240,25 @@ class BrowserUITests: XCTestCase {
         // Use the resolved row for fixture setup. The completion test submits Return itself.
         let open = app.buttons[address + ", Open Address"]
         XCTAssertTrue(open.appears())
-        guard let origin, let path = URL(string: address)?.path else {
-            return XCTFail("Missing local origin or path")
-        }
-        let route = path.isEmpty ? "/" : path
-        let sent = origin.nextResponse(for: route)
-        open.tap()
-        // Start checking the rendered document only once its fixture actually served it.
-        let result = XCTWaiter.wait(for: [sent], timeout: uiTimeout)
-        if result != .completed {
-            XCTFail("Fixture response \(result), requests received: \(origin.count(route)), app state: \(app.state.rawValue)")
-        }
+        guard let path = URL(string: address)?.path else { return XCTFail("Missing path") }
+        awaitFixtureResponse(for: path.isEmpty ? "/" : path) { open.tap() }
         // The page can answer while the address field and the controls are still moving.
         waitForKeyboardDismissal()
+    }
+
+    /// Performs `action` and waits for the local fixture to serve `route`. Check the rendered document only after
+    /// this, so each stage of a navigation (the request reaching the fixture, then the page drawing) has its own
+    /// ceiling and a failure says which stage stalled.
+    func awaitFixtureResponse(for route: String, after action: () -> Void,
+                              file: StaticString = #filePath, line: UInt = #line) {
+        guard let origin else { return XCTFail("Missing local origin", file: file, line: line) }
+        let sent = origin.nextResponse(for: route)
+        action()
+        let result = XCTWaiter.wait(for: [sent], timeout: uiTimeout)
+        if result != .completed {
+            XCTFail("Fixture response \(result), requests received: \(origin.count(route)), app state: \(app.state.rawValue)",
+                    file: file, line: line)
+        }
     }
 
     /// A page that does not scroll, with a target in each corner and one in the middle of its footer. The page

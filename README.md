@@ -208,6 +208,8 @@ Find the test that would catch the regression and extend it first. Give each add
   before first touching `app`. The first access launches once. Only use `relaunchUsingSavedValue` when
   persistence across a restart is the behavior under test. Wait for the field or rendered element the next
   action uses. Use `appears()` to check immediately and wait under the shared ceiling only when needed.
+  Wrap an action that loads a fixture page in `awaitFixtureResponse(for:)`, then check the rendered page,
+  so the request and the drawing each get the ceiling and a failure names the stage that stalled.
   Use the native disappearance wait for transitions away. Avoid sleeps and retries.
 - When adding a file run `pnpm xcodegen generate`. Keep the UI class and filename identical for focused
   selection. Update the feature mapping in `scripts/xenon-tests.mjs` when a new view has a narrow owner.

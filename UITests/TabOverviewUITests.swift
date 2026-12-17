@@ -214,9 +214,7 @@ final class TabOverviewUITests: BrowserUITests {
         app.buttons["Close Closed article"].firstMatch.tap()
         let undo = app.buttons["Undo close tab"].firstMatch
         XCTAssertTrue(undo.appears())
-        let reopened = try XCTUnwrap(origin).nextResponse(for: "/")
-        undo.tap()
-        wait(for: [reopened], timeout: uiTimeout)
+        awaitFixtureResponse(for: "/") { undo.tap() }
         XCTAssertTrue(article.appears())
         XCTAssertEqual(tabs.value as? String, count)
         app.buttons["Xenon menu"].tap()
