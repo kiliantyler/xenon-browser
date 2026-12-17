@@ -220,16 +220,14 @@ final class EdgeToolbarUITests: BrowserUITests {
         assertTheSitesTabsTakeTaps(in: page)
     }
 
-    func testHiddenToolbarsLeaveAnEdgeNubClearOfASitesBarsWithTheButtonsLowOnTheLeftEdge() throws {
+    // BrowserLayoutTests covers both ends of each edge. Exercise real page taps at rest and after Move Aside.
+    func testHiddenToolbarsLeaveAnEdgeNubClearOfASitesBarsAtRest() throws {
         try assertHiddenToolbarsLeaveAnEdgeNub(["-xenon.pill.onRight": "NO", "-xenon.pill.fraction": "1"])
     }
 
-    func testHiddenToolbarsLeaveAnEdgeNubClearOfASitesBarsWithTheButtonsHighOnTheRightEdge() throws {
-        try assertHiddenToolbarsLeaveAnEdgeNub(["-xenon.pill.onRight": "YES", "-xenon.pill.fraction": "0"])
-    }
-
     func testHiddenToolbarsLeaveAnEdgeNubClearOfASitesBarsWithTheControlsMovedAside() throws {
-        try assertHiddenToolbarsLeaveAnEdgeNub(["-xenon.pill.onRight": "YES", "-xenon.pill.fraction": "1"], aside: true)
+        // Move Aside crosses from the left to the right edge.
+        try assertHiddenToolbarsLeaveAnEdgeNub(["-xenon.pill.onRight": "NO", "-xenon.pill.fraction": "0"], aside: true)
     }
 
     func testHiddenToolbarsSwitchBetweenTheHostPillAndASizedEdgeTab() throws {

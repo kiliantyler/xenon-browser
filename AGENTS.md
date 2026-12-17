@@ -57,14 +57,19 @@ same rules before handoff, even if the request never mentioned styling or motion
   the review round.
 
 **Validation.** Read the [native test workflow](README.md#native-test-workflow) before adding or changing tests.
-Use the `Xenon` scheme. Preview `pnpm test:affected --dry-run` or use `pnpm test:focus` while editing.
-Run `pnpm test:full` for app PRs unless the [copy-only exception](README.md#copy-only-app-revisions) applies.
-For that exception, run focused UI tests and verify screenshots of the revised text.
+Every agent, including Factory workers, uses `pnpm test` as the app PR gate. Preview with
+`pnpm test --dry-run`. The runner includes responsiveness and Swift package checks for native work
+and selects hosted tests, UI journeys and devices from the diff. Add `pnpm test:focus` for any changed
+behavior the selection misses and update its owner mapping. Preserve UI evidence for changed interactions
+and inspect revised wording on affected layouts. Use the Xenon scheme and the shared Simlock queue.
+Keep runs serial. Never start or wait for a separate full regression for an ordinary PR.
+Unknown native inputs select broader coverage automatically. The independent main worker owns complete
+regression and releases require its result on their exact commit. Record the selection and results in the PR.
 Inspect existing results with `pnpm test:health <bundle.xcresult>`.
 Rerun only failures with `pnpm test:failed <bundle.xcresult>` and report the original result separately.
 
 - `xcrun swift test` runs `XenonCoreTests` (`Core/Tests/XenonCoreTests`) for `Core/`.
-- `xcodebuild ... test` on an iPad simulator runs `XenonTests` and `XenonUITests` (`UITests/`) for app changes.
+- `pnpm test:focus` runs selected `XenonTests` and `XenonUITests` (`UITests/`) on iPad.
 - `pnpm app-icons --check` verifies `AppIcons.json`, `.icon` bundles, and Settings preview imagesets match.
 - `node --test scripts/ci-routing.test.cjs` runs the routing test for CI changes.
 - `node --test site/build.test.mjs` builds and tests the website for `site/` changes.
@@ -74,5 +79,5 @@ Problem must work with storage or WebKit held. Never join a worker from the main
 present controls, rely on a page timer for first paint, or run Keychain, image preparation, file access, library
 decoding or ranking in a view update. Keep defaults notifications on main and preserve private isolation across
 late replies. Use the [responsiveness budgets and release checklist](README.md#responsiveness) on every app PR.
-Run `node scripts/check-responsiveness.mjs`, `xcrun swift test` and the documented Xenon simulator tests. A change to
+The default command runs the applicable checks above. A change to
 these owners must extend the applicable deterministic checks. A timing sample alone cannot prove independence.

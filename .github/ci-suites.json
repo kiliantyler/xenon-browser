@@ -1,6 +1,6 @@
 {
   "suites": {
-    "ios": {"prePush": ["pnpm exec maudecode-ci rules --config .github/test-rules.json", "node scripts/check-responsiveness.mjs", "swift build --build-tests"]},
+    "ios": {"prePush": ["pnpm exec maudecode-ci rules --config .github/test-rules.json", "node scripts/xenon-tests.mjs prepush"]},
     "tooling": {"prePush": ["pnpm exec maudecode-ci rules --config .github/test-rules.json"]},
     "site": {"prePush": ["pnpm exec maudecode-ci rules --config .github/test-rules.json", "node --test site/build.test.mjs"]}
   },

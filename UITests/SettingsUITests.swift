@@ -421,6 +421,7 @@ final class SettingsUITests: BrowserUITests {
 
     // BrowserMenusTests covers the query matrix. All matches use one NavigationLink in SettingsView.
     func testSettingsSearchOpensToolbarsOnTheActiveLayout() {
+        configure(["-xenon.device.folds": "YES"])
         openSettings()
         XCTAssertFalse(app.searchFields["Search Settings"].exists)
         let search = app.buttons["Search Settings"]
@@ -442,7 +443,8 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(result.appears())
         result.tap()
         XCTAssertTrue(app.navigationBars["Toolbars"].appears())
-        XCTAssertTrue(app.segmentedControls.buttons["Wide"].isSelected)
+        XCTAssertTrue(app.segmentedControls.buttons["Unfolded"].isSelected)
+        XCTAssertTrue(app.segmentedControls.buttons["Folded"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["Toolbar preview"].exists)
         app.navigationBars["Toolbars"].buttons.firstMatch.tap()
         let close = app.buttons["Close search"]
@@ -452,15 +454,6 @@ final class SettingsUITests: BrowserUITests {
         waitForKeyboardDismissal()
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["Done"].waitForNonExistence(timeout: uiTimeout))
-    }
-
-    func testToolbarsNameFoldedLayoutsOnADeviceThatFolds() {
-        configure(["-xenon.device.folds": "YES"])
-        openSettings()
-        openSettingsPage("Toolbars")
-        XCTAssertTrue(app.segmentedControls.buttons["Unfolded"].appears())
-        XCTAssertTrue(app.segmentedControls.buttons["Unfolded"].isSelected)
-        XCTAssertTrue(app.segmentedControls.buttons["Folded"].exists)
     }
 
     func testWebsiteSettingsNameInheritedValuesAndResetOnlyThisSite() throws {

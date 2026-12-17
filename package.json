@@ -7,6 +7,7 @@
     "xcodegen": "node scripts/xcodegen.cjs",
     "tool-updates": "node scripts/tool-updates.cjs",
     "design-update": "node scripts/design-update.mjs",
+    "test": "node scripts/xenon-tests.mjs affected",
     "test:fast": "node scripts/xenon-tests.mjs fast",
     "test:focus": "node scripts/xenon-tests.mjs focus",
     "test:affected": "node scripts/xenon-tests.mjs affected",
