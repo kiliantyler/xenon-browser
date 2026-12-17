@@ -407,7 +407,7 @@ extension BrowserSessionTests {
         defer { fixture.remove() }
         let browser = await fixture.browser()
         let incoming = try XCTUnwrap(URL(string: "http://example.test:8080/path"))
-        browser.open(incoming)
+        browser.open(incoming.appending(queryItems: [URLQueryItem(name: "utm_source", value: "app")]))
         XCTAssertEqual(browser.selectedTab?.url, incoming)
         XCTAssertTrue(browser.preferences.privacy.upgradeConnections)
         let marker = UUID().uuidString

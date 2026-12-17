@@ -15,6 +15,7 @@ public struct PrivacySettings: Codable, Equatable, Sendable {
     public var shieldLevel: ShieldLevel
     public var blockAds: Bool
     public var blockTrackers: Bool
+    public var stripTrackingParameters: Bool
     public var blockThirdPartyCookies: Bool
     public var blockFingerprinting: Bool
     public var blockScripts: Bool
@@ -26,6 +27,7 @@ public struct PrivacySettings: Codable, Equatable, Sendable {
         shieldLevel: ShieldLevel = .standard,
         blockAds: Bool = true,
         blockTrackers: Bool = true,
+        stripTrackingParameters: Bool = true,
         blockThirdPartyCookies: Bool = true,
         blockFingerprinting: Bool = true,
         blockScripts: Bool = false,
@@ -37,6 +39,7 @@ public struct PrivacySettings: Codable, Equatable, Sendable {
         self.shieldLevel = shieldLevel
         self.blockAds = blockAds
         self.blockTrackers = blockTrackers
+        self.stripTrackingParameters = stripTrackingParameters
         self.blockThirdPartyCookies = blockThirdPartyCookies
         self.blockFingerprinting = blockFingerprinting
         self.blockScripts = blockScripts
@@ -49,6 +52,7 @@ public struct PrivacySettings: Codable, Equatable, Sendable {
         case shieldLevel
         case blockAds
         case blockTrackers
+        case stripTrackingParameters
         case blockThirdPartyCookies
         case blockFingerprinting
         case blockScripts
@@ -65,12 +69,57 @@ public struct PrivacySettings: Codable, Equatable, Sendable {
         shieldLevel = try values.decodeIfPresent(ShieldLevel.self, forKey: .shieldLevel) ?? .standard
         blockAds = try values.decodeIfPresent(Bool.self, forKey: .blockAds) ?? true
         blockTrackers = try values.decodeIfPresent(Bool.self, forKey: .blockTrackers) ?? true
+        stripTrackingParameters = try values.decodeIfPresent(Bool.self, forKey: .stripTrackingParameters) ?? true
         blockThirdPartyCookies = try values.decodeIfPresent(Bool.self, forKey: .blockThirdPartyCookies) ?? true
         blockFingerprinting = try values.decodeIfPresent(Bool.self, forKey: .blockFingerprinting) ?? true
         blockScripts = try values.decodeIfPresent(Bool.self, forKey: .blockScripts) ?? false
         upgradeConnections = try values.decodeIfPresent(Bool.self, forKey: .upgradeConnections) ?? true
         sendGlobalPrivacyControl = try values.decodeIfPresent(Bool.self, forKey: .sendGlobalPrivacyControl) ?? true
         sendDoNotTrack = try values.decodeIfPresent(Bool.self, forKey: .sendDoNotTrack) ?? true
+    }
+
+    private static let trackingKeys: Set<String> = [
+        "fbclid", "gclid", "dclid", "msclkid", "yclid", "mc_cid", "mc_eid", "igshid", "igsh",
+        "_hsenc", "_hsmi", "mkt_tok", "vero_id", "oly_enc_id", "oly_anon_id", "ref_src", "ref_url"
+    ]
+
+    /// Filter the original fields so repeated keys, bare flags, pluses and percent escapes survive.
+    public func cleanedLink(_ url: URL) -> URL {
+        guard stripTrackingParameters, shieldLevel != .off,
+              ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil,
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let query = parts.percentEncodedQuery, !query.isEmpty else { return url }
+        let fields = query.split(separator: "&", omittingEmptySubsequences: false)
+        let kept = fields.filter { field in
+            let raw = field.prefix { $0 != "=" }
+            let key = (raw.removingPercentEncoding ?? String(raw)).lowercased()
+            if key.hasPrefix("utm_") || Self.trackingKeys.contains(key) { return false }
+            switch key {
+            case "si":
+                return !["youtube.com", "youtu.be", "spotify.com"].contains { LinkRules.covers($0, url) }
+            case "s", "t":
+                return !["x.com", "twitter.com"].contains { LinkRules.covers($0, url) }
+            default: return true
+            }
+        }
+        guard kept.count != fields.count, !Self.hasAuthorizationResult(url, includingState: true) else { return url }
+        parts.percentEncodedQuery = kept.allSatisfy(\.isEmpty) ? nil : kept.joined(separator: "&")
+        return parts.url ?? url
+    }
+
+    /// Keep the whole callback intact, including credentials carried in the fragment.
+    public static func hasAuthorizationResult(_ url: URL?, includingState: Bool = false) -> Bool {
+        guard let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
+        var fields = parts.queryItems ?? []
+        if let fragment = parts.percentEncodedFragment {
+            parts.percentEncodedQuery = fragment
+            fields += parts.queryItems ?? []
+        }
+        return fields.contains {
+            let name = $0.name.lowercased()
+            return $0.value != nil && (["code", "access_token", "id_token"].contains(name)
+                || includingState && ["state", "token", "oauth_token", "error"].contains(name))
+        }
     }
 }
 

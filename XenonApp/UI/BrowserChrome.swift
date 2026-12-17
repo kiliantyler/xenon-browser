@@ -755,7 +755,7 @@ struct BrowserChrome: View {
         case .find: browser.perform(.find, in: tab)
         case .addBookmark: browser.toggleBookmark(for: tab)
         case .addReadingList: browser.toggleReadingList(for: tab)
-        case .copyLink: UIPasteboard.general.url = tab.url
+        case .copyLink: UIPasteboard.general.url = tab.shareableURL
         case .translate: tab.toggleTranslation()
         case .darkPage: tab.toggleDarkPage()
         case .desktopSite: tab.toggleDesktopSite()
@@ -854,7 +854,7 @@ struct BrowserChrome: View {
                            systemImage: "rectangle.split.2x1", action: browser.toggleSplitView)
                 }
                 if tab.url != nil {
-                    Button("Copy Link", systemImage: "link") { UIPasteboard.general.url = tab.url }
+                    Button("Copy Link", systemImage: "link") { UIPasteboard.general.url = tab.shareableURL }
                 }
                 if tab.canGoForward { command(.forward, symbol: "chevron.forward") }
             }
@@ -954,7 +954,7 @@ private struct SharePageButton: View {
             Button("Share", systemImage: "square.and.arrow.up", action: tab.shareWebPage)
         } else {
             // A failed or still loading page can share its address without a rendered document.
-            ShareLink(item: tab.url ?? URL(filePath: "/")) {
+            ShareLink(item: tab.shareableURL ?? URL(filePath: "/")) {
                 Label("Share", systemImage: "square.and.arrow.up")
             }
             .disabled(tab.url == nil)
@@ -1123,7 +1123,7 @@ struct AddressField<Leading: View>: View {
         }
         .contextMenu {
             if !isEditing {
-                if let url = tab.url {
+                if let url = tab.shareableURL {
                     Button("Copy URL", systemImage: "doc.on.doc") { UIPasteboard.general.url = url }
                     SharePageButton(tab: tab)
                 }

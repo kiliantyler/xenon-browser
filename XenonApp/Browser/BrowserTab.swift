@@ -124,6 +124,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var openerID: UUID?
     private var isCallbackDocument = false
     var handLink: @MainActor (URL, LinkApp?) async -> Bool = LinkApp.hand
+    var cleanLink: (URL) -> URL = { $0 }
+    var shareableURL: URL? { url.map(cleanLink) }
+
     /// Where a followed link goes; the store answers from Open Links in Apps.
     var linkVerdict: (URL) -> LinkVerdict = { _ in .stay }
     /// A site with no known app was taken by one.
@@ -280,7 +283,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         guard !isPrivate, canKeepPage, !isPrivateLocked(), pageError == nil, committed,
               let url, BrowserEntry.web(url), let actual = loadedWebView?.url,
               BrowserEntry.web(actual), Self.publicURL(actual) == url,
-              !Self.hasAuthorizationResult(url) else { return nil }
+              !PrivacySettings.hasAuthorizationResult(url) else { return nil }
         return url
     }
 
@@ -288,19 +291,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// The initial session save precedes WebKit's load, and URL observation can lag a redirect.
     var canKeepPage: Bool {
         guard openerID != nil else { return true }
-        return !isCallbackDocument && !Self.hasAuthorizationResult(url) && !Self.hasAuthorizationResult(loadedWebView?.url)
-    }
-
-    private static func hasAuthorizationResult(_ url: URL?) -> Bool {
-        guard let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
-        var fields = parts.queryItems ?? []
-        if let fragment = parts.percentEncodedFragment {
-            parts.percentEncodedQuery = fragment
-            fields += parts.queryItems ?? []
-        }
-        return fields.contains {
-            $0.value != nil && ["code", "access_token", "id_token"].contains($0.name.lowercased())
-        }
+        return !isCallbackDocument && !PrivacySettings.hasAuthorizationResult(url)
+            && !PrivacySettings.hasAuthorizationResult(loadedWebView?.url)
     }
 
     private func activate(_ configuration: WKWebViewConfiguration) -> WKWebView {
@@ -644,8 +636,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         attemptedProcessRecovery = false
         attemptedBackgroundRecovery = false
         clearBackgroundSuspension()
-        queueLoad(url, prefersBundled: prefersBundled, countsAsVisit: true,
-                  addressInput: addressInput, searchQuery: searchQuery)
+        let destination = cleanLink(url)
+        queueLoad(destination, prefersBundled: prefersBundled, countsAsVisit: true,
+                  addressInput: destination == url ? addressInput : nil, searchQuery: searchQuery)
     }
 
     private func queueLoad(
@@ -1543,7 +1536,7 @@ extension BrowserTab: WKNavigationDelegate {
         // Only a new document releases those restrictions.
         if openerID != nil {
             if isCallbackDocument { title = url?.host ?? Self.startTitle }
-            isCallbackDocument = Self.hasAuthorizationResult(url)
+            isCallbackDocument = PrivacySettings.hasAuthorizationResult(url)
         }
         followsTap = false
         if linkPrompt?.concerns(webView.url.map(Self.publicURL)) == false { linkPrompt = nil }
@@ -1830,8 +1823,9 @@ extension BrowserTab: WKNavigationDelegate {
                navigationAction.targetFrame?.isMainFrame == true,
                let page = LinkRules.webAddress(leavingForSafari: url) {
                 // Xenon's own load, so an earlier tap cannot hand it to another app.
-                ownLoad = page
-                track(webView.load(URLRequest(url: page)), restoring: reconstruction != nil)
+                let destination = cleanLink(page)
+                ownLoad = destination
+                track(webView.load(URLRequest(url: destination)), restoring: reconstruction != nil)
                 return (.cancel, preferences)
             }
             linkPrompt = await route(url).prompt
