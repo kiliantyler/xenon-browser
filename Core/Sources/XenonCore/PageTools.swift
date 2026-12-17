@@ -46,6 +46,7 @@ public enum PageTools {
           return [...addedNodes, ...removedNodes].some(source);
         })) refresh();
       });
+      const watchScheme = () => document.dispatchEvent(new Event('__xenonWatchScheme'));
       function setDark(requested) {
         if (requested !== setDark.requested) {
           setDark.requested = requested;
@@ -55,13 +56,16 @@ public enum PageTools {
               attributeFilter: ['name', 'content', 'href', 'rel', 'media', 'disabled']});
             appearance.addEventListener('change', refresh);
             document.addEventListener('__xenonSchemeChanged', refresh);
-            document.dispatchEvent(new Event('__xenonWatchScheme'));
+            // WebKit can start either world first. Ask now and again if the page starts later.
+            document.addEventListener('__xenonSchemeReady', watchScheme, {once: true});
+            watchScheme();
             document.addEventListener('load', loaded, true);
             document.addEventListener('DOMContentLoaded', refresh, {once: true});
           } else {
             changes.disconnect();
             appearance.removeEventListener('change', refresh);
             document.removeEventListener('__xenonSchemeChanged', refresh);
+            document.removeEventListener('__xenonSchemeReady', watchScheme);
             document.dispatchEvent(new Event('__xenonUnwatchScheme'));
             document.removeEventListener('load', loaded, true);
             document.removeEventListener('DOMContentLoaded', refresh);
