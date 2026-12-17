@@ -40,6 +40,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
         if (Object.getOwnPropertyDescriptor(proto, 'style')?.get === readStyle)
           Object.defineProperty(proto, 'style', style);
       });
+      document.dispatchEvent(new Event('__xenonSchemeReady'));
     })();
     """#, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
 

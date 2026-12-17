@@ -179,6 +179,39 @@ extension BrowserSessionTests {
         XCTAssertEqual(browser.site(for: dual).darkPage, false)
     }
 
+    func testLiveSchemeObservationInEitherScriptOrder() async throws {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let bridge = DarkPages(configuration: configuration, network: .ephemeral)
+        await bridge.prepare()
+        let controller = configuration.userContentController
+        bridge.install(on: controller, enabled: false)
+        // Run the installed scripts explicitly so WebKit can't pick the order for us.
+        let observer = try XCTUnwrap(controller.userScripts.first).source
+        let client = try XCTUnwrap(controller.userScripts.last).source
+        controller.removeAllUserScripts()
+        for clientFirst in [true, false] {
+            let view = WKWebView(frame: .zero, configuration: configuration)
+            _ = try await view.evaluateJavaScript("""
+                document.head.innerHTML = '<style id="theme">:root { color-scheme: dark }</style>';
+                window.edits = 0;
+                document.addEventListener('__xenonSchemeChanged', () => edits++);
+                """)
+            if !clientFirst { _ = try await view.evaluateJavaScript(observer) }
+            _ = try await view.callAsyncJavaScript(client + "\n;__xenonSetDark(true)", contentWorld: .defaultClient)
+            if clientFirst { _ = try await view.evaluateJavaScript(observer) }
+            for (enabled, scheme, expected) in [(true, "light", 1), (false, "dark", 1), (true, "light", 2)] {
+                _ = try await view.callAsyncJavaScript("__xenonSetDark(\(enabled))", contentWorld: .defaultClient)
+                let count = try await view.callAsyncJavaScript("""
+                    document.getElementById('theme').sheet.cssRules[0].style.colorScheme = scheme;
+                    await Promise.resolve();
+                    return edits;
+                    """, arguments: ["scheme": scheme], contentWorld: .page)
+                XCTAssertEqual(count as? Int, expected, "clientFirst=\(clientFirst), enabled=\(enabled)")
+            }
+        }
+    }
+
     func testPrivateDarkPageReevaluatesLateStylesAndAppearance() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
