@@ -169,6 +169,15 @@ test("package-only changes avoid simulators and WebKit owners keep their hosted 
   assert.ok(rail.handset.includes(phoneOnly));
 });
 
+test("mixed package and app tests also run the hosted suite on a test-only change", () => {
+  for (const suite of ["AddressResolutionTests", "FeedbackTests", "PageToolsTests", "AcknowledgementsTests"]) {
+    assert.deepEqual(plan(["Core/Tests/XenonCoreTests/" + suite + ".swift"]),
+      { native: true, pad: ["XenonTests/" + suite], handset: [] }, suite);
+  }
+  assert.deepEqual(plan(["Core/Tests/XenonCoreTests/CertificateSummaryTests.swift"]),
+    { native: true, pad: [], handset: [] });
+});
+
 test("a method-only edit selects its journey but a shared setup edit expands the class", () => {
   const source = `class FormsUITests: BrowserUITests {
     let name = "Name"

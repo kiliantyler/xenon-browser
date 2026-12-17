@@ -92,10 +92,12 @@ const core = {
   ReleaseHighlights: [session, journey("Settings", "testHighlightsPageBySwipeAndSideTap")],
   SiteIcons: [hosted + "/SiteIconLifecycleTests"],
 };
-const packageTests = new Set(["Acknowledgements", "AddressResolution", "AppIcons", "AppLinks", "BrowserLayout",
-  "BrowserMenus", "CertificateSummary", "DefaultBrowser", "Feedback", "FilterList", "LibraryModels",
-  "NavigationFailure", "PageColour", "PageTools", "Privacy", "ReleaseNotes", "SiteIcons"].map(key => key + "Tests"));
-const hostedTests = new Set(["BrowserPrivacyTests", "BrowserRetentionTests", "DownloadStoreTests", "SupportStoreTests"]);
+// Every native plan runs SwiftPM. These files also need the app host for iOS-only
+// cases or for branches that read shipped resources from the application bundle.
+const hostedTests = new Set(["AcknowledgementsTests", "AddressResolutionTests", "AppIconsTests", "BrowserPrivacyTests",
+  "BrowserRetentionTests", "DownloadStoreTests", "FeedbackTests", "PageToolsTests", "SupportStoreTests"]);
+const packageTests = new Set(["AppLinks", "BrowserLayout", "BrowserMenus", "CertificateSummary", "DefaultBrowser",
+  "FilterList", "LibraryModels", "NavigationFailure", "PageColour", "Privacy", "ReleaseNotes", "SiteIcons"].map(key => key + "Tests"));
 const phoneOwners = new Set(["Browser/BrowserStore", "Browser/BrowserWebView", "Browser/BrowserTab", "UI/BrowserRootView",
   "UI/BrowserChrome", "UI/TabOverview", "UI/AddressSuggestionsPage", "UI/ToolbarEditor", "BrowserLayout", "LibraryModels", "AddressResolution"]);
 
@@ -141,7 +143,6 @@ export function plan(paths, changedUI = new Map()) {
     } else if (suite && packageTests.has(suite)) {
       if (suite === "AppLinksTests") chosen.add(hosted + "/LinkConsentTests");
       if (suite === "SiteIconsTests") chosen.add(hosted + "/SiteIconLifecycleTests");
-      if (["AcknowledgementsTests", "AppIconsTests"].includes(suite)) chosen.add(hosted + "/" + suite);
     } else if (path === "Config/Info.plist") {
       chosen.add(hosted);
     } else {
