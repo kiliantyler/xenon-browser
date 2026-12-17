@@ -9,6 +9,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      branch_regression:
+        description: Run an explicitly requested full regression outside main
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -63,6 +68,11 @@ jobs:
       tooling: ${{ steps.suites.outputs.tooling }}
       site: ${{ steps.suites.outputs.site }}
     steps:
+      - name: Require an explicit request for branch regression
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && !inputs.branch_regression
+        run: |
+          echo "::error::Ordinary PRs use pull request CI and local affected tests. For an approved branch regression, dispatch with branch_regression=true."
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0

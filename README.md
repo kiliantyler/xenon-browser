@@ -93,9 +93,9 @@ Turn on the pre-push hook once per clone, after `pnpm install --frozen-lockfile`
 git config core.hooksPath .githooks
 ```
 
-The hook runs the fast checks of the suites a push reaches. It reuses a successful Swift build when the package inputs and toolchain still match. Never push with `--no-verify`; fix what it reports and push again.
+For iOS changes the hook checks test rules and responsiveness without compiling Swift. The ready PR runs Swift package tests and builds the simulator targets. Never push with `--no-verify`; fix what it reports and push again.
 
-CI (`.github/workflows/ci.yml`) runs on every pull request, every push to `main` and on manual dispatch. It routes each change through `.github/ci-suites.json`, following the shared [CI contract](https://github.com/MaudeCode/.github/blob/main/CI.md): documentation-only PRs run no suite, app changes run the `ios` suite (Swift package tests and a simulator build, plus hosted regression outside PRs), routing scripts, the suites file, release workflows and the Git hook run the `tooling` suite, the iOS verify workflow and its setup run the `ios` suite, and the CI workflow, shared setup, test configuration and toolchain run every suite. A change to the suites file is also routed by the file on `main` and runs the suites either version selects, so it cannot skip a suite by editing a rule. Every tracked path must match a rule: a path no rule names fails the routing test. A manual run runs every suite. `CI Gate` reports whether the selected suites passed and is the check `main` requires. Ordinary PRs use the local simulator pool for targeted UI tests.
+CI (`.github/workflows/ci.yml`) runs on every pull request, every push to `main` and on manual dispatch. It routes each change through `.github/ci-suites.json`, following the shared [CI contract](https://github.com/MaudeCode/.github/blob/main/CI.md): documentation-only PRs run no suite, app changes run the `ios` suite (Swift package tests and a simulator build, plus hosted regression outside PRs), routing scripts, the suites file, release workflows and the Git hook run the `tooling` suite, the iOS verify workflow and its setup run the `ios` suite, and the CI workflow, shared setup, test configuration and toolchain run every suite. A change to the suites file is also routed by the file on `main` and runs the suites either version selects, so it cannot skip a suite by editing a rule. Every tracked path must match a rule: a path no rule names fails the routing test. A manual run on main runs every suite. `CI Gate` reports whether the selected suites passed and is the check `main` requires. Ordinary PRs use the local simulator pool for targeted UI tests.
 
 ### Native test workflow
 
@@ -113,6 +113,7 @@ at a time. The defaults are iPad Pro 11-inch (M5) and iPhone 18 Pro. Only set `X
 | One UI feature | `pnpm test:focus XenonUITests/EdgeToolbarUITests` |
 | All hosted tests or all UI tests on iPad | `pnpm test:integration` or `pnpm test:ui` |
 | iPhone responsiveness selection | `pnpm test:phone` |
+| Interrupted iPhone selection | `pnpm test:phone XenonUITests/XenonUITests/testReturnOpensTheCompletedLocalService` |
 | Explicit complete local regression | `pnpm test:full` |
 | Inspect outcomes, skips, failures and slowest cases without launching anything | `pnpm test:health path/to/tests.xcresult` |
 | Rebuild and rerun failed methods on the original simulator | `pnpm test:failed path/to/tests.xcresult` |
@@ -122,9 +123,15 @@ For a package failure use `xcrun swift test --filter` with the failed test name.
 Keep the first failure and the focused rerun as separate evidence. If the runner failed before identifying a
 test, diagnose the build, simulator or crash log first. The rerun command refuses an empty selection.
 
+For an interrupted run, read the original selection in `run.json` and the completed cases in
+the result bundle. Pass only the missing selectors to `pnpm test:focus` for iPad or
+`pnpm test:phone` for iPhone. Without selectors the phone command runs the entire phone selection.
+
 The default command compares the merge base with `origin/main` to this checkout, including staged,
 unstaged and untracked work. It uses the CI paths, then selects feature owners in
-`scripts/xenon-tests.mjs`. All native changes run responsiveness and Swift package tests. Package-only
+`scripts/xenon-tests.mjs`. All native changes run responsiveness and Swift package tests.
+Changes to the responsiveness checker and third-party bundle test run their Node checks without
+adding simulator targets. Package-only
 logic can finish without a simulator. Cookie and dark-page behavior use hosted WebKit methods.
 Changes to common storage and browser controls exercise the hosted target, critical iPad journeys and
 iPhone responsiveness. For changes to UI test helpers, the runner follows references through other
@@ -154,7 +161,16 @@ navigation before changing the fixture. Pass multiple single-device bundles to `
 repeated cases with failures or skips grouped by model and runtime. They may span different commits, so
 check the run metadata before drawing conclusions. Keep result bundles local.
 
+A later commit can also reuse the last clean pass for the same selection and toolchain when only
+root documentation, `Docs/`, release fragments or site files changed. The runner prints both commits.
+Keep the original tested commit in the PR evidence. Missing bundles or edits to other tracked files
+require fresh validation. Ready CI must pass on the current commit.
+
 #### Hosted regression
+
+Ordinary PRs use the affected local tests and PR CI. Never dispatch a full branch regression
+as a PR check. Manual dispatch outside main requires an explicit request for that diagnostic
+and `branch_regression=true`. Scheduled and manual runs on main need no extra input.
 
 Every push to `main` runs full simulator regression on five GitHub-hosted Macs, even for notes-only
 commits that might be selected for release. A newer push cancels the previous push. The suite router

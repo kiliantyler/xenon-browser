@@ -158,11 +158,14 @@ function compact(ids) {
 export function plan(paths, changedUI = new Map()) {
   const chosen = new Set();
   const phoneMethods = new Set();
+  const checks = new Set(paths.filter(path =>
+    path === "scripts/check-responsiveness.mjs" || path === "scripts/third-party.test.mjs"));
   const appChange = paths.some(path => /^XenonApp\/.+\.swift$/.test(path) || path.startsWith("Core/Sources/"));
   let native = false, handset = false;
   for (const entry of select(routes, paths).paths) {
     if (!entry.suites.includes("ios")) continue;
     const path = entry.path;
+    if (checks.has(path)) continue;
     // Suite infrastructure may select all of hosted CI without changing any native binaries.
     if (entry.rule !== null && (path.startsWith(".github/") ||
         [".node-version", "package.json", "XenonApp/AGENTS.md", "scripts/xenon-tests.mjs"].includes(path))) continue;
@@ -201,10 +204,16 @@ export function plan(paths, changedUI = new Map()) {
     } else if (path === "Config/Info.plist") {
       chosen.add(hosted);
     } else {
-      return { native: true, pad: all, handset: phone, fallback: path };
+      return { native: true, pad: all, handset: phone, fallback: path, ...additionalChecks(true) };
     }
   }
-  return { native, pad: compact(chosen), handset: handset ? phone : [...phoneMethods] };
+  return { native, pad: compact(chosen), handset: handset ? phone : [...phoneMethods], ...additionalChecks(native) };
+
+  // Native plans already include responsiveness. Tooling-only checks do not need Xcode.
+  function additionalChecks(withNative) {
+    if (withNative) checks.delete("scripts/check-responsiveness.mjs");
+    return checks.size ? { checks: [...checks] } : {};
+  }
 }
 
 function uiSources() {
@@ -421,37 +430,10 @@ function run(command, args) {
   if (child.status !== 0) throw new Error(command + " exited with " + (child.signal || child.status));
 }
 
-// The hook only needs proof that the package builds. Hash the small package inputs
-// so a successful test before staging still counts after the commit is created.
-function packageKey() {
-  const files = gitIn(process.cwd())(["ls-files", "-co", "--exclude-standard", "-z", "--",
-    "Package.swift", "Package.resolved", "Core"]).split("\0").filter(Boolean).sort();
-  if (!files.includes("Package.swift")) return;
-  const hash = createHash("sha256").update(execFileSync("xcodebuild", ["-version"]));
-  // /usr/bin/git exports the default SDKROOT to hooks. Compare the effective SDK in both environments.
-  const sdk = process.env.SDKROOT || execFileSync("xcrun", ["--show-sdk-path"], { encoding: "utf8" }).trim();
-  hash.update(JSON.stringify([process.env.DEVELOPER_DIR, process.env.TOOLCHAINS, sdk, process.arch]));
-  for (const file of files) {
-    if (!existsSync(file)) return;
-    hash.update(JSON.stringify(file)).update(createHash("sha256").update(readFileSync(file)).digest());
-  }
-  return hash.digest("hex");
-}
-
 function fast(prePush = false) {
   run("node", ["scripts/check-responsiveness.mjs"]);
-  const receipt = ".build/xenon-package-build";
-  const key = packageKey();
-  if (prePush && key && existsSync(receipt) && readFileSync(receipt, "utf8") === key) {
-    console.log("Package build already verified");
-    return;
-  }
-  rmSync(receipt, { force: true });
-  run("xcrun", ["swift", ...(prePush ? ["build", "--build-tests"] : ["test"]), "--jobs", "3"]);
-  if (key && key === packageKey()) {
-    mkdirSync(".build", { recursive: true });
-    writeFileSync(receipt, key);
-  }
+  // The ready PR compiles the simulator and tests the Swift package in CI.
+  if (!prePush) run("xcrun", ["swift", "test", "--jobs", "3"]);
 }
 
 function buildArgs(derivedData) {
@@ -541,14 +523,23 @@ async function simulate(selection, device, build, retries = 0, reports) {
   return path;
 }
 
-// Only reuse clean, identical validation in this checkout. A failed invocation invalidates
+// Reuse only clean, input-identical validation in this checkout. A failed invocation invalidates
 // the previous receipt before it starts. Explicit focus, retry and full runs always execute.
 function receiptKey(source, selection, pad, handset) {
   if (source.dirty || process.env.TEST_POOL_HOST === "remote") return;
   const version = execFileSync("xcodebuild", ["-version"], { encoding: "utf8" });
   const runtime = selection.pad.length || selection.handset.length
     ? execFileSync("xcrun", ["simctl", "list", "runtimes", "-j"], { encoding: "utf8" }) : undefined;
-  return JSON.stringify({ source, selection, pad, handset, version, runtime, developer: process.env.DEVELOPER_DIR,
+  // Include the path, mode and blob ID of every tracked input except known
+  // documentation and release metadata. Unknown files invalidate the receipt.
+  const tree = gitIn(process.cwd())(["ls-tree", "-r", "-z", source.commit]);
+  const inputs = createHash("sha256");
+  for (const entry of tree.split("\0")) {
+    const path = entry.slice(entry.indexOf("\t") + 1);
+    if (!/^(?:(?:README|AGENTS|ENGINE|NOTICE)\.md$|Docs\/|changelog\.d\/|site\/)/.test(path)) inputs.update(entry + "\0");
+  }
+  return JSON.stringify({ inputs: inputs.digest("hex"), selection, pad, handset, version, runtime,
+    sdk: process.env.SDKROOT, toolchains: process.env.TOOLCHAINS, developer: process.env.DEVELOPER_DIR,
     host: process.env.TEST_POOL_HOST });
 }
 
@@ -559,7 +550,7 @@ async function validate(selection, pad, handset) {
   if (key && existsSync(receipt)) {
     const previous = JSON.parse(readFileSync(receipt, "utf8"));
     if (previous.key === key && previous.bundles.every(path => existsSync(path))) {
-      console.log("Reusing verified validation", source.commit, previous.bundles);
+      console.log("Reusing verified validation from", previous.commit, "for", source.commit, previous.bundles);
       return;
     }
   }
@@ -570,7 +561,7 @@ async function validate(selection, pad, handset) {
   if (selection.handset.length) bundles.push(await simulate(selection.handset, handset));
   if (key && JSON.stringify(checkout()) === JSON.stringify(source)) {
     mkdirSync(".build", { recursive: true });
-    writeFileSync(receipt, JSON.stringify({ key, bundles }));
+    writeFileSync(receipt, JSON.stringify({ key, commit: source.commit, bundles }));
   }
 }
 
@@ -618,18 +609,20 @@ async function main([mode, ...args]) {
     if (errors.length) throw new AggregateError(errors, "Simulator regression failed");
     return;
   }
-  if (mode === "focus") {
+  if (mode === "focus" || (mode === "phone" && args.length)) {
     if (!args.length || args.some(id => !/^Xenon(?:UI)?Tests\/\w+(?:\/[^/]+)?$/.test(id))) {
       throw new Error("Specify XenonTests/Suite[/method] or XenonUITests/Suite[/method]");
     }
-    return simulate(args, pad);
+    return simulate(args, mode === "phone" ? handset : pad);
   }
   if (mode === "affected") {
     if (args.length && args.join(" ") !== "--dry-run") throw new Error("Expected --dry-run or no options");
     const selection = changedPlan();
     console.log("Validation", selection);
-    if (args.length || !selection.native) return;
-    return validate(selection, pad, handset);
+    if (args.length) return;
+    for (const check of selection.checks ?? []) run("node", [check]);
+    if (selection.native) return validate(selection, pad, handset);
+    return;
   }
   if (mode === "full" && args.length === 1 && args[0] === "--parallel") return full(pad, handset, true);
   if (args.length) throw new Error("Unexpected arguments for " + mode);
