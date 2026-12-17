@@ -233,6 +233,9 @@ function failureMessages(nodes = []) {
 export function cases(nodes) {
   return nodes.flatMap(node => {
     if (node.nodeType !== "Test Case") return cases(node.children ?? []);
+    if (!node.nodeIdentifierURL) {
+      throw new Error([node.name ?? "Missing test identifier", ...failureMessages(node.children)].join(": "));
+    }
     // URLs retain the bundle and Swift Testing signature. Display names may be localized.
     const [, scheme, target, ...parts] = new URL(node.nodeIdentifierURL).pathname.split("/");
     if (scheme !== "Xenon" || !all.includes(target) || parts.length < 2) {
@@ -261,10 +264,28 @@ export function failedSelection(results) {
   return ids;
 }
 
-function readBundle(path) {
-  const report = JSON.parse(execFileSync("xcrun", ["xcresulttool", "get", "test-results", "tests", "--path", path],
+function readBundle(path, allowRelaunch = false) {
+  const { devices, testNodes } = JSON.parse(execFileSync("xcrun", ["xcresulttool", "get", "test-results", "tests", "--path", path],
     { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 }));
-  return { devices: report.devices, tests: cases(report.testNodes) };
+  if (allowRelaunch && startupStall(testNodes)) return { devices, stalled: true };
+  return { devices, tests: cases(testNodes) };
+}
+
+// Xcode reports an Accessibility startup stall as a synthetic case. Require a
+// single path down the entire tree so a partially executed suite never restarts.
+function startupStall(nodes) {
+  while (nodes?.length === 1) {
+    const [node] = nodes;
+    if (node.nodeType === "Test Suite" && node.name === "System Failures" && node.children?.length === 1) {
+      const [issue] = node.children;
+      return issue.nodeType === "Test Case" && !issue.nodeIdentifierURL && issue.result === "Failed"
+        && failureMessages(issue.children).some(message =>
+          message.startsWith("The test runner crashed while preparing to run tests:") && message.includes("handleStalledWait:"));
+    }
+    if (node.nodeType === "Test Case") return false;
+    nodes = node.children;
+  }
+  return false;
 }
 
 function describe({ devices, tests }) {
@@ -427,15 +448,20 @@ async function simulate(selection, device, build, retries = 0, reports) {
     "-parallel-testing-enabled", "NO", "-resultBundlePath", path, ...selection.map(id => "-only-testing:" + id)];
   const [status, signal] = await once(spawn("xcodebuild", args, { stdio: "inherit" }), "close");
   if (!existsSync(path)) throw new Error(`No result bundle for ${device} (xcodebuild ${signal ?? status})`);
-  const report = readBundle(path);
+  // The relaunch and all focused retries pin the simulator by ID.
+  const report = readBundle(path, build?.shard && status === 65 && !device.startsWith("id="));
   writeFileSync(join(dir, "results.json"), JSON.stringify(report, null, 2));
-  describe(report);
-  verify(report.tests, selection);
-  const failed = report.tests.some(t => t.result === "Failed");
   const id = report.devices.length === 1 && report.devices[0].deviceId;
   if (build?.shard && (!id || (device.startsWith("id=") && device !== "id=" + id))) {
     throw new Error("Unexpected regression simulator for " + path);
   }
+  if (report.stalled) {
+    console.warn("::warning::XCTest stalled before running any tests. Relaunching once on " + id);
+    return simulate(selection, "id=" + id, build, retries, reports);
+  }
+  describe(report);
+  verify(report.tests, selection);
+  const failed = report.tests.some(t => t.result === "Failed");
   reports?.push(report);
   if (failed && retries && id && (status === 65 || status === 0)) {
     const subset = failedSelection(report.tests);
@@ -482,7 +508,7 @@ async function validate(selection, pad, handset) {
 async function main([mode, ...args]) {
   if (mode === "health") {
     if (!args.length) throw new Error("Specify one or more .xcresult paths");
-    const reports = [...new Set(args.map(path => resolve(path)))].map(readBundle);
+    const reports = [...new Set(args.map(path => resolve(path)))].map(path => readBundle(path));
     if (reports.length === 1) return describe(reports[0]);
     return console.table(recurring(reports));
   }

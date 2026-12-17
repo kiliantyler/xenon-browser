@@ -221,7 +221,7 @@ for (const total of [3, 5]) test(`${total} regression shards partition every iPa
   assert.deepEqual(fallback.flatMap(s => s.handset), expectedPhone);
 });
 
-for (const outcome of ["recovered", "persistent", "infrastructure"]) {
+for (const outcome of ["recovered", "persistent", "infrastructure", "startup", "stalled", "partial"]) {
   test("hosted regression retries only failing methods on the same device: " + outcome, t => {
     const cwd = mkdtempSync(join(tmpdir(), "xenon-retry-"));
     t.after(() => rmSync(cwd, { recursive: true, force: true }));
@@ -238,14 +238,22 @@ for (const outcome of ["recovered", "persistent", "infrastructure"]) {
       const bundle = args[args.indexOf("-resultBundlePath") + 1];
       fs.appendFileSync("calls", JSON.stringify(args) + "\\n");
       fs.mkdirSync(bundle);
-      const attempt = fs.readFileSync("calls", "utf8").trim().split("\\n").length;
+      const launch = fs.readFileSync("calls", "utf8").trim().split("\\n").length;
+      const attempt = process.env.OUTCOME === "startup" ? launch - 1 : launch;
       const failing = attempt < 3 || process.env.OUTCOME === "persistent";
       const methods = attempt === 1 ? ["ok", "one", "two"] : attempt === 2 ? ["one", "two"] : ["two"];
-      const testNodes = methods.map(name => ({
+      let testNodes = methods.map(name => ({
         nodeType: "Test Case", result: name === "two" && failing || name === "one" && attempt === 1 ? "Failed" : "Passed",
         durationInSeconds: name === "ok" ? 45 : 1,
         nodeIdentifierURL: "test://com.apple.xcode/Xenon/XenonUITests/Forms/" + name,
       }));
+      if (!attempt || ["stalled", "partial"].includes(process.env.OUTCOME)) {
+        if (process.env.OUTCOME !== "partial") testNodes = [];
+        testNodes.push({ nodeType: "Test Suite", name: "System Failures", children: [{
+          nodeType: "Test Case", result: "Failed", name: "XenonUITests-Runner (123) encountered an error",
+          children: [{ nodeType: "Failure Message", name: "The test runner crashed while preparing to run tests: XenonUITests-Runner at -[XCTWaiter(StallHandling) handleStalledWait:]" }],
+        }] });
+      }
       fs.writeFileSync(bundle + "/report", JSON.stringify({ devices: [{ deviceId: "leased", modelName: "iPad", osVersion: "27.2" }], testNodes }));
       process.exitCode = process.env.OUTCOME === "infrastructure" ? 70 : failing ? 65 : 0;
     `);
@@ -253,23 +261,28 @@ for (const outcome of ["recovered", "persistent", "infrastructure"]) {
     const run = () => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "ci-shard", "2", "3", cwd],
       { cwd, stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, XENON_IPAD: "", OUTCOME: outcome,
         GITHUB_STEP_SUMMARY: join(cwd, "summary") } });
-    if (outcome === "recovered") run();
+    const recovered = outcome === "recovered" || outcome === "startup";
+    if (recovered) run();
+    else if (outcome === "stalled" || outcome === "partial") assert.throws(run, /handleStalledWait/);
     else assert.throws(run, /Check .*tests\.xcresult/);
     const calls = readFileSync(join(cwd, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line));
     const expected = [["XenonUITests"], ["XenonUITests/Forms/one", "XenonUITests/Forms/two"], ["XenonUITests/Forms/two"]];
-    assert.deepEqual(calls.map(args => args.filter(arg => arg.startsWith("-only-testing:")).map(arg => arg.slice(14))),
-      outcome === "infrastructure" ? expected.slice(0, 1) : expected);
+    if (outcome === "startup" || outcome === "stalled") expected.unshift(expected[0]);
+    if (outcome === "stalled") expected.length = 2;
+    if (outcome === "infrastructure" || outcome === "partial") expected.length = 1;
+    assert.deepEqual(calls.map(args => args.filter(arg => arg.startsWith("-only-testing:")).map(arg => arg.slice(14))), expected);
     for (const args of calls) {
       assert.equal(args[args.indexOf("-xctestrun") + 1], product);
       if (args !== calls[0]) assert.equal(args[args.indexOf("-destination") + 1], "platform=iOS Simulator,id=leased");
     }
+    if (outcome === "stalled" || outcome === "partial") return;
     const { findings } = JSON.parse(readFileSync(join(cwd, ".build/test-health.json"), "utf8"));
     const entry = name => findings.find(row => row.id === "XenonUITests/Forms/" + name);
     assert.equal(entry("ok").slow, true);
     assert.equal(entry("ok").flaky, false);
-    assert.equal(entry("two").flaky, outcome === "recovered");
+    assert.equal(entry("two").flaky, recovered);
     assert.deepEqual(entry("two").attempts.map(a => a.result),
-      outcome === "infrastructure" ? ["Failed"] : ["Failed", "Failed", outcome === "recovered" ? "Passed" : "Failed"]);
+      outcome === "infrastructure" ? ["Failed"] : ["Failed", "Failed", recovered ? "Passed" : "Failed"]);
     assert.match(readFileSync(join(cwd, "summary"), "utf8"), /XenonUITests\/Forms\/two/);
   });
 }

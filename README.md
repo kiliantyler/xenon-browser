@@ -166,8 +166,10 @@ results and result bundles from each attempt.
 
 A failed simulator test gets at most two more attempts on the same device and build. Each attempt
 selects only the methods that just failed. A warning identifies the retries and the original failure
-remains in the results. Missing results, missing selectors, infrastructure errors and exhausted retries
-fail the job. The phone selection and other Macs still report their own results after an iPad failure.
+remains in the results. If XCTest stalls during startup and its sole result is the runner's
+`handleStalledWait:` crash, CI relaunches once on the same simulator. No completed test repeats.
+Missing results, missing selectors, other infrastructure errors and exhausted retries fail the job.
+The phone selection and other Macs still report their own results after an iPad failure.
 
 The release preflight reuses a successful `ios / native regression` check only on the exact release
 commit on `main`. If that result is absent, failed, cancelled or still running, the release runs the same
