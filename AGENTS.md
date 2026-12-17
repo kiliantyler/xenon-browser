@@ -102,7 +102,7 @@ behavior the selection misses and update its owner mapping. Preserve UI evidence
 and inspect revised wording on affected layouts. Use the Xenon scheme and the shared Simlock queue.
 Keep local runs serial. Never start or wait for a separate full regression for an ordinary PR.
 Unknown native inputs select broader coverage automatically. [Hosted regression](README.md#hosted-regression) runs on
-three parallel GitHub-hosted Macs for main and manual CI. Releases reuse a complete pass on the selected
+five parallel GitHub-hosted Macs for main and manual CI. Releases reuse a complete pass on the selected
 commit or run the suite on three GetMac runners.
 Record the selection and results in the PR.
 Inspect existing results with `pnpm test:health <bundle.xcresult>`.

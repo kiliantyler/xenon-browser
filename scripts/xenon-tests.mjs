@@ -22,12 +22,11 @@ const phone = [
 
 // Keep each class and its fixture together. Place the largest classes first, breaking
 // ties in file order so independent machines always agree on the partition.
-export function regressionShards(files) {
-  const shards = [
-    { pad: [hosted], handset: [] },
-    { pad: [], handset: [] },
-    { pad: [], handset: phone },
-  ];
+export function regressionShards(files, total) {
+  if (total !== 3 && total !== 5) throw new Error("Expected three or five regression shards");
+  const shards = Array.from({ length: total }, () => ({ pad: [], handset: [] }));
+  shards[0].pad.push(hosted);
+  shards.at(-1).handset = phone;
   const classes = [];
   for (const [file, source] of files) {
     const name = file.replace(/\.swift$/, "");
@@ -44,7 +43,8 @@ export function regressionShards(files) {
   if (!classes.length) throw new Error("No UI test classes found");
   // Reserve UI-method equivalents for hosted WebKit, package checks, and the
   // second simulator plus phone selection (GetMac run 50055995952).
-  const loads = [8, 2, 16];
+  // On GitHub, leave the fifth Mac out of iPad balancing so it starts the phone immediately.
+  const loads = total === 5 ? [8, 2, 0, 0] : [8, 2, 16];
   // Exercise WebKit on the hosted target before the address suite's loopback pages.
   const addressClass = classes.findIndex(item => item.id === ui + "/AddressUITests");
   if (addressClass >= 0) {
@@ -497,11 +497,21 @@ async function main([mode, ...args]) {
   const pad = process.env.XENON_IPAD ? "id=" + process.env.XENON_IPAD : "name=iPad Pro 11-inch (M5),OS=latest";
   const handset = process.env.XENON_IPHONE ? "id=" + process.env.XENON_IPHONE : "name=iPhone 18 Pro,OS=latest";
   if (mode === "ci-shard") {
-    if (args.length !== 2 || !/^[123]$/.test(args[0])) throw new Error("Expected shard 1, 2 or 3 and DerivedData");
+    const [index, total] = args.map(Number);
+    if (args.length !== 3 || !Number.isInteger(index) || index < 1 || index > total) {
+      throw new Error("Expected shard index, total shards and DerivedData");
+    }
     const files = readdirSync("UITests", { recursive: true }).filter(file => file.endsWith(".swift")).sort()
       .map(file => [file, readFileSync(join("UITests", file), "utf8")]);
-    const shard = regressionShards(files)[Number(args[0]) - 1];
-    const build = builtTests(resolve(args[1]), { ...checkout(), shard: Number(args[0]) });
+    const shard = regressionShards(files, total)[index - 1];
+    const build = builtTests(resolve(args[2]), { ...checkout(), shard: index });
+    // In the whole-bundle fallback, only one Mac runs UI tests. Preserve its
+    // siblings' empty assignments explicitly for the artifact check.
+    if (!shard.pad.length && !shard.handset.length) {
+      mkdirSync(".build/xenon-results", { recursive: true });
+      writeFileSync(".build/xenon-results/assignment.json", JSON.stringify({ ...build, ...shard }));
+      return;
+    }
     const errors = [], reports = [];
     for (const [selection, device] of [[shard.pad, pad], [shard.handset, handset]]) {
       if (!selection.length) continue;

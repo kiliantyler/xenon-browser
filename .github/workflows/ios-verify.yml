@@ -9,7 +9,7 @@ on:
         type: boolean
         default: false
       regression:
-        description: Run all simulator tests on three hosted Macs
+        description: Run all simulator tests (five GitHub Macs or three GetMac runners)
         type: boolean
         default: false
       ref:
@@ -22,12 +22,11 @@ permissions:
 
 jobs:
   verify:
-    name: ${{ inputs.regression && format('simulator {0} of 3', matrix.shard) || 'package tests and simulator build' }}
+    name: ${{ inputs.regression && format('simulator {0} of {1}', matrix.shard, strategy.job-total) || 'package tests and simulator build' }}
     strategy:
       fail-fast: false
-      max-parallel: 3
       matrix:
-        shard: ${{ fromJSON(inputs.regression && '[1,2,3]' || '[0]') }}
+        shard: ${{ fromJSON(!inputs.regression && '[0]' || inputs.background && '[1,2,3,4,5]' || '[1,2,3]') }}
     runs-on: ${{ inputs.background && 'xcode-27' || 'getmac-tahoe-rc' }}
     timeout-minutes: ${{ inputs.regression && 120 || 20 }}
     steps:
@@ -48,7 +47,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-ci
       - uses: ./.github/actions/setup-ios
-      # Shard 1 also runs the app-hosted tests, shard 3 the phone selection.
+      # Shard 1 also runs the app-hosted tests, the last shard the phone selection.
       # Shard 2 owns the package checks. Shard 0 is the ordinary compile-only PR path.
       - name: Enforce browser responsiveness
         if: matrix.shard == 0 || matrix.shard == 2
@@ -78,7 +77,8 @@ jobs:
         if: inputs.regression
         env:
           SHARD: ${{ matrix.shard }}
-        run: node scripts/xenon-tests.mjs ci-shard "$SHARD" "$RUNNER_TEMP/XenonDerivedData"
+          TOTAL: ${{ strategy.job-total }}
+        run: node scripts/xenon-tests.mjs ci-shard "$SHARD" "$TOTAL" "$RUNNER_TEMP/XenonDerivedData"
       - name: Publish compact test health report
         if: ${{ !cancelled() && inputs.regression && hashFiles('.build/test-health.json') != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

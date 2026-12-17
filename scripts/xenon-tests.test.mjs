@@ -192,14 +192,15 @@ test("a method-only edit selects its journey but a shared setup edit expands the
   assert.equal(changedMethods("FormsUITests", source, edit.replace("Name", "Address")), undefined);
 });
 
-test("three regression shards partition every iPad class and preserve the phone selection", () => {
+for (const total of [3, 5]) test(`${total} regression shards partition every iPad class and preserve the phone selection`, () => {
   const files = readdirSync("UITests", { recursive: true }).filter(file => file.endsWith(".swift")).sort()
     .map(file => [file, readFileSync(join("UITests", file), "utf8")]);
-  const shards = regressionShards(files);
-  assert.equal(shards.length, 3);
+  const shards = regressionShards(files, total);
+  assert.equal(shards.length, total);
   const batches = shards.map(shard => shard.pad.filter(id => id.startsWith("XenonUITests/")));
   assert.ok(shards.find(s => s.pad.includes("XenonTests")).pad.includes("XenonUITests/AddressUITests"));
-  assert.ok(batches.every(batch => batch.length), "Each Mac must take some UI work");
+  assert.equal(batches.filter(batch => batch.length).length, total === 5 ? 4 : 3);
+  if (total === 5) assert.deepEqual(shards.at(-1).pad, [], "The phone runs independently of iPad work");
   const suites = batches.flat().sort();
   assert.deepEqual(suites, files.filter(([file]) => file !== "BrowserUITests.swift")
     .map(([file]) => "XenonUITests/" + file.replace(/\.swift$/, "")).sort());
@@ -213,8 +214,9 @@ test("three regression shards partition every iPad class and preserve the phone 
   assert.ok(plan([...app, "project.yml"]).pad.includes("XenonUITests"));
   const expectedPhone = plan(["XenonApp/Browser/BrowserStore.swift"]).handset;
   assert.ok(expectedPhone.length);
+  assert.deepEqual(shards.at(-1).handset, expectedPhone);
   assert.deepEqual(shards.flatMap(s => s.handset), expectedPhone);
-  const fallback = regressionShards([...files, ["Extra.swift", "class Other: XCTestCase {}"]]);
+  const fallback = regressionShards([...files, ["Extra.swift", "class Other: XCTestCase {}"]], total);
   assert.deepEqual(fallback.flatMap(s => s.pad).sort(), ["XenonTests", "XenonUITests"]);
   assert.deepEqual(fallback.flatMap(s => s.handset), expectedPhone);
 });
@@ -248,7 +250,7 @@ for (const outcome of ["recovered", "persistent", "infrastructure"]) {
       process.exitCode = process.env.OUTCOME === "infrastructure" ? 70 : failing ? 65 : 0;
     `);
     command("xcrun", 'console.log(require("node:fs").readFileSync(process.argv.at(-1) + "/report", "utf8"))');
-    const run = () => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "ci-shard", "2", cwd],
+    const run = () => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "ci-shard", "2", "3", cwd],
       { cwd, stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, XENON_IPAD: "", OUTCOME: outcome,
         GITHUB_STEP_SUMMARY: join(cwd, "summary") } });
     if (outcome === "recovered") run();

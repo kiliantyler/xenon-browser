@@ -150,15 +150,16 @@ check the run metadata before drawing conclusions. Keep result bundles local.
 
 #### Hosted regression
 
-Every push to `main` runs full simulator regression on three GitHub-hosted Macs, even for notes-only
+Every push to `main` runs full simulator regression on five GitHub-hosted Macs, even for notes-only
 commits that might be selected for release. A newer push cancels the previous push. The suite router
 compares against the last successful run so changes from cancelled runs carry forward. Manual dispatches,
 including the daily full CI run through GitHub Scheduler, and retries have independent concurrency groups.
 Ordinary PR CI keeps the single GetMac package and simulator build job. No simulator job gets signing credentials.
 
-The runner balances iPad UI classes by test count with room for each Mac’s other work.
-The first Mac runs all app-hosted iPad tests before the address journeys,
-the second runs the Swift package and static checks, and the third runs the iPhone selection. An unfamiliar
+On GitHub, four Macs split the iPad UI classes by test count and a fifth runs the iPhone selection
+independently. On GetMac, three Macs split the iPad tests and the third also runs the iPhone selection.
+Both plans reserve room for app-hosted iPad tests before the address journeys on the first Mac and
+for Swift package and static checks on the second Mac. An unfamiliar
 class layout sends the entire UI target to the second Mac so a new test cannot disappear from coverage.
 Each job keeps its own build products. See the `xenon-regression-*` artifacts for the selected tests,
 results and result bundles from each attempt.
@@ -170,7 +171,7 @@ fail the job. The phone selection and other Macs still report their own results 
 
 The release preflight reuses a successful `ios / native regression` check only on the exact release
 commit on `main`. If that result is absent, failed, cancelled or still running, the release runs the same
-three jobs directly on GetMac. All three must pass before publication. Internal-only TestFlight builds
+coverage in three jobs on GetMac. All three must pass before publication. Internal-only TestFlight builds
 keep their separate policy.
 
 #### Test health and repair
