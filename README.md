@@ -37,9 +37,10 @@ For that reason, Blink is **not** hidden behind a fake setting in this project. 
 Requirements: macOS with Xcode 27.2 (the version `.github/actions/setup-ios` pins for CI), the Node version in
 `.node-version` and pnpm. The project builds in Swift 6 language mode and requires iOS or iPadOS 18.3 or later.
 
-The `ios` suite uses the pinned Xcode on GetMac's `getmac-tahoe-rc` image, which requires the organization's
-`Default` runner group to allow public repositories. Before checkout, the job removes the `registry.npmjs.org`
-override from `/etc/hosts` if present and flushes DNS because GetMac's cache sends Brotli that pnpm can't decode.
+Background CI uses GitHub's `xcode-27` image. PR verification and release fallback use GetMac's
+`getmac-tahoe-rc` image, which requires the organization's `Default` runner group to allow public repositories.
+Only GetMac jobs remove the `registry.npmjs.org` override from `/etc/hosts` and flush DNS before checkout
+because GetMac's cache sends Brotli that pnpm can't decode.
 
 `Xenon.xcodeproj` is generated from `project.yml` by [XcodeGen](https://github.com/yonaskolb/XcodeGen). Its version is
 pinned in `scripts/xcodegen.cjs`, which downloads and checks that release on first use, so a Homebrew XcodeGen is not
@@ -74,7 +75,7 @@ If command-line tools are selected instead of Xcode:
 ```sh
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
   xcodebuild -project Xenon.xcodeproj -scheme Xenon \
-  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+  -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
 ```
 
 Run the platform-independent tests with:
@@ -94,7 +95,7 @@ git config core.hooksPath .githooks
 
 The hook runs the fast checks of the suites a push reaches. It reuses a successful Swift build when the package inputs and toolchain still match. Never push with `--no-verify`; fix what it reports and push again.
 
-CI (`.github/workflows/ci.yml`) runs on every pull request, every push to `main` and on manual dispatch. It routes each change through `.github/ci-suites.json`, following the shared [CI contract](https://github.com/MaudeCode/.github/blob/main/CI.md): documentation runs nothing, app changes run the `ios` suite (Swift package tests on macOS and a simulator build that boots no simulator), routing scripts, the suites file, release workflows and the Git hook run the `tooling` suite, the iOS verify workflow and its setup run the `ios` suite, and the CI workflow, shared setup, test configuration and toolchain run every suite. A change to the suites file is also routed by the file on `main` and runs the suites either version selects, so it cannot skip a suite by editing a rule. Every tracked path must match a rule: a path no rule names fails the routing test. A manual run runs every suite. `CI Gate` reports whether the selected suites passed and is the check `main` requires. UI tests stay on the local simulator pool.
+CI (`.github/workflows/ci.yml`) runs on every pull request, every push to `main` and on manual dispatch. It routes each change through `.github/ci-suites.json`, following the shared [CI contract](https://github.com/MaudeCode/.github/blob/main/CI.md): documentation-only PRs run no suite, app changes run the `ios` suite (Swift package tests and a simulator build, plus hosted regression outside PRs), routing scripts, the suites file, release workflows and the Git hook run the `tooling` suite, the iOS verify workflow and its setup run the `ios` suite, and the CI workflow, shared setup, test configuration and toolchain run every suite. A change to the suites file is also routed by the file on `main` and runs the suites either version selects, so it cannot skip a suite by editing a rule. Every tracked path must match a rule: a path no rule names fails the routing test. A manual run runs every suite. `CI Gate` reports whether the selected suites passed and is the check `main` requires. Ordinary PRs use the local simulator pool for targeted UI tests.
 
 ### Native test workflow
 
@@ -147,21 +148,48 @@ navigation before changing the fixture. Pass multiple single-device bundles to `
 repeated cases with failures or skips grouped by model and runtime. They may span different commits, so
 check the run metadata before drawing conclusions. Keep result bundles local.
 
-#### Background regression
+#### Hosted regression
 
-One designated Mac runs `scripts/xenon-regression.mjs` from main in a dedicated detached clone.
-Its scheduler fetches main and invokes the worker from the parent directory. Each invocation admits
-one group only when the local queue, memory pressure and Simlock allow it. It checks dependencies,
-the fast suite, the hosted iPad suite, each iPad UI class and the iPhone selection in sequence.
-A newer native main revision replaces unfinished work between groups. No PR waits for this worker.
-Failures stop that revision, identify failed cases in the local bundles and block publication.
+Every push to `main` runs full simulator regression on five GitHub-hosted Macs, even for notes-only
+commits that might be selected for release. A newer push cancels the previous push. The suite router
+compares against the last successful run so changes from cancelled runs carry forward. Manual dispatches,
+including the daily full CI run through GitHub Scheduler, and retries have independent concurrency groups.
+Ordinary PR CI keeps the single GetMac package and simulator build job. Simulator builds target arm64
+on Apple silicon. No simulator job gets signing credentials.
 
-The release job named **Native regression** includes the commit resolved by preflight. The worker
-prioritizes that revision over main. A successful **Xenon / native regression** status for that SHA
-satisfies the gate. A failed result or missing evidence at timeout prevents upload and tagging.
-The internal-only TestFlight workflow keeps its separate policy. For a failure inspect the worker's
-`regression.json` and run `test:health` on the retained bundles. Rerun only failed methods and record
-both outcomes. A correction on main gets fresh regression coverage.
+On GitHub, four Macs split the iPad UI classes by test count and a fifth runs the iPhone selection
+independently. On GetMac, three Macs split iPad classes by estimated runtime. The runner multiplies
+each class's current test count by its measured average seconds per test. New classes use the overall
+average. The third Mac also runs the iPhone selection.
+Both plans reserve room for app-hosted iPad tests before the address journeys on the first Mac and
+for Swift package and static checks on the second Mac. An unfamiliar
+class layout sends the entire UI target to the second Mac so a new test cannot disappear from coverage.
+Each job keeps its own build products. See the `xenon-regression-*` artifacts for the selected tests,
+results and result bundles from each attempt.
+
+A failed simulator test gets at most two more attempts on the same device and build. Each attempt
+selects only the methods that just failed. A warning identifies the retries and the original failure
+remains in the results. If XCTest stalls during startup and its sole result is the runner's
+`handleStalledWait:` crash, CI relaunches once on the same simulator. No completed test repeats.
+Missing results, missing selectors, other infrastructure errors and exhausted retries fail the job.
+The phone selection and other Macs still report their own results after an iPad failure.
+
+The release preflight reuses a successful `ios / native regression` check only on the exact release
+commit on `main`. If that result is absent, failed, cancelled or still running, the release runs the same
+coverage in three jobs on GetMac. All three must pass before publication. Internal-only TestFlight builds
+keep their separate policy.
+
+#### Test health and repair
+
+Each simulator shard writes a job summary and a small `xenon-health-*` artifact alongside the full
+results. Its `test-health.json` lists the tested commit, model, runtime, method and ordered outcomes
+and durations for failures and cases exceeding the repository budget. A pass after failure is reported
+as flaky. A skipped retry cannot count as recovery.
+
+T3 Factory watches failed `ci.yml` runs on `main` and starts a repair session. A separate daily T3
+review checks the compact artifacts from completed runs, including green runs. It searches Kanvil before
+filing a recovered failure or a repeatedly slow test, appends new evidence to existing coverage and skips
+cancelled runs. GitHub runners need no tracker credentials. See [Main CI repair](AGENTS.md#main-ci-repair).
 
 For copy changes verify screenshots on affected layouts for wrapping, clipping and obscured controls.
 Include the selected tests and evidence in the PR. Required CI still applies to the final head.
@@ -287,7 +315,7 @@ and [IOS.md](https://github.com/MaudeCode/.github/blob/main/IOS.md)). Dispatch `
 gh workflow run release.yml --repo xenonbrowser/browser --ref main -f tag=v0.1.0
 ```
 
-The workflow reuses the `ios` suite when CI already passed it on that commit and runs it otherwise. It then archives
+The workflow reuses [hosted regression](#hosted-regression) when CI passed it on that commit and runs it otherwise. It then archives
 `dev.kil.xenon` at that commit with the release's version and the next App Store Connect build number, uploads it to
 TestFlight from the `testflight` environment and waits for Apple to process it. Only then does it create the `vX.Y.Z`
 tag and the GitHub release. A failed release leaves no tag. Release the same version again after fixing the cause;

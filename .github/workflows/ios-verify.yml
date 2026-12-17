@@ -1,9 +1,17 @@
-name: iOS package tests and simulator build
+name: iOS verification
 
-# The ios suite. CI runs it for app changes; release.yml runs it on the release commit when CI has not passed it there.
+# CI builds selected PR changes and tests every main commit. Release verification uses the pinned ref.
 on:
   workflow_call:
     inputs:
+      background:
+        description: Use GitHub-hosted Macs for background CI
+        type: boolean
+        default: false
+      regression:
+        description: Run all simulator tests (five GitHub Macs or three GetMac runners)
+        type: boolean
+        default: false
       ref:
         description: Commit to verify; empty for the commit that triggered the caller
         type: string
@@ -14,13 +22,18 @@ permissions:
 
 jobs:
   verify:
-    name: package tests and simulator build
-    runs-on: getmac-tahoe-rc
-    timeout-minutes: 20
+    name: ${{ inputs.regression && format('simulator {0} of {1}', matrix.shard, strategy.job-total) || 'package tests and simulator build' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(!inputs.regression && '[0]' || inputs.background && '[1,2,3,4,5]' || '[1,2,3]') }}
+    runs-on: ${{ inputs.background && 'xcode-27' || 'getmac-tahoe-rc' }}
+    timeout-minutes: ${{ inputs.regression && 120 || 20 }}
     steps:
       # GetMac's npm cache sends Brotli even when pnpm doesn't request it, so pnpm can't decode metadata.
       # Remove this step once the cache honours Accept-Encoding.
       - name: Bypass GetMac's npm cache
+        if: ${{ !inputs.background }}
         run: |
           entry='^[[:space:]]*[[:xdigit:].:]+[[:space:]]+registry\.npmjs\.org[[:space:]]*(#.*)?$'
           if grep -Eq "$entry" /etc/hosts; then
@@ -34,23 +47,64 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-ci
       - uses: ./.github/actions/setup-ios
+      # Shard 1 also runs the app-hosted tests, the last shard the phone selection.
+      # Shard 2 owns the package checks. Shard 0 is the ordinary compile-only PR path.
       - name: Enforce browser responsiveness
+        if: matrix.shard == 0 || matrix.shard == 2
         run: node scripts/check-responsiveness.mjs
       - name: Test built-app verification on disposable bundles
+        if: matrix.shard == 0 || matrix.shard == 2
         run: |
           node --test --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=junit --test-reporter-destination="$RUNNER_TEMP/third-party.xml" scripts/third-party.test.mjs
           pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP/third-party.xml"
       - name: Run the Swift package tests on macOS
+        if: matrix.shard == 0 || matrix.shard == 2
         # Swift Testing writes its JUnit report beside the XCTest one, as xenon-core-swift-testing.xml.
         run: |
           swift test --xunit-output "$RUNNER_TEMP/xenon-core.xml"
           pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP"/xenon-core*.xml
-      # Compiles the app and both test bundles for the simulator without booting one; UI tests run locally (IOS.md).
+      # The generic simulator destination also builds Intel slices unless ARCHS is explicit.
+      # Each Apple silicon runner builds only the binaries it will use.
       - name: Build the app and its tests for the simulator
         run: >-
           xcodebuild build-for-testing -project Xenon.xcodeproj -scheme Xenon
-          -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+          -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
           -derivedDataPath "$RUNNER_TEMP/XenonDerivedData"
       - name: Verify bundled third-party files and licences
         run: scripts/third-party.sh --check "$RUNNER_TEMP/XenonDerivedData/Build/Products/Debug-iphonesimulator/Xenon.app"
+
+      - name: Run simulator regression
+        if: inputs.regression
+        env:
+          SHARD: ${{ matrix.shard }}
+          TOTAL: ${{ strategy.job-total }}
+        run: node scripts/xenon-tests.mjs ci-shard "$SHARD" "$TOTAL" "$RUNNER_TEMP/XenonDerivedData"
+      - name: Publish compact test health report
+        if: ${{ !cancelled() && inputs.regression && hashFiles('.build/test-health.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: xenon-health-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+          path: .build/test-health.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Preserve simulator results and focused retries
+        if: ${{ !cancelled() && inputs.regression }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: xenon-regression-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+          path: .build/xenon-results/
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: error
+
+  # A single completed check proves every matrix member ran. Never reuse a partial matrix.
+  regression:
+    name: native regression
+    needs: verify
+    if: inputs.regression && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every simulator shard
+        run: test "${{ needs.verify.result }}" = success

@@ -14,12 +14,12 @@ permissions:
   contents: read
 
 concurrency:
-  # A push to main queues behind the one before it. Every other run stands alone: a pull request's first attempt
-  # cancels the runs it replaces in `supersede`, and never waits for them to stop.
+  # Only initial main pushes supersede one another. The router carries forward
+  # changes since the last success. Manual runs and retries keep independent groups.
   group: >-
     ci-${{ github.event_name == 'push' && github.run_attempt == '1' && github.ref
     || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'push' && github.run_attempt == 1 }}
 
 jobs:
   supersede:
@@ -71,12 +71,18 @@ jobs:
       - id: suites
         uses: MaudeCode/.github/actions/ci-suites@3e379810a1269406aab0b5452d232e2b43fd81b9
       - id: select
-        name: Hold ios on draft pull requests
+        name: Run regression on main and hold iOS on draft pull requests
         env:
+          MAIN_PUSH: ${{ github.event_name == 'push' }}
           IS_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
           SUITES: ${{ steps.suites.outputs.suites }}
           IOS: ${{ steps.suites.outputs.ios }}
         run: |
+          if [ "$MAIN_PUSH" = "true" ]; then
+            # Even a notes-only main SHA can be selected for release.
+            IOS=true
+            SUITES="$(jq -cn --argjson suites "$SUITES" '$suites + ["ios"] | unique')"
+          fi
           if [ "$IS_DRAFT" = "true" ] && [ "$IOS" = "true" ]; then
             suites="$(jq -cn --argjson suites "$SUITES" '$suites | map(select(. != "ios"))')"
             echo "::notice::Holding the ios suite on this draft pull request until it is ready for review."
@@ -111,6 +117,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.ios == 'true'
     uses: ./.github/workflows/ios-verify.yml
+    with:
+      regression: ${{ github.event_name != 'pull_request' }}
+      background: ${{ github.event_name != 'pull_request' }}
 
   tooling:
     name: tooling / suite routing

@@ -1,11 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { groups, idle, target } from "./xenon-regression.mjs";
-import { changedMethods, plan, cases, failedSelection, recurring, runDestinations, verify } from "./xenon-tests.mjs";
+import { changedMethods, plan, regressionShards, cases, failedSelection, recurring, runDestinations, verify } from "./xenon-tests.mjs";
 
 const affected = paths => plan(paths).pad;
 
@@ -193,85 +192,117 @@ test("a method-only edit selects its journey but a shared setup edit expands the
   assert.equal(changedMethods("FormsUITests", source, edit.replace("Name", "Address")), undefined);
 });
 
-test("the regression worker yields to pressure, active leases and interactive requests", () => {
-  const pool = { config: { enabled: true, simlock: true }, pressure: 1, jobs: [], external: [],
-    simlock: { running: 0, leases: 0, queueDepth: 0 } };
-  assert.equal(idle(pool), true);
-  for (const change of [{ pressure: 2 }, { jobs: [{ state: "leasing" }] }, { simlock: null },
-    { simlock: { ...pool.simlock, leases: 1 } }, { simlock: { ...pool.simlock, queueDepth: 1 } }]) {
-    assert.equal(idle({ ...pool, ...change }), false);
-  }
-});
-
-test("a pinned release preempts the latest main input until its own job completes", () => {
-  const sha = "1".repeat(40), latest = "2".repeat(40);
-  const job = { name: "Native regression " + sha, status: "in_progress" };
-  assert.deepEqual(target(latest, [job]), { sha, release: true });
-  assert.deepEqual(target(latest, [{ ...job, status: "completed" }]), { sha: latest, release: false });
-});
-
-test("regression accounts for every concrete UI class or falls back to the whole bundle", () => {
-  const files = readdirSync("UITests").filter(file => file.endsWith(".swift"))
+for (const total of [3, 5]) test(`${total} regression shards partition every iPad class and preserve the phone selection`, () => {
+  const files = readdirSync("UITests", { recursive: true }).filter(file => file.endsWith(".swift")).sort()
     .map(file => [file, readFileSync(join("UITests", file), "utf8")]);
-  const batches = groups(files);
-  assert.deepEqual(batches.map(([, id]) => id), files.filter(([file]) => file !== "BrowserUITests.swift")
-    .map(([file]) => "XenonUITests/" + file.replace(/\.swift$/, "")));
+  const shards = regressionShards(files, total);
+  assert.equal(shards.length, total);
+  const batches = shards.map(shard => shard.pad.filter(id => id.startsWith("XenonUITests/")));
+  assert.ok(shards.find(s => s.pad.includes("XenonTests")).pad.includes("XenonUITests/AddressUITests"));
+  assert.equal(batches.filter(batch => batch.length).length, total === 5 ? 4 : 3);
+  if (total === 5) assert.deepEqual(shards.at(-1).pad, [], "The phone runs independently of iPad work");
+  const suites = batches.flat().sort();
+  assert.deepEqual(suites, files.filter(([file]) => file !== "BrowserUITests.swift")
+    .map(([file]) => "XenonUITests/" + file.replace(/\.swift$/, "")).sort());
+  assert.equal(shards.flatMap(s => s.pad).filter(id => id === "XenonTests").length, 1);
   const app = ["XenonApp/UI/SettingsView.swift", "UITests/BrowserUITests.swift", "Xenon.xcodeproj/project.pbxproj"];
   const selected = plan(app);
   assert.ok(selected.pad.includes("XenonTests"));
-  for (const [, suite] of batches) {
+  for (const suite of suites) {
     assert.ok(selected.pad.some(id => id.startsWith(suite + "/")), suite);
   }
   assert.ok(plan([...app, "project.yml"]).pad.includes("XenonUITests"));
-  assert.deepEqual(groups([...files, ["Extra.swift", "class Other: XCTestCase {}"]]), [["ui"]]);
+  const expectedPhone = plan(["XenonApp/Browser/BrowserStore.swift"]).handset;
+  assert.ok(expectedPhone.length);
+  assert.deepEqual(shards.at(-1).handset, expectedPhone);
+  assert.deepEqual(shards.flatMap(s => s.handset), expectedPhone);
+  const fallback = regressionShards([...files, ["Extra.swift", "class Other: XCTestCase {}"]], total);
+  assert.deepEqual(fallback.flatMap(s => s.pad).sort(), ["XenonTests", "XenonUITests"]);
+  assert.deepEqual(fallback.flatMap(s => s.handset), expectedPhone);
 });
 
-test("the worker resumes between leases, replaces stale main and publishes success only after phone", t => {
-  const root = mkdtempSync(join(tmpdir(), "xenon-worker-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const cwd = join(root, "browser");
-  mkdirSync(join(cwd, "UITests"), { recursive: true });
-  writeFileSync(join(cwd, "UITests/FormsUITests.swift"), "class FormsUITests: XCTestCase {}");
-  writeFileSync(join(root, ".xenon-regression-worker"), "");
-  const script = join(root, "worker.mjs");
-  writeFileSync(script, readFileSync(join(import.meta.dirname, "xenon-regression.mjs")));
-  const command = (name, source) => writeFileSync(join(root, name), "#!/bin/sh\nset -eu\n" + source, { mode: 0o755 });
-  command("git", `case "$1" in
-    remote) echo https://github.com/xenonbrowser/browser.git ;;
-    log) echo "$LATEST" ;;
-    switch) echo "$3" > head ;;
-    rev-parse) cat head ;;
-  esac`);
-  command("gh", `case "$2" in
-    */actions/*) echo '{"workflow_runs":[]}' ;;
-    */commits/*) echo '{"statuses":[]}' ;;
-    */statuses/*) echo "$2 $6" >> reports; echo '{}' ;;
-    *) exit 1 ;;
-  esac`);
-  command("test-pool", `echo '{"config":{"enabled":true,"simlock":true},"pressure":1,"jobs":[],"external":[],
-    "simlock":{"leases":0,"running":0,"queueDepth":0}}'`);
-  command("simlock", `echo '{"capacity":{"memoryPressure":{"step":"none"},"ios":{"atRamBudget":false}}}'`);
-  command("pnpm", 'echo "$(cat head) $*" >> executed; test "$1" != "$FAIL"');
-  symlinkSync(join(root, "test-pool"), join(root, "xcodebuild"));
-  const start = "a".repeat(40), head = "b".repeat(40), failed = "c".repeat(40);
-  const tick = (LATEST, FAIL = "") => execFileSync(process.execPath, [script],
-    { cwd, env: { ...process.env, PATH: root + ":" + process.env.PATH, LATEST, FAIL } });
-  const lines = path => readFileSync(join(cwd, path), "utf8").trim().split("\n");
-  tick(start);
-  for (let i = 0; i < 4; i++) tick(head);
-  assert.ok(lines("reports").every(line => !line.endsWith("state=success")));
-  tick(head);
-  tick(head);
-  assert.ok(lines("reports").at(-1).endsWith(head + " state=success"));
-  assert.deepEqual(lines("executed"), [start + " install --frozen-lockfile",
-    ...["install --frozen-lockfile", "test:fast", "test:integration", "test:focus XenonUITests/FormsUITests",
-      "test:phone"].map(command => head + " " + command)]);
-  tick(failed);
-  tick(failed, "test:fast");
-  tick(failed);
-  assert.ok(lines("reports").at(-1).endsWith(failed + " state=failure"));
-  assert.equal(lines("executed").at(-1), failed + " test:fast");
+test("the release split reduces the longest first pass from GetMac run 50067331497", () => {
+  // Replay that run's class sizes and first attempts, independent of subsequent test additions.
+  const measured = {
+    Address: [8, 375], EdgeToolbar: [18, 534], Library: [6, 353], PageTools: [8, 261],
+    Settings: [23, 1131], StartPage: [7, 515], TabOverview: [13, 306], Viewport: [9, 303], Xenon: [9, 192],
+  };
+  const files = Object.entries(measured).map(([name, [count]]) => [
+    name + "UITests.swift", "class " + name + "UITests: BrowserUITests {" +
+      Array.from({ length: count }, (_, i) => "func test" + i + "() {}").join("\n") + "}",
+  ]);
+  const fixed = [435, 168, 300]; // App-hosted iPad tests, Swift package checks, phone invocation.
+  const costs = regressionShards(files, 3).map(({ pad }, i) => pad.reduce((seconds, id) =>
+    seconds + (id === "XenonTests" ? 0 : measured[id.split("/")[1].replace(/UITests$/, "")][1]), fixed[i]));
+  const previous = 168 + 1131 + 515 + 303; // Package checks, Settings, Start Page and Viewport.
+  assert.ok(Math.max(...costs) < previous, costs.join(", "));
 });
+
+for (const outcome of ["recovered", "persistent", "infrastructure", "startup", "stalled", "partial"]) {
+  test("hosted regression retries only failing methods on the same device: " + outcome, t => {
+    const cwd = mkdtempSync(join(tmpdir(), "xenon-retry-"));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    mkdirSync(join(cwd, "UITests"));
+    writeFileSync(join(cwd, "UITests/Extra.swift"), "class Other: XCTestCase {}");
+    mkdirSync(join(cwd, "Build/Products"), { recursive: true });
+    const product = join(cwd, "Build/Products/Fixture.xctestrun");
+    writeFileSync(product, "");
+    const command = (name, body) => writeFileSync(join(cwd, name), `#!${process.execPath}\n${body}`, { mode: 0o755 });
+    command("git", 'console.log("fixture")');
+    command("xcodebuild", `
+      const fs = require("node:fs");
+      const args = process.argv.slice(2);
+      const bundle = args[args.indexOf("-resultBundlePath") + 1];
+      fs.appendFileSync("calls", JSON.stringify(args) + "\\n");
+      fs.mkdirSync(bundle);
+      const launch = fs.readFileSync("calls", "utf8").trim().split("\\n").length;
+      const attempt = process.env.OUTCOME === "startup" ? launch - 1 : launch;
+      const failing = attempt < 3 || process.env.OUTCOME === "persistent";
+      const methods = attempt === 1 ? ["ok", "one", "two"] : attempt === 2 ? ["one", "two"] : ["two"];
+      let testNodes = methods.map(name => ({
+        nodeType: "Test Case", result: name === "two" && failing || name === "one" && attempt === 1 ? "Failed" : "Passed",
+        durationInSeconds: name === "ok" ? 45 : 1,
+        nodeIdentifierURL: "test://com.apple.xcode/Xenon/XenonUITests/Forms/" + name,
+      }));
+      if (!attempt || ["stalled", "partial"].includes(process.env.OUTCOME)) {
+        if (process.env.OUTCOME !== "partial") testNodes = [];
+        testNodes.push({ nodeType: "Test Suite", name: "System Failures", children: [{
+          nodeType: "Test Case", result: "Failed", name: "XenonUITests-Runner (123) encountered an error",
+          children: [{ nodeType: "Failure Message", name: "The test runner crashed while preparing to run tests: XenonUITests-Runner at -[XCTWaiter(StallHandling) handleStalledWait:]" }],
+        }] });
+      }
+      fs.writeFileSync(bundle + "/report", JSON.stringify({ devices: [{ deviceId: "leased", modelName: "iPad", osVersion: "27.2" }], testNodes }));
+      process.exitCode = process.env.OUTCOME === "infrastructure" ? 70 : failing ? 65 : 0;
+    `);
+    command("xcrun", 'console.log(require("node:fs").readFileSync(process.argv.at(-1) + "/report", "utf8"))');
+    const run = () => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "ci-shard", "2", "3", cwd],
+      { cwd, stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, XENON_IPAD: "", OUTCOME: outcome,
+        GITHUB_STEP_SUMMARY: join(cwd, "summary") } });
+    const recovered = outcome === "recovered" || outcome === "startup";
+    if (recovered) run();
+    else if (outcome === "stalled" || outcome === "partial") assert.throws(run, /handleStalledWait/);
+    else assert.throws(run, /Check .*tests\.xcresult/);
+    const calls = readFileSync(join(cwd, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+    const expected = [["XenonUITests"], ["XenonUITests/Forms/one", "XenonUITests/Forms/two"], ["XenonUITests/Forms/two"]];
+    if (outcome === "startup" || outcome === "stalled") expected.unshift(expected[0]);
+    if (outcome === "stalled") expected.length = 2;
+    if (outcome === "infrastructure" || outcome === "partial") expected.length = 1;
+    assert.deepEqual(calls.map(args => args.filter(arg => arg.startsWith("-only-testing:")).map(arg => arg.slice(14))), expected);
+    for (const args of calls) {
+      assert.equal(args[args.indexOf("-xctestrun") + 1], product);
+      if (args !== calls[0]) assert.equal(args[args.indexOf("-destination") + 1], "platform=iOS Simulator,id=leased");
+    }
+    if (outcome === "stalled" || outcome === "partial") return;
+    const { findings } = JSON.parse(readFileSync(join(cwd, ".build/test-health.json"), "utf8"));
+    const entry = name => findings.find(row => row.id === "XenonUITests/Forms/" + name);
+    assert.equal(entry("ok").slow, true);
+    assert.equal(entry("ok").flaky, false);
+    assert.equal(entry("two").flaky, recovered);
+    assert.deepEqual(entry("two").attempts.map(a => a.result),
+      outcome === "infrastructure" ? ["Failed"] : ["Failed", "Failed", recovered ? "Passed" : "Failed"]);
+    assert.match(readFileSync(join(cwd, "summary"), "utf8"), /XenonUITests\/Forms\/two/);
+  });
+}
 
 test("default validation reuses a clean success and invalidates it on changed inputs and failure", t => {
   const cwd = mkdtempSync(join(tmpdir(), "xenon-receipt-"));
