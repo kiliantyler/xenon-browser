@@ -277,7 +277,7 @@ class BrowserUITests: XCTestCase {
         let stage = app.state != .runningForeground ? "the app left the foreground, state \(app.state.rawValue)"
             : after.responses > before.responses ? "the response finished late"
             : after.requests > before.requests ? "the request arrived but its response did not finish"
-            : after.connections > before.connections ? "a connection opened without a complete request"
+            : after.unfinished > before.unfinished ? "a connection opened without a complete request"
             : "no request reached the fixture"
         XCTFail("Fixture response \(result.rawValue) for \(route): \(stage)", file: file, line: line)
     }

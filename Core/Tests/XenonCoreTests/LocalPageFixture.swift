@@ -65,7 +65,8 @@ final class LocalPageFixture: @unchecked Sendable {
     private let queue = DispatchQueue(label: "XenonTests.LocalPage")
     private let lock = NSLock()
     private var requests: [String: [String]] = [:]
-    private var connections = 0
+    /// Connections accepted that have not yet delivered a complete request.
+    private var unfinished = 0
     private var responses: [String: Int] = [:]
     private var awaitingResponse: [String: XCTestExpectation] = [:]
 
@@ -80,7 +81,7 @@ final class LocalPageFixture: @unchecked Sendable {
         listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
         listener.newConnectionHandler = { [weak self] connection in
             guard let self else { return connection.cancel() }
-            lock.withLock { connections += 1 }
+            lock.withLock { unfinished += 1 }
             connection.start(queue: queue)
             receive(connection, header: Data(), respond: respond)
         }
@@ -104,10 +105,10 @@ final class LocalPageFixture: @unchecked Sendable {
 
     func submissions(_ path: String) -> [String] { lock.withLock { requests[path, default: []] } }
 
-    /// Connections opened, complete requests for `path` and responses finished for it, so a stalled navigation
-    /// can say whether nothing arrived, the request was incomplete or the response never finished.
-    func traffic(_ path: String) -> (connections: Int, requests: Int, responses: Int) {
-        lock.withLock { (connections, requests[path, default: []].count, responses[path, default: 0]) }
+    /// Connections still without a complete request, complete requests for `path` and responses finished for it,
+    /// so a stalled navigation can say whether nothing arrived, the request was incomplete or the response never finished.
+    func traffic(_ path: String) -> (unfinished: Int, requests: Int, responses: Int) {
+        lock.withLock { (unfinished, requests[path, default: []].count, responses[path, default: 0]) }
     }
 
     /// Register before navigation so even a fast loopback response is observed.
@@ -138,6 +139,7 @@ final class LocalPageFixture: @unchecked Sendable {
                     $0.hasPrefix("cookie:") || $0.hasPrefix("referer:")
                 }) { identifyingRequests.insert(path) }
                 requests[path, default: []].append("\(fields[0]) \(parts[1])")
+                unfinished -= 1
                 return awaitingResponse.removeValue(forKey: path)
             }
             let finish = {
