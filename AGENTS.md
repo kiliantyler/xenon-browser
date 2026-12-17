@@ -22,13 +22,16 @@ Check the Kanvil ticket for `whats-new` and prior decisions when starting app wo
 DevApps build. Follow any decision the owner already made. Apply the label only at the owner's request.
 Keep the usual release note for every shipped change. A highlight is optional.
 
+At DevApps delivery, send the verified install link (the receipt's exact `versionUrl`) and include
+any What’s New question in that same message. Never hold the build for an answer.
+
 - **With the label**, build a working [What’s New page](README.md#whats-new-highlights) in the feature PR
   by default, even if the change falls outside the examples below. Include it in the Xenon Dev build.
-  Verify the page is visible, send the install link with the replay path (Settings → About → What’s New)
+  Verify the page is visible, include the replay path (Settings → About → What’s New)
   and ask **“Should this page stay in What’s New?”** The label requests a preview. Only a yes keeps it.
-- **Without the label**, still ask **“Should I add this to What’s New?”** at DevApps delivery if the change
-  is important enough to interrupt returning users. Say what they might miss in one sentence. Deliver the
-  build without waiting for an answer. Add a page in the same PR only if the owner says yes.
+- **Without the label**, ask **“Should I add this to What’s New?”** only if the change is important
+  enough to interrupt returning users. Say what they might miss in one sentence. Add a page in the
+  same PR only if the owner says yes.
 
 For an unlabeled change, ask when the page would teach a useful action or explain a consequential choice.
 These changes can qualify.
