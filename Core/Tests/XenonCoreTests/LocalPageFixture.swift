@@ -8,6 +8,56 @@ final class LocalPageFixture: @unchecked Sendable {
     typealias Response = (mime: String, body: Data)
     static let pixel = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aG1sAAAAASUVORK5CYII=")!
 
+    /// Both flows submit real forms. Include the credential hints WebKit sees at entry and submission.
+    static func signIn(timeout: TimeInterval) throws -> LocalPageFixture {
+        try LocalPageFixture(timeout: timeout) { path in
+            if path == "/session" { return ("text/html", Data("<p>Signed in</p>".utf8)) }
+            guard ["/reveal", "/login", "/login/password"].contains(path) else { return nil }
+            let firstPage = path == "/login"
+            let secondPage = path == "/login/password"
+            let password = firstPage ? "" : """
+                <input id="secret" aria-label="Password" type="password" name="password"
+                       autocomplete="current-password" \(secondPage ? "required" : "hidden disabled")>
+                """
+            let html = """
+                <!doctype html><meta name="viewport" content="width=device-width">
+                <style>form { margin: 120px auto; width: 260px } input,button { font: 18px system-ui; min-height: 44px }</style>
+                <form method="post" action="\(firstPage ? "/login/password" : "/session")">
+                  <input id="email" aria-label="Email" type="email" name="username"
+                         autocomplete="username" \(secondPage ? "readonly" : "required")>
+                  \(password)
+                  <button>\(secondPage ? "Sign in" : "Next")</button>
+                </form>
+                <script>
+                const form = document.querySelector('form'), email = document.querySelector('#email');
+                const password = document.querySelector('#secret');
+                if (email.readOnly) email.value = sessionStorage.getItem('email');
+                const hints = field => [field.type, field.autocomplete].join('-');
+                form.oninput = ({target}) => { target.dataset.hints = hints(document.activeElement); };
+                form.onsubmit = event => {
+                  if (!password) sessionStorage.setItem('email', email.value);
+                  else if (password.hidden) {
+                    event.preventDefault();
+                    email.readOnly = true;
+                    password.hidden = password.disabled = false;
+                    password.required = true;
+                    form.querySelector('button').textContent = 'Sign in';
+                    password.focus();
+                  }
+                };
+                form.onformdata = ({formData}) => {
+                  for (const field of form.querySelectorAll('input')) {
+                    const entered = field.dataset.hints;
+                    if (entered) formData.append(field.id + 'AtEntry', entered);
+                    formData.append(field.id, hints(field));
+                  }
+                };
+                </script>
+                """
+            return ("text/html", Data(html.utf8))
+        }
+    }
+
     private let truncateFirst: String?
     private let allowsCrossOrigin: Bool
     private var identifyingRequests = Set<String>()
