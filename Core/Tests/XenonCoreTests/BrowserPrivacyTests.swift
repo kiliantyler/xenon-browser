@@ -681,6 +681,181 @@ final class BrowserPrivacyTests: XCTestCase {
         XCTAssertEqual(local.count("/tracker.png?slot=/after"), 0)
     }
 
+    func testCategoryEnabledDuringWarmLookupBlocksWithoutRefresh() async throws {
+        try await checkWarmLookup(adsEnabled: false) { browser in
+            browser.preferences.privacy.blockAds = true
+        }
+    }
+
+    func testLateCacheHitKeepsNewerOptionalRulesAndFailures() async throws {
+        try await checkWarmLookup(adsEnabled: true) { browser in
+            let source = try XCTUnwrap(browser.filterLists.sources.first { $0.id == "adguard-base" })
+            await browser.setFilter(source, enabled: true)
+        }
+    }
+
+    private func checkWarmLookup(adsEnabled: Bool, change: (BrowserStore) async throws -> Void) async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let trackers = fixture.directory.appending(path: "trackers.txt")
+        let ads = fixture.directory.appending(path: "ads.txt")
+        try edition("1", rule: "/tracker.png$image").write(to: trackers)
+        let started = expectation(description: "Read compiled tracker rules")
+        let reply = AsyncStream<Void>.makeStream()
+        defer { reply.continuation.finish() }
+        let optional = edition("1", rule: "/optional.png$image")
+        let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
+                                bundled: ["easyprivacy": trackers, "easylist": ads], store: fixture.ruleStore,
+                                fetch: { _ in optional }, lookup: { store, id in
+            let list = try await store.contentRuleList(forIdentifier: id)
+            if list != nil, id.contains(".filters.") {
+                started.fulfill()
+                var iterator = reply.stream.makeAsyncIterator()
+                _ = await iterator.next()
+            }
+            return list
+        })
+        let browser = await fixture.browser(filterLists: lists)
+        browser.preferences.privacy.blockAds = adsEnabled
+        let cached = await lists.load(settings: browser.preferences.privacy)
+        XCTAssertEqual(cached.count, 1)
+        try edition("1", rule: "/ad.png$image").write(to: ads)
+        let launch = Task { await browser.refreshFilters() }
+        await fulfillment(of: [started], timeout: 15)
+        try await change(browser)
+        reply.continuation.finish()
+        await launch.value
+        XCTAssertFalse(lists.failed.contains("easylist"))
+        try await checkBlockedImage(adsEnabled ? "optional" : "ad", in: [browser.newTab()])
+    }
+
+    func testUnchangedRefreshDuringCleanupKeepsCommittedRules() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let ads = fixture.directory.appending(path: "ads.txt")
+        try edition("1", rule: "/ad.png$image").write(to: ads)
+        let optional = edition("1", rule: "/optional.png$image")
+        let removing = expectation(description: "Removing previous rules after commit")
+        let cleanup = AsyncStream<Void>.makeStream()
+        defer { cleanup.continuation.finish() }
+        let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
+                                bundled: ["easylist": ads], store: fixture.ruleStore, fetch: { url in
+            guard url.lastPathComponent == "2.txt" else { throw URLError(.notConnectedToInternet) }
+            return optional
+        }, removeList: { store, id in
+            try await store.removeContentRuleList(forIdentifier: id)
+            if id.contains(".filters.") {
+                removing.fulfill()
+                // Superseding this task cancels the pending read and releases cleanup.
+                var iterator = cleanup.stream.makeAsyncIterator()
+                _ = await iterator.next()
+            }
+        })
+        let browser = await fixture.browser(filterLists: lists)
+        await browser.prepareContentRules()
+        let existing = browser.newTab()
+        _ = existing.displayWebView()
+        let source = try XCTUnwrap(lists.sources.first { $0.id == "adguard-base" })
+        let enabling = Task { await browser.setFilter(source, enabled: true) }
+        await fulfillment(of: [removing], timeout: 15)
+        fixture.defaults.removeObject(forKey: "xenon.filters.checked")
+        await browser.refreshFilters()
+        await enabling.value
+        try await checkBlockedImage("optional", in: [existing, browser.newTab()])
+    }
+
+    func testCancelledSaveKeepsReenabledTrackerProtectionWhenReplacementFails() async throws {
+        try await checkReenabledTrackers(category: false)
+    }
+
+    func testCategoryEditInvalidatesSaveBeforeQueuedRebuild() async throws {
+        try await checkReenabledTrackers(category: true)
+    }
+
+    private func checkReenabledTrackers(category: Bool) async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let trackers = fixture.directory.appending(path: "trackers.txt")
+        try edition("1", rule: "/tracker.png$image").write(to: trackers)
+        let optional = edition("1", rule: "/optional.png$image")
+        let fetching = expectation(description: "Optional list requested")
+        let saved = PassthroughSubject<Void, Never>()
+        let ready = expectation(description: category ? "Replacement failed to compile" : "Saving without EasyPrivacy")
+        let write = AsyncStream<Void>.makeStream()
+        defer { write.continuation.finish() }
+        let download = AsyncStream<Void>.makeStream()
+        defer { download.continuation.finish() }
+        let reject = CurrentValueSubject<Bool, Never>(false)
+        var first = true
+        let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
+                                bundled: ["easyprivacy": trackers], store: fixture.ruleStore, fetch: { url in
+            guard url.lastPathComponent == "2.txt" else { throw URLError(.notConnectedToInternet) }
+            if first {
+                first = false
+                fetching.fulfill()
+                var iterator = download.stream.makeAsyncIterator()
+                _ = await iterator.next()
+            }
+            return optional
+        }, saveDownloads: { downloads, directory in
+            try await Task.detached {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try downloads["adguard-base"]?.write(to: directory.appending(path: "adguard-base.txt"))
+            }.value
+            if category {
+                // Deliver the edit at the save completion, without yielding to a queued rebuild.
+                saved.send()
+            } else {
+                ready.fulfill()
+                var iterator = write.stream.makeAsyncIterator()
+                _ = await iterator.next()
+            }
+        }, compiler: { store, id, json in
+            if reject.value { throw CocoaError(.fileWriteUnknown) }
+            return try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
+        })
+        let browser = await fixture.browser(filterLists: lists)
+        await browser.prepareContentRules()
+        let ads = try XCTUnwrap(lists.sources.first { $0.id == "adguard-base" })
+        let privacy = try XCTUnwrap(lists.sources.first { $0.id == "easyprivacy" })
+        let enabling = Task { await browser.setFilter(ads, enabled: true) }
+        await fulfillment(of: [fetching], timeout: 15)
+        if category {
+            let failure = lists.$failed.first { $0.contains(ads.id) }.sink { _ in ready.fulfill() }
+            let edit = saved.sink {
+                reject.value = true
+                browser.preferences.privacy.blockTrackers = true
+            }
+            defer { failure.cancel(); edit.cancel() }
+            browser.preferences.privacy.blockTrackers = false
+            await fulfillment(of: [ready], timeout: 15)
+        } else {
+            let disabling = Task { await browser.setFilter(privacy, enabled: false) }
+            await fulfillment(of: [ready], timeout: 15)
+            reject.value = true
+            await browser.setFilter(privacy, enabled: true)
+            await disabling.value
+            XCTAssertTrue(lists.failed.contains(privacy.id))
+        }
+        await enabling.value
+        try await checkBlockedImage("tracker", in: [browser.newTab()])
+    }
+
+    private func checkBlockedImage(_ image: String, in tabs: [BrowserTab]) async throws {
+        let local = try LocalPageFixture { path in
+            if path.contains(".png") { return ("image/png", LocalPageFixture.pixel) }
+            let html = "<img src='/control.png?slot=\(path)'><img src='/\(image).png?slot=\(path)'>"
+            return ("text/html", Data(html.utf8))
+        }
+        for (index, tab) in tabs.enumerated() {
+            let path = "/page\(index)"
+            let url = try local.url(path)
+            await completedNavigation(of: tab) { tab.load(url); _ = tab.displayWebView() }
+            XCTAssertEqual(local.count("/control.png?slot=" + path), 1)
+            XCTAssertEqual(local.count("/\(image).png?slot=" + path), 0, "\(image) should be blocked on \(path)")
+        }
+    }
+
     func testOptionalListChangesApplyAfterDownloadAndPersistAcrossLaunches() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -756,7 +931,7 @@ final class BrowserPrivacyTests: XCTestCase {
         })
         _ = await lists.load()
         instant.addTimeInterval(86_401)
-        let result = await lists.rebuild(.init(), downloading: ["easylist", "easyprivacy"])
+        let result = await lists.rebuild(.init(), downloading: ["easylist", "easyprivacy"]).value
         let expected = ["easylist": "1", "easyprivacy": "3"]
         XCTAssertEqual(lists.compiledVersions(), expected)
         XCTAssertTrue(lists.failed.contains("easylist"))
