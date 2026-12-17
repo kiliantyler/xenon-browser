@@ -785,6 +785,39 @@ struct TabLayoutPicker: View {
     }
 }
 
+@MainActor
+extension HiddenToolbarPreferences {
+    var picker: some View {
+        choice("Hidden Toolbars", Binding { style.rawValue } set: { stored = $0 },
+               HiddenToolbars.allCases.map(\.rawValue))
+            .accessibilityIdentifier("Hidden Toolbars")
+            .accessibilityValue(style.rawValue)
+    }
+
+    @ViewBuilder func dimensions(haptics: BrowserHaptics) -> some View {
+        if style == .edgeTab {
+            dimension("Edge Tab Width", Binding { size.width } set: { width = $0 },
+                      in: HiddenToolbars.widths, haptics: haptics)
+            dimension("Edge Tab Height", Binding { size.height } set: { height = $0 },
+                      in: HiddenToolbars.heights, haptics: haptics)
+        }
+    }
+
+    private func dimension(_ title: String, _ value: Binding<Double>, in range: ClosedRange<Double>, haptics: BrowserHaptics) -> some View {
+        VStack(alignment: .leading) {
+            LabeledContent(title, value: "\(Int(value.wrappedValue)) pt").monospacedDigit()
+                .accessibilityHidden(true)
+            Slider(value: Binding { value.wrappedValue } set: { next in
+                guard next != value.wrappedValue else { return }
+                value.wrappedValue = next
+                haptics.play(.tap)
+            }, in: range, step: 2) { Text(title) }
+            .accessibilityIdentifier(title)
+            .accessibilityValue("\(Int(value.wrappedValue)) points")
+        }
+    }
+}
+
 private struct ToolbarSettings: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserAnimation) private var motion
@@ -814,20 +847,6 @@ private struct ToolbarSettings: View {
     }
 
     private var canHide: Bool { (compact ? hideFolded : hideOpen) != ToolbarHiding.never.rawValue }
-
-    private func dimension(_ title: String, _ value: Binding<Double>, in range: ClosedRange<Double>) -> some View {
-        VStack(alignment: .leading) {
-            LabeledContent(title, value: "\(Int(value.wrappedValue)) pt").monospacedDigit()
-                .accessibilityHidden(true)
-            Slider(value: Binding { value.wrappedValue } set: { next in
-                guard next != value.wrappedValue else { return }
-                value.wrappedValue = next
-                browser.haptics.play(.tap)
-            }, in: range, step: 2) { Text(title) }
-            .accessibilityIdentifier(title)
-            .accessibilityValue("\(Int(value.wrappedValue)) points")
-        }
-    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -864,16 +883,8 @@ private struct ToolbarSettings: View {
                 choice("Address", compact ? $foldedAddress : $openAddress, AddressPosition.choices)
                 ToolbarHidingPicker(compact: compact)
                 if canHide {
-                    choice("Hidden Toolbars", Binding { recall.style.rawValue } set: { recall.stored = $0 },
-                           HiddenToolbars.allCases.map(\.rawValue))
-                        .accessibilityIdentifier("Hidden Toolbars")
-                        .accessibilityValue(recall.style.rawValue)
-                    if recall.style == .edgeTab {
-                        dimension("Edge Tab Width", Binding { recall.size.width } set: { recall.width = $0 },
-                                  in: HiddenToolbars.widths)
-                        dimension("Edge Tab Height", Binding { recall.size.height } set: { recall.height = $0 },
-                                  in: HiddenToolbars.heights)
-                    }
+                    recall.picker
+                    recall.dimensions(haptics: browser.haptics)
                 }
                 Toggle("Move Buttons Clear of Camera", isOn: compact ? $clearsCameraFolded : $clearsCameraOpen)
                 if !compact {

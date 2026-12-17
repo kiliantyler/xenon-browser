@@ -349,24 +349,27 @@ catalog entry introduces it. This works for any release number and needs no work
 rebuild cannot introduce a highlight automatically. A later maintenance release crosses no new boundary.
 The profile retains pending IDs until dismissal and remembers acknowledgements across rollbacks.
 
-For example, a future improvement to cookie choices after 1.6.2 could add just this entry, reusing both views.
+For example, a future improvement to the hidden toolbar choices after 1.6.2 could reuse both views.
 
 ```swift
-Highlight(id: "cookie-choices", after: "1.6.2", title: "Choose once",
-          detail: "Apply your choice on more sites.", preview: .cookies, control: .cookieAnswers)
+Highlight(id: "toolbar-size", after: "1.6.2", title: "Resize the edge tab",
+          detail: "Choose a larger size.", preview: .hiddenToolbars, control: .hiddenToolbars)
 ```
 
 Preview and control references are Swift enum cases. The compiler checks each reference and the exhaustive
-renderers in [BrowserWalkthrough.swift](XenonApp/UI/BrowserWalkthrough.swift). Add a preview to `preview(_:)`
+renderers in [BrowserWalkthrough.swift](XenonApp/UI/BrowserWalkthrough.swift). Add a preview to `preview(_:active:)`
 or a Settings control to the highlight branch of `lesson`. Draw decorative previews locally with the shared theme,
 without loading sites or reading tabs. Invalid version intervals, empty copy and duplicate IDs are filtered before
 presentation. The first supported entry wins.
 
 Run `xcrun swift test --filter ReleaseNotesTests` for the release matrix. In the Xenon simulator scheme,
 launch with `-xenon.version 0.0.0 -xenon.walkthrough.seen YES` on a disposable install to cross the preview
-boundary, or use Settings → About → What’s New for replay. Exercise the live switch with
-`pnpm test:focus XenonUITests/SettingsUITests/testHighlightEditPersistsInPrivacySettings`.
-Leave the cookie preference out of the launch arguments when testing edits.
+boundary, or use Settings → About → What’s New for replay. Exercise the live picker with
+`pnpm test:focus XenonUITests/SettingsUITests/testHighlightEditPersistsInToolbarSettings`.
+Leave the hidden toolbar style out of the launch arguments when testing edits.
+For a dedicated Xenon Dev preview, add `OTHER_SWIFT_FLAGS=$(inherited) -D XENON_PREVIEW_HIGHLIGHTS`
+as an xcconfig setting alongside the Dev configuration and use a version above the highlight boundary.
+The preview shows the eligible pages on each cold launch in a regular tab, even on a new install.
 
 ## Default-browser entitlement
 

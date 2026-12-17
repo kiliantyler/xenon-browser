@@ -294,38 +294,23 @@ struct BrowserWalkthrough: View {
         }
     }
 
-    // A miniature site or tab list, drawn with the active theme and no browsing data.
-    private func preview(_ kind: ReleaseNotes.Highlight.Preview) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            switch kind {
-            case .cookies:
-                HStack {
-                    Image(systemName: "hand.raised.fill").foregroundStyle(theme.tint)
-                    Text("Cookie choices")
-                }
-                HStack(spacing: 6) {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(theme.tint)
-                    Text("Optional cookies declined")
-                }
-                .font(.system(size: 13, weight: .medium))
-            case .tabSearch:
-                Label("garden", systemImage: "magnifyingglass")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(8).background(theme.ink.opacity(0.08), in: Capsule())
-                HStack {
-                    Image(systemName: "leaf.fill").foregroundStyle(theme.tint)
-                    Text("City gardens")
-                    Spacer()
-                    Image(systemName: "arrow.up.forward")
-                }
-            }
+    @ViewBuilder private func preview(_ kind: ReleaseNotes.Highlight.Preview, active: Bool) -> some View {
+        switch kind {
+        case .toolbarEditor:
+            // Always demonstrate a side handle, including for bottom bars and custom layouts without one.
+            PracticeBrowser(lesson: .moveButtons, active: active, bar: false, onRight: onRight,
+                            hasHandle: true, recall: recall)
+                .frame(maxWidth: 334)
+        case .hiddenToolbars:
+            let pill = recall.style == .addressPill
+            let trailing = onRight == (direction == .leftToRight)
+            BrowserControl.showToolbars(onRight: onRight, size: recall.size, host: pill ? "example.com" : nil) {}
+                .frame(maxWidth: .infinity, minHeight: 72, alignment: pill ? .center : (trailing ? .trailing : .leading))
+                .background(theme.panel, in: .rect(cornerRadius: 22))
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+                .animation(motion, value: recall.style)
         }
-        .font(.system(size: 16, weight: .semibold, design: .rounded))
-        .lineLimit(1).minimumScaleFactor(0.65)
-        .padding(18)
-        .background(theme.panel, in: .rect(cornerRadius: 22))
-        .shadow(color: theme.tint.opacity(0.22), radius: 14, y: 6)
-        .id(kind)
     }
 
     private func lesson(_ item: Step) -> some View {
@@ -342,16 +327,19 @@ struct BrowserWalkthrough: View {
                 .font(.body).lineSpacing(3)
                 .foregroundStyle(theme.ink.opacity(0.8))
             switch item {
-            case .highlight(let item):
-                preview(item.preview)
-                    .frame(maxWidth: 270)
-                    .accessibilityHidden(true)
-                    .allowsHitTesting(false)
-                switch item.control {
-                case .cookieAnswers:
-                    CookiePopupToggle()
-                        .multilineTextAlignment(.leading)
-                        .padding(16).background(theme.panel, in: .rect(cornerRadius: 22))
+            case .highlight(let highlight):
+                preview(highlight.preview, active: item == step)
+                switch highlight.control {
+                case .hiddenToolbars:
+                    VStack(spacing: 8) {
+                        pickerRow("Hidden Toolbars", recall.picker)
+                        recall.dimensions(haptics: browser.haptics)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(theme.panel, in: .rect(cornerRadius: 22))
+                    .animation(motion, value: recall.style)
                 case nil: EmptyView()
                 }
             case .welcome, .toolbars, .tabs, .menu, .moveButtons:
@@ -730,6 +718,7 @@ struct BrowserWalkthrough: View {
                         ToolbarButton.preview([.handle], bar: false, scale: 1)
                             .contentShape(Rectangle())
                             .toolbarHold(practiceCustomization)
+                            .overlay { hint() }
                     } else {
                         ToolbarButton.preview([.handle], bar: false, scale: 1).accessibilityHidden(true)
                     }
