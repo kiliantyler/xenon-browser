@@ -1844,11 +1844,12 @@ extension BrowserTab: WKNavigationDelegate {
            await downloads?.begin(navigationAction.request, in: webView) == true {
             return (.cancel, preferences)
         }
+        let destination = linkDestination(for: navigationAction, url: url)
         // Decide external handoff while WebKit can still cancel the popup. Its UI delegate
         // must return the new view synchronously and cannot wait for another app.
         if navigationAction.targetFrame == nil, scheme.hasPrefix("http"),
            url.host != webView.url?.host, !navigationAction.shouldPerformDownload,
-           await route(url).handed {
+           await route(destination).handed {
             return (.cancel, preferences)
         }
         if navigationAction.targetFrame?.isMainFrame == true, scheme.hasPrefix("http") {
@@ -1869,15 +1870,20 @@ extension BrowserTab: WKNavigationDelegate {
             // Xenon starts itself is never handed over, so a link that stays is loaded again as one.
             // ponytail: the second load drops the tap's user-gesture state, and a script that follows a
             // tap on its own is not seen as a link; WebKit's switch for both is private API.
-            if url == ownLoad {
-                ownLoad = nil
-            } else if followsTap, !navigationAction.shouldPerformDownload, url.host != webView.url?.host {
-                let (handed, prompt) = await route(url)
-                if !handed {
-                    linkPrompt = prompt
-                    ownLoad = url
-                    track(webView.load(navigationAction.request))
-                }
+            let isOwnLoad = url == ownLoad
+            if isOwnLoad { ownLoad = nil }
+            let handoff = !isOwnLoad && followsTap && !navigationAction.shouldPerformDownload
+                && url.host != webView.url?.host
+            if handoff {
+                let (handed, prompt) = await route(destination)
+                if handed { return (.cancel, preferences) }
+                linkPrompt = prompt
+            }
+            if handoff || destination != url {
+                var request = navigationAction.request
+                request.url = destination
+                ownLoad = destination
+                track(webView.load(request))
                 return (.cancel, preferences)
             }
         }
@@ -1885,6 +1891,15 @@ extension BrowserTab: WKNavigationDelegate {
             await preparePageScripts(for: url, in: webView)
         }
         return (navigationAction.shouldPerformDownload ? .download : .allow, preferences)
+    }
+
+    /// WebKit owns forms, history, downloads and subframes. Only replace a top-level link.
+    private func linkDestination(for action: WKNavigationAction, url: URL) -> URL {
+        guard action.targetFrame?.isMainFrame != false, !action.shouldPerformDownload,
+              action.request.httpMethod == "GET",
+              action.navigationType == .linkActivated || (action.navigationType == .other && !loadedFromForm)
+        else { return url }
+        return cleanLink(url)
     }
 
     /// Sends a followed link to another app when Open Links in Apps says so. One that stays may
@@ -2034,7 +2049,8 @@ extension BrowserTab: WKUIDelegate {
     ) -> WKWebView? {
         guard navigationAction.targetFrame == nil, let url = navigationAction.request.url else { return nil }
         var prompt: LinkPrompt?
-        if url.host != webView.url?.host, case .ask(let question) = linkVerdict(url) { prompt = question }
+        let destination = linkDestination(for: navigationAction, url: url)
+        if url.host != webView.url?.host, case .ask(let question) = linkVerdict(destination) { prompt = question }
         return onOpenWindow?(configuration, url, prompt)
     }
 }
