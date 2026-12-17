@@ -102,7 +102,8 @@ behavior the selection misses and update its owner mapping. Preserve UI evidence
 and inspect revised wording on affected layouts. Use the Xenon scheme and the shared Simlock queue.
 Keep local runs serial. Never start or wait for a separate full regression for an ordinary PR.
 Unknown native inputs select broader coverage automatically. [Hosted regression](README.md#hosted-regression) runs on
-three parallel GetMac runners. Releases reuse a complete pass on the selected commit or run it themselves.
+three parallel GitHub-hosted Macs for main and manual CI. Releases reuse a complete pass on the selected
+commit or run the suite on three GetMac runners.
 Record the selection and results in the PR.
 Inspect existing results with `pnpm test:health <bundle.xcresult>`.
 Rerun only failures with `pnpm test:failed <bundle.xcresult>` and report the original result separately.
@@ -120,3 +121,16 @@ decoding or ranking in a view update. Keep defaults notifications on main and pr
 late replies. Use the [responsiveness budgets and release checklist](README.md#responsiveness) on every app PR.
 The default command runs the applicable checks above. A change to
 these owners must extend the applicable deterministic checks. A timing sample alone cannot prove independence.
+
+## Main CI repair
+
+When Factory assigns a failed `ci.yml` run, verify the repository, main branch, event and commit before
+acting. Ignore cancelled runs and PR checks. Read the failed job logs and `xenon-health-*` artifacts first.
+Use the matching `xenon-regression-*` bundles for navigation, startup and rendering evidence. Distinguish
+runner failures from failed tests. Treat a green retry as evidence of intermittency and investigate the cause.
+
+Search Kanvil by test identifier and shared fixture before opening a ticket. Attach run and job links,
+commit, device, runtime, original result and each focused retry. Group cases only when they share an
+owner and failure mode. Keep app diagnostics and private data out of public reports. Follow the test
+failure rules above and the test-audit defect loop. Keep release verification off personal Macs.
+A repair or health report never authorizes a release.

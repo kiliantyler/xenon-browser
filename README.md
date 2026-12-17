@@ -37,9 +37,10 @@ For that reason, Blink is **not** hidden behind a fake setting in this project. 
 Requirements: macOS with Xcode 27.2 (the version `.github/actions/setup-ios` pins for CI), the Node version in
 `.node-version` and pnpm. The project builds in Swift 6 language mode and requires iOS or iPadOS 18.3 or later.
 
-The `ios` suite uses the pinned Xcode on GetMac's `getmac-tahoe-rc` image, which requires the organization's
-`Default` runner group to allow public repositories. Before checkout, the job removes the `registry.npmjs.org`
-override from `/etc/hosts` if present and flushes DNS because GetMac's cache sends Brotli that pnpm can't decode.
+Background CI uses GitHub's `xcode-27` image. PR verification and release fallback use GetMac's
+`getmac-tahoe-rc` image, which requires the organization's `Default` runner group to allow public repositories.
+Only GetMac jobs remove the `registry.npmjs.org` override from `/etc/hosts` and flush DNS before checkout
+because GetMac's cache sends Brotli that pnpm can't decode.
 
 `Xenon.xcodeproj` is generated from `project.yml` by [XcodeGen](https://github.com/yonaskolb/XcodeGen). Its version is
 pinned in `scripts/xcodegen.cjs`, which downloads and checks that release on first use, so a Homebrew XcodeGen is not
@@ -94,7 +95,7 @@ git config core.hooksPath .githooks
 
 The hook runs the fast checks of the suites a push reaches. It reuses a successful Swift build when the package inputs and toolchain still match. Never push with `--no-verify`; fix what it reports and push again.
 
-CI (`.github/workflows/ci.yml`) runs on every pull request, every push to `main` and on manual dispatch. It routes each change through `.github/ci-suites.json`, following the shared [CI contract](https://github.com/MaudeCode/.github/blob/main/CI.md): documentation runs nothing, app changes run the `ios` suite (Swift package tests and a simulator build, plus hosted regression outside PRs), routing scripts, the suites file, release workflows and the Git hook run the `tooling` suite, the iOS verify workflow and its setup run the `ios` suite, and the CI workflow, shared setup, test configuration and toolchain run every suite. A change to the suites file is also routed by the file on `main` and runs the suites either version selects, so it cannot skip a suite by editing a rule. Every tracked path must match a rule: a path no rule names fails the routing test. A manual run runs every suite. `CI Gate` reports whether the selected suites passed and is the check `main` requires. Ordinary PRs use the local simulator pool for targeted UI tests.
+CI (`.github/workflows/ci.yml`) runs on every pull request, every push to `main` and on manual dispatch. It routes each change through `.github/ci-suites.json`, following the shared [CI contract](https://github.com/MaudeCode/.github/blob/main/CI.md): documentation-only PRs run no suite, app changes run the `ios` suite (Swift package tests and a simulator build, plus hosted regression outside PRs), routing scripts, the suites file, release workflows and the Git hook run the `tooling` suite, the iOS verify workflow and its setup run the `ios` suite, and the CI workflow, shared setup, test configuration and toolchain run every suite. A change to the suites file is also routed by the file on `main` and runs the suites either version selects, so it cannot skip a suite by editing a rule. Every tracked path must match a rule: a path no rule names fails the routing test. A manual run runs every suite. `CI Gate` reports whether the selected suites passed and is the check `main` requires. Ordinary PRs use the local simulator pool for targeted UI tests.
 
 ### Native test workflow
 
@@ -149,9 +150,11 @@ check the run metadata before drawing conclusions. Keep result bundles local.
 
 #### Hosted regression
 
-When a push to `main` selects the iOS suite, or CI is dispatched manually, `ios-verify.yml` runs three
-GetMac jobs in parallel. Each builds the selected commit and runs its own tests without signing credentials.
-Ordinary PR CI keeps the single package and simulator build job. The full suite never depends on a personal Mac.
+Every push to `main` runs full simulator regression on three GitHub-hosted Macs, even for notes-only
+commits that might be selected for release. A newer push cancels the previous push. The suite router
+compares against the last successful run so changes from cancelled runs carry forward. Manual dispatches,
+including the daily full CI run through GitHub Scheduler, and retries have independent concurrency groups.
+Ordinary PR CI keeps the single GetMac package and simulator build job. No simulator job gets signing credentials.
 
 The runner balances iPad UI classes by test count with room for each Mac’s other work.
 The first Mac runs all app-hosted iPad tests before the address journeys,
@@ -166,8 +169,21 @@ remains in the results. Missing results, missing selectors, infrastructure error
 fail the job. The phone selection and other Macs still report their own results after an iPad failure.
 
 The release preflight reuses a successful `ios / native regression` check only on the exact release
-commit on `main`. Otherwise the release runs the same three jobs directly. All three must pass before
-publication. Internal-only TestFlight builds keep their separate policy.
+commit on `main`. If that result is absent, failed, cancelled or still running, the release runs the same
+three jobs directly on GetMac. All three must pass before publication. Internal-only TestFlight builds
+keep their separate policy.
+
+#### Test health and repair
+
+Each simulator shard writes a job summary and a small `xenon-health-*` artifact alongside the full
+results. Its `test-health.json` lists the tested commit, model, runtime, method and ordered outcomes
+and durations for failures and cases exceeding the repository budget. A pass after failure is reported
+as flaky. A skipped retry cannot count as recovery.
+
+T3 Factory watches failed `ci.yml` runs on `main` and starts a repair session. A separate daily T3
+review checks the compact artifacts from completed runs, including green runs. It searches Kanvil before
+filing a recovered failure or a repeatedly slow test, appends new evidence to existing coverage and skips
+cancelled runs. GitHub runners need no tracker credentials. See [Main CI repair](AGENTS.md#main-ci-repair).
 
 For copy changes verify screenshots on affected layouts for wrapping, clipping and obscured controls.
 Include the selected tests and evidence in the PR. Required CI still applies to the final head.

@@ -241,14 +241,16 @@ for (const outcome of ["recovered", "persistent", "infrastructure"]) {
       const methods = attempt === 1 ? ["ok", "one", "two"] : attempt === 2 ? ["one", "two"] : ["two"];
       const testNodes = methods.map(name => ({
         nodeType: "Test Case", result: name === "two" && failing || name === "one" && attempt === 1 ? "Failed" : "Passed",
+        durationInSeconds: name === "ok" ? 45 : 1,
         nodeIdentifierURL: "test://com.apple.xcode/Xenon/XenonUITests/Forms/" + name,
       }));
-      fs.writeFileSync(bundle + "/report", JSON.stringify({ devices: [{ deviceId: "leased" }], testNodes }));
+      fs.writeFileSync(bundle + "/report", JSON.stringify({ devices: [{ deviceId: "leased", modelName: "iPad", osVersion: "27.2" }], testNodes }));
       process.exitCode = process.env.OUTCOME === "infrastructure" ? 70 : failing ? 65 : 0;
     `);
     command("xcrun", 'console.log(require("node:fs").readFileSync(process.argv.at(-1) + "/report", "utf8"))');
     const run = () => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "ci-shard", "2", cwd],
-      { cwd, stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, XENON_IPAD: "", OUTCOME: outcome } });
+      { cwd, stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, XENON_IPAD: "", OUTCOME: outcome,
+        GITHUB_STEP_SUMMARY: join(cwd, "summary") } });
     if (outcome === "recovered") run();
     else assert.throws(run, /Check .*tests\.xcresult/);
     const calls = readFileSync(join(cwd, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line));
@@ -259,6 +261,14 @@ for (const outcome of ["recovered", "persistent", "infrastructure"]) {
       assert.equal(args[args.indexOf("-xctestrun") + 1], product);
       if (args !== calls[0]) assert.equal(args[args.indexOf("-destination") + 1], "platform=iOS Simulator,id=leased");
     }
+    const { findings } = JSON.parse(readFileSync(join(cwd, ".build/test-health.json"), "utf8"));
+    const entry = name => findings.find(row => row.id === "XenonUITests/Forms/" + name);
+    assert.equal(entry("ok").slow, true);
+    assert.equal(entry("ok").flaky, false);
+    assert.equal(entry("two").flaky, outcome === "recovered");
+    assert.deepEqual(entry("two").attempts.map(a => a.result),
+      outcome === "infrastructure" ? ["Failed"] : ["Failed", "Failed", outcome === "recovered" ? "Passed" : "Failed"]);
+    assert.match(readFileSync(join(cwd, "summary"), "utf8"), /XenonUITests\/Forms\/two/);
   });
 }
 

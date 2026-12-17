@@ -2,9 +2,10 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { gitIn, select } from "@maudecode/ci/lib/suites.js";
+import durations from "../.github/test-durations.json" with { type: "json" };
 import routes from "../.github/ci-suites.json" with { type: "json" };
 
 const hosted = "XenonTests";
@@ -277,23 +278,51 @@ function describe({ devices, tests }) {
   }
 }
 
-// A mix of passes and failures warrants investigation. The inputs can span different commits.
-export function recurring(reports) {
-  const counts = new Map();
+// Preserve call order rather than sorting randomly named result directories. Do not
+// export raw failure messages, URLs or device identifiers in the triage artifact.
+function testHistories(reports) {
+  const rows = new Map();
   for (const { devices, tests } of reports) {
     if (devices.length !== 1) throw new Error("Compare single-device bundles only");
     const [{ modelName, osVersion }] = devices;
-    for (const { id, result } of tests) {
-      const key = [modelName, osVersion, id].join(" ");
-      const row = counts.get(key) ?? { test: key, runs: 0, failures: 0, skips: 0 };
-      row.runs++;
-      if (result === "Failed") row.failures++;
-      if (result === "Skipped") row.skips++;
-      counts.set(key, row);
+    for (const { id, result, seconds } of tests) {
+      const key = JSON.stringify([modelName, osVersion, id]);
+      const row = rows.get(key) ?? { modelName, osVersion, id, attempts: [] };
+      row.attempts.push({ result, seconds });
+      rows.set(key, row);
     }
   }
-  return [...counts.values()].filter(row => row.runs > 1 && (row.failures || row.skips))
+  return [...rows.values()];
+}
+
+// A mix of passes and failures warrants investigation. The inputs can span different commits.
+export function recurring(reports) {
+  return testHistories(reports).map(({ modelName, osVersion, id, attempts }) => ({
+    test: [modelName, osVersion, id].join(" "), runs: attempts.length,
+    failures: attempts.filter(a => a.result === "Failed").length,
+    skips: attempts.filter(a => a.result === "Skipped").length,
+  })).filter(row => row.runs > 1 && (row.failures || row.skips))
     .sort((a, b) => b.failures - a.failures || b.skips - a.skips);
+}
+
+function reportHealth({ commit, shard }, reports) {
+  const { budgetSeconds } = durations;
+  const findings = testHistories(reports).flatMap(row => {
+    const failed = row.attempts.some(a => a.result === "Failed");
+    const flaky = failed && row.attempts.at(-1).result === "Passed";
+    const slow = row.attempts.some(a => a.seconds > budgetSeconds && a.result !== "Skipped");
+    return failed || slow ? [{ ...row, flaky, slow }] : [];
+  });
+  writeFileSync(".build/test-health.json", JSON.stringify({ commit, shard, budgetSeconds, findings }, null, 2));
+  if (!process.env.GITHUB_STEP_SUMMARY) return;
+  const lines = ["### Simulator health", "", "Tests over " + budgetSeconds + "s or with failures, in attempt order.", ""];
+  if (!findings.length) lines.push("No slow or failed cases recorded.");
+  for (const row of findings) {
+    const label = [row.id, row.modelName, row.osVersion].join(" ").replace(/[^a-zA-Z0-9_./():, -]/g, "_");
+    const outcomes = row.attempts.map(a => a.result + (a.seconds == null ? "" : " " + a.seconds.toFixed(1) + "s"));
+    lines.push("- `" + label + "` " + outcomes.join(" → ") + (row.flaky ? " **Recovered on retry**" : ""));
+  }
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
 }
 
 function run(command, args) {
@@ -383,7 +412,7 @@ function builtTests(derivedData, source) {
   return { ...source, xctestrun: join(products, runs[0]) };
 }
 
-async function simulate(selection, device, build, retries = 0) {
+async function simulate(selection, device, build, retries = 0, reports) {
   const root = ".build/xenon-results";
   mkdirSync(root, { recursive: true });
   const dir = mkdtempSync(join(root, "run-"));
@@ -407,10 +436,11 @@ async function simulate(selection, device, build, retries = 0) {
   if (build?.shard && (!id || (device.startsWith("id=") && device !== "id=" + id))) {
     throw new Error("Unexpected regression simulator for " + path);
   }
+  reports?.push(report);
   if (failed && retries && id && (status === 65 || status === 0)) {
     const subset = failedSelection(report.tests);
     console.warn("::warning::Retrying only failed tests on " + id + ": " + subset.join(", "));
-    return simulate(subset, "id=" + id, build, retries - 1);
+    return simulate(subset, "id=" + id, build, retries - 1, reports);
   }
   if (status !== 0 || failed) throw new Error("Check " + path);
   return path;
@@ -472,15 +502,16 @@ async function main([mode, ...args]) {
       .map(file => [file, readFileSync(join("UITests", file), "utf8")]);
     const shard = regressionShards(files)[Number(args[0]) - 1];
     const build = builtTests(resolve(args[1]), { ...checkout(), shard: Number(args[0]) });
-    const errors = [];
+    const errors = [], reports = [];
     for (const [selection, device] of [[shard.pad, pad], [shard.handset, handset]]) {
       if (!selection.length) continue;
       try {
-        await simulate(selection, device, build, 2);
+        await simulate(selection, device, build, 2, reports);
       } catch (error) {
         errors.push(error);
       }
     }
+    if (reports.length) reportHealth(build, reports);
     if (errors.length) throw new AggregateError(errors, "Simulator regression failed");
     return;
   }
