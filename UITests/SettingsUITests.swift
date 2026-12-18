@@ -1,6 +1,44 @@
 import XCTest
 
 final class SettingsUITests: BrowserUITests {
+    func testListenVoiceCanFollowSystemSpeech() {
+        XCUIDevice.shared.orientation = .portrait
+        openSettings()
+        openSettingsPage("Features")
+        expandSheet()
+        let picker = app.buttons["Reading Voice"]
+        XCTAssertTrue(picker.appears(), "Listen to Page needs a voice choice")
+        picker.tap()
+        app.buttons["System Voice"].firstMatch.tap()
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'System Voice'"), object: picker)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: uiTimeout), .completed)
+        let preview = app.buttons["Preview Voice"]
+        XCTAssertTrue(preview.appears())
+        preview.tap()
+        let stop = app.buttons["Stop Preview"]
+        XCTAssertTrue(stop.appears())
+        stop.tap()
+        XCTAssertTrue(preview.appears())
+        captureHighlight("Listen to Page voice choice")
+        picker.tap()
+        app.buttons["Automatic"].firstMatch.tap()
+    }
+
+    func testToolbarHighlightKeepsChosenActionInMore() {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.highlights.pending": "(\"toolbar-overflow\")", "-xenon.highlights.seen": "()",
+                   "-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "tabs,handle,share"])
+        let search = app.switches["Search"].firstMatch
+        XCTAssertTrue(search.appears(), "The More highlight should offer shortcuts for the side toolbar")
+        search.setSwitch(on: true)
+        captureHighlight("More shortcuts in What’s New")
+        app.buttons["Finish What’s New"].tap()
+        let more = app.buttons["More Toolbar Buttons"]
+        XCTAssertTrue(more.appears())
+        more.tap()
+        XCTAssertTrue(app.collectionViews.buttons["Search"].firstMatch.appears())
+    }
+
     func testHapticStrengthPersistsWhenOpenedFromSearch() throws {
         configure(["-xenon.haptics.strength": "Standard"])
         openSettings()

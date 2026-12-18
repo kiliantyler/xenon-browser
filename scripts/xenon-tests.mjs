@@ -92,6 +92,8 @@ const phoneSmoke = [held, ...address, shortRail];
 const shared = [...hostedSmoke, ...address, tabs, website];
 const viewport = journey("Viewport", "testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem");
 const listen = journey("PageTools", "testListeningMakesRoomOnTheSideToolbar");
+const readingVoice = journey("Settings", "testListenVoiceCanFollowSystemSpeech");
+const toolbarHighlight = journey("Settings", "testToolbarHighlightKeepsChosenActionInMore");
 const overflow = journey("EdgeToolbar", "testSavedOverflowOpensItsToolbarAction");
 const chrome = [...shared, rail, viewport, listen, overflow];
 const cookies = [session + "/testOneTrustSavesOnlyRequiredCookies", session + "/testChefCookieKeepsProfilingOff",
@@ -108,7 +110,7 @@ const reader = ["testReaderExplainsWhenThePageHasNoArticle", "testLeavingReaderR
   "testWebsiteReaderOpensArticlesOnTheNextVisit"].map(name => journey("PageTools", name));
 const owners = {
   "UI/ReaderAppearance": reader,
-  "Browser/SpokenArticle": [listen, session + "/testListenToPagePrefersInstalledHighQualityVoicesInTheSpeechLanguage",
+  "Browser/SpokenArticle": [listen, readingVoice, session + "/testListenToPagePrefersInstalledHighQualityVoicesInTheSpeechLanguage",
     session + "/testOnlyTheFirstListenWithoutAnInstalledVoiceOffersSettings"],
   "Browser/CookieAnswers": cookies,
   "Browser/DarkPages": darkPages,
@@ -122,7 +124,7 @@ const owners = {
   "UI/BrowserRootView": chrome,
   "UI/BrowserChrome": chrome,
   "UI/BrowserNotices": [held, journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
-  "UI/SettingsView": [launch, settings, search, website, overflow, journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab")],
+  "UI/SettingsView": [launch, settings, search, website, overflow, readingVoice, journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab")],
   "UI/OpenLinksInApps": [link, settings],
   "UI/NewTabView": [launch, journey("StartPage", "testTheStartPageShowsTheSectionsChosenForIt"), typing],
   "UI/PageErrorView": [journey("Address", "testErrorMessageStaysClearOfTheSideToolbar"), journey("Address", "testEditingAFailedDestinationKeepsTheAttemptedAddress")],
@@ -136,7 +138,7 @@ const owners = {
   "UI/ToolbarEditor": [rail, search, journey("EdgeToolbar", "testToolbarTrayScrollsFromAButtonWithoutAddingIt")],
   "UI/BrowserWalkthrough": ["EssentialsKeepPracticeGesturesOnTheirPage", "PowerFeaturesCarryTabLayoutIntoSettings",
     "CanBeSkippedAndReplayedFromAbout"].map(name => journey("Settings", "testWalkthrough" + name))
-    .concat(resizeHighlight)
+    .concat(resizeHighlight, toolbarHighlight)
     .concat(["testWelcomeCookieChoiceCarriesIntoPrivacySettings", "testHighlightsPageBySwipeAndSideTap"]
       .map(name => journey("Settings", name))),
   "UI/ShieldsPanel": [...filters, website],
@@ -153,7 +155,8 @@ const core = {
   AppLinks: owners["Browser/AppLinks"], FilterLists: filters, Privacy: [signals, privateTabs, website],
   BrowserLayout: chrome, BrowserMenus: [settings, search, rail], AddressResolution: suggestions,
   PublicSuffixList: [signals, navigation], LibraryModels: shared, TabSets: [session + "/testRestoresAllRegularTabsAndKeepsTheFrontTab", tabs],
-  ReleaseHighlights: [session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption", journey("Settings", "testHighlightsPageBySwipeAndSideTap")],
+  ReleaseHighlights: [session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption", toolbarHighlight,
+    journey("Settings", "testHighlightsPageBySwipeAndSideTap")],
   SiteIcons: [hosted + "/SiteIconLifecycleTests"],
 };
 // Some files contain a Swift Testing suite and a differently named iOS XCTestCase.

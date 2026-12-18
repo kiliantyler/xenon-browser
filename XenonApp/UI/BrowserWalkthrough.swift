@@ -10,6 +10,7 @@ struct BrowserWalkthrough: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(ToolbarOptions.suggestionsKey) private var suggestions = true
     @AppStorage(ToolbarButton.key) private var storedButtons = ToolbarButton.standard
+    @AppStorage(ToolbarButton.overflowKey) private var overflow = ""
     @AppStorage(ToolbarOptions.rightKey) private var onRight = true
     @AppStorage(ToolbarOptions.bottomKey) private var atBottom = false
     @Environment(\.browserWindow) private var window
@@ -343,8 +344,43 @@ struct BrowserWalkthrough: View {
         }
     }
 
+    private var morePreview: some View {
+        ToolbarButton.preview([.share, .tabs], bar: false, scale: 0.88, more: true)
+            .foregroundStyle(theme.tint)
+            .padding(.vertical, 4)
+            .floatingBrowserControl()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
     @ViewBuilder private func preview(_ kind: ReleaseNotes.Highlight.Preview, active: Bool) -> some View {
         switch kind {
+        case .toolbarOverflow:
+            let pinned = ToolbarButton.stored(storedButtons)
+            let options = ToolbarButton.overflow([.search, .bookmarks, .history, .downloads, .favorites,
+                                                  .find, .reader, .newTab, .copyLink, .reload, .settings], excluding: pinned)
+            HStack(spacing: 18) {
+                if !onRight { morePreview }
+                VStack(spacing: 0) {
+                    ForEach(options.prefix(3)) { button in
+                        Toggle(isOn: Binding {
+                            ToolbarButton.named(overflow).contains(button)
+                        } set: { enabled in
+                            let current = ToolbarButton.named(overflow)
+                            overflow = enabled ? ToolbarButton.store(current + [button]) : ToolbarButton.remove([button], from: current)
+                        }) {
+                            Label(button.title, systemImage: button.symbol)
+                        }
+                        .frame(minHeight: 44)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                if onRight { morePreview }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(maxWidth: 350)
+            .background(theme.panel, in: .rect(cornerRadius: 22))
         case .readerAppearance:
             VStack(spacing: 8) {
                 ReaderAppearance.PaperPicker(showsSample: true)

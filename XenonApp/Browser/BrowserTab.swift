@@ -1,3 +1,4 @@
+import AVFoundation
 import Combine
 import Foundation
 import Translation
@@ -979,6 +980,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             _ = await run(PageTools.endTranslation)
         }
     }
+
+    var readingVoice: String { defaults.string(forKey: AVSpeechSynthesisVoice.readingVoiceKey) ?? "" }
 
     /// The first explicit Listen request consumes the offer even when a good voice
     /// is already installed. Store no page, voice, or tab identity.

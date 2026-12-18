@@ -1,3 +1,4 @@
+import AVFoundation
 import StoreKit
 import SwiftUI
 import Translation
@@ -1512,6 +1513,15 @@ private struct WebsiteSettings: View {
     }
 }
 
+private extension AVSpeechSynthesisVoice {
+    var readingLabel: String {
+        let qualityName = quality == .premium ? "Premium" : "Enhanced"
+        let region = Locale.current.localizedString(forIdentifier: language) ?? language
+        let label = name.localizedCaseInsensitiveContains(qualityName) ? name : "\(name) (\(qualityName))"
+        return "\(label) · \(region)"
+    }
+}
+
 private struct FeatureSettings: View {
     @EnvironmentObject private var browser: BrowserStore
     @AppStorage(BrowserWebView.linkPreviewsKey) private var linkPreviews = true
@@ -1519,6 +1529,27 @@ private struct FeatureSettings: View {
     @AppStorage(BrowserRootView.startPageAfterKey) private var startPageAfter = 0
     @AppStorage(BrowserTab.translateIntoKey) private var translateInto = ""
     @State private var languages: [String] = []
+
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var speech = SpokenArticle.shared
+    @AppStorage(AVSpeechSynthesisVoice.readingVoiceKey) private var readingVoice = ""
+    @State private var catalog: AVSpeechSynthesisVoice.ReadingVoices?
+    @State private var revision = 0
+
+    private var missingVoice: Bool {
+        !readingVoice.isEmpty && readingVoice != AVSpeechSynthesisVoice.systemVoice &&
+            catalog?.installed.contains { $0.identifier == readingVoice } != true
+    }
+
+    private var voiceValue: String {
+        if readingVoice.isEmpty { return "Automatic" }
+        if readingVoice == AVSpeechSynthesisVoice.systemVoice { return "System Voice" }
+        return missingVoice ? "Unavailable" : catalog?.selected(readingVoice)?.readingLabel ?? "Unavailable"
+    }
+
+    private func stopPreview() {
+        if speech.previewing { speech.stop() }
+    }
 
     var body: some View {
         Form {
@@ -1543,13 +1574,55 @@ private struct FeatureSettings: View {
                 }
             }
             Section {
-                Button("Listen to Page Voices", systemImage: "speaker.wave.2") {
+                Picker("Reading Voice", selection: $readingVoice) {
+                    Text("Automatic").tag("")
+                    Text("System Voice").tag(AVSpeechSynthesisVoice.systemVoice)
+                    ForEach(catalog?.installed ?? [], id: \.identifier) { voice in
+                        Text(voice.readingLabel).tag(voice.identifier)
+                    }
+                    if missingVoice {
+                        Text("Unavailable").tag(readingVoice)
+                    }
+                }
+                .accessibilityIdentifier("Reading Voice")
+                .accessibilityValue(voiceValue)
+                .disabled(catalog == nil)
+                if missingVoice {
+                    Text("This voice is no longer installed. Xenon will use Automatic.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else if readingVoice.isEmpty, let catalog {
+                    Text(catalog.automatic?.readingLabel ?? "Using the iOS speech default.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                if speech.previewing {
+                    Button("Stop Preview", systemImage: "stop.fill") { speech.stop(haptics: browser.haptics) }
+                } else {
+                    Button("Preview Voice", systemImage: "play.fill") {
+                        speech.preview(catalog?.selected(readingVoice), haptics: browser.haptics)
+                    }
+                    .disabled(catalog == nil || speech.tabID != nil)
+                }
+                Button("Open Settings", systemImage: "arrow.up.forward.app") {
                     SpokenArticle.openVoiceSettings(haptics: browser.haptics)
                 }
+            } header: {
+                Text("Listen to Page Voices")
             } footer: {
                 Text(SpokenArticle.voiceInstructions)
             }
         }
+        .task(id: revision) {
+            let voices = await AVSpeechSynthesisVoice.readingVoices()
+            if !Task.isCancelled { catalog = voices }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVSpeechSynthesizer.availableVoicesDidChangeNotification)) { _ in
+            revision += 1
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { revision += 1 } else { stopPreview() }
+        }
+        .onChange(of: readingVoice) { stopPreview() }
+        .onDisappear(perform: stopPreview)
         .onChange(of: tabPreviews) { _, enabled in
             if !enabled { browser.tabs.forEach { $0.clearPagePreview() } }
         }

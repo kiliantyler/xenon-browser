@@ -305,6 +305,12 @@ extension BrowserSessionTests {
         let premium = ("premium", "en-US", AVSpeechSynthesisVoiceQuality.premium)
         let other = ("other", "fr-FR", AVSpeechSynthesisVoiceQuality.premium)
         let voices = [standard, other, enhanced, premium]
+        XCTAssertEqual(AVSpeechSynthesisVoice.articleVoiceID(language: "en-US", installed: voices,
+                                                            preferred: "enhanced"), "enhanced")
+        XCTAssertEqual(AVSpeechSynthesisVoice.articleVoiceID(language: "en-US", installed: voices,
+                                                            preferred: "removed"), "premium")
+        XCTAssertEqual(AVSpeechSynthesisVoice.articleVoiceID(language: "en-US", installed: voices,
+                                                            preferred: "standard"), "premium")
         XCTAssertEqual(AVSpeechSynthesisVoice.articleVoiceID(language: "en-US", installed: voices), "premium")
         XCTAssertEqual(AVSpeechSynthesisVoice.articleVoiceID(language: "en-US", installed: [standard, other, enhanced]),
                        "enhanced")

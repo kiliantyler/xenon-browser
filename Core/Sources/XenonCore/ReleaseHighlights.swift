@@ -15,7 +15,10 @@ extension ReleaseNotes {
                   preview: .trackingLinks, control: .trackingLinks),
         Highlight(id: "reader-appearance", after: boundary("1.6.0"), title: "Read articles your way",
                   detail: "Pick a color here. In Reader, tap Reader Appearance in the page menu for fonts and text size. Turn on Use Reader Automatically in Website Settings.",
-                  preview: .readerAppearance)
+                  preview: .readerAppearance),
+        Highlight(id: "toolbar-overflow", after: boundary("1.6.0"), title: "Keep shortcuts in More",
+                  detail: "When you listen, More makes room for Pause and Stop on the side toolbar. Pick shortcuts to keep in More, even after playback ends.",
+                  preview: .toolbarOverflow)
     ]
 
     private static let firstBatch = boundary("1.5.0")
@@ -31,7 +34,7 @@ extension ReleaseNotes {
     }
 
     public struct Highlight: Hashable, Identifiable, Sendable {
-        public enum Preview: Sendable { case toolbarEditor, hiddenToolbars, trackingLinks, readerAppearance }
+        public enum Preview: Sendable { case toolbarEditor, hiddenToolbars, trackingLinks, readerAppearance, toolbarOverflow }
         public enum Control: Sendable { case hiddenToolbars, trackingLinks }
 
         public let id: String

@@ -85,7 +85,7 @@ extension BrowserControl {
 extension SpokenArticle {
     static var voiceInstructions: String {
         let section = if #available(iOS 26, *) { "Read & Speak" } else { "Spoken Content" }
-        return "For more natural speech, download an Enhanced or Premium voice for your language. From Xenon’s settings, go back to the main list, then choose Accessibility → \(section) → Voices."
+        return "Siri voices aren’t available to Xenon. To download an Enhanced or Premium voice, go back from Xenon’s settings to the main list, then choose Accessibility → \(section) → Voices."
     }
 
     static func openVoiceSettings(haptics: BrowserHaptics) {

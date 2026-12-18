@@ -1,7 +1,7 @@
 {
   "entries": [
     {"category": "Changed", "summary": "Reader shows cleaner articles with reading time, color themes, fonts and adjustable text size. Turn on Use Reader Automatically in Website Settings to open articles in Reader on that site."},
-    {"category": "Changed", "summary": "Listen to Page uses a matching Premium or Enhanced voice. Find download instructions the first time you listen or in Settings → Features → Listen to Page Voices."},
+    {"category": "Changed", "summary": "Choose and preview a downloaded Enhanced or Premium voice for Listen to Page in Settings → Features. You can also let iOS choose the voice."},
     {"category": "Changed", "summary": "What’s New keeps the buttons in place as you turn pages. On smaller screens, the sheet grows or shrinks to fit each page."}
   ]
 }
