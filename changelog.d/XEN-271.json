@@ -1,5 +1,6 @@
 {
   "entries": [
-    {"category": "Added", "summary": "Pause, resume or stop Listen to Page from the side toolbar. Extra buttons move into More, and you can keep your favorites there in Settings → Toolbars → More Toolbar Buttons."}
+    {"category": "Added", "summary": "Pause, resume or stop Listen to Page from the side toolbar. Turn off Show Contextual Buttons in Settings → Toolbars to keep those controls in the page menu."},
+    {"category": "Added", "summary": "Extra toolbar buttons move into More. Hold the toolbar handle and choose More to keep shortcuts there."}
   ]
 }

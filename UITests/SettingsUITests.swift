@@ -573,6 +573,10 @@ final class SettingsUITests: BrowserUITests {
         result.tap()
         XCTAssertTrue(app.navigationBars["Toolbars"].appears())
         XCTAssertTrue(app.segmentedControls.buttons["Unfolded"].isSelected)
+        let contextual = app.switches["Show Contextual Buttons"].firstMatch
+        XCTAssertTrue(contextual.appears())
+        XCTAssertEqual(contextual.value as? String, "1")
+        captureHighlight("Show Contextual Buttons")
         XCTAssertTrue(app.segmentedControls.buttons["Folded"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["Toolbar preview"].exists)
         app.navigationBars["Toolbars"].buttons.firstMatch.tap()

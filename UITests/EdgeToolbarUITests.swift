@@ -1,12 +1,55 @@
 import XCTest
 
 final class EdgeToolbarUITests: BrowserUITests {
+    func testKeepAnExtraButtonInMoreFromTheHandle() {
+        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "backForward,handle,share,tabs"])
+        let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
+        XCTAssertTrue(handle.appears())
+        handle.waitForRest()
+        handle.press(forDuration: 0.7)
+        let more = app.segmentedControls.buttons["More"]
+        XCTAssertTrue(more.appears(), "Holding the handle should let me edit More")
+        more.tap()
+        let search = app.buttons["toolbar.more.search"]
+        XCTAssertTrue(search.appears())
+        let hint = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Tap a button to keep'")).firstMatch
+        XCTAssertTrue(hint.appears())
+        XCTAssertLessThanOrEqual(hint.frame.maxY, search.frame.minY, "More instructions should sit above the grid")
+        if !search.isSelected { search.tap() }
+        XCTAssertTrue(search.wait(for: \.isSelected, toEqual: true, timeout: uiTimeout))
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = "Keep in More from the handle"
+        image.lifetime = .keepAlways
+        add(image)
+        app.buttons["Done"].tap()
+        let menu = app.buttons["More Toolbar Buttons"]
+        XCTAssertTrue(menu.appears())
+        menu.tap()
+        chooseMenuItem("Search")
+        waitForAddressKeyboard()
+    }
+
     func testSavedOverflowOpensItsToolbarAction() {
-        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "tabs,handle,share",
+        configure(["-xenon.pill.bottom": "NO",
+                   "-xenon.pill.buttons": "tabs,handle,share,reload,bookmarks,newTab,find,newPrivateTab,history",
                    "-xenon.pill.overflow": "settings"])
         let more = app.buttons["More Toolbar Buttons"]
         XCTAssertTrue(more.appears(), "Saved overflow actions need a menu even on a tall toolbar")
+        let items = app.descendants(matching: .any)
+        let handle = items["Move buttons"].firstMatch
+        XCTAssertFalse(app.buttons["History"].firstMatch.exists)
+        handle.waitForRest()
+        handle.press(forDuration: 0.7)
+        XCTAssertTrue(items["toolbar.slot.handle"].firstMatch.appears())
+        XCTAssertFalse(items["toolbar.slot.history"].firstMatch.exists, "Editing must not bring the eighth button back")
+        let editMore = items["toolbar.slot.more"].firstMatch
+        XCTAssertTrue(editMore.appears())
+        editMore.tap()
+        XCTAssertTrue(app.buttons["toolbar.more.history"].appears())
+        app.buttons["Done"].tap()
+        more.waitForRest()
         more.tap()
+        XCTAssertTrue(app.collectionViews.buttons["History"].firstMatch.appears())
         chooseMenuItem("Settings")
         XCTAssertTrue(app.buttons["Search Settings"].appears())
     }
@@ -21,12 +64,16 @@ final class EdgeToolbarUITests: BrowserUITests {
         grip.press(forDuration: 0.7)
         let middle = items["toolbar.slot.bookmarks"].firstMatch
         XCTAssertTrue(middle.appears())
-        let last = items["toolbar.slot.history"].firstMatch
-        XCTAssertFalse(last.exists && last.isHittable)
-        middle.swipeUp()
+        XCTAssertFalse(items["toolbar.slot.history"].firstMatch.exists)
+        let last = items["toolbar.slot.more"].firstMatch
+        // More replaces the last saved actions. The shorter editing rail can now fit
+        // without a swipe on some phones, but a clipped last slot must still scroll.
+        if !last.exists || !last.isHittable { middle.swipeUp() }
         let reached = NSPredicate { _, _ in last.exists && last.isHittable }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: reached, object: nil)],
-                                      timeout: uiTimeout), .completed, "A swipe must reveal the last saved button")
+                                      timeout: uiTimeout), .completed, "The last editing slot must stay reachable")
+        last.tap()
+        XCTAssertTrue(app.segmentedControls.buttons["More"].isSelected)
         app.buttons["Done"].tap()
     }
 

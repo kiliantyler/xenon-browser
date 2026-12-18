@@ -95,7 +95,8 @@ const listen = journey("PageTools", "testListeningMakesRoomOnTheSideToolbar");
 const readingVoice = journey("Settings", "testListenVoiceCanFollowSystemSpeech");
 const toolbarHighlight = journey("Settings", "testToolbarHighlightKeepsChosenActionInMore");
 const overflow = journey("EdgeToolbar", "testSavedOverflowOpensItsToolbarAction");
-const chrome = [...shared, rail, viewport, listen, overflow];
+const contextual = journey("PageTools", "testDisablingContextualButtonsLeavesListeningInThePageMenu");
+const chrome = [...shared, rail, viewport, listen, overflow, contextual];
 const cookies = [session + "/testOneTrustSavesOnlyRequiredCookies", session + "/testChefCookieKeepsProfilingOff",
   session + "/testDisablingCookieAnswersRemovesTheScriptOnNextNavigation"];
 const darkPages = [session + "/testLiveSchemeObservationInEitherScriptOrder",
@@ -124,7 +125,8 @@ const owners = {
   "UI/BrowserRootView": chrome,
   "UI/BrowserChrome": chrome,
   "UI/BrowserNotices": [held, journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
-  "UI/SettingsView": [launch, settings, search, website, overflow, readingVoice, journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab")],
+  "UI/SettingsView": [launch, settings, search, website, overflow, readingVoice, contextual,
+    journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab")],
   "UI/OpenLinksInApps": [link, settings],
   "UI/NewTabView": [launch, journey("StartPage", "testTheStartPageShowsTheSectionsChosenForIt"), typing],
   "UI/PageErrorView": [journey("Address", "testErrorMessageStaysClearOfTheSideToolbar"), journey("Address", "testEditingAFailedDestinationKeepsTheAttemptedAddress")],
@@ -135,7 +137,8 @@ const owners = {
     ...["testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage", "testUpgradeHighlightsOfferIsolatedToolbarPracticeAndReplayFromAbout"]
       .map(name => journey("Settings", name))],
   "UI/LibraryView": [library, journey("Library", "testLibraryFilterClosesWithoutDiscardingTheQuery"), journey("PageTools", "testReadingOfflineAfterOriginStops")],
-  "UI/ToolbarEditor": [rail, search, journey("EdgeToolbar", "testToolbarTrayScrollsFromAButtonWithoutAddingIt")],
+  "UI/ToolbarEditor": [rail, search, journey("EdgeToolbar", "testKeepAnExtraButtonInMoreFromTheHandle"),
+    journey("EdgeToolbar", "testToolbarTrayScrollsFromAButtonWithoutAddingIt")],
   "UI/BrowserWalkthrough": ["EssentialsKeepPracticeGesturesOnTheirPage", "PowerFeaturesCarryTabLayoutIntoSettings",
     "CanBeSkippedAndReplayedFromAbout"].map(name => journey("Settings", "testWalkthrough" + name))
     .concat(resizeHighlight, toolbarHighlight)

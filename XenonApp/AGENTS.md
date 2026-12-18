@@ -103,14 +103,14 @@ gesture, label, icon, location, default, eligibility rule or behavior changes.
 | Search | Search providers, default engine, Kagi account requirements, suggestion defaults, data sent while typing and private tab behavior |
 | Privacy | Ad and tracker blocking, site exceptions in the page menu and Answer Cookie Popups (on unless turned off in the walkthrough or Settings) |
 | You’re set | Eligibility for Default Browser and the system settings shortcut, Finish and optional Explore power features |
-| Move the buttons | Drag the local practice handle to either edge or hold it to customize the toolbar without changing saved buttons, Move Aside and the bottom bar alternative |
+| Move the buttons | Drag the local practice handle to either edge or hold it to customize Toolbar and More without changing saved buttons, Move Aside and the bottom bar alternative |
 | Bangs | Search shortcuts and names from BangShortcut defaults, Kagi’s own bangs |
 | Tab groups and Search Tabs | Group pages, finding tabs by title or address in the Tabs menu |
 | Tab layout | Settings → Toolbars → Tab Layout, Stack and Tiles |
 | Website Settings | Per-site page menu controls and Privacy & Security protections |
 | Lock private tabs | Private Browsing lock, device authentication method and owner confirmation |
 | Open Links in Apps | Per-site permission and the Open Links in Apps settings page |
-| Make it yours | Toolbars, including More Toolbar Buttons on the side toolbar, Browser Theme, App Icon, Import & Export and Finish |
+| Make it yours | Toolbars, including More Toolbar Buttons and Show Contextual Buttons (on by default) on the side toolbar, Browser Theme, App Icon, Import & Export and Finish |
 | What’s New | Keep Close, Back and Next anchored. Fit bottom sheets to each page and keep floating forms the same size across pages. Hold the sample handle and drag buttons without changing the saved toolbar. Preview Hidden Toolbars, edit the shared style and Edge Tab size, choose a Reader page color and check it in Reader Appearance. Choose shortcuts for More, confirm them on the side toolbar, then replay from Settings → About. |
 | Entry and replay | First window of a new install, upgrades and incoming links, Skip, Back, Next, side taps, swipes, dots, Finish, Settings → About → Replay Walkthrough and Settings search |
 

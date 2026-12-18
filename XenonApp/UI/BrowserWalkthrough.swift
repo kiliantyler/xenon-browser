@@ -363,12 +363,7 @@ struct BrowserWalkthrough: View {
                 if !onRight { morePreview }
                 VStack(spacing: 0) {
                     ForEach(options.prefix(3)) { button in
-                        Toggle(isOn: Binding {
-                            ToolbarButton.named(overflow).contains(button)
-                        } set: { enabled in
-                            let current = ToolbarButton.named(overflow)
-                            overflow = enabled ? ToolbarButton.store(current + [button]) : ToolbarButton.remove([button], from: current)
-                        }) {
+                        Toggle(isOn: button.keptInMore($overflow)) {
                             Label(button.title, systemImage: button.symbol)
                         }
                         .frame(minHeight: 44)
@@ -646,6 +641,7 @@ struct BrowserWalkthrough: View {
         @State private var dragCenter: CGPoint?
         @State private var practiceRight: Bool?
         @State private var practiceButtons = "handle,tabs"
+        @State private var practiceOverflow = ""
         @State private var customizing = false
         @State private var fraction = 0.5
 
@@ -729,7 +725,7 @@ struct BrowserWalkthrough: View {
                                                        atBottom: false, beside: false, onRight: right,
                                                        fraction: fraction, handle: true) { _, _ in 1 }
                 let shift = dragCenter.map { CGSize(width: $0.x - pill.midX, height: $0.y - pill.midY) }
-                ToolbarEditor(stored: $practiceButtons, pane: pane.size, placement: placement, editing: customizing,
+                ToolbarEditor(stored: $practiceButtons, overflow: $practiceOverflow, pane: pane.size, placement: placement, editing: customizing,
                               drag: shift ?? .zero, done: {
                                   withAnimation(motion) { customizing = false }
                                   browser.haptics.play(.close)
@@ -771,6 +767,7 @@ struct BrowserWalkthrough: View {
 
         private func practiceCustomization() {
             practiceButtons = "handle,tabs"
+            practiceOverflow = ""
             withAnimation(motion) { customizing = true }
             browser.haptics.play(.open)
         }

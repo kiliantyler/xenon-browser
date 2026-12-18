@@ -1,8 +1,28 @@
 import XCTest
 
 final class PageToolsUITests: BrowserUITests {
+    func testDisablingContextualButtonsLeavesListeningInThePageMenu() throws {
+        configure(["-xenon.pill.bottom": "NO", "-xenon.listen.voiceTipConsidered": "YES",
+                   "-xenon.toolbars.smartButtons": "NO", "-xenon.pill.overflow": "settings",
+                   "-xenon.pill.buttons": "tabs,handle,share"])
+        _ = try openReadingFixture(path: "reader-auto")
+        openPageMenu()
+        chooseMenuItem("More Page Tools", "Listen to Page")
+        openPageMenu()
+        chooseMenuItem("More Page Tools")
+        XCTAssertTrue(app.collectionViews.buttons["Stop Listening"].firstMatch.appears())
+        chooseMenuItem("Pause Listening")
+        let more = app.buttons["More Toolbar Buttons"]
+        XCTAssertTrue(more.appears())
+        XCTAssertFalse(app.buttons["Resume Listening"].exists, "The side toolbar must respect the contextual setting")
+        more.tap()
+        XCTAssertTrue(app.collectionViews.buttons["Settings"].firstMatch.appears())
+        XCTAssertFalse(app.collectionViews.buttons["Stop Listening"].firstMatch.exists)
+    }
+
     func testListeningMakesRoomOnTheSideToolbar() throws {
         configure(["-xenon.pill.bottom": "NO", "-xenon.listen.voiceTipConsidered": "YES",
+                   "-xenon.pill.overflow": "",
                    "-xenon.pill.buttons": "tabs,handle,share,reload,bookmarks,newTab,find,newPrivateTab,history"])
         _ = try openReadingFixture(path: "reader-auto")
         let history = app.buttons["History"].firstMatch

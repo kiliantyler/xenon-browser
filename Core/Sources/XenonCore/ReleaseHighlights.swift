@@ -17,7 +17,7 @@ extension ReleaseNotes {
                   detail: "Pick a color here. In Reader, tap Reader Appearance in the page menu for fonts and text size. Turn on Use Reader Automatically in Website Settings.",
                   preview: .readerAppearance),
         Highlight(id: "toolbar-overflow", after: boundary("1.6.0"), title: "Keep shortcuts in More",
-                  detail: "When you listen, More makes room for Pause and Stop on the side toolbar. Pick shortcuts to keep in More, even after playback ends.",
+                  detail: "Extra buttons move to More when you listen. Pick shortcuts to keep there, or hold the toolbar handle and choose More.",
                   preview: .toolbarOverflow)
     ]
 

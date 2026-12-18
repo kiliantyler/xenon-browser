@@ -829,6 +829,7 @@ private struct ToolbarSettings: View {
     @Environment(\.browserWindow) private var window
     @AppStorage(ToolbarOptions.rightKey) private var onRight = true
     @AppStorage(ToolbarOptions.bottomKey) private var atBottom = false
+    @AppStorage(ToolbarOptions.contextualKey) private var contextual = true
     @AppStorage(ToolbarOptions.besideKey) private var beside = true
     @AppStorage(ToolbarOptions.clearCameraKey) private var clearsCameraFolded = ToolbarOptions.clearCameraFoldedDefault
     @AppStorage(ToolbarOptions.clearCameraOpenKey) private var clearsCameraOpen = ToolbarOptions.clearCameraOpenDefault
@@ -875,6 +876,8 @@ private struct ToolbarSettings: View {
                 NavigationLink("More Toolbar Buttons") {
                     ToolbarButtonSettings(editingOverflow: true).settingsPage("More Toolbar Buttons")
                 }
+                Toggle("Show Contextual Buttons", isOn: $contextual)
+                    .accessibilityHint("Adds temporary controls to the side toolbar, such as Pause and Stop while listening.")
                 choice("Toolbar Position", position, ["Left", "Right", "Bottom"])
                 NavigationLink("Page Menu") {
                     PageMenuSettings().settingsPage("Page Menu")

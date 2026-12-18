@@ -16,6 +16,7 @@ enum AddressPosition {
 enum ToolbarOptions {
     static let rightKey = "xenon.pill.onRight"
     static let bottomKey = "xenon.pill.bottom"
+    static let contextualKey = "xenon.toolbars.smartButtons"
     static let besideKey = "xenon.address.beside"
     /// A site's fixed bars stay below the status band, chosen separately for the folded and the open display.
     static let clearCameraKey = "xenon.toolbars.clearCamera"
@@ -357,6 +358,7 @@ struct BrowserChrome: View {
     private var recall = HiddenToolbarPreferences()
     @AppStorage(ToolbarOptions.rightKey) private var storedRight = true
     @AppStorage(ToolbarOptions.bottomKey) private var atBottom = false
+    @AppStorage(ToolbarOptions.contextualKey) private var contextual = true
     @AppStorage(ToolbarOptions.besideKey) private var beside = true
     @AppStorage(ToolbarOptions.startPageKey) private var startPageWhenTapped = false
     @AppStorage("xenon.pill.fraction") private var fraction = 1.0
@@ -374,6 +376,7 @@ struct BrowserChrome: View {
     private var onRight: Bool { pinnedRight ?? storedRight }
     /// Whether the pill shows its grab handle. Without one it is a slot shorter, and its buttons move it.
     private var hasHandle: Bool { ToolbarButton.named(storedButtons).contains(.handle) }
+    private var showsPlaybackButtons: Bool { contextual && speech.tabID == tab.id }
 
     /// Where the controls stand, and the stored buttons they have room for: fewer on a screen too short, or a
     /// bar too narrow, for them all.
@@ -389,7 +392,7 @@ struct BrowserChrome: View {
                                               atBottom: atBottom, beside: beside, onRight: onRight, fraction: fraction,
                                               handle: hasHandle, aside: aside) { room, bar in
             layout = ToolbarButton.layout(storedButtons, room: room, bar: bar, testFlight: browser.profile.isTestFlight,
-                                          overflow: overflow, listening: speech.tabID == tab.id)
+                                          overflow: overflow, listening: showsPlaybackButtons)
             return layout.slots(forward: tab.canGoForward)
         }
         return (controls, layout)
@@ -535,7 +538,8 @@ struct BrowserChrome: View {
         .accessibilityHidden(customizing)
         .overlay {
             if !hidden && !isEditing && !controls.bar && (buttonSlots > 0 || hasHandle) {
-                ToolbarEditor(stored: $storedButtons, pane: size, placement: controls, editing: customizing,
+                ToolbarEditor(stored: $storedButtons, overflow: $overflow, pane: size, placement: controls,
+                              layout: buttons, editing: customizing,
                               drag: drag, settings: { confirmCustomization(); openSettings(.toolbars) },
                               done: confirmCustomization) {
                     buttonPill(buttons, resting: pill, onRight: controls.onRight)
@@ -742,7 +746,7 @@ struct BrowserChrome: View {
 
     private func moreButtons(_ layout: ToolbarButton.Layout) -> some View {
         Menu("More Toolbar Buttons", systemImage: "ellipsis.circle") {
-            if speech.tabID == tab.id {
+            if showsPlaybackButtons {
                 if layout.playbackSlots == 0 { pauseListening }
                 if layout.playbackSlots < 2 { stopListening }
             }
