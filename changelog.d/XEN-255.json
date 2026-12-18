@@ -1,0 +1,1 @@
+{"skip":"Times the page-edge slide from its first drawn frame instead of the moment it is requested. The two differ by under a frame unless the browser freezes as the toolbars start to hide, so nothing changes in everyday use."}
