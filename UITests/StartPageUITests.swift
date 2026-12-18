@@ -65,7 +65,8 @@ final class StartPageUITests: BrowserUITests {
         let add = app.buttons["Add favorite"]
         // Under runner CPU load, a single slow drag can drop mid-flight and leave the grid barely moved.
         // Repeat the drag only until the content actually moves past the threshold.
-        for _ in 0..<4 where add.frame.midY >= top - 50 && !app.scrollViews["browser.previewGrid"].exists {
+        for _ in 0..<4 {
+            guard add.frame.midY >= top - 50, !app.scrollViews["browser.previewGrid"].exists else { break }
             let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.68))
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -125)),
                         withVelocity: .slow, thenHoldForDuration: 0.3)
