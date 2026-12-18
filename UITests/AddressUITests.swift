@@ -84,7 +84,7 @@ final class AddressUITests: BrowserUITests {
     private func openFailedPage() throws -> URL {
         let url = try readingFixture().appendingPathComponent("unreachable")
         openPrivateTab()
-        openAddress(url.absoluteString)
+        openAddress(url.absoluteString, commits: false)
         XCTAssertTrue(app.staticTexts["PageErrorTitle"].appears())
 
         return url

@@ -310,7 +310,8 @@ class BrowserUITests: XCTestCase {
         waitForAddressKeyboard()
     }
 
-    func openAddress(_ address: String) {
+    /// Pass `commits: false` for an address whose page fails instead of committing.
+    func openAddress(_ address: String, commits: Bool = true) {
         ready(app.textFields.firstMatch).typeText(address)
         // Use the resolved row for fixture setup. The completion test submits Return itself.
         let open = app.buttons[address + ", Open Address"]
@@ -320,20 +321,23 @@ class BrowserUITests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(identifier: "OpenAddress.ready")[address + ", Open Address"].appears(),
                       "WebKit did not start the tab's page process")
         guard let path = URL(string: address)?.path else { return XCTFail("Missing path") }
-        awaitFixtureResponse(for: path.isEmpty ? "/" : path) { open.tap() }
+        awaitFixtureResponse(for: path.isEmpty ? "/" : path, commits: commits) { open.tap() }
         // The page can answer while the address field and the controls are still moving.
         waitForKeyboardDismissal()
     }
 
-    /// Performs `action` and waits for the local fixture to serve `route`. Check the rendered document only after
-    /// this, so each stage of a navigation (the request reaching the fixture, then the page drawing) has its own
-    /// ceiling and a failure says which stage stalled. Pass `createsPage` when the action creates the tab's web view
-    /// (Undo of a closed tab, Reopen Closed Tab, a History row with no tab open): WebKit then launches the page's
-    /// process at the action, so the page starting its load is a stage of its own before the response is timed.
-    func awaitFixtureResponse(for route: String, createsPage: Bool = false, after action: () throws -> Void,
+    /// Performs `action` and waits for the local fixture to serve `route`, then for WebKit to commit the page. Check
+    /// the rendered document only after this, so each stage of a navigation (the request reaching the fixture, Xenon
+    /// allowing the response, WebKit committing the document, then the page drawing) has its own ceiling and a
+    /// failure says which stage stalled. Pass `createsPage` when the action creates the tab's web view (Undo of a
+    /// closed tab, Reopen Closed Tab, a History row with no tab open): WebKit then launches the page's process at the
+    /// action, so the page starting its load is a stage of its own before the response is timed. Pass
+    /// `commits: false` for a response that fails the page.
+    func awaitFixtureResponse(for route: String, createsPage: Bool = false, commits: Bool = true,
+                              after action: () throws -> Void,
                               file: StaticString = #filePath, line: UInt = #line) rethrows {
         guard let origin else { return XCTFail("Missing local origin", file: file, line: line) }
-        let started = app.webViews.matching(identifier: "Page.ready").firstMatch
+        let started = app.webViews.matching(NSPredicate(format: "identifier BEGINSWITH 'Page.'")).firstMatch
         if createsPage, started.exists {
             return XCTFail("A page on screen had already started loading before the action", file: file, line: line)
         }
@@ -344,7 +348,7 @@ class BrowserUITests: XCTestCase {
             return XCTFail("WebKit did not start the page's load", file: file, line: line)
         }
         let result = XCTWaiter.wait(for: [sent], timeout: uiTimeout)
-        guard result != .completed else { return }
+        guard result != .completed else { return commits ? awaitCommit(file: file, line: line) : () }
         let after = origin.traffic(route)
         let stage = app.state != .runningForeground ? "the app left the foreground, state \(app.state.rawValue)"
             : after.responses > before.responses ? "the response finished late"
@@ -352,6 +356,15 @@ class BrowserUITests: XCTestCase {
             : after.unfinished > before.unfinished ? "a connection opened without a complete request"
             : "no request reached the fixture"
         XCTFail("Fixture response \(result.rawValue) for \(route): \(stage)", file: file, line: line)
+    }
+
+    /// On hosted iPads a page the fixture had answered stayed at 10% progress with no document, so its text never
+    /// appeared. Name the stage it stopped at: Xenon prepares the page's scripts before it allows the response.
+    private func awaitCommit(file: StaticString, line: UInt) {
+        guard !app.webViews.matching(identifier: "Page.committed").firstMatch.appears() else { return }
+        XCTFail(app.webViews.matching(identifier: "Page.allowed").firstMatch.exists
+                ? "WebKit did not commit the page Xenon allowed" : "Xenon did not allow the page's response",
+                file: file, line: line)
     }
 
     /// A page that does not scroll, with a target in each corner and one in the middle of its footer. The page

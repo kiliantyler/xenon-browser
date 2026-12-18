@@ -200,6 +200,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var heldForRules = false
     /// Whether the main frame has committed the page being loaded; until then WebKit still holds the last page's trust.
     @Published private(set) var committed = false
+    /// Whether Xenon has let WebKit show the main frame's response for the page being loaded. WebKit commits it next.
+    @Published private(set) var allowedResponse = false
     /// Whether the tab's page process has answered, to a new tab's no-op script or by starting a load.
     /// A slow machine can take seconds to launch one.
     @Published private(set) var pageProcessReady = false
@@ -463,6 +465,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         navigationSuspendedInBackground = false
         if restoring { reconstruction = navigation }
         committed = false
+        allowedResponse = false
         startCoverDeadline()
     }
 
@@ -667,6 +670,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     ) {
         retireNavigation()
         committed = false
+        allowedResponse = false
         attemptedBundledRecovery = false
         recovering = false
         heldForRules = false
@@ -1968,6 +1972,7 @@ extension BrowserTab {
         }
         if navigationResponse.isForMainFrame, let final = navigationResponse.response.url {
             await preparePageScripts(for: final, in: webView)
+            if loadedWebView === webView { allowedResponse = true }
         }
         return .allow
     }
