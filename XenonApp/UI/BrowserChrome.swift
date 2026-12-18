@@ -82,6 +82,20 @@ extension BrowserControl {
     }
 }
 
+extension SpokenArticle {
+    static var voiceInstructions: String {
+        let section = if #available(iOS 26, *) { "Read & Speak" } else { "Spoken Content" }
+        return "For more natural speech, download an Enhanced or Premium voice for your language. From Xenon’s settings, go back to the main list, then choose Accessibility → \(section) → Voices."
+    }
+
+    static func openVoiceSettings(haptics: BrowserHaptics) {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        Task {
+            if await UIApplication.shared.open(url) { haptics.play(.tap) }
+        }
+    }
+}
+
 extension ToolbarButton {
     @MainActor static func tabCount(_ count: String) -> some View {
         Image(systemName: ToolbarButton.tabs.symbol)
@@ -347,6 +361,7 @@ struct BrowserChrome: View {
     @AppStorage(ToolbarOptions.startPageKey) private var startPageWhenTapped = false
     @AppStorage("xenon.pill.fraction") private var fraction = 1.0
     @AppStorage(ToolbarButton.key) private var storedButtons = ToolbarButton.standard
+    @AppStorage(ToolbarButton.overflowKey) private var overflow = ""
     @AppStorage(PageMenuItem.key) private var hiddenMenuItems = ""
     @AppStorage(BrowserTab.translateIntoKey) private var translateInto = ""
     @GestureState(resetTransaction: Transaction(animation: .spring(.browser))) private var drag = CGSize.zero
@@ -360,28 +375,24 @@ struct BrowserChrome: View {
     /// Whether the pill shows its grab handle. Without one it is a slot shorter, and its buttons move it.
     private var hasHandle: Bool { ToolbarButton.named(storedButtons).contains(.handle) }
 
-    /// The 44pt slots buttons take; Forward has one only while there is a page ahead.
-    private func slots(_ shown: [ToolbarButton]) -> Int {
-        shown.reduce(0) { $0 + ($1 == .backForward ? (tab.canGoForward ? 2 : 1) : $1.weight) }
-    }
-
     /// Where the controls stand, and the stored buttons they have room for: fewer on a screen too short, or a
     /// bar too narrow, for them all.
-    private var placement: (controls: BrowserLayout.Controls, buttons: [ToolbarButton]) {
+    private var placement: (controls: BrowserLayout.Controls, buttons: ToolbarButton.Layout) {
         placement(aside: tab.controlsAside)
     }
 
     /// The same, with the controls moved `aside` or resting in their own place.
-    private func placement(aside: Bool) -> (controls: BrowserLayout.Controls, buttons: [ToolbarButton]) {
-        var shown: [ToolbarButton] = []
+    private func placement(aside: Bool) -> (controls: BrowserLayout.Controls, buttons: ToolbarButton.Layout) {
+        var layout = ToolbarButton.Layout.empty
         // The layout asks last for the room of the place the buttons end up in.
         let controls = BrowserLayout.controls(pane: size, lane: lane, addressAtTop: addressAtTop, safeBottom: safeBottom,
                                               atBottom: atBottom, beside: beside, onRight: onRight, fraction: fraction,
                                               handle: hasHandle, aside: aside) { room, bar in
-            shown = ToolbarButton.fitting(storedButtons, room: room, bar: bar, testFlight: browser.profile.isTestFlight).shown
-            return slots(shown)
+            layout = ToolbarButton.layout(storedButtons, room: room, bar: bar, testFlight: browser.profile.isTestFlight,
+                                          overflow: overflow, listening: speech.tabID == tab.id)
+            return layout.slots(forward: tab.canGoForward)
         }
-        return (controls, shown)
+        return (controls, layout)
     }
 
     @Environment(\.browserTheme) private var theme
@@ -392,7 +403,7 @@ struct BrowserChrome: View {
 
     var body: some View {
         let (controls, buttons) = placement
-        let buttonSlots = slots(buttons)
+        let buttonSlots = buttons.slots(forward: tab.canGoForward)
         let atTop = controls.addressAtTop
         let rest = controls.address, alone = controls.alone
         let address = isEditing ? BrowserLayout.addressFrame(pane: size, lane: lane, atTop: atTop, editing: true,
@@ -404,7 +415,7 @@ struct BrowserChrome: View {
         let pageControls = PageControls(controls, in: size, hasButtons: buttonSlots > 0, direction: direction,
                                         editingAddress: isEditing || tab.wantsAddressFocus,
                                         offersFeedbackIntro: !browser.profile.feedbackTipSeen && !tab.isPrivate && !hidden
-                                            && buttons.contains(.feedback))
+                                            && buttons.shown.contains(.feedback))
         let bottom = BrowserLayout.pageBottom(
             pane: size, placement: controls, hasButtons: buttonSlots > 0, safeBottom: safeBottom,
             previousExpanded: tab.pageBottom.expanded, controls: tab.controls, editing: isEditing, hidden: recall.style)
@@ -482,7 +493,7 @@ struct BrowserChrome: View {
                     .transition(.scale(scale: 0.4, anchor: atTop ? .top : .bottom).combined(with: .opacity))
             }
             if !hidden && !isEditing && controls.bar && buttonSlots > 0 {
-                buttonBar(buttons)
+                buttonBar(buttons.shown)
                     .foregroundStyle(onStartPage ? theme.tint : Color.primary)
                     .buttonStyle(BrowserIconButtonStyle(symbolSize: 20))
                     .frame(width: pill.width, height: pill.height)
@@ -550,6 +561,7 @@ struct BrowserChrome: View {
         .animation(motion?.speed(2), value: typed.isEmpty)
         // The keyboard moves the address after the typing ends, and the icons in it are to go along.
         .animation(motion, value: address)
+        .animation(motion, value: buttons)
         .animation(motion, value: buttonSlots)
         .animation(motion, value: atBottom)
         .animation(motion, value: tab.controlsAside)
@@ -568,16 +580,10 @@ struct BrowserChrome: View {
         }
         .modifier(PageTranslation(tab: tab, into: translateInto))
         .alert("Get a more natural voice", isPresented: $tab.offersVoiceDownload) {
-            Button("Open Settings") {
-                guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
-                Task {
-                    if await UIApplication.shared.open(url) { browser.haptics.play(.tap) }
-                }
-            }
-            Button("Not Now", role: .cancel) {}
+            Button("Open Settings") { SpokenArticle.openVoiceSettings(haptics: browser.haptics) }
+            Button("Not Now", role: .cancel) { Task { await speech.play(tab) } }
         } message: {
-            let section = if #available(iOS 26, *) { "Read & Speak" } else { "Spoken Content" }
-            Text("Download an Enhanced or Premium voice for your language. From Xenon’s settings, return to the main list and choose Accessibility → \(section) → Voices.")
+            Text(SpokenArticle.voiceInstructions)
         }
     }
 
@@ -610,9 +616,14 @@ struct BrowserChrome: View {
         })
     }
 
-    private func buttonPill(_ buttons: [ToolbarButton], resting pill: CGRect, onRight: Bool) -> some View {
+    private func buttonPill(_ buttons: ToolbarButton.Layout, resting pill: CGRect, onRight: Bool) -> some View {
         VStack(spacing: 0) {
-            Group { ForEach(buttons) { pillButton($0) } }
+            Group {
+                ForEach(buttons.shown) { pillButton($0) }
+                if buttons.playbackSlots > 0 { pauseListening }
+                if buttons.playbackSlots > 1 { stopListening }
+                if buttons.hasMenu { moreButtons(buttons) }
+            }
                 // Without a handle, each button offers VoiceOver what the handle would: the pill's moves.
                 .accessibilityActions { if !hasHandle { moveActions } }
         }
@@ -638,7 +649,7 @@ struct BrowserChrome: View {
     private func putDown(buttonsAt point: CGPoint) {
         let home = placement(aside: false)
         let rest = BrowserLayout.pillRest(droppedAt: point, pane: size, address: home.controls.address,
-                                          buttons: slots(home.buttons), handle: hasHandle)
+                                          buttons: home.buttons.slots(forward: tab.canGoForward), handle: hasHandle)
         withAnimation(motion) {
             tab.controlsAside = false
             if pinnedRight == nil { storedRight = rest.onRight }
@@ -712,6 +723,43 @@ struct BrowserChrome: View {
         let edge = (placement.controls.onRight ? "Right edge" : "Left edge")
         let height = fraction.formatted(.percent.precision(.fractionLength(0))) + " down"
         return [edge, height, tab.controlsAside ? "Moved aside" : nil].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    @ViewBuilder private var pauseListening: some View {
+        if speech.paused {
+            Button("Resume Listening", systemImage: "play") { speech.resume(haptics: browser.haptics) }
+                .help("Resume Listening")
+        } else {
+            Button("Pause Listening", systemImage: "pause") { speech.pause(haptics: browser.haptics) }
+                .help("Pause Listening")
+        }
+    }
+
+    private var stopListening: some View {
+        Button("Stop Listening", systemImage: "stop") { speech.stop(haptics: browser.haptics) }
+            .help("Stop Listening")
+    }
+
+    private func moreButtons(_ layout: ToolbarButton.Layout) -> some View {
+        Menu("More Toolbar Buttons", systemImage: "ellipsis.circle") {
+            if speech.tabID == tab.id {
+                if layout.playbackSlots == 0 { pauseListening }
+                if layout.playbackSlots < 2 { stopListening }
+            }
+            ForEach(layout.left) { item in
+                switch item {
+                case .pageMenu:
+                    Menu(item.title, systemImage: item.symbol) { pageMenuItems }
+                case .tabs:
+                    Button(item.title, systemImage: item.symbol,
+                           action: browser.haptics.toolbarAction(.tabs, perform: showTabs))
+                default:
+                    pillButton(item)
+                }
+            }
+        }
+        .menuOrder(.fixed)
+        .help("More Toolbar Buttons")
     }
 
     @ViewBuilder private func pillButton(_ button: ToolbarButton) -> some View {
@@ -807,25 +855,27 @@ struct BrowserChrome: View {
     }
 
     private var pageMenu: some View {
+        browserMenu("Xenon menu", isPrivate: tab.isPrivate) { pageMenuItems }
+    }
+
+    @ViewBuilder private var pageMenuItems: some View {
         let hidden = PageMenuItem.hidden(hiddenMenuItems)
-        return browserMenu("Xenon menu", isPrivate: tab.isPrivate) {
-            // Everyday items stand at the top level; the rest of a section waits in its submenu.
-            ForEach(PageMenuItem.sections, id: \.self) { section in
-                let shown = section.shown(hiding: hidden)
-                Section {
-                    if section.inOneRow {
-                        // The browser's own items share one row with Settings, so a phone shows them all.
-                        ControlGroup {
-                            browserShortcuts(haptics: browser.haptics, openSettings: { openSettings(nil) }) {
-                                ForEach(shown.items) { menuItem($0) }
-                            }
+        // Everyday items stand at the top level; the rest of a section waits in its submenu.
+        ForEach(PageMenuItem.sections, id: \.self) { section in
+            let shown = section.shown(hiding: hidden)
+            Section {
+                if section.inOneRow {
+                    // The browser's own items share one row with Settings, so a phone shows them all.
+                    ControlGroup {
+                        browserShortcuts(haptics: browser.haptics, openSettings: { openSettings(nil) }) {
+                            ForEach(shown.items) { menuItem($0) }
                         }
-                    } else {
-                        ForEach(shown.items) { menuItem($0) }
-                        if let title = section.moreTitle, shown.more.contains(where: offers) {
-                            Menu(title, systemImage: section.moreSymbol) {
-                                ForEach(shown.more) { menuItem($0) }
-                            }
+                    }
+                } else {
+                    ForEach(shown.items) { menuItem($0) }
+                    if let title = section.moreTitle, shown.more.contains(where: offers) {
+                        Menu(title, systemImage: section.moreSymbol) {
+                            ForEach(shown.more) { menuItem($0) }
                         }
                     }
                 }
@@ -899,12 +949,8 @@ struct BrowserChrome: View {
             Button(tab.isReader ? "Hide Reader" : "Show Reader", systemImage: item.symbol, action: toolbarAction(.reader))
         case (.listen, .some):
             if speech.tabID == tab.id {
-                if speech.paused {
-                    Button("Resume Listening", systemImage: "play", action: speech.resume)
-                } else {
-                    Button("Pause Listening", systemImage: "pause", action: speech.pause)
-                }
-                Button("Stop Listening", systemImage: "stop", action: speech.stop)
+                pauseListening
+                stopListening
             } else {
                 Button(item.title, systemImage: item.symbol) { Task { await speech.play(tab) } }
             }

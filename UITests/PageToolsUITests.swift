@@ -1,6 +1,32 @@
 import XCTest
 
 final class PageToolsUITests: BrowserUITests {
+    func testListeningMakesRoomOnTheSideToolbar() throws {
+        configure(["-xenon.pill.bottom": "NO", "-xenon.listen.voiceTipConsidered": "YES",
+                   "-xenon.pill.buttons": "tabs,handle,share,reload,bookmarks,newTab,find,newPrivateTab,history"])
+        _ = try openReadingFixture(path: "reader-auto")
+        let history = app.buttons["History"].firstMatch
+        XCTAssertTrue(history.appears())
+        openPageMenu()
+        chooseMenuItem("More Page Tools", "Listen to Page")
+        let pause = app.buttons["Pause Listening"]
+        XCTAssertTrue(pause.appears(), "Listening should add transport controls to the side toolbar")
+        XCTAssertFalse(history.exists)
+        pause.tap()
+        let resume = app.buttons["Resume Listening"]
+        XCTAssertTrue(resume.appears())
+        app.buttons["More Toolbar Buttons"].tap()
+        chooseMenuItem("History")
+        XCTAssertTrue(app.staticTexts["No history"].appears())
+        app.buttons["Close"].tap()
+        XCTAssertTrue(resume.wait(for: \.isHittable, toEqual: true, timeout: uiTimeout))
+        resume.tap()
+        XCTAssertTrue(pause.appears())
+        app.buttons["Stop Listening"].tap()
+        XCTAssertTrue(history.appears())
+        XCTAssertFalse(app.buttons["More Toolbar Buttons"].exists)
+    }
+
     func testReaderExplainsWhenThePageHasNoArticle() throws {
         let page = try openReadingFixture()
         openPageMenu()

@@ -91,7 +91,9 @@ const uiSmoke = [...address, tabs, settings];
 const phoneSmoke = [held, ...address, shortRail];
 const shared = [...hostedSmoke, ...address, tabs, website];
 const viewport = journey("Viewport", "testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem");
-const chrome = [...shared, rail, viewport];
+const listen = journey("PageTools", "testListeningMakesRoomOnTheSideToolbar");
+const overflow = journey("EdgeToolbar", "testSavedOverflowOpensItsToolbarAction");
+const chrome = [...shared, rail, viewport, listen, overflow];
 const cookies = [session + "/testOneTrustSavesOnlyRequiredCookies", session + "/testChefCookieKeepsProfilingOff",
   session + "/testDisablingCookieAnswersRemovesTheScriptOnNextNavigation"];
 const darkPages = [session + "/testLiveSchemeObservationInEitherScriptOrder",
@@ -106,7 +108,7 @@ const reader = ["testReaderExplainsWhenThePageHasNoArticle", "testLeavingReaderR
   "testWebsiteReaderOpensArticlesOnTheNextVisit"].map(name => journey("PageTools", name));
 const owners = {
   "UI/ReaderAppearance": reader,
-  "Browser/SpokenArticle": [session + "/testListenToPagePrefersInstalledHighQualityVoicesInTheSpeechLanguage",
+  "Browser/SpokenArticle": [listen, session + "/testListenToPagePrefersInstalledHighQualityVoicesInTheSpeechLanguage",
     session + "/testOnlyTheFirstListenWithoutAnInstalledVoiceOffersSettings"],
   "Browser/CookieAnswers": cookies,
   "Browser/DarkPages": darkPages,
@@ -120,7 +122,7 @@ const owners = {
   "UI/BrowserRootView": chrome,
   "UI/BrowserChrome": chrome,
   "UI/BrowserNotices": [held, journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
-  "UI/SettingsView": [launch, settings, search, website, journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab")],
+  "UI/SettingsView": [launch, settings, search, website, overflow, journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab")],
   "UI/OpenLinksInApps": [link, settings],
   "UI/NewTabView": [launch, journey("StartPage", "testTheStartPageShowsTheSectionsChosenForIt"), typing],
   "UI/PageErrorView": [journey("Address", "testErrorMessageStaysClearOfTheSideToolbar"), journey("Address", "testEditingAFailedDestinationKeepsTheAttemptedAddress")],

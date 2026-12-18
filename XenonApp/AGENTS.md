@@ -110,7 +110,7 @@ gesture, label, icon, location, default, eligibility rule or behavior changes.
 | Website Settings | Per-site page menu controls and Privacy & Security protections |
 | Lock private tabs | Private Browsing lock, device authentication method and owner confirmation |
 | Open Links in Apps | Per-site permission and the Open Links in Apps settings page |
-| Make it yours | Toolbars, Browser Theme, App Icon, Import & Export and Finish |
+| Make it yours | Toolbars, including More Toolbar Buttons on the side toolbar, Browser Theme, App Icon, Import & Export and Finish |
 | What’s New | Keep Close, Back and Next anchored. Fit bottom sheets to each page and keep floating forms the same size across pages. Hold the sample handle and drag buttons without changing the saved toolbar. Preview Hidden Toolbars, edit the shared style and Edge Tab size, choose a Reader page color and check it in Reader Appearance, then replay from Settings → About. |
 | Entry and replay | First window of a new install, upgrades and incoming links, Skip, Back, Next, side taps, swipes, dots, Finish, Settings → About → Replay Walkthrough and Settings search |
 

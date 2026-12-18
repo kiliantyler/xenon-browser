@@ -1,6 +1,16 @@
 import XCTest
 
 final class EdgeToolbarUITests: BrowserUITests {
+    func testSavedOverflowOpensItsToolbarAction() {
+        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "tabs,handle,share",
+                   "-xenon.pill.overflow": "settings"])
+        let more = app.buttons["More Toolbar Buttons"]
+        XCTAssertTrue(more.appears(), "Saved overflow actions need a menu even on a tall toolbar")
+        more.tap()
+        chooseMenuItem("Settings")
+        XCTAssertTrue(app.buttons["Search Settings"].appears())
+    }
+
     func testShortEditingRailScrollsToTheLastButton() throws {
         configure(["-xenon.pill.bottom": "NO",
                    "-xenon.pill.buttons": "tabs,handle,share,reload,bookmarks,newTab,find,newPrivateTab,history"])

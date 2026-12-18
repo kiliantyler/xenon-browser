@@ -227,6 +227,14 @@
       "patterns": ["\\bnub\\.coordinate\\(withNormalizedOffset:.*\\.tap\\(", "deals\\.frame\\.maxY\\s*-\\s*(?:self\\.)?app\\.frame\\.maxY"],
       "message": "test-audit host: anchor clipped edge taps and bottom-bar comparisons to the visible page in scaled iPad windows."
     },
+    "host-private-reading-history": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": [
+        "openReadingFixture\\([^\\n]*\\)(?:(?!\\n    \\}|seedLibrary\\()[\\s\\S])*?app\\.buttons\\[\"Clear history\"\\]"
+      ],
+      "message": "test-audit host: the private reading fixture adds no History entry. Check the empty destination or seed regular history before testing Clear history."
+    },
     "host-empty-tap": {
       "paths": [
         "UITests"
@@ -235,7 +243,7 @@
       "patterns": [
         "\\bapp\\.coordinate\\(withNormalizedOffset:[^\\n]*\\)\\)\\.tap\\("
       ],
-      "message": "test-audit host: leave a mode through the control that ends it (its Cancel or Done), never a tap at a screen position assumed to hold nothing"
+      "message": "test-audit host: choose the menu action under test and close its destination, or use the mode’s Cancel or Done control. Never assume a screen coordinate is empty."
     },
     "host-settings-heading": {
       "paths": ["UITests"],

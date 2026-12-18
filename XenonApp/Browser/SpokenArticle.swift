@@ -36,7 +36,12 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         }
         let articleVoice = await AVSpeechSynthesisVoice.articleVoice()
         guard stillCurrent else { return }
-        let offer = tab.shouldOfferVoiceDownload(hasMatchingVoice: articleVoice != nil)
+        // No audio session or playback survives a trip to Settings. Only Not Now
+        // requests playback again, using the already-consumed one-time decision.
+        if tab.shouldOfferVoiceDownload(hasMatchingVoice: articleVoice != nil) {
+            tab.offersVoiceDownload = true
+            return
+        }
         let text = await tab.articleText()
         guard stillCurrent else { return }
         guard let text, !text.isEmpty else { tab.readerUnavailable = true; return }
@@ -55,26 +60,27 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         tabID = tab.id
         title = tab.isPrivate ? "Private Page" : tab.title
         voice.speak(utterance)
-        if offer { tab.offersVoiceDownload = true }
         publish()
     }
 
-    func pause() {
+    func pause(haptics: BrowserHaptics? = nil) {
         interrupted = false
         guard current != nil, !paused, voice.pauseSpeaking(at: .immediate) else { return }
         paused = true
+        haptics?.play(.tap)
         publish()
     }
 
-    func resume() {
+    func resume(haptics: BrowserHaptics? = nil) {
         guard current != nil, paused else { return }
         do { try AVAudioSession.sharedInstance().setActive(true) } catch { stop(); return }
         guard voice.continueSpeaking() else { stop(); return }
         paused = false
+        haptics?.play(.tap)
         publish()
     }
 
-    func stop() {
+    func stop(haptics: BrowserHaptics? = nil) {
         request = UUID()
         guard current != nil else { return }
         current = nil
@@ -82,6 +88,7 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         interrupted = false
         paused = false
         voice.stopSpeaking(at: .immediate)
+        haptics?.play(.tap)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         title = ""
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)

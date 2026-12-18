@@ -30,6 +30,8 @@ struct BrowserMenusTests {
                       ("haptics", .haptics, "Haptic Strength", "Haptics"),
                       ("vibration", .haptics, "Haptic Strength", "Haptics"),
                       ("toolbar", .toolbars, "Toolbar Buttons", "Toolbars"),
+                      ("overflow", .toolbars, "More Toolbar Buttons", "Toolbars"),
+                      ("enhanced", .features, "Listen to Page Voices", "Features"),
                       ("translate", .features, "Translate Pages Into", "Features")])
     func settingsSearchFindsTheControlByItsNameOrWhatItDoes(query: String, page: SettingsPage, control: String,
                                                            title: String) {
@@ -75,6 +77,25 @@ struct BrowserMenusTests {
         #expect(ToolbarButton.fitting(custom, room: 3).shown == [.tabs, .handle, .search, .share])
         #expect(ToolbarButton.fitting("", room: 1, testFlight: true).shown == [.feedback])
         #expect(ToolbarButton.fitting("", room: 0, testFlight: true).shown.isEmpty)
+    }
+
+    @Test func aShortSideToolbarKeepsEveryActionReachableOnce() {
+        let saved = "backForward,handle,share,tabs,history"
+        let more = "tabs,reader,feedback,handle,find,reader"
+        for room in 1...10 {
+            let layout = ToolbarButton.layout(saved, room: room, bar: false, testFlight: true,
+                                              overflow: more, listening: true)
+            #expect(layout.slots(forward: true) <= room)
+            #expect(layout.hasMenu && layout.shown.contains(.handle))
+            #expect(layout.playbackSlots == min(2, max(0, room - 2)))
+            #expect(layout.left.suffix(2) == [.reader, .find])
+            let actions = layout.shown + layout.left
+            #expect(actions.count == Set(actions).count)
+            #expect(Set(actions) == Set(ToolbarButton.named(saved) + [.feedback, .reader, .find]))
+        }
+        let bar = ToolbarButton.layout(saved, room: 4, bar: true, testFlight: true, overflow: more, listening: true)
+        #expect(bar.shown == [.backForward, .handle, .share, .tabs])
+        #expect(!bar.hasMenu && bar.playbackSlots == 0)
     }
 
     @Test func eachBrowserCommandHasItsOwnShortcut() {

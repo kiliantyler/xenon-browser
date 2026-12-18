@@ -871,6 +871,9 @@ private struct ToolbarSettings: View {
                 NavigationLink("Toolbar Buttons") {
                     ToolbarButtonSettings().settingsPage("Toolbar Buttons")
                 }
+                NavigationLink("More Toolbar Buttons") {
+                    ToolbarButtonSettings(editingOverflow: true).settingsPage("More Toolbar Buttons")
+                }
                 choice("Toolbar Position", position, ["Left", "Right", "Bottom"])
                 NavigationLink("Page Menu") {
                     PageMenuSettings().settingsPage("Page Menu")
@@ -923,15 +926,17 @@ private struct ToolbarPreview: View {
     @AppStorage(ToolbarOptions.besideKey) private var beside = true
     @AppStorage("xenon.pill.fraction") private var fraction = 1.0
     @AppStorage(ToolbarButton.key) private var stored = ToolbarButton.standard
+    @AppStorage(ToolbarButton.overflowKey) private var overflow = ""
 
     var body: some View {
         let handle = ToolbarButton.named(stored).contains(.handle)
-        var fit: (shown: [ToolbarButton], left: [ToolbarButton]) = ([], [])
+        var fit = ToolbarButton.Layout.empty
         let controls = BrowserLayout.controls(pane: window, lane: nil, addressAtTop: addressAtTop, atBottom: atBottom,
                                               beside: beside, onRight: onRight, fraction: fraction,
                                               handle: handle) { room, bar in
-            fit = ToolbarButton.fitting(stored, room: room, bar: bar, testFlight: browser.profile.isTestFlight)
-            return fit.shown.reduce(0) { $0 + $1.weight }
+            fit = ToolbarButton.layout(stored, room: room, bar: bar, testFlight: browser.profile.isTestFlight,
+                                       overflow: overflow, listening: false)
+            return fit.slots(forward: true)
         }
         let shown = controls.bar ? fit.shown.filter { $0 != .handle } : fit.shown
         VStack(alignment: .leading, spacing: 10) {
@@ -939,9 +944,9 @@ private struct ToolbarPreview: View {
                 let width = hidden == nil ? proxy.size.width : (proxy.size.width - 12) / 2
                 let scale = max(0, min(width / window.width, proxy.size.height / window.height))
                 HStack(spacing: 12) {
-                    previewWindow(controls, shown: shown, scale: scale, style: nil)
+                    previewWindow(controls, shown: shown, more: fit.hasMenu, scale: scale, style: nil)
                     if let hidden {
-                        previewWindow(controls, shown: shown, scale: scale, style: hidden)
+                        previewWindow(controls, shown: shown, more: fit.hasMenu, scale: scale, style: hidden)
                     }
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height)
@@ -951,14 +956,17 @@ private struct ToolbarPreview: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Toolbar preview")
             .accessibilityValue(summary(shown, bar: controls.bar))
-            if !fit.left.isEmpty {
+            if fit.hasMenu {
+                Text("In More: \(fit.left.map(\.title).formatted()).")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if !fit.left.isEmpty {
                 Text("No room for \(fit.left.map(\.title).formatted()) in this layout.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
     }
 
-    private func previewWindow(_ controls: BrowserLayout.Controls, shown: [ToolbarButton],
+    private func previewWindow(_ controls: BrowserLayout.Controls, shown: [ToolbarButton], more: Bool,
                                scale: CGFloat, style: HiddenToolbars?) -> some View {
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 14).fill(theme.canvas)
@@ -982,7 +990,7 @@ private struct ToolbarPreview: View {
                     .overlay { Text("example.com").font(.caption2).lineLimit(1).padding(.horizontal, 4) }
                     .frame(width: controls.address.width * scale, height: controls.address.height * scale)
                     .offset(x: controls.address.minX * scale, y: controls.address.minY * scale)
-                ToolbarButton.preview(shown, bar: controls.bar, scale: scale)
+                ToolbarButton.preview(shown, bar: controls.bar, scale: scale, more: more)
                     .frame(width: controls.buttons.width * scale, height: controls.buttons.height * scale)
                     .foregroundStyle(theme.tint)
                     .background(theme.panel, in: Capsule())
@@ -1006,7 +1014,7 @@ private struct ToolbarPreview: View {
 
 extension ToolbarButton {
     @MainActor @ViewBuilder static func preview(_ shown: [ToolbarButton], bar: Bool, scale: CGFloat,
-                                                highlight: XenonTheme? = nil) -> some View {
+                                                more: Bool = false, highlight: XenonTheme? = nil) -> some View {
         let layout = bar ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
         layout {
             ForEach(shown) { button in
@@ -1027,6 +1035,11 @@ extension ToolbarButton {
                     }
                 }
                 .foregroundStyle(button == .feedback && highlight != nil ? AnyShapeStyle(.white) : AnyShapeStyle(.foreground))
+            }
+            if more {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: max(8, 20 * scale)))
+                    .frame(width: 44 * scale, height: 44 * scale)
             }
         }
     }
@@ -1065,6 +1078,7 @@ private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View
     let rest: String
     var styled = false
     var choices = Array(Item.allCases)
+    var unlimited = false
     let save: (String) -> Void
     @ViewBuilder let footer: () -> Footer
     /// The sections under the two lists.
@@ -1097,10 +1111,10 @@ private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View
                             row(item)
                             Spacer()
                             BrowserControl(title: "Show " + item.title, symbol: "plus.circle.fill") {
-                                save(Item.insert(item, at: shown.count, into: shown))
+                                save(unlimited ? Item.store(shown + [item]) : Item.insert(item, at: shown.count, into: shown))
                             }
                             .foregroundStyle(.green)
-                            .disabled(!Item.canAdd(item, to: shown))
+                            .disabled(!unlimited && !Item.canAdd(item, to: shown))
                         }
                     }
                 }
@@ -1129,19 +1143,31 @@ private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View
 }
 
 private struct ToolbarButtonSettings: View {
+    var editingOverflow = false
     @AppStorage(ToolbarButton.key) private var stored = ToolbarButton.standard
+    @AppStorage(ToolbarButton.overflowKey) private var overflow = ""
 
     var body: some View {
-        let shown = ToolbarButton.stored(stored)
+        let pinned = ToolbarButton.stored(stored)
+        let shown = editingOverflow ? ToolbarButton.overflow(ToolbarButton.named(overflow), excluding: pinned) : pinned
         let used = shown.reduce(0) { $0 + $1.weight }
+        let choices = ToolbarButton.allCases.filter { $0 != .feedback }
         ShownItemsEditor(shown: shown, rest: "More Buttons",
-                         choices: ToolbarButton.allCases.filter { $0 != .feedback },
-                         save: { stored = $0 }) {
-            Text("\(used) of \(ToolbarButton.limit), Back and Forward counting as two. A screen too small for them all shows the first that fit.")
+                         choices: editingOverflow ? ToolbarButton.overflow(choices, excluding: pinned) : choices,
+                         unlimited: editingOverflow, save: { if editingOverflow { overflow = $0 } else { stored = $0 } }) {
+            if editingOverflow {
+                Text("These buttons stay in More on the side toolbar. Buttons that don’t fit on the toolbar appear there too.")
+            } else {
+                Text("\(used) of \(ToolbarButton.limit), Back and Forward counting as two. Extra buttons go in More on the side toolbar.")
+            }
         } more: {
             Section {
-                Button("Reset Toolbar Buttons") { stored = ToolbarButton.standard }
-                    .disabled(stored == ToolbarButton.standard)
+                if editingOverflow {
+                    Button("Reset More Toolbar Buttons") { overflow = "" }.disabled(overflow.isEmpty)
+                } else {
+                    Button("Reset Toolbar Buttons") { stored = ToolbarButton.standard }
+                        .disabled(stored == ToolbarButton.standard)
+                }
             }
         }
     }
@@ -1515,6 +1541,13 @@ private struct FeatureSettings: View {
                         Text(Locale.current.localizedString(forIdentifier: $0) ?? $0).tag($0)
                     }
                 }
+            }
+            Section {
+                Button("Listen to Page Voices", systemImage: "speaker.wave.2") {
+                    SpokenArticle.openVoiceSettings(haptics: browser.haptics)
+                }
+            } footer: {
+                Text(SpokenArticle.voiceInstructions)
             }
         }
         .onChange(of: tabPreviews) { _, enabled in

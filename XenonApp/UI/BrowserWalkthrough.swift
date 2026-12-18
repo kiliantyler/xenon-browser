@@ -127,7 +127,7 @@ struct BrowserWalkthrough: View {
         case .links:
             "Links stay in Xenon unless you allow them to open in an app. Xenon asks once per site and remembers your choice in Settings → Open Links in Apps."
         case .customize:
-            "Choose page menu items and buttons in Settings → Toolbars. Try Browser Theme and App Icon, or bring bookmarks from another browser with Import & Export."
+            "Choose buttons for the toolbar and its More menu in Settings → Toolbars. Try Browser Theme and App Icon, or bring bookmarks over with Import & Export."
         }
     }
 

@@ -643,6 +643,50 @@ public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
         return (shown, left)
     }
 
+    public static let overflowKey = "xenon.pill.overflow"
+
+    /// Permanent menu choices stay in their own order. Pinning an action takes precedence.
+    public static func overflow(_ buttons: [Self], excluding pinned: [Self]) -> [Self] {
+        buttons.filter { $0 != .handle && $0 != .feedback && !pinned.contains($0) }
+    }
+
+    /// Only the side toolbar gets temporary controls. Never write this projection back to settings.
+    public struct Layout: Equatable, Sendable {
+        public static let empty = Layout(shown: [], left: [], playbackSlots: 0, hasMenu: false)
+        public let shown: [ToolbarButton]
+        public let left: [ToolbarButton]
+        public let playbackSlots: Int
+        public let hasMenu: Bool
+
+        public func slots(forward: Bool) -> Int {
+            shown.reduce(playbackSlots + (hasMenu ? 1 : 0)) {
+                $0 + ($1 == .backForward && !forward ? 1 : $1.weight)
+            }
+        }
+    }
+
+    public static func layout(_ raw: String, room: Int, bar: Bool, testFlight: Bool,
+                              overflow: String, listening: Bool) -> Layout {
+        let normal = fitting(raw, room: room, bar: bar, testFlight: testFlight)
+        guard !bar, room > 0 else {
+            return Layout(shown: normal.shown, left: normal.left, playbackSlots: 0, hasMenu: false)
+        }
+        let extra = self.overflow(named(overflow), excluding: normal.shown + normal.left)
+        if extra.isEmpty, normal.left.isEmpty, !listening {
+            return Layout(shown: normal.shown, left: [], playbackSlots: 0, hasMenu: false)
+        }
+        let capacity = min(limit + (testFlight ? 1 : 0), room)
+        let transport = listening ? 2 : 0
+        let needed = normal.shown.reduce(transport) { $0 + $1.weight }
+        let menu = !extra.isEmpty || !normal.left.isEmpty || needed > capacity
+        let available = capacity - (menu ? 1 : 0)
+        let feedback = testFlight && available > 0
+        let inline = min(transport, available - (feedback ? 1 : 0))
+        let fit = fitting(raw, room: available - inline, testFlight: feedback)
+        let moved = fit.left + (testFlight && !feedback ? [.feedback] : [])
+        return Layout(shown: fit.shown, left: moved + extra, playbackSlots: inline, hasMenu: menu)
+    }
+
     public static func stored(_ raw: String, room: Int = limit) -> [ToolbarButton] {
         fitting(raw, room: room).shown
     }
