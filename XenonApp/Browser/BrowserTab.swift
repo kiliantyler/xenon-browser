@@ -200,7 +200,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var heldForRules = false
     /// Whether the main frame has committed the page being loaded; until then WebKit still holds the last page's trust.
     @Published private(set) var committed = false
-    /// Whether a new tab's page process has answered. A slow machine can take seconds to launch one.
+    /// Whether the tab's page process has answered, to a new tab's no-op script or by starting a load.
+    /// A slow machine can take seconds to launch one.
     @Published private(set) var pageProcessReady = false
     private var finished = false
     private var hasRenderedDocument = false
@@ -1514,6 +1515,8 @@ extension BrowserTab: WKNavigationDelegate {
         cancelPanel()
         track(navigation)
         holdPage(of: webView)
+        // Only the page process reports a load it started.
+        if !pageProcessReady { pageProcessReady = true }
         DiagnosticLog.record("tab[\(shortID)] didStartProvisional url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate))")
     }
 

@@ -214,7 +214,7 @@ final class TabOverviewUITests: BrowserUITests {
         app.buttons["Close Closed article"].firstMatch.tap()
         let undo = app.buttons["Undo close tab"].firstMatch
         XCTAssertTrue(undo.appears())
-        awaitFixtureResponse(for: "/") { undo.tap() }
+        awaitFixtureResponse(for: "/", createsPage: true) { undo.tap() }
         XCTAssertTrue(article.appears())
         XCTAssertEqual(tabs.value as? String, count)
         openPageMenu()
