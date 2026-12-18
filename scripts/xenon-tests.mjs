@@ -411,7 +411,7 @@ function readBundle(path, allowRelaunch = false) {
   return { devices, tests: cases(testNodes) };
 }
 
-// Xcode reports a pre-test runner startup crash or timeout as a synthetic case under
+// Xcode reports a pre-test runner startup crash, signal or timeout as a synthetic case under
 // System Failures, sometimes without a symbolicated handleStalledWait: frame.
 // Require a single path down the entire tree so a partially executed suite never restarts.
 function startupStall(nodes) {
@@ -421,7 +421,7 @@ function startupStall(nodes) {
       const [issue] = node.children;
       return issue.nodeType === "Test Case" && !issue.nodeIdentifierURL && issue.result === "Failed"
         && failureMessages(issue.children).some(message =>
-          /^The test runner (?:crashed|timed out) while preparing to run tests\b/.test(message));
+          /^(?:The test runner (?:crashed|timed out)|Test crashed with signal \w+) while preparing to run tests\b/.test(message));
     }
     if (node.nodeType === "Test Case") return false;
     nodes = node.children;
