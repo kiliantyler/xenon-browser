@@ -195,7 +195,9 @@ public enum PageTools {
 
       // Construct only passive HTML. Never adopt custom elements, handlers or active URLs.
       const allowed = new Set(('p div article section h1 h2 h3 h4 h5 h6 blockquote pre code em strong b i u ' +
-        's sup sub br hr span ul ol li dl dt dd table thead tbody tr th td figure figcaption a img').split(' '));
+        's sup sub br hr span ul ol li dl dt dd table caption thead tbody tfoot tr th td figure figcaption a img').split(' '));
+      const cell = ['rowspan', 'colspan', 'scope'];
+      const structure = {td:cell, th:cell, ol:['start', 'reversed', 'type'], li:['value']};
       function append(node, parent) {
         if (node.nodeType === Node.TEXT_NODE) { parent.append(node.data); return; }
         if (node.nodeType !== Node.ELEMENT_NODE || node.matches('script,style,iframe,object,svg,math,template')) return;
@@ -203,6 +205,9 @@ public enum PageTools {
         let target = parent;
         if (allowed.has(tag)) {
           target = document.createElement(tag);
+          for (const name of structure[tag] || []) {
+            if (node.hasAttribute(name)) target.setAttribute(name, node.getAttribute(name));
+          }
           if (tag === 'a' || tag === 'img') {
             const attr = tag === 'a' ? 'href' : 'src';
             const url = node.hasAttribute(attr) && URL.canParse(node.getAttribute(attr), document.baseURI)

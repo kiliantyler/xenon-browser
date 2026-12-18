@@ -47,8 +47,7 @@ struct PageToolsTests {
         <aside><a href="/latest">Latest news</a></aside>
         <div class="comments"><p>First comment</p></div>
         """)
-        let source = try PageTools.readerSource(in: resources(for: "@mozilla/readability"))
-        _ = try await view.evaluateJavaScript(source, contentWorld: .defaultClient)
+        try await installReader(in: view)
         let speech = try #require(try await run(PageTools.articleText, in: view) as? String)
         #expect(speech.contains("First part.") && speech.contains("Second part."))
         #expect(try await run("document.querySelector('nav') !== null", in: view) as? Bool == true)
@@ -60,6 +59,29 @@ struct PageToolsTests {
             #expect(!shown.contains(gone))
             #expect(!speech.contains(gone))
         }
+    }
+
+    @Test func readerPreservesNumberingAndMergedCells() async throws {
+        let view = await page("""
+        <article><h1>Crossing the pass</h1>
+        <p>The route turns towards the river, then climbs past the village to the foot of the mountain.</p>
+        <ol start="4"><li>Cross the river.</li><li value="8">Turn at the gate.</li></ol>
+        <table><caption>Route lengths</caption>
+        <tr><th rowspan="2">North</th><th colspan="2">Distance</th></tr>
+        <tr><td>Five miles</td><td>Eight kilometers</td></tr></table></article>
+        """)
+        try await installReader(in: view)
+        #expect(try await run(PageTools.reader, in: view) as? Bool == true)
+        let structure = """
+        [document.querySelector('ol').start, document.querySelector('li:last-child').value,
+         document.querySelector('th').rowSpan, document.querySelector('th:last-child').colSpan]
+        """
+        #expect(try await run(structure, in: view) as? [Int] == [4, 8, 2, 2])
+    }
+
+    private func installReader(in view: WKWebView) async throws {
+        let source = try PageTools.readerSource(in: resources(for: "@mozilla/readability"))
+        _ = try await view.evaluateJavaScript(source, contentWorld: .defaultClient)
     }
 
     private func resources(for package: String) throws -> URL {
