@@ -32,19 +32,23 @@ extension XCUIElement {
     }
 
     /// Turns a paging scroll view to its next page by dragging across this element's row.
-    func dragPageLeft() { dragPage(by: -1) }
+    func dragPageLeft() { drag(by: -1, across: true) }
 
     /// Turns a paging scroll view to its previous page by dragging across this element's row.
-    func dragPageRight() { dragPage(by: 1) }
+    func dragPageRight() { drag(by: 1, across: true) }
 
-    /// XCTest's 0.2 s swipe reaches a loaded simulator as two moves, the last delivered with the lift, so the pager
-    /// never follows the finger. This real drag lasts about half a second and still ends in motion.
-    private func dragPage(by direction: CGFloat) {
+    /// Swipes left from this element for a custom pan that acts on where the touch began, such as a practice
+    /// address or a tab in a stack.
+    func dragLeft() { drag(by: -1, across: false) }
+
+    /// XCTest's 0.2 s swipe reaches a loaded simulator as two moves, the last delivered with the lift, so a pager or a
+    /// custom pan never follows the finger. This real drag lasts about half a second and still ends in motion.
+    private func drag(by direction: CGFloat, across: Bool) {
         let center = coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        let reach: CGFloat = 167
-        center.withOffset(CGVector(dx: -direction * reach, dy: 0))
-            .press(forDuration: 0, thenDragTo: center.withOffset(CGVector(dx: direction * reach, dy: 0)),
-                   withVelocity: XCUIGestureVelocity(600), thenHoldForDuration: 0)
+        let reach: CGFloat = 334
+        let start = across ? center.withOffset(CGVector(dx: -direction * reach / 2, dy: 0)) : center
+        start.press(forDuration: 0, thenDragTo: start.withOffset(CGVector(dx: direction * reach, dy: 0)),
+                    withVelocity: XCUIGestureVelocity(600), thenHoldForDuration: 0)
     }
 
     /// Turns a native switch row over with one tap and waits for the opposite value.
@@ -332,12 +336,12 @@ class BrowserUITests: XCTestCase {
         // Use the resolved row for fixture setup. The completion test submits Return itself.
         let open = app.buttons[address + ", Open Address"]
         XCTAssertTrue(open.appears())
-        // A slow machine can still be launching WebKit's page process for a new tab. Time the request from when the
-        // tab can send it, so a failure says whether WebKit or the page stalled.
+        // A slow machine can still be launching WebKit's page process or reading the page's scripts for a new tab.
+        // Time the request from when the tab can send it, so a failure says whether the tab or the page stalled.
         XCTAssertTrue(app.buttons.matching(identifier: "OpenAddress.ready")[address + ", Open Address"].appears(),
-                      "WebKit did not start the tab's page process")
+                      "The tab's page process or page scripts were not ready")
         guard let path = URL(string: address)?.path else { return XCTFail("Missing path") }
-        awaitFixtureResponse(for: path.isEmpty ? "/" : path, commits: commits) { open.tap() }
+        awaitFixtureResponse(for: path.isEmpty ? "/" : path, submitsAddress: true, commits: commits) { open.tap() }
         // The page can answer while the address field and the controls are still moving.
         waitForKeyboardDismissal()
     }
@@ -346,15 +350,20 @@ class BrowserUITests: XCTestCase {
     /// the rendered document only after this, so each stage of a navigation (the request reaching the fixture, Xenon
     /// allowing the response, WebKit committing the document, then the page drawing) has its own ceiling and a
     /// failure says which stage stalled. Pass `createsPage` when the action creates the tab's web view (Undo of a
-    /// closed tab, Reopen Closed Tab, a History row with no tab open), or `relaunches` when `action` restarts the
-    /// app to restore one: WebKit then launches the page's process at the action, so the page starting its load is a
-    /// stage of its own before the response is timed. Pass `commits: false` for a response that does not commit a
-    /// page (a failed load or a background fetch).
+    /// closed tab, Reopen Closed Tab, a History row with no tab open), or `relaunches` when `action` launches or
+    /// restarts the app to restore one: WebKit then launches the page's process at the action, so the page starting
+    /// its load is a stage of its own before the response is timed. Pass `submitsAddress` when `action` submits an
+    /// address: WebKit connects at once, but Xenon puts the keyboard away and readies the page's scripts before it
+    /// allows the request, so Xenon allowing the navigation is a stage of its own. Pass `commits: false` for a
+    /// response that does not commit a page (a failed load or a background fetch).
     func awaitFixtureResponse(for route: String, createsPage: Bool = false, relaunches: Bool = false,
-                              commits: Bool = true, after action: () throws -> Void,
+                              submitsAddress: Bool = false, commits: Bool = true, after action: () throws -> Void,
                               file: StaticString = #filePath, line: UInt = #line) rethrows {
         guard let origin else { return XCTFail("Missing local origin", file: file, line: line) }
-        let started = app.webViews.matching(NSPredicate(format: "identifier BEGINSWITH 'Page.'")).firstMatch
+        // Resolved on use, so an action that first launches the app starts the timing.
+        var started: XCUIElement {
+            app.webViews.matching(NSPredicate(format: "identifier BEGINSWITH 'Page.'")).firstMatch
+        }
         if createsPage, !relaunches, started.exists {
             return XCTFail("A page on screen had already started loading before the action", file: file, line: line)
         }
@@ -363,6 +372,16 @@ class BrowserUITests: XCTestCase {
         try action()
         if (createsPage || relaunches), !started.appears() {
             return XCTFail("WebKit did not start the page's load", file: file, line: line)
+        }
+        if submitsAddress {
+            // A failed load can leave the page before a query sees it, so the request arriving also counts.
+            let allowed = app.webViews.matching(NSPredicate(format: "identifier IN %@",
+                                                            ["Page.requested", "Page.allowed", "Page.committed"])).firstMatch
+            let requested = NSPredicate { _, _ in origin.traffic(route).requests > before.requests || allowed.exists }
+            guard XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: requested, object: nil)],
+                                 timeout: uiTimeout) == .completed else {
+                return XCTFail("Xenon did not allow the navigation", file: file, line: line)
+            }
         }
         let result = XCTWaiter.wait(for: [sent], timeout: uiTimeout)
         guard result != .completed else { return commits ? awaitCommit(file: file, line: line) : () }

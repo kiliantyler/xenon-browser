@@ -58,6 +58,7 @@ final class LocalPageFixture: @unchecked Sendable {
         }
     }
 
+    private let resumeHTML: (@Sendable () -> Void)?
     private let truncateFirst: String?
     private let allowsCrossOrigin: Bool
     private var identifyingRequests = Set<String>()
@@ -72,7 +73,9 @@ final class LocalPageFixture: @unchecked Sendable {
     private var awaitingResponse: [String: XCTestExpectation] = [:]
 
     init(timeout: TimeInterval = 15, truncateFirst: String? = nil, allowsCrossOrigin: Bool = false,
+         resumeHTML: (@Sendable () -> Void)? = nil,
          respond: @escaping @Sendable (String) -> Response?) throws {
+        self.resumeHTML = resumeHTML
         self.truncateFirst = truncateFirst
         self.allowsCrossOrigin = allowsCrossOrigin
         let parameters = NWParameters.tcp
@@ -182,7 +185,14 @@ final class LocalPageFixture: @unchecked Sendable {
             let truncated = path == truncateFirst && count(path) == 1
             let body = truncated ? reply.body.prefix(reply.body.count / 2) : reply.body
             // Send a clean TCP FIN with the response instead of aborting the socket while WebKit still drains it.
-            connection.send(content: Data(head.utf8) + body, contentContext: .finalMessage, isComplete: true,
+            var response = Data(head.utf8) + body
+            if let resumeHTML, reply.mime == "text/html", !body.isEmpty {
+                // Stream all but the final byte so WebKit can commit while the parser is still active.
+                connection.send(content: response.dropLast(), completion: .idempotent)
+                response = response.suffix(1)
+                resumeHTML()
+            }
+            connection.send(content: response, contentContext: .finalMessage, isComplete: true,
                             completion: .contentProcessed { [weak self] error in
                 if error == nil { finish() }
                 if error != nil || truncated {

@@ -158,9 +158,11 @@ compile while tests run. Explicit focus, failed-only and full commands always ex
 
 The local test queue prefers iOS 27.3 when installed for the requested model. Explicit runtime
 requests and retries keep their original runtime. Simulator runners start one at a time and can
-execute concurrently once ready. Use `test-pool timings` to check startup delays and SpringBoard stalls.
+execute concurrently once ready. Use `test-pool timings` to check startup delays, `appStalls` and
+`springboardStalls`.
 
-Two SpringBoard idle timeouts in the same local UI test interrupt that run. The queue releases
+Two idle timeouts for Xenon or two for SpringBoard in the same local UI test interrupt that run.
+One timeout from each process does not trigger recovery. The queue releases
 the device and Xenon retries just that method once on a fresh matching lease using the same build.
 The original bundle and its adjacent `.springboard.json` file identify the interruption. Record both
 attempts. When other tests were selected, the runner checks the original bundle for failures
@@ -211,9 +213,10 @@ results and result bundles from each attempt.
 
 A failed simulator test gets at most two more attempts on the same device and build. Each attempt
 selects only the methods that just failed. A warning identifies the retries and the original failure
-remains in the results. If XCTest crashes while preparing to run tests and that system failure is the
-sole result (whether or not the crash report includes a symbolicated `handleStalledWait:` frame),
-CI relaunches once on the same simulator. No completed test repeats.
+remains in the results. A retried method that now skips its device check ends its retries: the first
+attempt failed before reaching the check. If XCTest crashes or times out while preparing to run tests
+and that system failure is the sole result (whether or not a crash report includes a symbolicated
+`handleStalledWait:` frame), CI relaunches once on the same simulator. No completed test repeats.
 Missing results, missing selectors, other infrastructure errors and exhausted retries fail the job.
 The phone selection and other Macs still report their own results after an iPad failure.
 

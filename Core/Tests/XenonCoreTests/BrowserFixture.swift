@@ -51,6 +51,7 @@ struct BrowserFixture {
         sceneID: String = "single",
         supportsMultipleScenes: Bool = true,
         sharing: BrowserStore? = nil,
+        clock: any Clock<Duration> = ContinuousClock(),
         data: WKWebsiteDataStore = .nonPersistent(),
         filterLists: FilterLists? = nil,
         icons: SiteIcons? = nil,
@@ -60,7 +61,7 @@ struct BrowserFixture {
     ) -> BrowserStore {
         let profile = sharing?.profile ?? BrowserStore.Profile(
             defaults: defaults, cachesDirectory: directory, supportsMultipleScenes: supportsMultipleScenes,
-            kagiSession: kagi, websiteDataStore: data,
+            kagiSession: kagi, clock: clock, websiteDataStore: data,
             siteIcons: icons ?? SiteIcons(directory: directory.appending(path: "Icons"), fetch: { _ in nil }),
             support: SupportStore(defaults: defaults),
             filterLists: filterLists ?? FilterLists(defaults: defaults, directory: directory.appending(path: "Fetched"),

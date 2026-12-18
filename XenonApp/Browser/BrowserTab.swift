@@ -108,8 +108,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// A native start page has no WebKit snapshot. Keep its position in memory only, without
     /// publishing a browser update for every scroll frame.
     var startPageOffset: CGFloat = 0
-    /// Whether the web view has drawn a page. Until it has it is blank white, whatever the page or the
-    /// appearance, so its pane shows `launchPicture` or the window's colour over it.
+    /// Whether the first cover has retired. WebKit can still be drawing the document underneath.
     @Published private(set) var hasDrawn = false
     /// The page as it was when the app was last left, which the pane shows from a cold start until the page is back.
     @Published private(set) var launchPicture: UIImage?
@@ -211,9 +210,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published private(set) var committed = false
     /// Whether Xenon has let WebKit show the main frame's response for the page being loaded. WebKit commits it next.
     @Published private(set) var allowedResponse = false
+    /// Xenon allowed the main frame's navigation to the address last loaded, so WebKit can send its request.
+    @Published private(set) var allowedNavigation = false
     /// Whether the tab's page process has answered, to a new tab's no-op script or by starting a load.
     /// A slow machine can take seconds to launch one.
     @Published private(set) var pageProcessReady = false
+    /// Whether the tab's page scripts are read, so Xenon can allow its next navigation at once.
+    @Published private(set) var pageScriptsReady = false
     private var finished = false
     private var hasRenderedDocument = false
     private var loadedFromForm = false
@@ -376,6 +379,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
         if url != nil { startCoverDeadline() }
         applyPrivacy(to: webView)
+        // A navigation's policy waits for these. Read them while the page process starts and the address is typed.
+        Task { [weak self] in _ = await self?.readPageScripts() }
         return webView
     }
 
@@ -387,6 +392,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         scriptDefaults = nil
         darkPages = nil
         readerEngine = nil
+        pageScriptsReady = false
         cookieAnswers = nil
         loadedWebView = nil
     }
@@ -468,7 +474,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         heldPageWaitsForPictures = false
     }
 
-    private func track(_ navigation: WKNavigation?, restoring: Bool = false) {
+    /// Pass `started` when the page process reports a navigation it began, which Xenon has already allowed.
+    private func track(_ navigation: WKNavigation?, restoring: Bool = false, started: Bool = false) {
         guard navigation !== currentNavigation else { return }
         if currentNavigation != nil {
             retireNavigation()
@@ -480,6 +487,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if restoring { reconstruction = navigation }
         committed = false
         allowedResponse = false
+        if !started { allowedNavigation = false }
         startCoverDeadline()
     }
 
@@ -605,8 +613,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         #endif
     }
 
-    private func uncoverAfterPaint(in webView: WKWebView) {
+    private func uncoverFirstPage(in webView: WKWebView) {
         guard !hasDrawn || launchScroll > 0 else { return }
+        // A fresh tab has no previous page to protect. Let WebKit present incremental content
+        // from commit, even when a deferred script holds DOMContentLoaded. Only restoration
+        // needs to wait for WebKit to lay out the page and reset its scroll position.
+        if reconstruction == nil, launchPicture == nil, launchScroll == 0 {
+            revealPage()
+            return
+        }
         let document = documents
         let navigation = currentNavigation
         webView.callAsyncJavaScript("""
@@ -685,6 +700,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         retireNavigation()
         committed = false
         allowedResponse = false
+        allowedNavigation = false
         attemptedBundledRecovery = false
         recovering = false
         heldForRules = false
@@ -1172,11 +1188,20 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         isDarkPage = enabled
     }
 
-    private func preparePageScripts(for page: URL, in view: WKWebView) async {
-        guard let darkPages, view === loadedWebView else { return }
-        let engine = readerEngine == nil ? await Self.readerSource.value : nil
+    /// The page scripts' sources, read once off the main actor and kept for every later navigation.
+    private func readPageScripts() async -> (reader: String?, consent: String?) {
+        guard let darkPages else { return (nil, nil) }
+        let reader = readerEngine == nil ? Self.readerSource : nil
         await darkPages.prepare()
         let source = answersCookies && cookieAnswers == nil ? await PageTools.consentSource.value : nil
+        let engine = await reader?.value
+        if darkPages === self.darkPages, !pageScriptsReady { pageScriptsReady = true }
+        return (engine, source)
+    }
+
+    private func preparePageScripts(for page: URL, in view: WKWebView) async {
+        guard darkPages != nil, view === loadedWebView else { return }
+        let (engine, source) = await readPageScripts()
         guard view === loadedWebView else { return }
         let destination = Self.publicURL(page)
         stageRules(for: destination, in: view)
@@ -1589,7 +1614,7 @@ extension BrowserTab: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         guard loadedWebView === webView, let navigation, !retired.contains(navigation) else { return }
         cancelPanel()
-        track(navigation)
+        track(navigation, started: true)
         holdPage(of: webView)
         // Only the page process reports a load it started.
         if !pageProcessReady { pageProcessReady = true }
@@ -1671,7 +1696,7 @@ extension BrowserTab: WKNavigationDelegate {
             pinsItsTop = false
             pinsItsBottom = false
         }
-        uncoverAfterPaint(in: webView)
+        uncoverFirstPage(in: webView)
         applyZoom()
     }
 
@@ -1700,7 +1725,7 @@ extension BrowserTab: WKNavigationDelegate {
         if committed, displayedPage == url, usesAutomaticReader { toggleReader(automatically: true) }
         notePinnedTop()
         // WebKit can return the new page to the top after the load finishes, on its first drawn frame.
-        if hasDrawn, launchScroll > 0 { uncoverAfterPaint(in: webView) }
+        if hasDrawn, launchScroll > 0 { uncoverFirstPage(in: webView) }
         if hasDrawn { capturePagePreview() }
         guard rawURL.scheme?.lowercased() != ReleaseNotes.bundledScheme else { return }
         let iconGeneration = siteIcons.generation
@@ -1994,6 +2019,7 @@ extension BrowserTab: WKNavigationDelegate {
         }
         if navigationAction.targetFrame?.isMainFrame == true, !navigationAction.shouldPerformDownload {
             await preparePageScripts(for: url, in: webView)
+            if loadedWebView === webView { allowedNavigation = true }
         }
         return (navigationAction.shouldPerformDownload ? .download : .allow, preferences)
     }

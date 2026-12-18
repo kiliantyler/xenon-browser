@@ -60,6 +60,13 @@ extension BrowserSessionTests {
         XCTAssertEqual(tab.controls, .shown, "The page went on with the address hidden")
     }
 
+    /// Keeps the main thread busy and away from its run loop, as a loaded runner does, so no frame is drawn
+    /// until the frame clock has moved on by `seconds`.
+    private func holdMainThread(for seconds: CFTimeInterval) {
+        let end = CACurrentMediaTime() + seconds
+        while CACurrentMediaTime() < end {}
+    }
+
     /// Shows a tab's page as its pane does, filling the window and inset below an 82pt status band.
     private func showingPane(of tab: BrowserTab, keepsBarsBelowTop: Bool = true) throws -> UIWindow {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -168,6 +175,10 @@ extension BrowserSessionTests {
         defer { observer.cancel() }
         tab.controls = .away
         tab.pageBottom = BrowserLayout.PageBottom(expanded: 76, obscured: 0)
+        // A busy runner, or phone, draws the first frame of the slide late. Start the slide now and hold the
+        // main thread past the toolbars' whole curve: the edges still leave a frame at a time from that frame.
+        window.layoutIfNeeded()
+        holdMainThread(for: Spring.browser.settlingDuration)
         await fulfillment(of: [gone], timeout: 5)
         XCTAssertTrue(steps.contains { $0.bottom > 0 && $0.bottom < 76 }, "The site's tab bar dropped in one step: \(steps)")
         XCTAssertTrue(steps.contains { $0.top > 0 && $0.top < 82 }, "The page lost its top cover in one step: \(steps)")

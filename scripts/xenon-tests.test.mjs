@@ -186,9 +186,14 @@ function simulatorFixture(t) {
       echo "$artifact" >> consumed
       if [ -f inject ]; then
         paste -sd, selectors >> attempts
-        if [ "$TEST_POOL_WATCH_SPRINGBOARD" = 1 ] && { [ ! -f stalled ] || [ "$STALL_TEST" = twice ]; }; then
+        if [ "$TEST_POOL_WATCH_SPRINGBOARD" = 1 ] && { [ ! -f stalled ] || [ "$STALL_TEST" = twice ] || [ "$STALL_TEST" = app ]; }; then
           touch stalled
-          echo '{"test":"${focusMethod}","device":"12345678-1234-1234-1234-123456789ABC"}' > "$bundle.springboard.json"
+          source=""
+          if [ "$STALL_TEST" = app ]; then
+            [ "$TEST_POOL_WATCH_APP" = dev.kil.xenon ] || exit 1
+            source='"source":"application",'
+          fi
+          echo '{'"$source"'"test":"${focusMethod}","device":"12345678-1234-1234-1234-123456789ABC"}' > "$bundle.springboard.json"
           if [ -f partial ]; then
             cp partial completed
           else
@@ -225,7 +230,7 @@ function simulatorFixture(t) {
   return cwd;
 }
 
-for (const outcome of ["once", "twice", "other-failure", "same-device"]) test("local SpringBoard recovery " + outcome, t => {
+for (const outcome of ["once", "twice", "app", "other-failure", "same-device"]) test("local idle recovery " + outcome, t => {
   const cwd = simulatorFixture(t);
   writeFileSync(join(cwd, "inject"), "");
   const ids = [focusMethod + "Before", focusMethod, focusMethod + "After"];
@@ -233,6 +238,7 @@ for (const outcome of ["once", "twice", "other-failure", "same-device"]) test("l
     { cwd, stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, STALL_TEST: outcome,
       FAILED_ID: outcome === "other-failure" ? "Before" : "", XENON_IPAD: "", TEST_POOL_HOST: "local" } });
   if (outcome === "once") run();
+  else if (outcome === "app") assert.throws(run, /Xenon stalled again/);
   else if (outcome === "same-device") assert.throws(run, /requires a fresh simulator/);
   else assert.throws(run, outcome === "twice" ? /SpringBoard stalled again/ : /Other tests failed/);
   const attempts = readFileSync(join(cwd, "attempts"), "utf8").trim().replaceAll("-only-testing:", "").split("\n");
@@ -537,7 +543,8 @@ test("the release split reduces the longest first pass from GetMac run 500673314
   assert.ok(Math.max(...costs) < previous, costs.join(", "));
 });
 
-for (const outcome of ["recovered", "persistent", "infrastructure", "startup", "unsymbolicated", "stalled", "partial"]) {
+for (const outcome of ["recovered", "persistent", "infrastructure", "startup", "unsymbolicated", "timeout", "stalled", "partial",
+  "skipped"]) {
   test("hosted regression retries only failing methods on the same device: " + outcome, t => {
     const cwd = mkdtempSync(join(tmpdir(), "xenon-retry-"));
     t.after(() => rmSync(cwd, { recursive: true, force: true }));
@@ -555,11 +562,13 @@ for (const outcome of ["recovered", "persistent", "infrastructure", "startup", "
       fs.appendFileSync("calls", JSON.stringify(args) + "\\n");
       fs.mkdirSync(bundle);
       const launch = fs.readFileSync("calls", "utf8").trim().split("\\n").length;
-      const attempt = ["startup", "unsymbolicated"].includes(process.env.OUTCOME) ? launch - 1 : launch;
+      const attempt = ["startup", "unsymbolicated", "timeout"].includes(process.env.OUTCOME) ? launch - 1 : launch;
       const failing = attempt < 3 || process.env.OUTCOME === "persistent";
       const methods = attempt === 1 ? ["ok", "one", "two"] : attempt === 2 ? ["one", "two"] : ["two"];
       let testNodes = methods.map(name => ({
-        nodeType: "Test Case", result: name === "two" && failing || name === "one" && attempt === 1 ? "Failed" : "Passed",
+        nodeType: "Test Case", result: name === "two" && failing || name === "one" && attempt === 1 ? "Failed"
+          // A method that failed before reaching its device check skips on its retry.
+          : name === "two" && process.env.OUTCOME === "skipped" ? "Skipped" : "Passed",
         durationInSeconds: name === "ok" ? 45 : 1,
         nodeIdentifierURL: "test://com.apple.xcode/Xenon/XenonUITests/Forms/" + name,
       }));
@@ -567,12 +576,13 @@ for (const outcome of ["recovered", "persistent", "infrastructure", "startup", "
         if (process.env.OUTCOME !== "partial") testNodes = [];
         const message = process.env.OUTCOME === "unsymbolicated"
           ? "The test runner crashed while preparing to run tests: XenonUITests-Runner"
+          : process.env.OUTCOME === "timeout" ? "The test runner timed out while preparing to run tests."
           : "The test runner crashed while preparing to run tests: XenonUITests-Runner at -[XCTWaiter(StallHandling) handleStalledWait:]";
         const systemFailure = { nodeType: "Test Suite", name: "System Failures", children: [{
           nodeType: "Test Case", result: "Failed", name: "XenonUITests-Runner (123) encountered an error",
           children: [{ nodeType: "Failure Message", name: message }],
         }] };
-        testNodes.push(process.env.OUTCOME === "unsymbolicated"
+        testNodes.push(["unsymbolicated", "timeout"].includes(process.env.OUTCOME)
           ? { nodeType: "Test Plan", name: "Xenon", children: [{ nodeType: "UI test bundle", name: "XenonUITests", children: [systemFailure] }] }
           : systemFailure);
       }
@@ -583,13 +593,13 @@ for (const outcome of ["recovered", "persistent", "infrastructure", "startup", "
     const run = () => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "ci-shard", "2", "3", cwd],
       { cwd, stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, XENON_IPAD: "", OUTCOME: outcome,
         GITHUB_STEP_SUMMARY: join(cwd, "summary") } });
-    const recovered = outcome === "recovered" || outcome === "startup" || outcome === "unsymbolicated";
-    if (recovered) run();
+    const recovered = ["recovered", "startup", "unsymbolicated", "timeout"].includes(outcome);
+    if (recovered || outcome === "skipped") run();
     else if (outcome === "stalled" || outcome === "partial") assert.throws(run, /handleStalledWait/);
     else assert.throws(run, /Check .*tests\.xcresult/);
     const calls = readFileSync(join(cwd, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line));
     const expected = [["XenonUITests"], ["XenonUITests/Forms/one", "XenonUITests/Forms/two"], ["XenonUITests/Forms/two"]];
-    if (["startup", "unsymbolicated", "stalled"].includes(outcome)) expected.unshift(expected[0]);
+    if (["startup", "unsymbolicated", "timeout", "stalled"].includes(outcome)) expected.unshift(expected[0]);
     if (outcome === "stalled") expected.length = 2;
     if (outcome === "infrastructure" || outcome === "partial") expected.length = 1;
     assert.deepEqual(calls.map(args => args.filter(arg => arg.startsWith("-only-testing:")).map(arg => arg.slice(14))), expected);
@@ -604,7 +614,8 @@ for (const outcome of ["recovered", "persistent", "infrastructure", "startup", "
     assert.equal(entry("ok").flaky, false);
     assert.equal(entry("two").flaky, recovered);
     assert.deepEqual(entry("two").attempts.map(a => a.result),
-      outcome === "infrastructure" ? ["Failed"] : ["Failed", "Failed", recovered ? "Passed" : "Failed"]);
+      outcome === "infrastructure" ? ["Failed"]
+        : ["Failed", "Failed", recovered ? "Passed" : outcome === "skipped" ? "Skipped" : "Failed"]);
     assert.match(readFileSync(join(cwd, "summary"), "utf8"), /XenonUITests\/Forms\/two/);
   });
 }

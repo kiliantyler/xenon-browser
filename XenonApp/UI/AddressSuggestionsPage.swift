@@ -75,8 +75,9 @@ struct AddressSuggestionsPage: View {
                     LibraryRow(title: Text(start), detail: "Open Address", symbol: "arrow.up.forward") {
                         choose { browser.navigate(start, in: tab) }
                     }
-                    // UI tests time a first request from here, once WebKit can send it.
-                    .accessibilityIdentifier(tab.pageProcessReady || tab.committed ? "OpenAddress.ready" : "OpenAddress")
+                    // UI tests time a first request from here, once WebKit can send it and Xenon can allow it at once.
+                    .accessibilityIdentifier((tab.pageProcessReady && tab.pageScriptsReady) || tab.committed
+                                             ? "OpenAddress.ready" : "OpenAddress")
                     .frame(minHeight: 50)
                 }
                 if !sites.isEmpty {
