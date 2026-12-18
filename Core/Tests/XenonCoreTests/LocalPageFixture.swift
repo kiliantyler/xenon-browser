@@ -67,6 +67,7 @@ final class LocalPageFixture: @unchecked Sendable {
     private var requests: [String: [String]] = [:]
     /// Connections accepted that have not yet delivered a complete request.
     private var unfinished = 0
+    private var activeConnections: [ObjectIdentifier: NWConnection] = [:]
     private var responses: [String: Int] = [:]
     private var awaitingResponse: [String: XCTestExpectation] = [:]
 
@@ -81,7 +82,10 @@ final class LocalPageFixture: @unchecked Sendable {
         listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
         listener.newConnectionHandler = { [weak self] connection in
             guard let self else { return connection.cancel() }
-            lock.withLock { unfinished += 1 }
+            lock.withLock {
+                unfinished += 1
+                activeConnections[ObjectIdentifier(connection)] = connection
+            }
             connection.start(queue: queue)
             receive(connection, header: Data(), respond: respond)
         }
@@ -92,7 +96,15 @@ final class LocalPageFixture: @unchecked Sendable {
         }
     }
 
-    deinit { listener.cancel() }
+    deinit {
+        let connections = lock.withLock {
+            let current = Array(activeConnections.values)
+            activeConnections.removeAll()
+            return current
+        }
+        for connection in connections { connection.cancel() }
+        listener.cancel()
+    }
 
     func url(_ path: String = "/") throws -> URL {
         let port = try XCTUnwrap(listener.port)
@@ -118,28 +130,43 @@ final class LocalPageFixture: @unchecked Sendable {
         return sent
     }
 
+    private func close(_ connection: NWConnection, releaseUnfinished: Bool) {
+        let removed = lock.withLock {
+            let removed = activeConnections.removeValue(forKey: ObjectIdentifier(connection)) != nil
+            if removed, releaseUnfinished { unfinished = max(0, unfinished - 1) }
+            return removed
+        }
+        if removed { connection.cancel() }
+    }
+
     private func receive(_ connection: NWConnection, header: Data, respond: @escaping @Sendable (String) -> Response?) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { [weak self] chunk, _, complete, _ in
-            guard let self, let chunk else { return connection.cancel() }
+            guard let self else { return connection.cancel() }
+            guard let chunk else { return self.close(connection, releaseUnfinished: true) }
             let received = header + chunk
+            // A TLS ClientHello (from HTTPS-First fallback) or other non-HTTP bytes will never end in \r\n\r\n.
+            // Close immediately so WebKit falls back to HTTP without waiting seconds for a TLS handshake timeout.
+            if let first = received.first, !(UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(first) {
+                return self.close(connection, releaseUnfinished: true)
+            }
             let parts = String(decoding: received, as: UTF8.self).components(separatedBy: "\r\n\r\n")
             let length = parts[0].components(separatedBy: "\r\n").first {
                 $0.lowercased().hasPrefix("content-length:")
             }.flatMap { Int($0.dropFirst("Content-Length:".count).trimmingCharacters(in: .whitespaces)) } ?? 0
             guard parts.count > 1, parts[1].utf8.count >= length else {
-                if complete || received.count > 16_384 { connection.cancel() }
-                else { receive(connection, header: received, respond: respond) }
+                if complete || received.count > 16_384 { self.close(connection, releaseUnfinished: true) }
+                else { self.receive(connection, header: received, respond: respond) }
                 return
             }
             let fields = parts[0].split(separator: " ", maxSplits: 2)
-            guard fields.count == 3 else { return connection.cancel() }
+            guard fields.count == 3 else { return self.close(connection, releaseUnfinished: true) }
             let path = String(fields[1])
             let sent = lock.withLock {
                 if parts[0].lowercased().components(separatedBy: "\r\n").contains(where: {
                     $0.hasPrefix("cookie:") || $0.hasPrefix("referer:")
                 }) { identifyingRequests.insert(path) }
                 requests[path, default: []].append("\(fields[0]) \(parts[1])")
-                unfinished -= 1
+                unfinished = max(0, unfinished - 1)
                 return awaitingResponse.removeValue(forKey: path)
             }
             let finish = {
@@ -147,16 +174,24 @@ final class LocalPageFixture: @unchecked Sendable {
                 sent?.fulfill()
             }
             guard let reply = respond(path) else {
-                connection.cancel()
+                self.close(connection, releaseUnfinished: false)
                 return finish()
             }
             let cors = allowsCrossOrigin ? "Access-Control-Allow-Origin: *\r\n" : ""
             let head = "HTTP/1.1 200 OK\r\n\(cors)Content-Type: \(reply.mime)\r\nContent-Length: \(reply.body.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
             let truncated = path == truncateFirst && count(path) == 1
             let body = truncated ? reply.body.prefix(reply.body.count / 2) : reply.body
-            connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { error in
-                connection.cancel()
+            // Send a clean TCP FIN with the response instead of aborting the socket while WebKit still drains it.
+            connection.send(content: Data(head.utf8) + body, contentContext: .finalMessage, isComplete: true,
+                            completion: .contentProcessed { [weak self] error in
                 if error == nil { finish() }
+                if error != nil || truncated {
+                    self?.close(connection, releaseUnfinished: false)
+                } else {
+                    connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { [weak self] _, _, _, _ in
+                        self?.close(connection, releaseUnfinished: false)
+                    }
+                }
             })
         }
     }

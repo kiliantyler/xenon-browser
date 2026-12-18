@@ -109,7 +109,7 @@ final class EdgeToolbarUITests: BrowserUITests {
         let article = app.webViews.firstMatch.staticTexts["Long article"]
         XCTAssertTrue(article.appears(), "The website did not draw after its response")
         // The update that brings the tip reopens the website the tester left in front.
-        try awaitFixtureResponse(for: "/") {
+        try awaitFixtureResponse(for: "/", relaunches: true) {
             try relaunchUsingSavedValue(for: "-browser.session.v1", overriding: ["-xenon.feedback.tipSeen": "NO"])
         }
         XCTAssertTrue(article.appears(), "The restored website did not draw after its response")
@@ -252,6 +252,7 @@ final class EdgeToolbarUITests: BrowserUITests {
                     let slider = app.sliders[name]
                     let start = slider.coordinate(withNormalizedOffset: CGVector(dx: slider.normalizedSliderPosition, dy: 0.5))
                     let end = slider.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+                        .withOffset(CGVector(dx: 16, dy: 0))
                     start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
                     XCTAssertEqual(slider.value as? String, "\(maximum) points")
                 }

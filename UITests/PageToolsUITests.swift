@@ -56,7 +56,7 @@ final class PageToolsUITests: BrowserUITests {
         item.press(forDuration: 1)
         let save = app.buttons["Save Offline"]
         XCTAssertTrue(save.appears(), "A saved link needs an explicit offline action")
-        save.tap()
+        awaitFixtureResponse(for: "/", commits: false) { save.tap() }
         let saved = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Available offline'")).firstMatch
         XCTAssertTrue(saved.appears())
         origin = nil
