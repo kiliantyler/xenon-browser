@@ -135,14 +135,31 @@ final class ViewportUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Show toolbars"].appears())
         XCTAssertTrue(tabs.waitForNonExistence(timeout: uiTimeout))
         XCTAssertFalse(app.textFields.firstMatch.exists)
-        let window = windowFrame
-        XCTAssertTrue(pageSettles(at: window.minY),
-                      "Header \(header.frame), bottom bar \(tabBar.frame), page \(page.frame), window \(window)")
+        // The tucked page's layout viewport is the window's height, from its site bar at 0 to its tab bar's foot.
         XCTAssertTrue(page.staticTexts["Screen 0 at 100%"].appears())
-        // At fractional scroll offsets accessibility can round the button's height outwards.
-        // Use the fixture's fixed height at the current window scale to locate its lower edge.
-        let barHeight = CGFloat(Self.fixtureBarHeight) * windowScale
-        tabBar.waitForFrame { abs($0.minY + barHeight - window.maxY) < 1 }
+        // After some scrolls WebKit reports the page's accessibility frames scaled by 1.001 about the document's
+        // origin while it draws the page unscaled. Take that scale from the tab bar's fixed height and remove it at
+        // each bar's place in the document, which the page reports, to compare where WebKit draws them.
+        let scroll = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Scroll position '")).firstMatch
+        let barHeight = CGFloat(Self.fixtureBarHeight)
+        let barTop = app.frame.height - barHeight
+        func drawnTop(of element: XCUIElement, at top: CGFloat) -> CGFloat? {
+            guard element.exists, tabBar.exists, let offset = Double(scroll.label.dropFirst("Scroll position ".count))
+            else { return nil }
+            let scale = windowScale
+            let excess = tabBar.frame.height / (barHeight * scale) - 1
+            return element.frame.minY - scale * excess * (top + CGFloat(offset))
+        }
+        let window = windowFrame
+        let edges = NSPredicate { _, _ in
+            guard let headerTop = drawnTop(of: header, at: 0), let tabBarTop = drawnTop(of: tabBar, at: barTop) else {
+                return false
+            }
+            return abs(headerTop - window.minY) < 1 && abs(tabBarTop + barHeight * self.windowScale - window.maxY) < 1
+        }
+        let settled = XCTNSPredicateExpectation(predicate: edges, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: uiTimeout), .completed,
+                       "Header \(header.frame), bottom bar \(tabBar.frame), \(scroll.label), page \(page.frame), window \(window)")
         page.swipeDown()
         XCTAssertTrue(tabs.appears())
         XCTAssertTrue(app.textFields.firstMatch.isHittable)
