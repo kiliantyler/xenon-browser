@@ -89,6 +89,8 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
           TOTAL: ${{ strategy.job-total }}
+          # xcodebuild passes it to the UI tests as XENON_HOSTED for the page-start ceiling in BrowserUITests.swift.
+          TEST_RUNNER_XENON_HOSTED: "1"
         run: node scripts/xenon-tests.mjs ci-shard "$SHARD" "$TOTAL" "$RUNNER_TEMP/XenonDerivedData"
       - name: Publish compact test health report
         if: ${{ !cancelled() && inputs.regression && hashFiles('.build/test-health.json') != '' }}
