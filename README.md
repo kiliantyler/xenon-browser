@@ -158,9 +158,11 @@ compile while tests run. Explicit focus, failed-only and full commands always ex
 
 The local test queue prefers iOS 27.3 when installed for the requested model. Explicit runtime
 requests and retries keep their original runtime. Simulator runners start one at a time and can
-execute concurrently once ready. Use `test-pool timings` to check startup delays and SpringBoard stalls.
+execute concurrently once ready. Use `test-pool timings` to check startup delays, `appStalls` and
+`springboardStalls`.
 
-Two SpringBoard idle timeouts in the same local UI test interrupt that run. The queue releases
+Two idle timeouts for Xenon or two for SpringBoard in the same local UI test interrupt that run.
+One timeout from each process does not trigger recovery. The queue releases
 the device and Xenon retries just that method once on a fresh matching lease using the same build.
 The original bundle and its adjacent `.springboard.json` file identify the interruption. Record both
 attempts. When other tests were selected, the runner checks the original bundle for failures

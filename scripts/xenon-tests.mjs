@@ -581,15 +581,20 @@ function remainingSelectors(path, build, destination, selection, completed) {
 
 // Only the local queue emits this receipt. A retired lease ID resolves to
 // another simulator of the same model and runtime, using the same products.
-async function recoverSpringBoard(path, selection, build, recovery) {
-  const { test, device } = JSON.parse(readFileSync(path + ".springboard.json", "utf8"));
+async function recoverIdleStall(path, selection, build, recovery) {
+  // Existing queues omit the source for SpringBoard timeouts.
+  const { test, device, source = "springboard" } = JSON.parse(readFileSync(path + ".springboard.json", "utf8"));
   const destination = "id=" + device;
-  if (typeof test !== "string" || !/^XenonUITests\/\w+\/test\w+$/.test(test) || !udid.test(destination)
+  if (!["springboard", "application"].includes(source) || typeof test !== "string"
+      || !/^XenonUITests\/\w+\/test\w+$/.test(test) || !udid.test(destination)
       || !selection.some(id => test === id || test.startsWith(id + "/"))) {
-    throw new Error("Unexpected SpringBoard stall receipt for " + path);
+    throw new Error("Unexpected idle stall receipt for " + path);
   }
-  if (recovery?.retry || recovery?.skip.includes(test)) throw new Error("SpringBoard stalled again during " + test + ". Check " + path);
-  console.warn("SpringBoard stalled twice during", test, "in", path, "Retrying only that method on a fresh lease.");
+  const processName = source === "application" ? "Xenon" : "SpringBoard";
+  if (recovery?.retry || recovery?.skip.includes(test)) {
+    throw new Error(processName + " stalled again during " + test + ". Check " + path);
+  }
+  console.warn(processName, "stalled twice during", test, "in", path, "Retrying only that method on a fresh lease.");
   const retry = await simulate([test], destination, build, 0, undefined, { device, retry: true, skip: [] });
   if (selection.length === 1 && selection[0] === test) return retry;
 
@@ -623,11 +628,16 @@ async function simulate(selection, device, build = buildLocalTests(), retries = 
   args.push("-resultBundlePath", path);
   if (recovery) args.push(...recovery.skip.map(id => "-skip-testing:" + id));
   const env = recovery ? localRecoveryEnv() : { ...process.env };
-  if (!build.shard && selection.some(id => id === ui || id.startsWith(ui + "/"))) env.TEST_POOL_WATCH_SPRINGBOARD = "1";
-  else delete env.TEST_POOL_WATCH_SPRINGBOARD;
+  if (!build.shard && selection.some(id => id === ui || id.startsWith(ui + "/"))) {
+    env.TEST_POOL_WATCH_SPRINGBOARD = "1";
+    env.TEST_POOL_WATCH_APP = "dev.kil.xenon";
+  } else {
+    delete env.TEST_POOL_WATCH_SPRINGBOARD;
+    delete env.TEST_POOL_WATCH_APP;
+  }
   const [status, signal] = await once(spawn("xcodebuild", args, { stdio: "inherit", env }), "close");
   if (!build.shard && status !== 0 && existsSync(path + ".springboard.json")) {
-    return recoverSpringBoard(path, selection, build, recovery);
+    return recoverIdleStall(path, selection, build, recovery);
   }
   if (!existsSync(path)) throw new Error(`No result bundle for ${device} (xcodebuild ${signal ?? status})`);
   // The relaunch and all focused retries pin the simulator by ID.
@@ -635,10 +645,10 @@ async function simulate(selection, device, build = buildLocalTests(), retries = 
   writeFileSync(join(dir, "results.json"), JSON.stringify(report, null, 2));
   const id = report.devices.length === 1 && report.devices[0].deviceId;
   if (recovery && (!id || id.toUpperCase() === recovery.device.toUpperCase())) {
-    throw new Error("SpringBoard recovery requires a fresh simulator. Check " + path);
+    throw new Error("Idle recovery requires a fresh simulator. Check " + path);
   }
   if (recovery?.retry && report.tests.some(t => t.id !== selection[0])) {
-    throw new Error("Unexpected test in focused SpringBoard retry. Check " + path);
+    throw new Error("Unexpected test in focused idle retry. Check " + path);
   }
   if (build.shard && (!id || (device.startsWith("id=") && device !== "id=" + id))) {
     throw new Error("Unexpected regression simulator for " + path);
