@@ -62,7 +62,7 @@
       "paths": ["UITests"],
       "multiline": true,
       "patterns": [
-        "func test\\w+\\([^\\n]*\\{(?:(?!\\n    \\})[\\s\\S])*?\\n        func \\w+\\([^\\n]*\\{(?:(?!\\n        \\})[\\s\\S])*?openSettings\\(\\)",
+        "func test\\w+\\([^\\n]*\\{(?:(?!\\n    \\})[\\s\\S])*?\\n        func (\\w+)\\([^\\n]*\\{(?:(?!\\n        \\})[\\s\\S])*?openSettings\\(\\)(?:(?!\\n        \\})[\\s\\S])*?\\n        \\}(?:(?!\\n    \\})[\\s\\S])*?\\b\\1\\((?:(?!\\n    \\}|relaunch\\w*\\()[\\s\\S])*?\\b\\1\\(",
         "func test\\w+\\([^\\n]*\\{(?:(?!\\n    \\})[\\s\\S])*?openSettings\\(\\)(?:(?!\\n    \\}|relaunch\\w*\\()[\\s\\S])*?openSettings\\(\\)"
       ],
       "message": "test-audit oversized: give each state of a preference its own test. Fix a state with its launch argument and spend one Settings visit on the edit under test, never one visit per state."
