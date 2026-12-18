@@ -543,8 +543,9 @@ test("the release split reduces the longest first pass from GetMac run 500673314
   assert.ok(Math.max(...costs) < previous, costs.join(", "));
 });
 
-for (const outcome of ["recovered", "persistent", "infrastructure", "startup", "unsymbolicated", "timeout", "stalled", "partial",
-  "skipped"]) {
+// Each of these fails once before any test runs, then the shard relaunches and recovers.
+const startupOutcomes = ["startup", "unsymbolicated", "timeout", "signal"];
+for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOutcomes, "stalled", "partial", "unrelated", "skipped"]) {
   test("hosted regression retries only failing methods on the same device: " + outcome, t => {
     const cwd = mkdtempSync(join(tmpdir(), "xenon-retry-"));
     t.after(() => rmSync(cwd, { recursive: true, force: true }));
@@ -562,7 +563,7 @@ for (const outcome of ["recovered", "persistent", "infrastructure", "startup", "
       fs.appendFileSync("calls", JSON.stringify(args) + "\\n");
       fs.mkdirSync(bundle);
       const launch = fs.readFileSync("calls", "utf8").trim().split("\\n").length;
-      const attempt = ["startup", "unsymbolicated", "timeout"].includes(process.env.OUTCOME) ? launch - 1 : launch;
+      const attempt = ${JSON.stringify(startupOutcomes)}.includes(process.env.OUTCOME) ? launch - 1 : launch;
       const failing = attempt < 3 || process.env.OUTCOME === "persistent";
       const methods = attempt === 1 ? ["ok", "one", "two"] : attempt === 2 ? ["one", "two"] : ["two"];
       let testNodes = methods.map(name => ({
@@ -572,17 +573,19 @@ for (const outcome of ["recovered", "persistent", "infrastructure", "startup", "
         durationInSeconds: name === "ok" ? 45 : 1,
         nodeIdentifierURL: "test://com.apple.xcode/Xenon/XenonUITests/Forms/" + name,
       }));
-      if (!attempt || ["stalled", "partial"].includes(process.env.OUTCOME)) {
+      if (!attempt || ["stalled", "partial", "unrelated"].includes(process.env.OUTCOME)) {
         if (process.env.OUTCOME !== "partial") testNodes = [];
         const message = process.env.OUTCOME === "unsymbolicated"
           ? "The test runner crashed while preparing to run tests: XenonUITests-Runner"
           : process.env.OUTCOME === "timeout" ? "The test runner timed out while preparing to run tests."
+          : process.env.OUTCOME === "signal" ? "Test crashed with signal abrt while preparing to run tests."
+          : process.env.OUTCOME === "unrelated" ? "Test crashed with signal abrt."
           : "The test runner crashed while preparing to run tests: XenonUITests-Runner at -[XCTWaiter(StallHandling) handleStalledWait:]";
         const systemFailure = { nodeType: "Test Suite", name: "System Failures", children: [{
           nodeType: "Test Case", result: "Failed", name: "XenonUITests-Runner (123) encountered an error",
           children: [{ nodeType: "Failure Message", name: message }],
         }] };
-        testNodes.push(["unsymbolicated", "timeout"].includes(process.env.OUTCOME)
+        testNodes.push(["unsymbolicated", "timeout", "signal", "unrelated"].includes(process.env.OUTCOME)
           ? { nodeType: "Test Plan", name: "Xenon", children: [{ nodeType: "UI test bundle", name: "XenonUITests", children: [systemFailure] }] }
           : systemFailure);
       }
@@ -593,21 +596,22 @@ for (const outcome of ["recovered", "persistent", "infrastructure", "startup", "
     const run = () => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "ci-shard", "2", "3", cwd],
       { cwd, stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, XENON_IPAD: "", OUTCOME: outcome,
         GITHUB_STEP_SUMMARY: join(cwd, "summary") } });
-    const recovered = ["recovered", "startup", "unsymbolicated", "timeout"].includes(outcome);
+    const recovered = ["recovered", ...startupOutcomes].includes(outcome);
     if (recovered || outcome === "skipped") run();
     else if (outcome === "stalled" || outcome === "partial") assert.throws(run, /handleStalledWait/);
+    else if (outcome === "unrelated") assert.throws(run, /signal abrt\./);
     else assert.throws(run, /Check .*tests\.xcresult/);
     const calls = readFileSync(join(cwd, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line));
     const expected = [["XenonUITests"], ["XenonUITests/Forms/one", "XenonUITests/Forms/two"], ["XenonUITests/Forms/two"]];
-    if (["startup", "unsymbolicated", "timeout", "stalled"].includes(outcome)) expected.unshift(expected[0]);
+    if ([...startupOutcomes, "stalled"].includes(outcome)) expected.unshift(expected[0]);
     if (outcome === "stalled") expected.length = 2;
-    if (outcome === "infrastructure" || outcome === "partial") expected.length = 1;
+    if (["infrastructure", "partial", "unrelated"].includes(outcome)) expected.length = 1;
     assert.deepEqual(calls.map(args => args.filter(arg => arg.startsWith("-only-testing:")).map(arg => arg.slice(14))), expected);
     for (const args of calls) {
       assert.equal(args[args.indexOf("-xctestrun") + 1], product);
       if (args !== calls[0]) assert.equal(args[args.indexOf("-destination") + 1], "platform=iOS Simulator,id=leased");
     }
-    if (outcome === "stalled" || outcome === "partial") return;
+    if (["stalled", "partial", "unrelated"].includes(outcome)) return;
     const { findings } = JSON.parse(readFileSync(join(cwd, ".build/test-health.json"), "utf8"));
     const entry = name => findings.find(row => row.id === "XenonUITests/Forms/" + name);
     assert.equal(entry("ok").slow, true);
