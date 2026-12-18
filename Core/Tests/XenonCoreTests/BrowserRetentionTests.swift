@@ -326,7 +326,17 @@ final class BrowserRetentionTests: XCTestCase {
             // WebKit removes the empty directory once its web content process has detached.
             try? await WKWebsiteDataStore.remove(forIdentifier: id)
         }
-        try await test(WKWebsiteDataStore(forIdentifier: id))
+        // WebKit runs the network process, which owns this store's disk storage, at background priority and suspends
+        // its storage between requests while no page is on screen. A loaded runner then starves each request for
+        // minutes. Keep a page on screen, as the browser window does.
+        let data = WKWebsiteDataStore(forIdentifier: id)
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = data
+        let page = WKWebView(frame: .zero, configuration: configuration)
+        let window = try showing(page)
+        defer { window.isHidden = true }
+        guard await pageProcessAnswers(page) else { return }
+        try await test(data)
     }
 }
 #endif
