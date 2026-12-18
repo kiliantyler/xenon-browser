@@ -10,6 +10,12 @@
   "filePattern": "((?:Tests|Fixture)[.]swift|[.]test[.][cm]js)$",
   "baseline": ".github/test-rules-baseline.json",
   "rules": {
+    "clock-band-after-scroll": {
+      "paths": ["Core/Tests"],
+      "multiline": true,
+      "patterns": ["scrollTo\\((?:(?!\\n    \\}|fulfillment\\()[\\s\\S])*?\\.bandColour\\b"],
+      "message": "test-audit clock: after a script scrolls the page, wait for the page's band report (its under-page colour) under the shared ceiling before reading bandColour. WebKit's UI process confirms the scroll, so a frame count can read the old band."
+    },
     "ready-modal-toolbar-editor": {
       "paths": ["UITests/SettingsUITests.swift"],
       "multiline": true,

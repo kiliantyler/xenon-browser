@@ -138,6 +138,19 @@ extension BrowserSessionTests {
         let page = try local.url()
         await completedNavigation(of: tab) { tab.load(page) }
         func checkBand(at offset: Int, blue: Int) async throws {
+            func matches(_ colour: UIColor) -> Bool {
+                var r: CGFloat = 0, b: CGFloat = 0
+                return colour.getRed(&r, green: nil, blue: &b, alpha: nil) && r < 0.01 && abs(b * 255 - CGFloat(blue)) <= 1
+            }
+            // WebKit's UI process confirms a script's scroll: on a fresh page the first scroll event can still read
+            // the old position, so the band's two-frame confirmation lands frames later on a loaded host. Wait for
+            // the page's report, which sets the under-page colour, instead of counting frames.
+            let reported = XCTestExpectation(description: "The page reported the band at \(offset)")
+            reported.assertForOverFulfill = false
+            let reports = view.publisher(for: \.underPageBackgroundColor).sink { _ in
+                if matches(tab.bandColour) { reported.fulfill() }
+            }
+            defer { reports.cancel() }
             let position = try await view.callAsyncJavaScript("""
                 scrollTo(0, target);
                 await new Promise(resolve => requestAnimationFrame(() =>
@@ -145,6 +158,7 @@ extension BrowserSessionTests {
                 return scrollY;
                 """, arguments: ["target": offset], contentWorld: .page)
             XCTAssertEqual(position as? Int, offset)
+            _ = await XCTWaiter().fulfillment(of: [reported], timeout: 15)
             var r: CGFloat = 0, b: CGFloat = 0
             XCTAssertTrue(tab.bandColour.getRed(&r, green: nil, blue: &b, alpha: nil))
             XCTAssertEqual(r, 0, accuracy: 0.01, "The white body must not replace the top edge at \(offset)")
