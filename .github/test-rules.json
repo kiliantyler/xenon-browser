@@ -28,6 +28,11 @@
       "patterns": ["let (\\w+) = app\\.buttons\\[\"Remove filter[^\"\\n]*\"\\](?:(?!\\n    \\}|\\b\\1\\.waitForRest\\()[\\s\\S])*?\\b\\1\\.tap\\(\\)"],
       "message": "test-audit ready: wait for the keyboard to leave and the filter chip to rest before tapping it."
     },
+    "ready-half-sheet-swipe": {
+      "paths": ["UITests"],
+      "patterns": ["\\bcollectionViews\\.firstMatch\\.swipeUp\\(", "\\bsheetList\\.swipeUp\\("],
+      "message": "test-audit ready: a drag on a half-height sheet's list moves the sheet and can spring back. Use revealSettingsControl, which raises the sheet by its grabber first."
+    },
     "ready-stepped-slider-endpoint": {
       "paths": ["UITests"],
       "patterns": ["\\.adjust\\(toNormalizedSliderPosition:\\s*(?:0|1)(?:\\.0+)?\\s*\\)"],
