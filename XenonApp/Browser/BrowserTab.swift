@@ -201,9 +201,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published private(set) var committed = false
     /// Whether Xenon has let WebKit show the main frame's response for the page being loaded. WebKit commits it next.
     @Published private(set) var allowedResponse = false
+    /// Xenon allowed the main frame's navigation to the address last loaded, so WebKit can send its request.
+    @Published private(set) var allowedNavigation = false
     /// Whether the tab's page process has answered, to a new tab's no-op script or by starting a load.
     /// A slow machine can take seconds to launch one.
     @Published private(set) var pageProcessReady = false
+    /// Whether the tab's page scripts are read, so Xenon can allow its next navigation at once.
+    @Published private(set) var pageScriptsReady = false
     private var finished = false
     private var hasRenderedDocument = false
     private var loadedFromForm = false
@@ -362,6 +366,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
         if url != nil { startCoverDeadline() }
         applyPrivacy(to: webView)
+        // A navigation's policy waits for these. Read them while the page process starts and the address is typed.
+        Task { [weak self] in _ = await self?.readPageScripts() }
         return webView
     }
 
@@ -372,6 +378,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         observations.removeAll()
         scriptDefaults = nil
         darkPages = nil
+        pageScriptsReady = false
         cookieAnswers = nil
         loadedWebView = nil
     }
@@ -677,6 +684,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         retireNavigation()
         committed = false
         allowedResponse = false
+        allowedNavigation = false
         attemptedBundledRecovery = false
         recovering = false
         heldForRules = false
@@ -1112,10 +1120,18 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         isDarkPage = enabled
     }
 
-    private func preparePageScripts(for page: URL, in view: WKWebView) async {
-        guard let darkPages, view === loadedWebView else { return }
+    /// The page scripts' sources, read once off the main actor and kept for every later navigation.
+    private func readPageScripts() async -> String? {
+        guard let darkPages else { return nil }
         await darkPages.prepare()
         let source = answersCookies && cookieAnswers == nil ? await PageTools.consentSource.value : nil
+        if darkPages === self.darkPages, !pageScriptsReady { pageScriptsReady = true }
+        return source
+    }
+
+    private func preparePageScripts(for page: URL, in view: WKWebView) async {
+        guard darkPages != nil, view === loadedWebView else { return }
+        let source = await readPageScripts()
         guard view === loadedWebView else { return }
         let destination = Self.publicURL(page)
         stageRules(for: destination, in: view)
@@ -1924,6 +1940,7 @@ extension BrowserTab: WKNavigationDelegate {
         }
         if navigationAction.targetFrame?.isMainFrame == true, !navigationAction.shouldPerformDownload {
             await preparePageScripts(for: url, in: webView)
+            if loadedWebView === webView { allowedNavigation = true }
         }
         return (navigationAction.shouldPerformDownload ? .download : .allow, preferences)
     }
