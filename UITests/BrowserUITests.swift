@@ -11,18 +11,29 @@ let controlTimeout: TimeInterval = 3
 /// interaction deadline.
 let pageStartTimeout: TimeInterval = ProcessInfo.processInfo.environment["XENON_HOSTED"] == nil ? uiTimeout : 15
 
+/// XCTest's existence and predicate waits look again only after a whole second, so a page or switch that settles a
+/// few tenths after the action costs a full second at each step: about 5 s of each walkthrough test in hosted and local
+/// runs of SettingsUITests. Look every quarter second under the same ceiling. One look reads the app's tree in about
+/// 0.1 s on a loaded runner, so the app still spends most of each interval drawing.
+func settles(within ceiling: TimeInterval = uiTimeout, _ met: () -> Bool) -> Bool {
+    let deadline = Date.now.addingTimeInterval(ceiling)
+    while !met() {
+        guard Date.now < deadline else { return false }
+        RunLoop.current.run(until: .now.addingTimeInterval(0.25))
+    }
+    return true
+}
+
 extension XCUIElement {
-    /// XCTest may delay the first poll. Keep the same wait budget if the control is still arriving.
+    /// Check at once, and wait under the shared ceiling only while the control is still arriving.
     func appears(within ceiling: TimeInterval = uiTimeout) -> Bool {
-        exists || waitForExistence(timeout: ceiling)
+        settles(within: ceiling) { exists }
     }
 
     /// Accessibility can expose an animated element with its transition frame.
     func waitForFrame(_ matches: @escaping (CGRect) -> Bool, file: StaticString = #filePath, line: UInt = #line) {
-        let reached = NSPredicate { _, _ in self.exists && matches(self.frame) }
-        let ready = XCTNSPredicateExpectation(predicate: reached, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: uiTimeout), .completed,
-                       "Layout did not settle for \(self)", file: file, line: line)
+        XCTAssertTrue(settles { self.exists && matches(self.frame) },
+                      "Layout did not settle for \(self)", file: file, line: line)
     }
 
     /// XCTest can report the app idle while a control still slides after a keyboard or overlay leaves, then tap
@@ -64,10 +75,8 @@ extension XCUIElement {
     func flipSwitch(file: StaticString = #filePath, line: UInt = #line) {
         let isOn = value as? String == "1"
         switches.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: isOn ? 0.25 : 0.75, dy: 0.5)).tap()
-        let flipped = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", isOn ? "0" : "1"),
-                                                object: self)
-        XCTAssertEqual(XCTWaiter.wait(for: [flipped], timeout: uiTimeout), .completed,
-                       "\(self) stayed \(isOn ? "on" : "off") after one tap", file: file, line: line)
+        XCTAssertTrue(settles { self.value as? String == (isOn ? "0" : "1") },
+                      "\(self) stayed \(isOn ? "on" : "off") after one tap", file: file, line: line)
     }
 
     /// Leaves a switch row on or off, flipping it only when a saved value left it the other way.
@@ -269,7 +278,9 @@ class BrowserUITests: XCTestCase {
         for _ in 0..<12 {
             guard !control.exists || !control.isHittable else { return }
             let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.82))
-            let end = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.46))
+            // Each drag moves the list less than its height, so the control cannot pass the top between two looks,
+            // and the farther reach needs fewer drags, each a second or more.
+            let end = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         }
     }

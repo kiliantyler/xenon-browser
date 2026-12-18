@@ -118,7 +118,8 @@ gesture, label, icon, location, default, eligibility rule or behavior changes.
 | Entry and replay | First window of a new install, upgrades and incoming links, Skip, Back, Next, side taps, swipes, dots, Finish, Settings → About → Replay Walkthrough and Settings search |
 
 Use the real Settings bindings. Verify replay preserves choices, a change survives dismissal, and an ordinary relaunch
-leaves the browser available. Run `testWalkthroughCanBeSkippedAndReplayedFromAbout`,
-`testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage`,
-`testWalkthroughPowerFeaturesCarryTabLayoutIntoSettings` and the affected feature tests.
+leaves the browser available. Run `testSkippedWalkthroughStaysClosedAfterRelaunch`,
+`testWalkthroughReplaysFromAboutAndEditsLiveSettings`, `testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage`,
+`testWalkthroughPowerFeaturesPageOnFromYoureSet`, `testWalkthroughTabLayoutCarriesIntoSettings` and the affected
+feature tests.
 Record the steps checked and any needed corrections in the PR. Keep this list in sync when adding or removing steps.

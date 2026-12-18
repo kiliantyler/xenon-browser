@@ -58,6 +58,11 @@
       "patterns": ["\\bfor\\s+\\w+\\s+in\\s+[^\\n{]+\\s+where\\s+[^\\n{]*\\.(?:isHittable|exists|frame|value|label)\\b"],
       "message": "test-audit heavy: a for-where loop skips its body but runs the condition on every pass, so a met condition still queries the app tree once per pass. Leave the loop with guard ... else { break } instead."
     },
+    "heavy-existence-wait-per-second": {
+      "paths": ["UITests"],
+      "patterns": ["\\.waitForExistence\\("],
+      "message": "test-audit heavy: XCTest's existence wait looks again only after a whole second, so a control that arrives in tenths costs a second at each step. Use appears(within:), which looks every quarter second under the same ceiling."
+    },
     "heavy-relaunch-built-session": {
       "paths": ["UITests"],
       "patterns": ["relaunchUsingSavedValue\\(for:\\s*\"-browser\\.session\\.v1\""],
