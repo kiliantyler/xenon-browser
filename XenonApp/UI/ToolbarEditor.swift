@@ -349,8 +349,8 @@ struct ToolbarEditor<Resting: View>: View {
     }
 
     private func commit(_ updated: String) {
-        guard updated != order.toolbarValue else { return }
-        order = ToolbarButton.Order(updated, overflow: order.moreValue)
+        guard updated != order.pinnedValue else { return }
+        order = order.replacingToolbar(updated)
         browser.haptics.play(.tap)
     }
 }

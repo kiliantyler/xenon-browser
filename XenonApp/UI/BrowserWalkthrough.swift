@@ -328,7 +328,7 @@ struct BrowserWalkthrough: View {
         } else if step == .welcome {
             StartPageMark()
         } else if step == .feedback {
-            let shown = ToolbarButton.fitting(toolbarButtons.order.toolbarValue, room: ToolbarButton.limit + 1, testFlight: true).shown
+            let shown = ToolbarButton.fitting(toolbarButtons.order.pinnedValue, room: ToolbarButton.limit + 1, testFlight: true).shown
             let offset = min(92, max(0, width / 2 - 40))
             ZStack {
                 theme.headerMark(size: min(86, offset))

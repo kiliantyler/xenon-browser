@@ -89,13 +89,26 @@ struct BrowserMenusTests {
         let reopened = ToolbarButton.Order(order.toolbarValue, overflow: order.moreValue)
         #expect(reopened == order)
         #expect(ToolbarButton.Order(full.toolbarValue, overflow: "settings") == order)
-        #expect(order.keeping(.settings, inMore: false).more == [.backForward])
+        #expect(reopened.keeping(.settings, inMore: false) == full)
+
+        let twoExtras = reopened.keeping(.downloads, inMore: true)
+        let oneExtra = twoExtras.keeping(.settings, inMore: false)
+        #expect(oneExtra.more == [.backForward, .downloads])
+        #expect(oneExtra.keeping(.downloads, inMore: false) == full)
+        let reordered = reopened.replacingMore("settings,backForward")
+        #expect(reordered.more == [.settings, .backForward])
+        #expect(reordered.replacingMore("backForward") == full)
+        let changed = reopened.replacingToolbar("share,tabs,search,find,reader,history,handle")
+        #expect(changed.replacingMore("backForward").pinned == [.share, .tabs, .search, .find, .reader, .history, .backForward, .handle])
+        let removed = reopened.keeping(.backForward, inMore: false)
+        #expect(!removed.keeping(.settings, inMore: false).pinned.contains(.backForward))
 
         // Moving an already pinned action frees a slot, so the pair stays on the rail.
         let moved = full.keeping(.share, inMore: true)
         #expect(moved.more == [.share])
         #expect(moved.pinned.contains(.backForward))
         #expect(!moved.canPin(.bookmarks))
+        #expect(!moved.keeping(.share, inMore: false).pinned.contains(.share))
     }
 
     @Test func aShortSideToolbarKeepsEveryActionReachableOnce() {

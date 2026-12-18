@@ -689,24 +689,28 @@ public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
     /// A saved More menu owns one permanent slot. Only this limit can move a saved
     /// button; a short window and contextual controls affect Layout alone.
     public struct Order: Equatable, Sendable {
+        // Keep the full toolbar order, including the slot lent to More. A button
+        // deliberately moved to More no longer has a slot in this list.
+        private let saved: [ToolbarButton]
         public let pinned: [ToolbarButton]
         public let more: [ToolbarButton]
 
         public init(_ raw: String, overflow: String = "") {
-            let saved = ToolbarButton.stored(raw)
-            let choices = ToolbarButton.overflow(ToolbarButton.named(overflow), excluding: saved)
-            // Use the same weighted fit as the live rail. A trailing handle costs no slot.
-            if choices.isEmpty {
+            saved = ToolbarButton.stored(raw)
+            let items = ToolbarButton.named(overflow)
+            if ToolbarButton.overflow(items, excluding: saved).isEmpty {
                 pinned = saved
                 more = []
             } else {
                 let fit = ToolbarButton.fitting(saved, room: ToolbarButton.limit - 1)
                 pinned = fit.shown
-                more = fit.left + choices
+                // Prepend a newly displaced action, but honor a later reorder in Settings.
+                more = fit.left.filter { !items.contains($0) } + ToolbarButton.overflow(items, excluding: fit.shown)
             }
         }
 
-        public var toolbarValue: String { ToolbarButton.store(pinned) }
+        public var toolbarValue: String { ToolbarButton.store(saved) }
+        public var pinnedValue: String { ToolbarButton.store(pinned) }
         public var moreValue: String { ToolbarButton.store(more) }
         public var capacity: Int { ToolbarButton.limit - (more.isEmpty ? 0 : 1) }
 
@@ -716,10 +720,28 @@ public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
 
         public func keeping(_ item: ToolbarButton, inMore keep: Bool) -> Self {
             guard item != .handle, item != .feedback, more.contains(item) != keep else { return self }
-            // A deliberate move from the rail already frees the slot that More needs.
-            let buttons = keep ? pinned.filter { $0 != item } : pinned
             let items = keep ? more + [item] : more.filter { $0 != item }
-            return Self(ToolbarButton.store(buttons), overflow: ToolbarButton.store(items))
+            if keep && pinned.contains(item) {
+                return Self(ToolbarButton.remove(item, from: saved), overflow: ToolbarButton.store(items))
+            }
+            return replacingMore(ToolbarButton.store(items))
+        }
+
+        public func replacingMore(_ updated: String) -> Self {
+            let items = ToolbarButton.named(updated)
+            // Removing the displaced action itself cancels its return.
+            let retained = saved.filter { pinned.contains($0) || items.contains($0) }
+            return Self(ToolbarButton.store(retained), overflow: updated)
+        }
+
+        public func replacingToolbar(_ updated: String) -> Self {
+            var buttons = ToolbarButton.stored(updated)
+            if let displaced = saved.first(where: { !pinned.contains($0) }),
+               ToolbarButton.canAdd(displaced, to: buttons) {
+                let trailingHandle = saved.last == .handle && buttons.last == .handle
+                buttons.insert(displaced, at: buttons.count - (trailingHandle ? 1 : 0))
+            }
+            return Self(ToolbarButton.store(buttons), overflow: moreValue)
         }
     }
 

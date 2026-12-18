@@ -938,7 +938,7 @@ private struct ToolbarPreview: View {
         let controls = BrowserLayout.controls(pane: window, lane: nil, addressAtTop: addressAtTop, atBottom: atBottom,
                                               beside: beside, onRight: onRight, fraction: fraction,
                                               handle: handle) { room, bar in
-            fit = ToolbarButton.layout(order.toolbarValue, room: room, bar: bar, testFlight: browser.profile.isTestFlight,
+            fit = ToolbarButton.layout(order.pinnedValue, room: room, bar: bar, testFlight: browser.profile.isTestFlight,
                                        overflow: order.moreValue)
             return fit.slots(forward: true)
         }
@@ -1163,8 +1163,8 @@ private struct ToolbarButtonSettings: View {
         ShownItemsEditor(shown: shown, rest: "More Buttons", choices: choices,
                          unlimited: editingOverflow, canAdd: order.canPin, save: { updated in
             toolbarButtons.order = editingOverflow
-                ? ToolbarButton.Order(order.toolbarValue, overflow: updated)
-                : ToolbarButton.Order(updated, overflow: order.moreValue)
+                ? order.replacingMore(updated)
+                : order.replacingToolbar(updated)
         }) {
             if editingOverflow {
                 Text("These buttons stay in More on the side toolbar. Buttons that don’t fit on the toolbar appear there too.")

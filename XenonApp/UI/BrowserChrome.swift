@@ -453,7 +453,7 @@ struct BrowserChrome: View {
         let controls = BrowserLayout.controls(pane: size, lane: lane, addressAtTop: addressAtTop, safeBottom: safeBottom,
                                               atBottom: atBottom, beside: beside, onRight: onRight, fraction: fraction,
                                               handle: hasHandle, aside: aside) { room, bar in
-            layout = ToolbarButton.layout(order.toolbarValue, room: room, bar: bar, testFlight: browser.profile.isTestFlight,
+            layout = ToolbarButton.layout(order.pinnedValue, room: room, bar: bar, testFlight: browser.profile.isTestFlight,
                                           overflow: order.moreValue, contextual: actions)
             return layout.slots(forward: tab.canGoForward)
         }
