@@ -309,12 +309,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     func prewarm() {
         let webView = displayWebView()
         Task { [weak self] in
-            _ = try? await webView.evaluateJavaScript("0")
+            do { _ = try await webView.evaluateJavaScript("0") } catch { return }
             await self?.scriptPreparation?.value
             // Drain WebContent's FIFO queue after installing the page scripts so the first navigation
             // does not wait behind the user-script IPC batch.
             if self?.url == nil, self?.loadedWebView === webView {
-                _ = try? await webView.evaluateJavaScript("0")
+                do { _ = try await webView.evaluateJavaScript("0") } catch { return }
             }
             if self?.loadedWebView === webView { self?.pageProcessReady = true }
         }

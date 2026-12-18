@@ -91,9 +91,10 @@
     },
     "ready-switch-center-tap": {
       "paths": ["UITests"],
+      "multiline": true,
       "patterns": [
-        "\\bswitches(?:\\[[^\\]\\n]+\\])?(?:\\.firstMatch)?\\.tap\\(\\)",
-        "\\bswitches\\.firstMatch\\.coordinate\\([^\\n]*\\)\\.tap\\(\\)"
+        "\\bswitches(?:\\[[^\\]\\n]+\\])?(?:\\.firstMatch)?\\s*\\.tap\\(\\)",
+        "\\bswitches\\.firstMatch\\.coordinate\\([^\\n]*\\)\\s*\\.tap\\(\\)"
       ],
       "message": "test-audit ready: a center or 0.05 s tap on a switch can land on its thumb or be dropped by a parent ScrollView's delaysContentTouches on loaded runners. Use flipSwitch, which presses the open track for 0.2 s and waits for the opposite value."
     },

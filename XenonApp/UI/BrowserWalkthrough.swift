@@ -167,54 +167,58 @@ struct BrowserWalkthrough: View {
             } else {
                 VStack(spacing: 0) {
                     GeometryReader { viewport in
-                        ScrollViewReader { pager in
-                            ScrollView(.horizontal) {
-                                HStack(spacing: 0) {
-                                    ForEach(pages, id: \.self) { item in
-                                        page(item, size: viewport.size, compact: compact, top: space.safeAreaInsets.top)
-                                            .frame(width: viewport.size.width, height: viewport.size.height)
-                                            // Scroll position can name a page before its controls reach their tap targets.
-                                            .accessibilityHidden(item != step || paging)
-                                            .onAppear {
-                                                // Scroll only after Explore has mounted its first target.
-                                                if item == .moveButtons && step == .finish { show(.moveButtons) }
-                                            }
+                        if pages.count == 1, let only = pages.first {
+                            page(only, size: viewport.size, compact: compact, top: space.safeAreaInsets.top)
+                                .frame(width: viewport.size.width, height: viewport.size.height)
+                        } else {
+                            ScrollViewReader { pager in
+                                ScrollView(.horizontal) {
+                                    HStack(spacing: 0) {
+                                        ForEach(pages, id: \.self) { item in
+                                            page(item, size: viewport.size, compact: compact, top: space.safeAreaInsets.top)
+                                                .frame(width: viewport.size.width, height: viewport.size.height)
+                                                // Scroll position can name a page before its controls reach their tap targets.
+                                                .accessibilityHidden(item != step || paging)
+                                                .onAppear {
+                                                    // Scroll only after Explore has mounted its first target.
+                                                    if item == .moveButtons && step == .finish { show(.moveButtons) }
+                                                }
+                                        }
+                                    }
+                                    .scrollTargetLayout()
+                                }
+                                .scrollIndicators(.hidden)
+                                .scrollTargetBehavior(.paging)
+                                .scrollPosition(id: Binding<Step?>(get: { step }, set: { if let target = $0 { step = target } }),
+                                                anchor: highlights.isEmpty ? nil : .center)
+                                .onScrollPhaseChange { _, phase in
+                                    paging = phase != .idle
+                                    if phase == .interacting { swipeStart = step }
+                                    // Removing the page during the slide interrupts the return to You’re set.
+                                    if phase == .idle && step == .finish { exploring = false }
+                                    if phase == .idle, let start = swipeStart {
+                                        if step != start { browser.haptics.play(.tap) }
+                                        swipeStart = nil
                                     }
                                 }
-                                .scrollTargetLayout()
-                            }
-                            .scrollIndicators(.hidden)
-                            .scrollDisabled(pages.count <= 1)
-                            .scrollTargetBehavior(.paging)
-                            .scrollPosition(id: Binding<Step?>(get: { step }, set: { if let target = $0 { step = target } }),
-                                            anchor: highlights.isEmpty ? nil : .center)
-                            .onScrollPhaseChange { _, phase in
-                                paging = phase != .idle
-                                if phase == .interacting { swipeStart = step }
-                                // Removing the page during the slide interrupts the return to You’re set.
-                                if phase == .idle && step == .finish { exploring = false }
-                                if phase == .idle, let start = swipeStart {
-                                    if step != start { browser.haptics.play(.tap) }
+                                .accessibilityScrollAction { edge in
+                                    if edge == .leading { move(-1) }
+                                    if edge == .trailing { move(1) }
+                                }
+                                .onAppear {
+                                    guard !highlights.isEmpty else { return }
                                     swipeStart = nil
+                                    paging = false
+                                    pager.settle(on: step)
+                                }
+                                .onChange(of: viewport.size) { _, _ in
+                                    if highlights.isEmpty { pager.settle(on: step) }
                                 }
                             }
-                            .accessibilityScrollAction { edge in
-                                if edge == .leading { move(-1) }
-                                if edge == .trailing { move(1) }
-                            }
-                            .onAppear {
-                                guard !highlights.isEmpty else { return }
-                                swipeStart = nil
-                                paging = false
-                                pager.settle(on: step)
-                            }
-                            .onChange(of: viewport.size) { _, _ in
-                                if highlights.isEmpty { pager.settle(on: step) }
-                            }
+                            // A split window expanding on Duo invalidates every horizontal offset.
+                            // Rebuild the scroll container at its new width, keeping selection here.
+                            .id(highlights.isEmpty ? 0 : viewport.size.width)
                         }
-                        // A split window expanding on Duo invalidates every horizontal offset.
-                        // Rebuild the scroll container at its new width, keeping selection here.
-                        .id(highlights.isEmpty ? 0 : viewport.size.width)
                     }
                     // Page by the screen width. Landscape safe-area insets would otherwise
                     // leave part of the neighbouring illustration inside the scroll view.
