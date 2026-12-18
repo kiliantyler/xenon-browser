@@ -202,6 +202,11 @@
       "patterns": ["\\bapp\\.frame\\.midX"],
       "message": "test-audit host: compare visible cards and notices with the displayed window center."
     },
+    "vacuous-script-identity": {
+      "paths": ["Core/Tests"],
+      "patterns": ["\\.userScripts\\.first\\s*\\{\\s*\\$0\\.injectionTime\\s*==\\s*\\.atDocument(?:Start|End)\\s*\\}"],
+      "message": "test-audit vacuous: identify the feature script before testing removal. Multiple scripts share an injection time."
+    },
     "host-exact-frame-arrays": {
       "paths": ["UITests"],
       "patterns": ["XCTAssertEqual\\(\\s*\\w+\\.map\\(\\\\\\.frame\\)\\s*,"],

@@ -236,10 +236,12 @@ extension BrowserSessionTests {
         let view = tab.displayWebView()
         let controller = view.configuration.userContentController
         await completedNavigation(of: tab) { tab.load(page) }
-        let script = try XCTUnwrap(controller.userScripts.first { $0.injectionTime == .atDocumentEnd })
+        let source = await PageTools.consentSource.value
+        let consent = try XCTUnwrap(source)
+        XCTAssertTrue(controller.userScripts.contains { $0.source == consent })
         fixture.defaults.set(false, forKey: BrowserTab.cookiePopupsKey)
         await completedNavigation(of: tab) { tab.load(page.appendingPathComponent("next")) }
-        XCTAssertFalse(controller.userScripts.contains { $0.source == script.source })
+        XCTAssertFalse(controller.userScripts.contains { $0.source == consent })
         withExtendedLifetime(local) {}
     }
 
