@@ -4,6 +4,16 @@ import XenonCore
 
 @Suite("Browser window layout")
 struct BrowserLayoutTests {
+    @Test func aStartPagePreviewBuildsOnlyTheFavoritesItsCardCanShow() {
+        // An iPad Pro 11-inch card in portrait: the 700-point column less its margins, and the card's height below
+        // the header. Its grid shows 8 tiles of at least 68 points a row, a row every 96 points: 11 rows in view.
+        let card = BrowserLayout.previewFavorites(width: 660, below: 1_028, tile: 68, row: 80)
+        #expect(card >= 8 * 11)
+        #expect(card < 180, "A large library must not build every favorite in each card")
+        // A page scrolled down shows rows further down its list.
+        #expect(BrowserLayout.previewFavorites(width: 660, below: 1_028 + 400, tile: 68, row: 80) >= 8 * 15)
+    }
+
     @Test func tabPullBuildsFeedbackBeforeTheSnapWithoutBuzzingOnReversal() {
         var peak = BrowserLayout.PullStage.resting
         let stages = [0.05, 0.2, 0.5, 0.85, 0.85, 0.25, 1, 0.96].map { pull in

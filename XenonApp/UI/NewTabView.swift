@@ -102,10 +102,19 @@ struct NewTabView: View {
     /// intermediate widths back into layout during an unfolded rotation.
     let paneWidth: CGFloat
     private let previewInsets: EdgeInsets?
+    /// The height of a preview's card, at the size of the display.
+    private let previewHeight: CGFloat
     @State private var position: ScrollPosition
+    /// The page's column, its side margins, the height its mark and controls stand in, and the gap between them and
+    /// the sections below.
+    private static let column: CGFloat = 700
+    private static let margin: CGFloat = 20
+    private static let header: CGFloat = 132
+    private static let spacing: CGFloat = 10
 
     init(tab: BrowserTab, controlsEdge: VerticalEdge, controlsHeight: CGFloat,
-         topInset: CGFloat = 0, sideInset: CGFloat = 0, paneWidth: CGFloat = 0, previewInsets: EdgeInsets? = nil) {
+         topInset: CGFloat = 0, sideInset: CGFloat = 0, paneWidth: CGFloat = 0, previewInsets: EdgeInsets? = nil,
+         previewHeight: CGFloat = .infinity) {
         self.tab = tab
         self.controlsEdge = controlsEdge
         self.controlsHeight = controlsHeight
@@ -113,6 +122,7 @@ struct NewTabView: View {
         self.sideInset = previewInsets.map { min($0.leading, $0.trailing) } ?? sideInset
         self.paneWidth = paneWidth
         self.previewInsets = previewInsets
+        self.previewHeight = previewHeight
         _position = State(initialValue: previewInsets == nil && tab.url == nil && tab.startPageOffset > 0
                           ? ScrollPosition(y: tab.startPageOffset) : ScrollPosition(edge: .top))
     }
@@ -162,7 +172,7 @@ struct NewTabView: View {
         // A launch draws the canvas alone until the page can show its final layout, then all of it at once.
         let ready = browser.startPageReady
         viewport {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: Self.spacing) {
                 ZStack(alignment: .topTrailing) {
                     StartPageMark()
                         .frame(maxWidth: .infinity)
@@ -173,9 +183,9 @@ struct NewTabView: View {
                         .overlay(Circle().stroke(.white.opacity(0.42)))
                         .padding(.trailing, (pillFrame?.minY ?? .infinity) < 54 ? gutter.trailing : 0)
                 }
-                .frame(height: 132, alignment: .top)
-                .padding(.horizontal, 20)
-                .frame(maxWidth: 700)
+                .frame(height: Self.header, alignment: .top)
+                .padding(.horizontal, Self.margin)
+                .frame(maxWidth: Self.column)
                 .frame(maxWidth: .infinity)
                 .background(alignment: .top) {
                     if glow {
@@ -216,8 +226,8 @@ struct NewTabView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(gutter)
-                .padding(.horizontal, 20)
-                .frame(maxWidth: 700)
+                .padding(.horizontal, Self.margin)
+                .frame(maxWidth: Self.column)
                 .frame(maxWidth: .infinity)
             }
             .foregroundStyle(theme.ink)
@@ -307,24 +317,36 @@ struct NewTabView: View {
             }
             // Large text gives each tile room for its name.
             let tile: CGFloat = typeSize.isAccessibilitySize ? 132 : 68
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: tile, maximum: tile * 1.4))], alignment: .leading, spacing: 14) {
-                ForEach(browser.shortcuts) { favorite in
-                    Button { browser.navigate(favorite.address, in: tab, savedLink: true) } label: {
-                        StartTile(title: favorite.title) {
-                            FavoriteIcon(favorite: favorite, fetches: fetchesIcons)
-                                .shadow(color: theme.secondary.opacity(0.15), radius: 5, y: 3)
+            let rowSpacing: CGFloat = 14
+            // A preview's grid stands outside a scroll view, where it would build every favorite, seen or not. Its
+            // tiles start below the header at the least, and are at least an icon and its gap tall.
+            let shown = previewInsets == nil ? .max : BrowserLayout.previewFavorites(
+                width: min(paneWidth, Self.column) - 2 * Self.margin,
+                below: previewHeight - contentTop + tab.startPageOffset - Self.header - Self.spacing,
+                tile: tile, row: FavoriteIcon.side + rowSpacing)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: tile, maximum: tile * 1.4))], alignment: .leading,
+                      spacing: rowSpacing) {
+                ForEach(browser.shortcuts.prefix(shown)) { favorite in
+                    let label = StartTile(title: favorite.title) {
+                        FavoriteIcon(favorite: favorite, fetches: fetchesIcons)
+                            .shadow(color: theme.secondary.opacity(0.15), radius: 5, y: 3)
+                    }
+                    // A preview takes no touches, so its tiles carry no menu, editor or drag of their own.
+                    if previewInsets != nil {
+                        label
+                    } else {
+                        Button { browser.navigate(favorite.address, in: tab, savedLink: true) } label: { label }
+                        .help(favorite.title)
+                        .favoriteActions(favorite, tab: tab, startTile: true)
+                        .draggable(favorite.id.uuidString) {
+                            FavoriteIcon(favorite: favorite, fetches: false)
                         }
-                    }
-                    .help(favorite.title)
-                    .favoriteActions(favorite, tab: tab, startTile: true)
-                    .draggable(favorite.id.uuidString) {
-                        FavoriteIcon(favorite: favorite, fetches: false)
-                    }
-                    .dropDestination(for: String.self) { items, _ in
-                        guard let source = items.first.flatMap(UUID.init(uuidString:)),
-                              let index = browser.shortcuts.firstIndex(where: { $0.id == favorite.id }) else { return false }
-                        browser.moveFavorite(source, to: index)
-                        return true
+                        .dropDestination(for: String.self) { items, _ in
+                            guard let source = items.first.flatMap(UUID.init(uuidString:)),
+                                  let index = browser.shortcuts.firstIndex(where: { $0.id == favorite.id }) else { return false }
+                            browser.moveFavorite(source, to: index)
+                            return true
+                        }
                     }
                 }
                 if !addInHeading {
@@ -776,7 +798,8 @@ struct StartTile<Icon: View>: View {
 struct FavoriteIcon: View {
     let favorite: QuickLink
     let fetches: Bool
-    var size: CGFloat = 60
+    static let side: CGFloat = 60
+    var size: CGFloat = Self.side
     @ObservedObject private var icons = SiteIcons.shared
 
     /// The colours a mark can stand on. A favorite names one by its place, so new ones go at the end.

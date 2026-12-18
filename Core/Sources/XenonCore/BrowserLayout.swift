@@ -43,6 +43,15 @@ public struct BrowserLayout {
         accessibilityText ? max(1, columns - 1) : columns
     }
 
+    /// A start page preview lays out its favorites outside a scroll view, where a lazy grid builds every tile, seen
+    /// or not. The most favorites a preview card can show: a column for each `tile` of the grid's `width` and a row
+    /// for each `row` of the `height` left below the grid's top, counting the row cut off at the bottom. Each
+    /// measure is at most what a tile takes, so the count never falls short of the tiles in view.
+    public static func previewFavorites(width: CGFloat, below height: CGFloat, tile: CGFloat, row: CGFloat) -> Int {
+        guard tile > 0, row > 0, width.isFinite, height.isFinite else { return .max }
+        return max(1, Int(width / tile)) * max(0, Int(height / row) + 1)
+    }
+
     /// A start page section shows its first two rows of cards, at most three to a row.
     public static let startCardRows = 2
     public static let mostStartCards = 3 * startCardRows
