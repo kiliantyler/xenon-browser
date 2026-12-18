@@ -713,7 +713,7 @@ private struct TabPreview: View {
         if tab.url == nil {
             NewTabView(tab: tab, controlsEdge: shape.addressEdge, controlsHeight: shape.addressRoom,
                        paneWidth: shape.screen.width - shape.insets.leading - shape.insets.trailing,
-                       previewInsets: shape.insets)
+                       previewInsets: shape.insets, previewHeight: shape.screen.height)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         } else if let image = tab.cachedPreview {
