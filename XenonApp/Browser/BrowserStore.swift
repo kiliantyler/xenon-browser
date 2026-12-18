@@ -128,6 +128,7 @@ final class BrowserStore: ObservableObject {
 
         private let supportsMultipleScenes: Bool
         let kagiSession: KagiSession
+        let clock: any Clock<Duration>
         let websiteDataStore: WKWebsiteDataStore
         let siteIcons: SiteIcons
         let support: SupportStore
@@ -144,6 +145,7 @@ final class BrowserStore: ObservableObject {
             cachesDirectory: URL = .cachesDirectory,
             supportsMultipleScenes: Bool,
             kagiSession: KagiSession = .device,
+            clock: any Clock<Duration> = ContinuousClock(),
             websiteDataStore: WKWebsiteDataStore = .default(),
             siteIcons: SiteIcons = .shared,
             support: SupportStore = .shared,
@@ -153,6 +155,7 @@ final class BrowserStore: ObservableObject {
         ) {
             self.supportsMultipleScenes = supportsMultipleScenes
             self.kagiSession = kagiSession
+            self.clock = clock
             self.websiteDataStore = websiteDataStore
             self.siteIcons = siteIcons
             self.support = support
@@ -1909,7 +1912,8 @@ final class BrowserStore: ObservableObject {
     ) -> BrowserTab {
         let destination = restoring ? url : url.map { cleanLink($0, isPrivate: isPrivate) }
         let tab = BrowserTab(url: destination, title: title, isPrivate: isPrivate, group: group,
-                             prefersBundled: prefersBundled, restoring: restoring, defaults: defaults, websiteDataStore: websiteDataStore)
+                             prefersBundled: prefersBundled, restoring: restoring, defaults: defaults,
+                             clock: profile.clock, websiteDataStore: websiteDataStore)
         tab.isPinned = pinned && !isPrivate
         bind(tab)
         return tab
