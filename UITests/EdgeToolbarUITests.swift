@@ -333,7 +333,7 @@ final class EdgeToolbarUITests: BrowserUITests {
     }
 
     func testHiddenToolbarsLeaveTheHostPillAboveASitesTabBar() throws {
-        // The launch argument fixes the style. Choosing one in Settings is the edge tab test's edit.
+        // The launch argument fixes the style. testHighlightEditPersistsInToolbarSettings owns choosing it.
         configure(["-xenon.address.open": "Bottom", "-xenon.address.folded": "Bottom",
                    "-xenon.toolbars.hidden": "Address Pill"])
         let page = try openTabBarFixture(["-xenon.pill.bottom": "NO"])
@@ -349,17 +349,12 @@ final class EdgeToolbarUITests: BrowserUITests {
     func testHiddenToolbarsLeaveAnEdgeTabSizedInSettings() throws {
         // The page menu can clip its Settings row on a landscape phone.
         if UIDevice.current.userInterfaceIdiom == .phone { XCUIDevice.shared.orientation = .portrait }
-        // Saved values keep the style and size writable. A launch argument would override the edit. The edge tab's
-        // size does not depend on a page, so the launch's start page is enough.
+        // The shared launch arguments fix the Edge Tab style. Saved sizes stay writable, where a launch argument would
+        // override the edit. The edge tab's size does not depend on a page, so the launch's start page is enough.
         configure(["-xenon.address.open": "Bottom", "-xenon.address.folded": "Bottom", "-xenon.pill.bottom": "NO"],
-                  usingSavedValuesFor: ["-xenon.toolbars.hidden", "-xenon.toolbars.width", "-xenon.toolbars.height"])
+                  usingSavedValuesFor: ["-xenon.toolbars.width", "-xenon.toolbars.height"])
         openSettings()
         openSettingsPage("Toolbars")
-        let picker = app.buttons["Hidden Toolbars"]
-        revealSettingsControl(picker)
-        XCTAssertTrue(picker.isHittable, "Layout must offer Hidden Toolbars")
-        picker.tap()
-        app.buttons["Edge Tab"].tap()
         // A clipped track can report hittable. Expose both thumbs and drag past the last step, where the hold
         // settles the endpoint however fast the thumb got there.
         revealSettingsControl(app.sliders["Edge Tab Height"])
