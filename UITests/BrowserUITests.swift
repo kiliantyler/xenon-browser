@@ -99,6 +99,10 @@ class BrowserUITests: XCTestCase {
     private func launch(_ application: XCUIApplication) {
         application.launchArguments = arguments.sorted { $0.key < $1.key }.flatMap { [$0.key, $0.value] }
         application.launch()
+        // XCTest can report the app idle while SpringBoard's launch zoom is still drawing it at a smaller scale,
+        // and a first tap then lands where a control was mid-zoom. Setting the orientation the device already
+        // has waits for SpringBoard to go idle, so every later query reads the presented layout.
+        XCUIDevice.shared.orientation = XCUIDevice.shared.orientation
         running = application
     }
 
