@@ -61,10 +61,15 @@ final class StartPageUITests: BrowserUITests {
         }
     }
 
-    @MainActor private func scrollStartPage() {
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.68))
-        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -125)),
-                    withVelocity: .slow, thenHoldForDuration: 0.3)
+    @MainActor private func scrollStartPage(past top: CGFloat) {
+        let add = app.buttons["Add favorite"]
+        // Under runner CPU load, a single slow drag can drop mid-flight and leave the grid barely moved.
+        // Repeat the drag only until the content actually moves past the threshold.
+        for _ in 0..<4 where add.frame.midY >= top - 50 && !app.scrollViews["browser.previewGrid"].exists {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.68))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -125)),
+                        withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
     }
 
     @MainActor func testStartPageKeepsItsAlignmentWhileScrollingPastTheToolbar() throws {
@@ -86,7 +91,7 @@ final class StartPageUITests: BrowserUITests {
         waitForKeyboardDismissal()
         XCTAssertEqual(add.frame, before, "Dismissing the keyboard must leave Favorites in place")
 
-        scrollStartPage()
+        scrollStartPage(past: before.midY)
         // The overview's preview of this page has its own Add favorite. Only the live page may answer the reads below.
         XCTAssertFalse(app.scrollViews["browser.previewGrid"].exists, "Scrolling the start page opened the tabs")
         XCTAssertLessThan(add.frame.midY, before.midY - 50)
@@ -102,7 +107,7 @@ final class StartPageUITests: BrowserUITests {
         try openScrollableStartPage()
         let add = app.buttons["Add favorite"]
         let top = add.frame.midY
-        scrollStartPage()
+        scrollStartPage(past: top)
         let scrolled = add.frame.midY
         XCTAssertLessThan(scrolled, top - 50)
 

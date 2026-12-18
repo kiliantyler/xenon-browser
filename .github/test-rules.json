@@ -35,8 +35,12 @@
     },
     "ready-stepped-slider-endpoint": {
       "paths": ["UITests"],
-      "patterns": ["\\.adjust\\(toNormalizedSliderPosition:\\s*(?:0|1)(?:\\.0+)?\\s*\\)"],
-      "message": "test-audit ready: reveal the entire slider, drag the thumb to the track end and verify the selected value before checking its effect."
+      "multiline": true,
+      "patterns": [
+        "\\.adjust\\(toNormalizedSliderPosition:\\s*(?:0|1)(?:\\.0+)?\\s*\\)",
+        "slider\\.coordinate\\(withNormalizedOffset:\\s*CGVector\\(dx:\\s*(?:0|1)(?:\\.0+)?,\\s*dy:\\s*0\\.5\\)\\)(?!\\s*\\.withOffset\\()"
+      ],
+      "message": "test-audit ready: reveal the entire slider, drag the thumb past the track end and verify the selected value before checking its effect."
     },
     "heavy-lazy-swipe-target": {
       "paths": ["UITests"],
@@ -274,6 +278,46 @@
         "openReadingFixture\\(path: \"reader-scroll\"\\)\\s+page\\.swipe(?:Up|Down)\\("
       ],
       "message": "test-audit ready: seed the Reader fixture's scroll position and wait for the live page to report it before entering Reader"
+    },
+    "ready-hide-keyboard": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": [
+        "\"Hide keyboard\"[^\\n]*\\n\\s*\\w+(?:\\.firstMatch)?\\.tap\\("
+      ],
+      "message": "test-audit ready: check exists && isHittable before tapping Hide keyboard, since iPadOS can remember a minimized keyboard offscreen."
+    },
+    "ready-half-sheet-switch": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": [
+        "chooseMenuItem\\([^\\n]*\"Website Settings\"\\)(?:(?!\\n    \\}|expandSheet\\(|revealSettingsControl\\()[\\s\\S])*?\\.flipSwitch\\("
+      ],
+      "message": "test-audit ready: expand a half-height Website Settings sheet before flipping a switch, since iPadOS can absorb the tap as a sheet gesture."
+    },
+    "ready-walkthrough-swipe": {
+      "paths": ["UITests/SettingsUITests.swift"],
+      "multiline": true,
+      "patterns": [
+        "\\.swipe(?:Left|Right)\\(\\)\\s+XCTAssertTrue\\(\\w+\\.appears\\(\\)[^\\n]*\\)\\s+(?:let\\s+\\w+\\s*=\\s*[^\\n]+\\s+)?\\w+\\.swipe(?:Left|Right)\\("
+      ],
+      "message": "test-audit ready: wait for the walkthrough page title to settle at center with waitForFrame before starting the next swipe."
+    },
+    "ready-offline-save-response": {
+      "paths": ["UITests/PageToolsUITests.swift"],
+      "multiline": true,
+      "patterns": [
+        "\"Save Offline\"(?:(?!\\n    \\}|awaitFixtureResponse\\()[\\s\\S])*?\\bsave\\.tap\\(\\)"
+      ],
+      "message": "test-audit ready: observe the loopback fetch with awaitFixtureResponse when triggering Save Offline before waiting for Available offline."
+    },
+    "ready-relaunch-fixture-response": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": [
+        "awaitFixtureResponse\\(for:\\s*\"[^\"]+\"\\)\\s*\\{\\s*try\\s+relaunchUsingSavedValue\\("
+      ],
+      "message": "test-audit ready: pass relaunches: true to awaitFixtureResponse when restarting the app so WebKit's restored page start is timed separately from its response."
     }
   }
 }

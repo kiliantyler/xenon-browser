@@ -330,21 +330,22 @@ class BrowserUITests: XCTestCase {
     /// the rendered document only after this, so each stage of a navigation (the request reaching the fixture, Xenon
     /// allowing the response, WebKit committing the document, then the page drawing) has its own ceiling and a
     /// failure says which stage stalled. Pass `createsPage` when the action creates the tab's web view (Undo of a
-    /// closed tab, Reopen Closed Tab, a History row with no tab open): WebKit then launches the page's process at the
-    /// action, so the page starting its load is a stage of its own before the response is timed. Pass
-    /// `commits: false` for a response that fails the page.
-    func awaitFixtureResponse(for route: String, createsPage: Bool = false, commits: Bool = true,
-                              after action: () throws -> Void,
+    /// closed tab, Reopen Closed Tab, a History row with no tab open), or `relaunches` when `action` restarts the
+    /// app to restore one: WebKit then launches the page's process at the action, so the page starting its load is a
+    /// stage of its own before the response is timed. Pass `commits: false` for a response that does not commit a
+    /// page (a failed load or a background fetch).
+    func awaitFixtureResponse(for route: String, createsPage: Bool = false, relaunches: Bool = false,
+                              commits: Bool = true, after action: () throws -> Void,
                               file: StaticString = #filePath, line: UInt = #line) rethrows {
         guard let origin else { return XCTFail("Missing local origin", file: file, line: line) }
         let started = app.webViews.matching(NSPredicate(format: "identifier BEGINSWITH 'Page.'")).firstMatch
-        if createsPage, started.exists {
+        if createsPage, !relaunches, started.exists {
             return XCTFail("A page on screen had already started loading before the action", file: file, line: line)
         }
         let before = origin.traffic(route)
         let sent = origin.nextResponse(for: route)
         try action()
-        if createsPage, !started.appears() {
+        if (createsPage || relaunches), !started.appears() {
             return XCTFail("WebKit did not start the page's load", file: file, line: line)
         }
         let result = XCTWaiter.wait(for: [sent], timeout: uiTimeout)
@@ -391,8 +392,14 @@ class BrowserUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.appears())
     }
 
+    /// On iPadOS 27, hiding the keyboard can minimize it offscreen while leaving a zero-height Keyboard element
+    /// in the accessibility tree, so accept a keyboard that is gone, empty, or outside the window.
     func waitForKeyboardDismissal(file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: uiTimeout), file: file, line: line)
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.exists, !keyboard.waitForNonExistence(timeout: uiTimeout), keyboard.exists else { return }
+        let frame = keyboard.frame
+        XCTAssertTrue(frame.isEmpty || !frame.intersects(windowFrame),
+                      "Keyboard remained on screen at \(frame)", file: file, line: line)
     }
 
     func readingFixture(title: String = "Reading fixture", onlyAForm: Bool = false) throws -> URL {

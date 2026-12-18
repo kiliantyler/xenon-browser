@@ -162,10 +162,13 @@ final class SettingsUITests: BrowserUITests {
         let welcome = app.staticTexts["Welcome to Xenon"]
         let toolbars = app.staticTexts["Hide the toolbars"]
         XCTAssertTrue(welcome.appears())
+        let center = app.frame.midX
         welcome.swipeLeft()
         XCTAssertTrue(toolbars.appears(), "Swiping the welcome page should advance to Hide the toolbars")
+        toolbars.waitForFrame { abs($0.midX - center) <= 1 }
         toolbars.swipeRight()
         XCTAssertTrue(welcome.appears())
+        welcome.waitForFrame { abs($0.midX - center) <= 1 }
         let address = app.staticTexts["xenonbrowser.com"]
         address.swipeLeft()
         XCTAssertTrue(app.staticTexts["example.org"].appears())
@@ -175,7 +178,6 @@ final class SettingsUITests: BrowserUITests {
         let back = app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.21))
         forward.tap()
         // A programmatic page change exposes its controls while they are still sliding.
-        let center = app.frame.midX
         toolbars.waitForFrame { abs($0.midX - center) <= 1 }
         let handle = app.buttons["Hide toolbars"]
         let edge = handle.frame.minX
@@ -451,6 +453,8 @@ final class SettingsUITests: BrowserUITests {
         chooseMenuItem("More Page Tools", "Website Settings")
         XCTAssertTrue(app.staticTexts["Default (100%)"].appears(),
                       "Default names the zoom the site inherits")
+        // A half-height sheet on iPadOS 27 can absorb a switch tap as a sheet gesture; raise it first.
+        expandSheet()
         let reset = app.buttons["Reset This Website"]
         XCTAssertFalse(reset.isEnabled)
         let blockers = app.switches["Content Blockers"]
@@ -598,9 +602,12 @@ final class SettingsUITests: BrowserUITests {
         message.tap()
         message.typeText("General feedback")
         // The iPad keyboard covers the switches below, and a drag that starts on it types.
-        let hide = app.keyboards.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@", "Hide keyboard"))
-        hide.firstMatch.tap()
-        waitForKeyboardDismissal()
+        // iPadOS can also remember a minimized keyboard offscreen, leaving Hide keyboard non-hittable.
+        let hide = app.keyboards.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@", "Hide keyboard")).firstMatch
+        if hide.exists && hide.isHittable {
+            hide.tap()
+            waitForKeyboardDismissal()
+        }
         let diagnostics = app.switches["Include Browser Diagnostics"]
         revealSettingsControl(diagnostics)
         diagnostics.setSwitch(on: false)

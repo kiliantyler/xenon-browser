@@ -1,6 +1,7 @@
 #if !SWIFT_PACKAGE && os(iOS)
 import Combine
 import Foundation
+import Network
 import WebKit
 import XCTest
 @testable import Xenon
@@ -144,6 +145,30 @@ final class BrowserPrivacyTests: XCTestCase {
         await check(PrivacySettings(shieldLevel: .off, upgradeConnections: true), .keepAsRequested)
         tab.isExcepted = { $0.host == url.host }
         await check(PrivacySettings(upgradeConnections: true), .keepAsRequested)
+    }
+
+    func testLocalPageFixtureRejectsTLSUpgradeProbeImmediately() async throws {
+        let local = try LocalPageFixture { _ in ("text/html", Data("<p>ok</p>".utf8)) }
+        let url = try local.url("/")
+        let port = try XCTUnwrap(url.port.flatMap { NWEndpoint.Port(rawValue: UInt16($0)) })
+        let client = NWConnection(host: "127.0.0.1", port: port, using: .tcp)
+        let queue = DispatchQueue(label: "XenonTests.TLSProbe")
+        let closed = expectation(description: "Fixture closed the non-HTTP TLS probe immediately")
+        client.stateUpdateHandler = { state in
+            guard case .ready = state else { return }
+            // TLS 1.0 record header (0x16 0x03 0x01) as WebKit's automaticFallbackToHTTP sends before falling back.
+            let clientHello = Data([0x16, 0x03, 0x01, 0x00, 0x05, 0x01, 0x00, 0x00, 0x01, 0x00])
+            client.send(content: clientHello, completion: .contentProcessed { _ in
+                client.receive(minimumIncompleteLength: 1, maximumLength: 1) { _, _, complete, error in
+                    if complete || error != nil { closed.fulfill() }
+                }
+            })
+        }
+        client.start(queue: queue)
+        defer { client.cancel() }
+        await fulfillment(of: [closed], timeout: 1)
+        XCTAssertEqual(local.traffic("/").unfinished, 0,
+                       "A rejected TLS probe must not remain counted as an unfinished HTTP request")
     }
 
     func testFingerprintProtectionPreservesWebKitDeviceMemorySupport() async throws {
