@@ -129,12 +129,13 @@ final class AddressUITests: BrowserUITests {
         XCTAssertEqual(app.textFields.firstMatch.value as? String, url.absoluteString)
     }
 
-    func testKeyboardCommandsActOnTheTabInFrontWithoutInterruptingTyping() throws {
+    func testKeyboardCommandsNavigateThePageWithoutInterruptingTyping() throws {
         let url = try readingFixture(title: "Keyboard article")
-        openTab(named: "New Tab")
-        openAddress(url.absoluteString)
+        launchOntoRestoredPage(url, title: "Keyboard article")
         let page = app.webViews.firstMatch
         XCTAssertTrue(page.staticTexts["Long article"].appears())
+        // The first key, sent before the on-screen keyboard types, also attaches the hardware keyboard (see
+        // `attachHardwareKeyboard`).
         app.typeKey("l", modifierFlags: .command)
         openAddress(url.absoluteString + "saved")
         let saved = page.staticTexts["Saved destination"]
@@ -161,7 +162,16 @@ final class AddressUITests: BrowserUITests {
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: typed, object: nil)], timeout: uiTimeout),
                        .completed)
         XCTAssertTrue(saved.exists, "Typing in the address leaves the page where it is")
-        app.buttons["Cancel"].firstMatch.tap()
+    }
+
+    /// The page keeps focus after its address opens, so the tab shortcuts must not depend on Xenon's controls having it.
+    func testKeyboardCommandsSwitchCloseAndReopenTabsWhileThePageHasFocus() throws {
+        let url = try readingFixture(title: "Keyboard article")
+        attachHardwareKeyboard()
+        openTab(named: "New Tab")
+        openAddress(url.absoluteString + "saved")
+        let saved = app.webViews.firstMatch.staticTexts["Saved destination"]
+        XCTAssertTrue(saved.appears())
         // Next and Previous Tab go round the group; Reopen Closed Tab brings back the one just closed.
         let tabs = app.buttons["Tabs"].firstMatch
         let count = try XCTUnwrap(tabs.value as? String)

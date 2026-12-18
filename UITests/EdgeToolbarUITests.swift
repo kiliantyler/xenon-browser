@@ -102,13 +102,10 @@ final class EdgeToolbarUITests: BrowserUITests {
 
     func testExistingTesterSeesTheTipOverTheRestoredWebsite() throws {
         let url = try readingFixture()
-        // The update that brings the tip reopens the website the tester left in front.
-        seedLibrary("-browser.session.v1", Data("""
-            [{"title":"Reading fixture","url":"\(url.absoluteString)","selected":true}]
-            """.utf8))
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "NO",
                    "-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "tabs,search"])
-        awaitFixtureResponse(for: "/", relaunches: true) { _ = app }
+        // The update that brings the tip reopens the website the tester left in front.
+        launchOntoRestoredPage(url, title: "Reading fixture")
         XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].appears(),
                       "The restored website did not draw after its response")
         XCTAssertTrue(app.buttons["Dismiss feedback tip"].appears(), "The feedback tip did not appear over the restored website")

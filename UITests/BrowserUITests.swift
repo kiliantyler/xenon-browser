@@ -122,6 +122,15 @@ class BrowserUITests: XCTestCase {
         configure([key: "<" + data.map { String(format: "%02x", $0) }.joined() + ">"])
     }
 
+    /// Launches onto `url` as the tab a saved session left in front, and waits for its response. Configure the rest
+    /// of the scenario first.
+    func launchOntoRestoredPage(_ url: URL, title: String) {
+        seedLibrary("-browser.session.v1", Data("""
+            [{"title":"\(title)","url":"\(url.absoluteString)","selected":true}]
+            """.utf8))
+        awaitFixtureResponse(for: url.path.isEmpty ? "/" : url.path, relaunches: true) { _ = app }
+    }
+
     var app: XCUIApplication {
         if let running { return running }
         let application = XCUIApplication()
@@ -215,6 +224,13 @@ class BrowserUITests: XCTestCase {
 
     func openPrivateTab() {
         openTab(named: "New Private Tab")
+    }
+
+    /// XCTest attaches the simulator's hardware keyboard at the first key it sends. After the on-screen keyboard has
+    /// typed, that first key can be lost or lose its Shift. A keyboard user's iPad already has its keyboard, so a test
+    /// of keyboard commands presses Command-Y, which Xenon leaves alone, before anything else.
+    func attachHardwareKeyboard() {
+        app.typeKey("y", modifierFlags: .command)
     }
 
     /// Navigate by destination as the sheet height and the visible personalization options vary.
