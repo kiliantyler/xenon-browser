@@ -19,14 +19,14 @@ struct SettingsView: View {
     @FocusState private var searchFocused: Bool
     @State private var pageWidth: CGFloat?
     @Environment(\.browserAnimation) private var motion
-    @State private var path: [SettingsPage]
+    @State private var path: NavigationPath
     let onShowPage: () -> Void
     let onShowReleaseNotes: () -> Void
     var onSendFeedback: (() -> Void)?
 
     init(page: SettingsPage? = nil, onShowPage: @escaping () -> Void,
          onShowReleaseNotes: @escaping () -> Void, onSendFeedback: (() -> Void)? = nil) {
-        _path = State(initialValue: page.map { [$0] } ?? [])
+        _path = State(initialValue: NavigationPath(page.map { [$0] } ?? []))
         self.onShowPage = onShowPage
         self.onShowReleaseNotes = onShowReleaseNotes
         self.onSendFeedback = onSendFeedback
@@ -233,7 +233,7 @@ struct SettingsView: View {
         case .browserTheme:
             ThemeSettings(selection: Binding(get: { collection }, set: { ($0 ?? .standard).apply() }))
         case .appIcon: AppIconSettings()
-        case .startPage: StartPageSettings()
+        case .startPage: StartPageSettings(path: $path)
         case .toolbars: ToolbarSettings()
         case .haptics:
             Form {
@@ -1388,12 +1388,13 @@ private struct ThemeSettings: View {
 
 /// A nil background follows the browser theme. An explicit choice survives theme changes.
 struct StartPageSettings: View {
+    /// The stack showing this page. Background is pushed as a value on it: see the row below.
+    @Binding var path: NavigationPath
     var showsSky = false
     @Environment(\.browserTheme) private var theme
     @AppStorage(XenonTheme.Collection.groundKey) private var ground: XenonTheme.Collection?
     @AppStorage(StartSection.key) private var stored = StartSection.standard
     @AppStorage(StartSection.glowKey) private var glow = true
-    @State private var showingBackgrounds = false
 
     var body: some View {
         ShownItemsEditor(shown: StartSection.named(stored), rest: "More Sections", styled: true,
@@ -1401,8 +1402,10 @@ struct StartPageSettings: View {
             Text("A section with nothing in it yet is left off the start page.")
         } more: {
             Section {
-                // A NavigationLink is disabled while the sections above it are in edit mode.
-                Button { showingBackgrounds = true } label: {
+                // A link is disabled while the sections above it are in edit mode, so a button pushes the page.
+                // A presentation flag over a stack with a path left SwiftUI requeuing the push on every update on
+                // a loaded iPad, so the main thread never went idle on Background (XEN-264). Push a value instead.
+                Button { path.append(StartPageBackground()) } label: {
                     HStack {
                         Label { Text("Background") } icon: { theme.background(ground).swatch }
                         Spacer()
@@ -1432,9 +1435,29 @@ struct StartPageSettings: View {
             }
         }
         .skySheet("Start Page", theme: showsSky ? theme : nil, skyHeight: 129)
-        .navigationDestination(isPresented: $showingBackgrounds) {
+        .navigationDestination(for: StartPageBackground.self) { _ in
             ThemeSettings(selection: $ground, matching: theme)
                 .settingsPage("Background")
+        }
+    }
+}
+
+private struct StartPageBackground: Hashable {}
+
+/// The start page's own sheet. Each presentation starts its stack, and the path Background is pushed on, afresh.
+struct StartPageSheet: View {
+    let done: () -> Void
+    @State private var path = NavigationPath()
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            StartPageSettings(path: $path, showsSky: true)
+                .settingsPage("Start Page")
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        BrowserControl(dismissing: "Done", symbol: "checkmark") { done() }
+                    }
+                }
         }
     }
 }

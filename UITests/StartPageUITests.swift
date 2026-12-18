@@ -135,6 +135,9 @@ final class StartPageUITests: BrowserUITests {
         customize.tap()
         XCTAssertTrue(app.navigationBars["Start Page"].appears())
         XCTAssertTrue(app.buttons["Show Favorites"].exists)
+        // The sheet keeps a stack of its own, which must carry the Background page too.
+        app.buttons["Background"].tap()
+        XCTAssertTrue(app.navigationBars["Background"].appears())
     }
 
     func testAnUpdateOffersWhatChangedOnTheStartPageUntilTheOfferIsClosed() {

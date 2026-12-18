@@ -215,15 +215,7 @@ struct BrowserRootView: View {
                     if browser.selectedTab != nil { showsTabOverview = false }
                 }
             case .startPage:
-                NavigationStack {
-                    StartPageSettings(showsSky: true)
-                        .settingsPage("Start Page")
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                BrowserControl(dismissing: "Done", symbol: "checkmark") { sheet = nil }
-                            }
-                        }
-                }
+                StartPageSheet { sheet = nil }
             }
         }
         .browserPalette(palette)
