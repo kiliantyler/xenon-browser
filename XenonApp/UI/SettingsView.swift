@@ -1163,7 +1163,7 @@ private extension XenonTheme {
 }
 
 /// The same lock, selection indicator and Support destination for icons, themes and backgrounds.
-private struct AppearanceChoice<Preview: View>: View {
+struct AppearanceChoice<Preview: View>: View {
     @Environment(\.browserAnimation) private var motion
     @Environment(\.browserTheme) private var theme
     let title: String
@@ -1171,6 +1171,7 @@ private struct AppearanceChoice<Preview: View>: View {
     let locked: Bool
     let tipTier: Int?
     var canApply = true
+    var compact = false
     let choose: () -> Void
     @ViewBuilder let preview: () -> Preview
 
@@ -1181,7 +1182,13 @@ private struct AppearanceChoice<Preview: View>: View {
                     SupportSettings(tipTier: tipTier).settingsPage(SettingsPage.support.title)
                 } label: { tile }
             } else {
-                Button(action: choose) { tile }.disabled(!canApply)
+                Button(action: choose) {
+                    if compact {
+                        preview()
+                            .frame(width: 44, height: 44)
+                            .overlay { if selected { Image(systemName: "checkmark").fontWeight(.bold) } }
+                    } else { tile }
+                }.disabled(!canApply)
             }
         }
         .buttonStyle(.plain)
@@ -1469,7 +1476,7 @@ private struct WebsiteSettings: View {
 
     private static func summary(of site: SiteSettings?) -> String {
         [site?.zoom.map { $0.formatted(.percent) }, site?.darkPage.map { $0 ? "Dark" : "Not dark" },
-         site?.desktop == true ? "Desktop" : nil].compactMap { $0 }.joined(separator: ", ")
+         site?.reader == true ? "Automatic Reader" : nil, site?.desktop == true ? "Desktop" : nil].compactMap { $0 }.joined(separator: ", ")
     }
 
     private func zoom(_ title: String, _ selection: Binding<Double>) -> some View {

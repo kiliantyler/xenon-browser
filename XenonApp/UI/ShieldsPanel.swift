@@ -35,6 +35,11 @@ struct SiteSettingsPanel: View {
                         Label("Content Blockers", systemImage: "shield.lefthalf.filled")
                     }
                     .disabled(browser.preferences.privacy.shieldLevel == .off)
+                    Toggle(isOn: Binding { tab.usesAutomaticReader } set: { enabled in
+                        browser.setAutomaticReader(enabled, for: tab)
+                    }) {
+                        Label("Use Reader Automatically", systemImage: PageMenuItem.reader.symbol)
+                    }
                     Picker(selection: binding(\.darkPage)) {
                         // Private tabs can be dark whatever the choice for every tab, as the page itself resolves it.
                         inherited(tab.isPrivate && privateDarkPages ? "On" : darkPages).tag(Bool?.none)
@@ -64,10 +69,11 @@ struct SiteSettingsPanel: View {
                     Button("Reset This Website", systemImage: "arrow.counterclockwise", role: .destructive) {
                         browser.resetSite(for: tab)
                     }
-                    .disabled(!browser.siteHasOwnSettings(tab.url))
+                    .disabled(!browser.siteHasOwnSettings(tab.url, in: tab))
                 } header: {
                     Text(tab.displayHost ?? "")
                 } footer: {
+                    if tab.isPrivate { Text("Automatic Reader applies only to this private tab.") }
                     Text("These settings apply to \(tab.displayHost ?? "this website") only. "
                          + "Default uses the choice Settings makes for all websites, named beside it.")
                 }

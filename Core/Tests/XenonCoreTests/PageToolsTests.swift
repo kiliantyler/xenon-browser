@@ -33,6 +33,8 @@ struct PageToolsTests {
     @Test func theReaderShowsAnArticleSplitAcrossBlocksWithItsHeadlineAndWithoutWhatHangsAroundIt() async throws {
         let prose = "A sentence of the story, long enough to count, with a comma or two, and a little more after. "
         let view = await page("""
+        <meta property="og:site_name" content="The Review">
+        <meta property="article:published_time" content="2024-02-12T12:00:00Z">
         <title>The Site</title><header><h1>The headline</h1>
         <div class="byline"><time>Today</time><button>Save</button><span class="byline-name">A. Writer</span></div>
         </header>
@@ -42,25 +44,36 @@ struct PageToolsTests {
         <div><p>Second part. \(prose)</p><p>\(prose)</p>
         <ul class="more"><li><a href="/a">Another story to read</a></li><li><a href="/b">One more story</a></li></ul>
         </div></main>
+        <aside><a href="/latest">Latest news</a></aside>
+        <div class="comments"><p>First comment</p></div>
         """)
+        let source = try PageTools.readerSource(in: resources(for: "@mozilla/readability"))
+        _ = try await view.evaluateJavaScript(source, contentWorld: .defaultClient)
         let speech = try #require(try await run(PageTools.articleText, in: view) as? String)
         #expect(speech.contains("First part.") && speech.contains("Second part."))
-        #expect(!speech.contains("Share this story"))
         #expect(try await run("document.querySelector('nav') !== null", in: view) as? Bool == true)
         #expect(try await run(PageTools.reader, in: view) as? Bool == true)
         let shown = try #require(try await run("document.body.innerText", in: view) as? String)
         for kept in ["The headline", "A. Writer", "First part.", "Second part."] { #expect(shown.contains(kept)) }
-        for gone in ["Share this story", "Another story to read", "Home", "Save"] { #expect(!shown.contains(gone)) }
+        for detail in ["The Review", "2024", "1 min read"] { #expect(shown.contains(detail)) }
+        for gone in ["Share this story", "Another story to read", "Home", "Save", "Latest news", "First comment"] {
+            #expect(!shown.contains(gone))
+            #expect(!speech.contains(gone))
+        }
     }
 
-    private func enableDarkPage(in view: WKWebView) async throws {
+    private func resources(for package: String) throws -> URL {
         #if SWIFT_PACKAGE
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-        let file = root.appending(path: "node_modules/darkreader/darkreader.js")
+        return root.appending(path: "node_modules/\(package)")
         #else
-        let file = try #require(Bundle.main.url(forResource: "darkreader", withExtension: "js"))
+        return try #require(Bundle.main.resourceURL)
         #endif
+    }
+
+    private func enableDarkPage(in view: WKWebView) async throws {
+        let file = try resources(for: "darkreader").appending(path: "darkreader.js")
         let engine = try String(contentsOf: file, encoding: .utf8)
         // Dark Reader themes a page's own styles only while it is visible, as a tab on screen is.
         // This view has no window, so tell the script's isolated world that it is shown.

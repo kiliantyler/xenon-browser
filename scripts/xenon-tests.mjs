@@ -101,7 +101,10 @@ const library = journey("Library", "testHistoryFromEmptyOverviewSettingsShowsThe
 const typing = journey("Address", "testTypingReplacesOnlyTheCompletedAddressSuffix");
 const link = hosted + "/LinkConsentTests/testTappedLinkIsCleanedBeforeTheFirstRequest";
 
+const reader = ["testReaderExplainsWhenThePageHasNoArticle", "testLeavingReaderRestoresTheOriginalPageScrollPosition",
+  "testWebsiteReaderOpensArticlesOnTheNextVisit"].map(name => journey("PageTools", name));
 const owners = {
+  "UI/ReaderAppearance": reader,
   "Browser/CookieAnswers": cookies,
   "Browser/DarkPages": darkPages,
   "Browser/FilterLists": filters,
@@ -140,7 +143,7 @@ const owners = {
 };
 const core = {
   Acknowledgements: [], AppIcons: [], CertificateSummary: [], DefaultBrowser: [], Feedback: [],
-  NavigationFailure: [], PageColour: [], PageTools: [], ReleaseNotes: [], WellKnownSites: [],
+  NavigationFailure: [], PageColour: [], PageTools: reader, ReleaseNotes: [], WellKnownSites: [],
   AppLinks: owners["Browser/AppLinks"], FilterLists: filters, Privacy: [signals, privateTabs, website],
   BrowserLayout: chrome, BrowserMenus: [settings, search, rail], AddressResolution: suggestions,
   PublicSuffixList: [signals, navigation], LibraryModels: shared, TabSets: [session + "/testRestoresAllRegularTabsAndKeepsTheFrontTab", tabs],

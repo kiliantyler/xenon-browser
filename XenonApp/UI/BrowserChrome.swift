@@ -338,6 +338,7 @@ struct BrowserChrome: View {
     let openSettings: (SettingsPage?) -> Void
     @Environment(\.scenePhase) private var scenePhase
     @State private var customizing = false
+    @State private var readerOptions = false
 
     private var recall = HiddenToolbarPreferences()
     @AppStorage(ToolbarOptions.rightKey) private var storedRight = true
@@ -559,9 +560,19 @@ struct BrowserChrome: View {
         .statusBarHidden(hidden)
         // The page keeps its own bottom bars clear of what these controls take of its bottom edge. A tab that
         // takes this pane's place is told too, whatever the tab before it was told.
+        .onChange(of: pageControls.insets, initial: true) { updateReaderInsets(pageControls.insets) }
         .onChange(of: bottom, initial: true) { tab.pageBottom = bottom }
-        .onChange(of: tab.id) { tab.pageBottom = bottom }
+        .onChange(of: tab.id) {
+            tab.pageBottom = bottom
+            updateReaderInsets(pageControls.insets)
+        }
         .modifier(PageTranslation(tab: tab, into: translateInto))
+    }
+
+    private func updateReaderInsets(_ insets: EdgeInsets) {
+        let rtl = direction == .rightToLeft
+        tab.readerInsets = UIEdgeInsets(top: insets.top, left: rtl ? insets.trailing : insets.leading,
+                                       bottom: 0, right: rtl ? insets.leading : insets.trailing)
     }
 
     private var addressPill: some View {
@@ -571,6 +582,15 @@ struct BrowserChrome: View {
             }
         }
         .id(tab.id)
+        .popover(isPresented: $readerOptions) {
+            ReaderAppearance {
+                readerOptions = false
+                tab.toggleReader(haptics: browser.haptics)
+            }
+            .browserPalette(theme)
+        }
+        .onChange(of: tab.isReader) { if !tab.isReader { readerOptions = false } }
+        .onChange(of: tab.id) { readerOptions = false }
         // Pulling the address toward the middle of the screen spreads the tabs out.
         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { drag in
             let pull = addressAtTop ? drag.translation.height : -drag.translation.height
@@ -752,7 +772,7 @@ struct BrowserChrome: View {
         case .newPrivateTab: browser.newTab(isPrivate: true)
         case .closeTab: browser.close(tab)
         case .reload: browser.perform(.reload, in: tab)
-        case .reader: tab.toggleReader()
+        case .reader: tab.toggleReader(haptics: browser.haptics)
         case .find: browser.perform(.find, in: tab)
         case .addBookmark: browser.toggleBookmark(for: tab)
         case .addReadingList: browser.toggleReadingList(for: tab)
@@ -860,7 +880,11 @@ struct BrowserChrome: View {
                 if tab.canGoForward { command(.forward, symbol: "chevron.forward") }
             }
         case (.reader, .some):
-            Button(tab.isReader ? "Hide Reader" : "Show Reader", systemImage: item.symbol, action: tab.toggleReader)
+            if tab.isReader {
+                Button("Reader Appearance", systemImage: "textformat.size",
+                       action: browser.haptics.action { readerOptions = true })
+            }
+            Button(tab.isReader ? "Hide Reader" : "Show Reader", systemImage: item.symbol, action: toolbarAction(.reader))
         case (.listen, .some):
             if speech.tabID == tab.id {
                 if speech.paused {

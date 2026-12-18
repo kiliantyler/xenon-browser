@@ -296,6 +296,28 @@ extension BrowserSessionTests {
         XCTAssertEqual(browser.selectedTabID, first.id)
     }
 
+    func testPrivateReaderChoicesAndResetStayInTheirTab() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        defer { browser.noteLeaving() }
+        let regular = try XCTUnwrap(browser.selectedTab)
+        let secret = browser.newTab(isPrivate: true, select: false)
+        let page = try XCTUnwrap(URL(string: "https://journal.test/story"))
+        regular.url = page
+        secret.url = page
+        browser.setAutomaticReader(true, for: secret)
+        XCTAssertTrue(secret.usesAutomaticReader)
+        XCTAssertFalse(browser.siteHasOwnSettings(page))
+        browser.setAutomaticReader(true, for: regular)
+        browser.resetSite(for: secret)
+        XCTAssertFalse(secret.usesAutomaticReader)
+        XCTAssertFalse(browser.siteHasOwnSettings(page, in: secret))
+        XCTAssertTrue(regular.usesAutomaticReader)
+        browser.resetSite(for: regular)
+        XCTAssertFalse(regular.usesAutomaticReader)
+    }
+
     func testResettingOneSiteLeavesAnotherSitesSettings() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

@@ -178,6 +178,9 @@ importers:
       '@maudecode/ci':
         specifier: github:MaudeCode/.github#3e379810a1269406aab0b5452d232e2b43fd81b9
         version: https://codeload.github.com/MaudeCode/.github/tar.gz/3e379810a1269406aab0b5452d232e2b43fd81b9
+      '@mozilla/readability':
+        specifier: 0.6.0
+        version: 0.6.0
       consent-o-matic:
         specifier: github:cavi-au/Consent-O-Matic#8ca8500d26434c586039e126ad091e1bfccd205d
         version: https://codeload.github.com/cavi-au/Consent-O-Matic/tar.gz/8ca8500d26434c586039e126ad091e1bfccd205d
@@ -207,6 +210,10 @@ packages:
     version: 0.0.0
     engines: {node: '>=22.5.0'}
     hasBin: true
+
+  '@mozilla/readability@0.6.0':
+    resolution: {integrity: sha512-juG5VWh4qAivzTAeMzvY9xs9HY5rAcr2E4I7tiSSCokRFi7XIZCAu92ZkSTsIj1OPceCifL3cpfteP3pDT9/QQ==}
+    engines: {node: '>=14.0.0'}
 
   '@rollup/rollup-linux-x64-gnu@4.66.0':
     resolution: {integrity: sha512-E46rnZgp7J84Qwe8RMlF+rgimnDo/9fuiGbUArGB0ZkMWf97O7yeSCfKls5x/YJOF0RcuSe9RctuKe1hlxICiA==}
@@ -249,6 +256,8 @@ packages:
 snapshots:
 
   '@maudecode/ci@https://codeload.github.com/MaudeCode/.github/tar.gz/3e379810a1269406aab0b5452d232e2b43fd81b9': {}
+
+  '@mozilla/readability@0.6.0': {}
 
   '@rollup/rollup-linux-x64-gnu@4.66.0':
     optional: true

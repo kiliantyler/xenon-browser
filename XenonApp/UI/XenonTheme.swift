@@ -117,14 +117,15 @@ struct XenonTheme {
         tertiary: Color(red: 0.58, green: 0.16, blue: 0.42), markHue: 163
     )
 
+    static func rgb(_ hex: Int) -> UIColor {
+        UIColor(red: CGFloat(hex >> 16) / 255, green: CGFloat(hex >> 8 & 255) / 255,
+                blue: CGFloat(hex & 255) / 255, alpha: 1)
+    }
+
     /// Pairs are the light and dark sRGB colors used in each collection's artwork.
     private static func palette(_ collection: Collection, tint: (Int, Int), ink: (Int, Int),
                                 paper: (Int, Int), mist: (Int, Int), panel: Int,
                                 accents: (Int, Int, Int), hue: Double = 0) -> XenonTheme {
-        func rgb(_ hex: Int) -> UIColor {
-            UIColor(red: CGFloat(hex >> 16) / 255, green: CGFloat(hex >> 8 & 255) / 255,
-                    blue: CGFloat(hex & 255) / 255, alpha: 1)
-        }
         func pair(_ values: (Int, Int)) -> Color { adaptive(rgb(values.0), rgb(values.1)) }
         return XenonTheme(collection: collection, tint: pair(tint), ink: pair(ink), paper: pair(paper),
                           mist: pair(mist), panel: adaptive(.white.withAlphaComponent(0.78),

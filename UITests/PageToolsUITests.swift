@@ -10,6 +10,24 @@ final class PageToolsUITests: BrowserUITests {
         XCTAssertTrue(page.staticTexts["Long article"].exists)
     }
 
+    func testWebsiteReaderOpensArticlesOnTheNextVisit() throws {
+        let url = try readingFixture()
+        openTab(named: "New Tab")
+        openAddress(url.absoluteString)
+        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].appears())
+        openPageMenu()
+        chooseMenuItem("More Page Tools", "Website Settings")
+        expandSheet()
+        let automatic = app.switches["Use Reader Automatically"]
+        guard automatic.appears() else { return XCTFail("Website Settings needs the automatic Reader switch") }
+        automatic.flipSwitch()
+        app.buttons["Close"].tap()
+
+        openTab(named: "New Tab")
+        openAddress(url.absoluteString + "reader-auto")
+        XCTAssertTrue(app.webViews.firstMatch.staticTexts["3 min read"].appears())
+    }
+
     func testLeavingReaderRestoresTheOriginalPageScrollPosition() throws {
         let page = try openReadingFixture(path: "reader-scroll")
         let prefix = "Scroll position "
