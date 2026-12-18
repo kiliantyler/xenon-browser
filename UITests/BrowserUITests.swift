@@ -502,6 +502,11 @@ class BrowserUITests: XCTestCase {
           for(const tab of document.querySelectorAll('nav button'))tab.onclick=()=>document.getElementById('chose').textContent='Chose '+tab.textContent;
         }
         if(location.pathname=='/tabbar')document.documentElement.style.overflow=document.body.style.overflow='hidden';
+        if(location.pathname=='/reader-auto'){
+          const paragraph='The path follows the river from the bridge, past the old mill, and into the hills. ';
+          document.querySelector('main').insertAdjacentHTML('afterbegin',
+            '<article>'+('<p>'+paragraph.repeat(3)+'</p>').repeat(12)+'</article>');
+        }
         if(location.pathname=='/reader-scroll'){
           const main=document.querySelector('main');
           main.insertAdjacentHTML('afterbegin','<article><p>A long paragraph that gives Reader the prose it needs to identify and display the article.</p></article>');

@@ -117,14 +117,15 @@ struct XenonTheme {
         tertiary: Color(red: 0.58, green: 0.16, blue: 0.42), markHue: 163
     )
 
+    static func rgb(_ hex: Int) -> UIColor {
+        UIColor(red: CGFloat(hex >> 16) / 255, green: CGFloat(hex >> 8 & 255) / 255,
+                blue: CGFloat(hex & 255) / 255, alpha: 1)
+    }
+
     /// Pairs are the light and dark sRGB colors used in each collection's artwork.
     private static func palette(_ collection: Collection, tint: (Int, Int), ink: (Int, Int),
                                 paper: (Int, Int), mist: (Int, Int), panel: Int,
                                 accents: (Int, Int, Int), hue: Double = 0) -> XenonTheme {
-        func rgb(_ hex: Int) -> UIColor {
-            UIColor(red: CGFloat(hex >> 16) / 255, green: CGFloat(hex >> 8 & 255) / 255,
-                    blue: CGFloat(hex & 255) / 255, alpha: 1)
-        }
         func pair(_ values: (Int, Int)) -> Color { adaptive(rgb(values.0), rgb(values.1)) }
         return XenonTheme(collection: collection, tint: pair(tint), ink: pair(ink), paper: pair(paper),
                           mist: pair(mist), panel: adaptive(.white.withAlphaComponent(0.78),
@@ -783,6 +784,91 @@ extension View {
                     .shadow(color: .black.opacity(0.13), radius: 5, y: 2)
             }
         }
+    }
+}
+
+/// Compact menu content shared by native popovers and the in-place toolbar editor.
+/// The editor must stay in the rail's coordinate space for drags across the panel edge.
+struct BrowserPopover<Header: View, Content: View>: View {
+    private let width: CGFloat
+    private let anchor: CGPoint?
+    private let header: Header
+    private let content: Content
+
+    init(width: CGFloat = BrowserLayout.popoverWidth, anchor: CGPoint? = nil,
+         @ViewBuilder header: () -> Header = { EmptyView() },
+         @ViewBuilder content: () -> Content) {
+        self.width = width
+        self.anchor = anchor
+        self.header = header()
+        self.content = content()
+    }
+
+    var body: some View {
+        if let anchor {
+            let right = anchor.x > width / 2
+            VStack(spacing: 0) {
+                header
+                ScrollView { content }
+                    .scrollBounceBehavior(.basedOnSize)
+            }
+            .frame(width: width)
+            .clipShape(.rect(cornerRadius: PopoverOutline.radius))
+            .background {
+                Color.clear
+                    .frame(width: width + PopoverOutline.tip)
+                    .floatingBrowserControl(in: PopoverOutline(right: right, y: anchor.y))
+                    .shadow(color: .black.opacity(0.15), radius: 13, y: 5)
+                    .offset(x: (right ? 1 : -1) * PopoverOutline.tip / 2)
+            }
+            .geometryGroup()
+        } else {
+            VStack(spacing: 0) {
+                header
+                ViewThatFits(in: .vertical) {
+                    content.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { content }
+                }
+            }
+            .frame(width: width)
+            .presentationCompactAdaptation(.popover)
+        }
+    }
+}
+
+/// One continuous glass surface, including the pointer. Coordinates are local to the panel.
+private struct PopoverOutline: Shape {
+    static let radius: CGFloat = 26
+    static let tip: CGFloat = 10
+    let right: Bool
+    var y: CGFloat
+
+    var animatableData: CGFloat {
+        get { y }
+        set { y = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width - Self.tip, h = rect.height
+        let r = min(Self.radius, w / 2, h / 2)
+        let mid = min(max(r + 14, y), h - r - 14)
+        var path = Path()
+        path.move(to: CGPoint(x: r, y: 0))
+        path.addLine(to: CGPoint(x: w - r, y: 0))
+        path.addQuadCurve(to: CGPoint(x: w, y: r), control: CGPoint(x: w, y: 0))
+        path.addLine(to: CGPoint(x: w, y: mid - 14))
+        path.addCurve(to: CGPoint(x: w + Self.tip, y: mid), control1: CGPoint(x: w, y: mid - 6),
+                      control2: CGPoint(x: w + Self.tip, y: mid - 4))
+        path.addCurve(to: CGPoint(x: w, y: mid + 14), control1: CGPoint(x: w + Self.tip, y: mid + 4),
+                      control2: CGPoint(x: w, y: mid + 6))
+        path.addLine(to: CGPoint(x: w, y: h - r))
+        path.addQuadCurve(to: CGPoint(x: w - r, y: h), control: CGPoint(x: w, y: h))
+        path.addLine(to: CGPoint(x: r, y: h))
+        path.addQuadCurve(to: CGPoint(x: 0, y: h - r), control: CGPoint(x: 0, y: h))
+        path.addLine(to: CGPoint(x: 0, y: r))
+        path.addQuadCurve(to: CGPoint(x: r, y: 0), control: .zero)
+        path.closeSubpath()
+        return right ? path : path.applying(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: rect.width, ty: 0))
     }
 }
 

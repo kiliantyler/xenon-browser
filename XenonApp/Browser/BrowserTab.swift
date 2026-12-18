@@ -1,3 +1,4 @@
+import AVFoundation
 import Combine
 import Foundation
 import Translation
@@ -57,7 +58,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var wantsAddressFocus = false
     @Published private(set) var isReader = false
     @Published var readerUnavailable = false
+    @Published var offersVoiceDownload = false
     private var changingReader = false
+    private var manuallyChangedReader = false
+    @Published private var privateReaderSites: Set<String> = []
+    private var readerEngine: WKUserScript?
+    private static let readerSource = Task.detached { () -> String? in
+        guard let resources = Bundle.main.resourceURL else { return nil }
+        return try? PageTools.readerSource(in: resources)
+    }
     @Published private(set) var isDarkPage = false
     /// Each displayed tab owns its anonymous stylesheet transport, including private windows.
     private(set) lazy var stylesheetConfiguration = URLSessionConfiguration.ephemeral
@@ -360,6 +369,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             .sink { [weak self] _ in
                 guard let self else { return }
                 self.refreshDarkPreference()
+                self.refreshReaderAppearance()
                 if let view = self.loadedWebView, self.cookieAnswers != nil, !self.answersCookies {
                     self.cookieAnswers = nil
                     self.installScripts(in: view, dark: self.darkPages?.installed ?? false)
@@ -367,6 +377,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             }
         webView.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (_: WKWebView, _: UITraitCollection) in
             Task { @MainActor in self?.refreshDarkPreference() }
+        }
+        webView.registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) {
+            [weak self] (_: WKWebView, _: UITraitCollection) in self?.refreshReaderAppearance()
         }
         if url != nil { startCoverDeadline() }
         applyPrivacy(to: webView)
@@ -382,6 +395,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         observations.removeAll()
         scriptDefaults = nil
         darkPages = nil
+        readerEngine = nil
         pageScriptsReady = false
         cookieAnswers = nil
         loadedWebView = nil
@@ -987,6 +1001,17 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
     }
 
+    var readingVoice: String { defaults.string(forKey: AVSpeechSynthesisVoice.readingVoiceKey) ?? "" }
+
+    /// The first explicit Listen request consumes the offer even when a good voice
+    /// is already installed. Store no page, voice, or tab identity.
+    func shouldOfferVoiceDownload(hasMatchingVoice: Bool) -> Bool {
+        let key = "xenon.listen.voiceTipConsidered"
+        guard !defaults.bool(forKey: key) else { return false }
+        defaults.set(true, forKey: key)
+        return !hasMatchingVoice
+    }
+
     func articleText() async -> String? {
         let revision = documents
         let result = await run(PageTools.articleText) as? String
@@ -994,10 +1019,46 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         return result
     }
 
-    func toggleReader() {
-        guard !changingReader else { return }
+    var usesAutomaticReader: Bool {
+        guard let host = BrowserStore.siteHost(url?.host) else { return false }
+        return isPrivate ? privateReaderSites.contains(host) : siteSettings(url).reader == true
+    }
+
+    func setPrivateReader(_ enabled: Bool) {
+        guard isPrivate, let host = BrowserStore.siteHost(url?.host) else { return }
+        if enabled { privateReaderSites.insert(host) } else { privateReaderSites.remove(host) }
+    }
+
+    var readerInsets = UIEdgeInsets.zero {
+        didSet { if readerInsets != oldValue { refreshReaderAppearance() } }
+    }
+
+    private func readerAppearance(in view: WKWebView) -> [String: Any] {
+        var values = ReaderAppearance.preferences(defaults, traits: view.traitCollection)
+        let zoom = max(0.1, effectiveZoom)
+        values["left"] = readerInsets.left / zoom
+        values["right"] = readerInsets.right / zoom
+        values["topInset"] = readerInsets.top / zoom
+        return values
+    }
+
+    private func refreshReaderAppearance() {
+        guard isReader, let view = loadedWebView else { return }
+        view.callAsyncJavaScript("globalThis.__xenonReader?.apply(appearance)",
+                                 arguments: ["appearance": readerAppearance(in: view)],
+                                 in: nil, in: .defaultClient, completionHandler: nil)
+    }
+
+    func toggleReader(automatically: Bool = false, haptics: BrowserHaptics? = nil) {
+        guard !changingReader, let view = loadedWebView else { return }
+        if automatically {
+            guard !isReader, !manuallyChangedReader, usesAutomaticReader, !isPrivateLocked() else { return }
+        } else {
+            manuallyChangedReader = true
+        }
         readerUnavailable = false
         let document = documents
+        let address = view.url?.absoluteString ?? ""
         let wasReading = isReader
         let resumesTranslation = translation.request != nil
         // Reader copies the page’s own words. Restart translation on the resulting page body.
@@ -1006,11 +1067,16 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         Task {
             await translationCleanup?.value
             guard document == documents else { return }
-            let reads = await run(PageTools.reader) as? Bool
+            let reads = try? await view.callAsyncJavaScript(
+                "return " + PageTools.reader,
+                arguments: ["automatic": automatically, "address": address,
+                            "appearance": readerAppearance(in: view)],
+                contentWorld: .defaultClient) as? Bool
             guard document == documents else { return }
             changingReader = false
             if let reads { isReader = reads }
-            readerUnavailable = reads == nil || (!wasReading && !isReader)
+            readerUnavailable = !automatically && (reads == nil || (!wasReading && !isReader))
+            if isReader != wasReading, !isPrivateLocked(), isDisplayedInWindow() { haptics?.play(.tap) }
             if resumesTranslation && translation.request == nil { toggleTranslation() }
         }
     }
@@ -1127,23 +1193,29 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     /// The page scripts' sources, read once off the main actor and kept for every later navigation.
-    private func readPageScripts() async -> String? {
-        guard let darkPages else { return nil }
+    private func readPageScripts() async -> (reader: String?, consent: String?) {
+        guard let darkPages else { return (nil, nil) }
+        let reader = readerEngine == nil ? Self.readerSource : nil
         await darkPages.prepare()
         let source = answersCookies && cookieAnswers == nil ? await PageTools.consentSource.value : nil
+        let engine = await reader?.value
         if darkPages === self.darkPages, !pageScriptsReady { pageScriptsReady = true }
-        return source
+        return (engine, source)
     }
 
     private func preparePageScripts(for page: URL, in view: WKWebView) async {
         guard darkPages != nil, view === loadedWebView else { return }
-        let source = await readPageScripts()
+        let (engine, source) = await readPageScripts()
         guard view === loadedWebView else { return }
         let destination = Self.publicURL(page)
         stageRules(for: destination, in: view)
         let dark = wantsDarkPage(destination, in: view)
-        if answersCookies != (cookieAnswers != nil) {
-            cookieAnswers = answersCookies ? source.map {
+        if engine != nil || answersCookies != (cookieAnswers != nil) {
+            if let engine {
+                readerEngine = WKUserScript(source: engine, injectionTime: .atDocumentEnd,
+                                            forMainFrameOnly: true, in: .defaultClient)
+            }
+            cookieAnswers = answersCookies ? cookieAnswers ?? source.map {
                 WKUserScript(source: $0, injectionTime: .atDocumentEnd,
                              forMainFrameOnly: false, in: .world(name: "XenonConsent"))
             } : nil
@@ -1433,6 +1505,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             ))
         }
         darkPages?.install(on: controller, enabled: dark)
+        if let readerEngine { controller.addUserScript(readerEngine) }
         if answersCookies, let cookieAnswers { controller.addUserScript(cookieAnswers) }
     }
 
@@ -1597,10 +1670,12 @@ extension BrowserTab: WKNavigationDelegate {
         followsTap = false
         if linkPrompt?.concerns(webView.url.map(Self.publicURL)) == false { linkPrompt = nil }
         if offeredTheme != nil { offeredTheme = nil }
+        if offersVoiceDownload { offersVoiceDownload = false }
         controls = .shown
         isReader = false
         readerUnavailable = false
         changingReader = false
+        manuallyChangedReader = false
         translation = .original
         translationCleanup?.cancel()
         translationCleanup = nil
@@ -1650,6 +1725,8 @@ extension BrowserTab: WKNavigationDelegate {
         if self.url != url { self.url = url }
         if title != resolvedTitle { title = resolvedTitle }
         onNavigation?(self, url, resolvedTitle, countsAsVisit)
+        // Wait for the committed document's end scripts, including Readability.
+        if committed, displayedPage == url, usesAutomaticReader { toggleReader(automatically: true) }
         notePinnedTop()
         // WebKit can return the new page to the top after the load finishes, on its first drawn frame.
         if hasDrawn, launchScroll > 0 { uncoverFirstPage(in: webView) }

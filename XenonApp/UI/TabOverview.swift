@@ -916,14 +916,11 @@ private struct TabOptions: View {
                 }
             }
             .popover(isPresented: $presented) {
-                ViewThatFits(in: .vertical) {
-                    options(layout: layout, openSettings: openSettings).fixedSize(horizontal: false, vertical: true)
-                    ScrollView { options(layout: layout, openSettings: openSettings) }
+                BrowserPopover(width: typeSize.isAccessibilitySize ? 300 : 260) {
+                    options(layout: layout, openSettings: openSettings)
                 }
-                .frame(width: typeSize.isAccessibilitySize ? 300 : 260)
                 .buttonStyle(.plain)
                 .browserPalette(theme)
-                .presentationCompactAdaptation(.popover)
                 .onDisappear {
                     let action = pending
                     pending = nil

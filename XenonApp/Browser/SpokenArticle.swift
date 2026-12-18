@@ -17,6 +17,7 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     private var title = ""
     @Published private(set) var tabID: UUID?
     @Published private(set) var paused = false
+    @Published private(set) var previewing = false
 
     private lazy var controls: Void = {
         let commands = MPRemoteCommandCenter.shared()
@@ -31,8 +32,21 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         stop()
         let token = request
         let url = tab.url
+        var stillCurrent: Bool {
+            request == token && tab.url == url && tab.isDisplayedInWindow() && !tab.isPrivateLocked()
+        }
+        let preference = tab.readingVoice
+        let articleVoice = await AVSpeechSynthesisVoice.articleVoice(preference: preference)
+        guard stillCurrent else { return }
+        // No audio session or playback survives a trip to Settings. Only Not Now
+        // requests playback again, using the already-consumed one-time decision.
+        let hasChoice = articleVoice != nil || preference == AVSpeechSynthesisVoice.systemVoice
+        if tab.shouldOfferVoiceDownload(hasMatchingVoice: hasChoice) {
+            tab.offersVoiceDownload = true
+            return
+        }
         let text = await tab.articleText()
-        guard request == token, tab.url == url, tab.isDisplayedInWindow(), !tab.isPrivateLocked() else { return }
+        guard stillCurrent else { return }
         guard let text, !text.isEmpty else { tab.readerUnavailable = true; return }
         _ = controls
         let audio = AVAudioSession.sharedInstance()
@@ -43,37 +57,61 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
             tab.readerUnavailable = true
             return
         }
-        let utterance = AVSpeechUtterance(string: text)
-        current = utterance
+        startSpeaking(text, using: articleVoice)
         tabID = tab.id
         title = tab.isPrivate ? "Private Page" : tab.title
+        publish()
+    }
+
+    func preview(_ selection: AVSpeechSynthesisVoice?, haptics: BrowserHaptics) {
+        guard tabID == nil else { return }
+        stop()
+        previewing = true
+        startSpeaking("The river winds through the hills. A flock of birds rises above the trees.", using: selection)
+        haptics.play(.tap)
+    }
+
+    private func startSpeaking(_ text: String, using selection: AVSpeechSynthesisVoice?) {
+        // A short preview uses the synthesizer's managed session. It must not
+        // take over the app's media controls or synchronously activate audio.
+        voice.usesApplicationAudioSession = !previewing
+        let utterance = AVSpeechUtterance(string: text)
+        // Leave the voice unset for System Voice so iOS applies its own speech settings.
+        if let selection { utterance.voice = selection }
+        current = utterance
         voice.speak(utterance)
-        publish()
     }
 
-    func pause() {
+    func pause(haptics: BrowserHaptics? = nil) {
         interrupted = false
-        guard current != nil, !paused, voice.pauseSpeaking(at: .immediate) else { return }
+        guard tabID != nil, !paused, voice.pauseSpeaking(at: .immediate) else { return }
         paused = true
+        haptics?.play(.tap)
         publish()
     }
 
-    func resume() {
+    func resume(haptics: BrowserHaptics? = nil) {
         guard current != nil, paused else { return }
         do { try AVAudioSession.sharedInstance().setActive(true) } catch { stop(); return }
         guard voice.continueSpeaking() else { stop(); return }
         paused = false
+        haptics?.play(.tap)
         publish()
     }
 
-    func stop() {
+    func stop(haptics: BrowserHaptics? = nil) {
         request = UUID()
         guard current != nil else { return }
         current = nil
+        voice.stopSpeaking(at: .immediate)
+        haptics?.play(.tap)
+        if previewing {
+            previewing = false
+            return
+        }
         tabID = nil
         interrupted = false
         paused = false
-        voice.stopSpeaking(at: .immediate)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         title = ""
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -88,6 +126,7 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     @objc private func interruption(_ note: Notification) {
         guard let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt, current != nil else { return }
         if type == AVAudioSession.InterruptionType.began.rawValue {
+            if previewing { stop(); return }
             guard !paused else { return }
             pause()
             interrupted = true
@@ -103,5 +142,53 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         Task { @MainActor in
             if let current, ObjectIdentifier(current) == id { stop() }
         }
+    }
+}
+
+extension AVSpeechSynthesisVoice {
+    static let readingVoiceKey = "xenon.listen.readingVoice"
+    static let systemVoice = "system"
+
+    // The system choice can change outside Xenon. Resolve again before every reading.
+    nonisolated static func articleVoice(preference: String = "") async -> AVSpeechSynthesisVoice? {
+        let catalog = await readingVoices()
+        return catalog.selected(preference)
+    }
+
+    struct ReadingVoices: Sendable {
+        let installed: [AVSpeechSynthesisVoice]
+        let automatic: AVSpeechSynthesisVoice?
+
+        func selected(_ preference: String) -> AVSpeechSynthesisVoice? {
+            if preference == AVSpeechSynthesisVoice.systemVoice { return nil }
+            return installed.first { $0.identifier == preference } ?? automatic
+        }
+    }
+
+    nonisolated static func readingVoices() async -> ReadingVoices {
+        await Task.detached(priority: .userInitiated) {
+            let installed = speechVoices().filter {
+                ($0.quality == .premium || $0.quality == .enhanced) &&
+                    !$0.voiceTraits.contains(.isPersonalVoice) && !$0.voiceTraits.contains(.isNoveltyVoice)
+            }
+            let id = articleVoiceID(language: currentLanguageCode(),
+                                    installed: installed.map { ($0.identifier, $0.language, $0.quality) },
+                                    preferred: AVSpeechSynthesisVoice(language: nil)?.identifier)
+            return ReadingVoices(installed: installed.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending },
+                                 automatic: installed.first { $0.identifier == id })
+        }.value
+    }
+
+    nonisolated static func articleVoiceID(
+        language: String, installed: [(id: String, language: String, quality: AVSpeechSynthesisVoiceQuality)],
+        preferred: String? = nil
+    ) -> String? {
+        // A downloaded voice chosen by iOS takes precedence over a higher-ranked
+        // voice, including when the user's preferred accent differs from the device.
+        if let preferred, installed.contains(where: {
+            $0.id == preferred && ($0.quality == .premium || $0.quality == .enhanced)
+        }) { return preferred }
+        let matching = installed.filter { $0.language == language }
+        return matching.first { $0.quality == .premium }?.id ?? matching.first { $0.quality == .enhanced }?.id
     }
 }

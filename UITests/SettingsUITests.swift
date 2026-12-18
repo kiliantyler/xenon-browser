@@ -1,6 +1,90 @@
 import XCTest
 
 final class SettingsUITests: BrowserUITests {
+    func testContextualButtonsKeepChoicesForEachContext() {
+        XCUIDevice.shared.orientation = .portrait
+        openSettings()
+        openSettingsPage("Toolbars")
+        let contexts = app.buttons["Contextual Buttons"]
+        XCTAssertTrue(contexts.appears(), "Toolbars should open a list of button contexts")
+        contexts.tap()
+        let master = app.switches["Show Contextual Buttons"].firstMatch
+        XCTAssertTrue(master.appears())
+        XCTAssertEqual(master.value as? String, "1")
+        captureHighlight("Button contexts")
+        openSettingsPage("Reader")
+        let appearance = app.switches["Reader Appearance"].firstMatch
+        XCTAssertTrue(appearance.appears())
+        appearance.setSwitch(on: false)
+        XCTAssertEqual(app.switches["Hide Reader"].firstMatch.value as? String, "1")
+        captureHighlight("Reader buttons")
+        app.navigationBars["Reader"].buttons.firstMatch.tap()
+        master.flipSwitch()
+        master.flipSwitch()
+        openSettingsPage("Reader")
+        XCTAssertEqual(appearance.value as? String, "0")
+        appearance.setSwitch(on: true)
+        app.navigationBars["Reader"].buttons.firstMatch.tap()
+        openSettingsPage("Listen to Page")
+        XCTAssertTrue(app.switches["Pause and Resume"].firstMatch.appears())
+        XCTAssertEqual(app.switches["Stop Listening"].firstMatch.value as? String, "1")
+        captureHighlight("Listening buttons")
+    }
+
+    func testContextualHighlightOffersTheSharedSetting() {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.highlights.pending": "(\"contextual-buttons\")", "-xenon.highlights.seen": "()"])
+        let toggle = app.switches["Show Contextual Buttons"].firstMatch
+        XCTAssertTrue(toggle.appears(), "What’s New should let people choose contextual buttons")
+        toggle.waitForRest()
+        captureHighlight("Contextual buttons in What’s New")
+        toggle.setSwitch(on: false)
+        app.buttons["Finish What’s New"].tap()
+        openSettings()
+        openSettingsPage("Toolbars")
+        openSettingsPage("Contextual Buttons")
+        XCTAssertEqual(toggle.value as? String, "0")
+        toggle.setSwitch(on: true)
+    }
+
+    func testListenVoiceCanFollowSystemSpeech() {
+        XCUIDevice.shared.orientation = .portrait
+        openSettings()
+        openSettingsPage("Features")
+        expandSheet()
+        let picker = app.buttons["Reading Voice"]
+        XCTAssertTrue(picker.appears(), "Listen to Page needs a voice choice")
+        picker.tap()
+        app.buttons["System Voice"].firstMatch.tap()
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'System Voice'"), object: picker)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: uiTimeout), .completed)
+        let preview = app.buttons["Preview Voice"]
+        XCTAssertTrue(preview.appears())
+        preview.tap()
+        let stop = app.buttons["Stop Preview"]
+        XCTAssertTrue(stop.appears())
+        stop.tap()
+        XCTAssertTrue(preview.appears())
+        captureHighlight("Listen to Page voice choice")
+        picker.tap()
+        app.buttons["Automatic"].firstMatch.tap()
+    }
+
+    func testToolbarHighlightKeepsChosenActionInMore() {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.highlights.pending": "(\"toolbar-overflow\")", "-xenon.highlights.seen": "()",
+                   "-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "tabs,handle,share"])
+        let search = app.switches["Search"].firstMatch
+        XCTAssertTrue(search.appears(), "The More highlight should offer shortcuts for the side toolbar")
+        search.setSwitch(on: true)
+        captureHighlight("More shortcuts in What’s New")
+        app.buttons["Finish What’s New"].tap()
+        let more = app.buttons["More Toolbar Buttons"]
+        XCTAssertTrue(more.appears())
+        more.tap()
+        XCTAssertTrue(app.collectionViews.buttons["Search"].firstMatch.appears())
+    }
+
     func testHapticStrengthPersistsWhenOpenedFromSearch() throws {
         configure(["-xenon.haptics.strength": "Standard"])
         openSettings()
@@ -99,6 +183,13 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Replay Walkthrough"].appears())
     }
 
+    private func captureHighlight(_ name: String) {
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
     func testHighlightsPageBySwipeAndSideTap() {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()"])
@@ -109,18 +200,111 @@ final class SettingsUITests: BrowserUITests {
         let right = page.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.18))
         right.tap()
         XCTAssertTrue(second.appears(), "Tapping the trailing edge should advance")
+        let controls = ["Close What’s New", "Back", "Next"].map { app.buttons[$0].firstMatch }
+        let anchors = controls.map(\.frame)
+        let tallerTitle = second.frame.minY
+        captureHighlight("Hidden Toolbars")
+        let height = app.sliders["Edge Tab Height"].firstMatch
+        XCTAssertTrue(height.appears())
+        XCTAssertLessThanOrEqual(height.frame.maxY, app.buttons["Next"].frame.minY,
+                                 "The last slider must fit above navigation without scrolling")
         let nextPage = app.scrollViews.containing(.staticText, identifier: "Choose what stays visible").firstMatch
         nextPage.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.18)).tap()
         XCTAssertTrue(first.appears(), "Tapping the leading edge should go back")
+        captureHighlight("Toolbar practice")
         first.dragPageLeft()
         XCTAssertTrue(second.appears(), "Swiping left should advance")
         app.buttons["Next"].tap()
         XCTAssertTrue(app.switches["Clean Tracking Links"].firstMatch.appears())
+        captureHighlight("Cleaner links")
+        for (control, anchor) in zip(controls, anchors) {
+            let frame = control.frame
+            XCTAssertEqual(frame.midX, anchor.midX, accuracy: 0.01)
+            XCTAssertEqual(frame.midY, anchor.midY, accuracy: 0.01)
+        }
+        let shorterTitle = app.staticTexts["Cleaner links"].frame.minY
+        if app.windows.firstMatch.horizontalSizeClass == .regular {
+            XCTAssertEqual(shorterTitle, tallerTitle, accuracy: 0.01, "The floating sheet should keep its height")
+        } else {
+            XCTAssertGreaterThan(shorterTitle, tallerTitle, "Only the bottom sheet should shrink")
+        }
         app.buttons["Back"].firstMatch.tap()
         XCTAssertTrue(second.appears())
         second.dragPageRight()
         XCTAssertTrue(first.appears(), "Swiping right should go back")
         app.buttons["Close What’s New"].tap()
+    }
+
+    func testResizingKeepsTheSecondHighlightInView() {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()",
+                   "-xenon.toolbars.width": "34", "-xenon.toolbars.height": "88"])
+        let title = app.staticTexts["Choose what stays visible"]
+        let height = app.sliders["Edge Tab Height"].firstMatch
+        app.buttons["Next"].tap()
+        XCTAssertTrue(title.appears())
+        XCTAssertTrue(height.appears())
+        captureHighlight("Narrow window")
+        let narrow = height.frame
+        // The simulator has a hinge API in Xcode 27.3. CI also builds this test with 27.2.
+        let hinge: NSObject? = {
+            #if targetEnvironment(simulator)
+            let device = XCUIDevice.shared
+            if device.responds(to: NSSelectorFromString("hinge")) {
+                return device.value(forKey: "hinge") as? NSObject
+            }
+            #endif
+            return nil
+        }()
+        if let hinge {
+            let foldedWidth = windowFrame.width
+            hinge.setValue(CGFloat.pi, forKey: "angle")
+            app.windows.firstMatch.waitForFrame { $0.width > foldedWidth }
+        } else {
+            XCUIDevice.shared.orientation = .landscapeLeft
+        }
+        XCTAssertTrue(title.appears())
+        title.waitForRest()
+        captureHighlight("Expanded window")
+        XCTAssertTrue(title.isHittable, "The selected page must stay on screen after resizing")
+        let close = app.buttons["Close What’s New"].frame
+        let next = app.buttons["Next"].frame
+        XCTAssertEqual(title.frame.midX, (close.midX + next.midX) / 2, accuracy: 8,
+                       "Page two should stay centered above its navigation, without a slice of page three")
+        if let hinge {
+            XCTAssertTrue(height.isHittable, "The inner screen should show both sliders without scrolling")
+            XCTAssertLessThanOrEqual(height.frame.maxY, next.minY)
+            hinge.setValue(CGFloat.zero, forKey: "angle")
+        }
+        XCUIDevice.shared.orientation = .portrait
+        title.waitForRest()
+        height.waitForRest()
+        captureHighlight("Restored window")
+        XCTAssertEqual(height.frame.midX, narrow.midX, accuracy: 1)
+        XCTAssertLessThanOrEqual(height.frame.maxY, app.buttons["Next"].frame.minY,
+                                 "The full 34 × 88 Edge Tab preview and both sliders should fit")
+    }
+
+    func testReaderHighlightSetsTheThemeForArticles() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.highlights.pending": "(\"reader-appearance\")", "-xenon.highlights.seen": "()"])
+        let sepia = app.buttons["Sepia"]
+        XCTAssertTrue(sepia.appears(), "The Reader highlight should offer the paper colors")
+        let choice = sepia.isSelected ? app.buttons["Sky"] : sepia
+        choice.tap()
+        XCTAssertTrue(choice.wait(for: \.isSelected, toEqual: true, timeout: uiTimeout))
+        captureHighlight("Reader appearance in What’s New")
+        app.buttons["Close What’s New"].tap()
+        XCTAssertTrue(choice.waitForNonExistence(timeout: uiTimeout))
+
+        try relaunchUsingSavedValue(for: "-xenon.highlights.pending")
+        _ = try openReadingFixture(path: "reader-scroll")
+        openPageMenu()
+        chooseMenuItem("Show Reader")
+        openPageMenu()
+        chooseMenuItem("Reader Appearance")
+        XCTAssertTrue(choice.appears())
+        XCTAssertTrue(choice.isSelected)
     }
 
     func testHighlightEditPersistsInToolbarSettings() throws {
@@ -412,7 +596,8 @@ final class SettingsUITests: BrowserUITests {
 
     // BrowserMenusTests covers the query matrix. All matches use one NavigationLink in SettingsView.
     func testSettingsSearchOpensToolbarsOnTheActiveLayout() {
-        configure(["-xenon.device.folds": "YES"])
+        configure(["-xenon.device.folds": "YES", "-xenon.pill.bottom": "NO",
+                   "-xenon.pill.buttons": "tabs,handle,share", "-xenon.pill.overflow": "history,downloads,settings"])
         openSettings()
         XCTAssertFalse(app.searchFields["Search Settings"].exists)
         let search = app.buttons["Search Settings"]
@@ -435,8 +620,13 @@ final class SettingsUITests: BrowserUITests {
         result.tap()
         XCTAssertTrue(app.navigationBars["Toolbars"].appears())
         XCTAssertTrue(app.segmentedControls.buttons["Unfolded"].isSelected)
+        XCTAssertTrue(app.buttons["Contextual Buttons"].appears())
         XCTAssertTrue(app.segmentedControls.buttons["Folded"].exists)
-        XCTAssertTrue(app.descendants(matching: .any)["Toolbar preview"].exists)
+        let preview = app.descendants(matching: .any)["Toolbar preview"].firstMatch
+        XCTAssertTrue(preview.appears())
+        captureHighlight("Toolbar preview with More")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'In More:'")).firstMatch.exists)
+        XCTAssertTrue((preview.value as? String)?.contains("Downloads") == true)
         app.navigationBars["Toolbars"].buttons.firstMatch.tap()
         let close = app.buttons["Close search"]
         XCTAssertTrue(close.appears())

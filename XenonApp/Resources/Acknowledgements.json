@@ -63,6 +63,15 @@
     "licenseFile": "Licenses/MPL-2.0.json"
   },
   {
+    "id": "readability",
+    "name": "Mozilla Readability",
+    "use": "Reader and Listen to Page",
+    "copyright": "Copyright (c) 2010 Arc90 Inc",
+    "url": "https://github.com/mozilla/readability",
+    "license": "Apache License 2.0",
+    "licenseFile": "Licenses/LICENSE.md"
+  },
+  {
     "id": "darkreader",
     "name": "Dark Reader",
     "use": "Dark Pages",

@@ -30,6 +30,8 @@ struct BrowserMenusTests {
                       ("haptics", .haptics, "Haptic Strength", "Haptics"),
                       ("vibration", .haptics, "Haptic Strength", "Haptics"),
                       ("toolbar", .toolbars, "Toolbar Buttons", "Toolbars"),
+                      ("overflow", .toolbars, "More Toolbar Buttons", "Toolbars"),
+                      ("enhanced", .features, "Listen to Page Voices", "Features"),
                       ("translate", .features, "Translate Pages Into", "Features")])
     func settingsSearchFindsTheControlByItsNameOrWhatItDoes(query: String, page: SettingsPage, control: String,
                                                            title: String) {
@@ -75,6 +77,72 @@ struct BrowserMenusTests {
         #expect(ToolbarButton.fitting(custom, room: 3).shown == [.tabs, .handle, .search, .share])
         #expect(ToolbarButton.fitting("", room: 1, testFlight: true).shown == [.feedback])
         #expect(ToolbarButton.fitting("", room: 0, testFlight: true).shown.isEmpty)
+    }
+
+    @Test func theFirstPermanentShortcutMovesOnlyTheLastActionToMore() {
+        let full = ToolbarButton.Order("tabs,share,search,find,reader,history,backForward,handle")
+        let order = full.keeping(.settings, inMore: true)
+        #expect(order.pinned == [.tabs, .share, .search, .find, .reader, .history, .handle])
+        #expect(order.more == [.backForward, .settings])
+        #expect(order.canPin(.bookmarks))
+        #expect(!order.canPin(.backForward))
+        let reopened = ToolbarButton.Order(order.toolbarValue, overflow: order.moreValue)
+        #expect(reopened == order)
+        #expect(ToolbarButton.Order(full.toolbarValue, overflow: "settings") == order)
+        #expect(reopened.keeping(.settings, inMore: false) == full)
+
+        let twoExtras = reopened.keeping(.downloads, inMore: true)
+        let oneExtra = twoExtras.keeping(.settings, inMore: false)
+        #expect(oneExtra.more == [.backForward, .downloads])
+        #expect(oneExtra.keeping(.downloads, inMore: false) == full)
+        let reordered = reopened.replacingMore("settings,backForward")
+        #expect(reordered.more == [.settings, .backForward])
+        #expect(reordered.replacingMore("backForward") == full)
+        let changed = reopened.replacingToolbar("share,tabs,search,find,reader,history,handle")
+        #expect(changed.replacingMore("backForward").pinned == [.share, .tabs, .search, .find, .reader, .history, .backForward, .handle])
+        let removed = reopened.keeping(.backForward, inMore: false)
+        #expect(!removed.keeping(.settings, inMore: false).pinned.contains(.backForward))
+
+        // Moving an already pinned action frees a slot, so the pair stays on the rail.
+        let moved = full.keeping(.share, inMore: true)
+        #expect(moved.more == [.share])
+        #expect(moved.pinned.contains(.backForward))
+        #expect(!moved.canPin(.bookmarks))
+        #expect(!moved.keeping(.share, inMore: false).pinned.contains(.share))
+    }
+
+    @Test func aShortSideToolbarKeepsEveryActionReachableOnce() {
+        let saved = "backForward,handle,share,tabs,history"
+        let more = "tabs,reader,feedback,handle,find,reader"
+        for room in 1...10 {
+            let layout = ToolbarButton.layout(saved, room: room, bar: false, testFlight: true,
+                                              overflow: more, contextual: [.pauseResume, .stopListening])
+            #expect(layout.slots(forward: true) <= room)
+            #expect(layout.hasMenu && layout.shown.contains(.handle))
+            #expect(layout.inline.count == min(2, max(0, room - 2)))
+            #expect(layout.left.suffix(2) == [.reader, .find])
+            let actions = layout.shown + layout.left
+            #expect(actions.count == Set(actions).count)
+            #expect(Set(actions) == Set(ToolbarButton.named(saved) + [.feedback, .reader, .find]))
+        }
+        let bar = ToolbarButton.layout(saved, room: 4, bar: true, testFlight: true, overflow: more, contextual: [.pauseResume, .stopListening])
+        #expect(bar.shown == [.backForward, .handle, .share, .tabs])
+        #expect(!bar.hasMenu && bar.inline.isEmpty)
+    }
+
+    @Test func readerAndListeningRespectIndependentChoicesAndShareOverflow() {
+        let actions = ContextualButton.active(reader: true, listening: true, hidden: "readerAppearance,stopListening")
+        #expect(actions == [.pauseResume, .hideReader])
+        let short = ToolbarButton.layout("handle,reader,tabs", room: 2, bar: false, testFlight: false,
+                                         overflow: "reader,history", contextual: actions)
+        #expect(short.shown == [.handle])
+        #expect(short.inline == [.pauseResume])
+        #expect(short.inMore == [.hideReader])
+        #expect(short.left == [.tabs, .history])
+        let idle = ToolbarButton.layout("handle,reader,tabs", room: 5, bar: false, testFlight: false,
+                                        overflow: "reader,history")
+        #expect(idle.shown == [.handle, .reader, .tabs])
+        #expect(idle.left == [.history])
     }
 
     @Test func eachBrowserCommandHasItsOwnShortcut() {

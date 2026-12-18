@@ -1,6 +1,21 @@
 {
   "packages": [
     {
+      "package": "@mozilla/readability",
+      "destination": ".",
+      "files": [
+        "Readability.js",
+        "Readability-readerable.js"
+      ]
+    },
+    {
+      "package": "@mozilla/readability",
+      "destination": "Licenses",
+      "files": [
+        "LICENSE.md"
+      ]
+    },
+    {
       "package": "public-suffix-list",
       "destination": ".",
       "files": [

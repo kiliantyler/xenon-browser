@@ -140,7 +140,10 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .browserTheme: [("Browser Theme", ["appearance", "colors", "colours"])]
         case .appIcon: [("App Icon", [])]
         case .startPage: [("Start Page Sections", ["favorites", "recently closed"]), ("Background", ["wallpaper"]), ("Artwork", ["glow"])]
-        case .toolbars: [("Toolbar Buttons", ["pill", "toolbar"]), ("Toolbar Position", ["toolbar", "left", "right"]),
+        case .toolbars: [("Toolbar Buttons", ["pill", "toolbar"]), ("More Toolbar Buttons", ["overflow"]),
+                         ("Contextual Buttons", ["show contextual buttons", "temporary", "smart", "listen", "playback",
+                                                 "pause", "stop", "reader appearance", "hide reader"]),
+                         ("Toolbar Position", ["toolbar", "left", "right"]),
                          ("Page Menu", ["toolbar"]), ("Address", ["toolbar", "top", "bottom"]),
                          ("Hide Toolbars", ["toolbar", "scrolling"]), ("Hidden Toolbars", ["edge tab", "address pill"]),
                          ("Edge Tab Width", ["toolbar"]), ("Edge Tab Height", ["toolbar"]),
@@ -151,7 +154,8 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
                                 ("Websites", ["site"])]
         case .openLinks: [("Open Links in Apps", ["app links"])]
         case .features: [("Link Previews", []), ("Tab Previews", []), ("Open Start Page After", []),
-                         ("Translate Pages Into", ["translate", "language"])]
+                         ("Translate Pages Into", ["translate", "language"]),
+                         ("Listen to Page Voices", ["speech", "reader", "premium", "enhanced", "download", "reading voice", "siri"])]
         case .support: [("Support Xenon", ["supporter", "tip", "subscription", "restore purchases"])]
         case .about: [("What’s New", ["highlights"]), ("Release Notes", ["version", "changelog"]), ("Replay Walkthrough", ["tour", "onboarding"]), ("Send Feedback", []), ("License", []),
                       ("Acknowledgements", ["credits", "open source", "third-party", "licenses"])]

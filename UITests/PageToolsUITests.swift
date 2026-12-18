@@ -1,6 +1,84 @@
 import XCTest
 
 final class PageToolsUITests: BrowserUITests {
+    func testReaderAndListeningShareTheSideToolbar() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "tabs,handle,share",
+                   "-xenon.pill.overflow": "reader", "-xenon.listen.voiceTipConsidered": "YES"])
+        _ = try openReadingFixture(path: "reader-auto")
+        openPageMenu()
+        chooseMenuItem("Show Reader")
+        XCTAssertTrue(app.webViews.firstMatch.staticTexts["3 min read"].appears())
+        let appearance = app.buttons["Reader Appearance"]
+        XCTAssertTrue(appearance.appears(), "Reader should put its appearance button on the side toolbar")
+        XCTAssertTrue(app.buttons["Hide Reader"].isHittable)
+        openPageMenu()
+        chooseMenuItem("More Page Tools", "Listen to Page")
+        let stop = app.buttons["Stop Listening"]
+        XCTAssertTrue(stop.appears())
+        XCTAssertTrue(app.buttons["Pause Listening"].isHittable)
+        XCTAssertTrue(appearance.isHittable)
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = "Reading and listening"
+        image.lifetime = .keepAlways
+        add(image)
+        stop.tap()
+        appearance.waitForRest()
+        appearance.tap()
+        XCTAssertTrue(app.buttons["Sepia"].appears(), "The toolbar should open Reader Appearance")
+        XCTAssertTrue(app.buttons["Increase text size"].isHittable)
+        let popup = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        popup.name = "Reader toolbar popup"
+        popup.lifetime = .keepAlways
+        add(popup)
+    }
+
+    func testDisablingContextualButtonsLeavesListeningInThePageMenu() throws {
+        configure(["-xenon.pill.bottom": "NO", "-xenon.listen.voiceTipConsidered": "YES",
+                   "-xenon.toolbars.smartButtons": "NO", "-xenon.pill.overflow": "settings",
+                   "-xenon.pill.buttons": "tabs,handle,share"])
+        _ = try openReadingFixture(path: "reader-auto")
+        openPageMenu()
+        chooseMenuItem("More Page Tools", "Listen to Page")
+        openPageMenu()
+        chooseMenuItem("More Page Tools")
+        XCTAssertTrue(app.collectionViews.buttons["Stop Listening"].firstMatch.appears())
+        chooseMenuItem("Pause Listening")
+        let more = app.buttons["More Toolbar Buttons"]
+        XCTAssertTrue(more.appears())
+        XCTAssertFalse(app.buttons["Resume Listening"].exists, "The side toolbar must respect the contextual setting")
+        more.tap()
+        XCTAssertTrue(app.collectionViews.buttons["Settings"].firstMatch.appears())
+        XCTAssertFalse(app.collectionViews.buttons["Stop Listening"].firstMatch.exists)
+    }
+
+    func testListeningMakesRoomOnTheSideToolbar() throws {
+        configure(["-xenon.pill.bottom": "NO", "-xenon.listen.voiceTipConsidered": "YES",
+                   "-xenon.pill.overflow": "",
+                   "-xenon.pill.buttons": "tabs,handle,share,reload,bookmarks,newTab,find,newPrivateTab,history"])
+        _ = try openReadingFixture(path: "reader-auto")
+        let history = app.buttons["History"].firstMatch
+        XCTAssertTrue(history.appears())
+        openPageMenu()
+        chooseMenuItem("More Page Tools", "Listen to Page")
+        let pause = app.buttons["Pause Listening"]
+        XCTAssertTrue(pause.appears(), "Listening should add transport controls to the side toolbar")
+        XCTAssertFalse(history.exists)
+        pause.tap()
+        let resume = app.buttons["Resume Listening"]
+        XCTAssertTrue(resume.appears())
+        app.buttons["More Toolbar Buttons"].tap()
+        chooseMenuItem("History")
+        XCTAssertTrue(app.staticTexts["No history"].appears())
+        app.buttons["Close"].tap()
+        XCTAssertTrue(resume.wait(for: \.isHittable, toEqual: true, timeout: uiTimeout))
+        resume.tap()
+        XCTAssertTrue(pause.appears())
+        app.buttons["Stop Listening"].tap()
+        XCTAssertTrue(history.appears())
+        XCTAssertFalse(app.buttons["More Toolbar Buttons"].exists)
+    }
+
     func testReaderExplainsWhenThePageHasNoArticle() throws {
         let page = try openReadingFixture()
         openPageMenu()
@@ -10,7 +88,26 @@ final class PageToolsUITests: BrowserUITests {
         XCTAssertTrue(page.staticTexts["Long article"].exists)
     }
 
+    func testWebsiteReaderOpensArticlesOnTheNextVisit() throws {
+        let url = try readingFixture()
+        openTab(named: "New Tab")
+        openAddress(url.absoluteString)
+        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].appears())
+        openPageMenu()
+        chooseMenuItem("More Page Tools", "Website Settings")
+        expandSheet()
+        let automatic = app.switches["Use Reader Automatically"]
+        guard automatic.appears() else { return XCTFail("Website Settings needs the automatic Reader switch") }
+        automatic.flipSwitch()
+        app.buttons["Close"].tap()
+
+        openTab(named: "New Tab")
+        openAddress(url.absoluteString + "reader-auto")
+        XCTAssertTrue(app.webViews.firstMatch.staticTexts["3 min read"].appears())
+    }
+
     func testLeavingReaderRestoresTheOriginalPageScrollPosition() throws {
+        configure(["-xenon.pill.bottom": "NO"])
         let page = try openReadingFixture(path: "reader-scroll")
         let prefix = "Scroll position "
         let position = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
@@ -20,8 +117,11 @@ final class PageToolsUITests: BrowserUITests {
         openPageMenu()
         app.buttons["Show Reader"].tap()
         XCTAssertTrue(position.waitForNonExistence(timeout: uiTimeout))
-        openPageMenu()
-        app.buttons["Hide Reader"].tap()
+        let hide = app.buttons["Hide Reader"]
+        XCTAssertTrue(hide.appears(), "Reader should offer Hide Reader directly on the toolbar")
+        hide.tap()
+        XCTAssertTrue(hide.waitForNonExistence(timeout: uiTimeout))
+        XCTAssertFalse(app.buttons["Reader Appearance"].exists)
 
         XCTAssertTrue(savedPosition.appears(),
                       "Reader must restore the original page’s scroll position")

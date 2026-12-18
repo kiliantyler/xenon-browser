@@ -1,6 +1,102 @@
 import XCTest
 
 final class EdgeToolbarUITests: BrowserUITests {
+    func testEditingInReaderShowsTheUsualButtonsAndMore() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": "settings",
+                   "-xenon.pill.buttons": "tabs,handle,reader,share,reload,bookmarks,find,newTab,history"])
+        _ = try openReadingFixture(path: "reader-auto")
+        XCTAssertTrue(app.buttons["New Tab"].firstMatch.appears(), "The saved seventh button should fit before Reader")
+        openPageMenu()
+        chooseMenuItem("Show Reader")
+        let appearance = app.buttons["Reader Appearance"]
+        XCTAssertTrue(appearance.appears())
+        let items = app.descendants(matching: .any)
+        let handle = items["Move buttons"].firstMatch
+        handle.waitForRest()
+        handle.press(forDuration: 0.7)
+        XCTAssertTrue(items["toolbar.slot.handle"].firstMatch.appears())
+        XCTAssertTrue(items["toolbar.slot.reader"].firstMatch.exists, "Editing must restore the saved Reader shortcut")
+        XCTAssertTrue(items["toolbar.slot.newTab"].firstMatch.exists, "Editing must restore the seventh saved button")
+        XCTAssertFalse(items["toolbar.slot.history"].firstMatch.exists)
+        XCTAssertTrue(items["toolbar.slot.more"].firstMatch.exists)
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = "Editing the normal toolbar in Reader"
+        image.lifetime = .keepAlways
+        add(image)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(appearance.appears())
+        XCTAssertFalse(app.buttons["New Tab"].firstMatch.exists)
+    }
+
+    func testKeepAnExtraButtonInMoreFromTheHandle() {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.pill.bottom": "NO",
+                   "-xenon.pill.buttons": "backForward,handle,share,tabs,reload,find,newTab,history"])
+        XCTAssertTrue(app.buttons["History"].firstMatch.appears(), "History should fill the last regular slot")
+        let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
+        XCTAssertTrue(handle.appears())
+        handle.waitForRest()
+        handle.press(forDuration: 0.7)
+        let more = app.segmentedControls.buttons["More"]
+        XCTAssertTrue(more.appears(), "Holding the handle should let me edit More")
+        more.tap()
+        let search = app.buttons["toolbar.more.search"]
+        XCTAssertTrue(search.appears())
+        let hint = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Tap a button to keep'")).firstMatch
+        XCTAssertTrue(hint.appears())
+        XCTAssertLessThanOrEqual(hint.frame.maxY, search.frame.minY, "More instructions should sit above the grid")
+        if !search.isSelected { search.tap() }
+        XCTAssertTrue(search.wait(for: \.isSelected, toEqual: true, timeout: uiTimeout))
+        let history = app.buttons["toolbar.more.history"]
+        XCTAssertTrue(history.appears())
+        XCTAssertTrue(history.isSelected, "The displaced last button must immediately belong to More")
+        history.waitForRest()
+        XCTAssertEqual(history.frame.midY, search.frame.midY, accuracy: 1)
+        XCTAssertLessThan(history.frame.midX, search.frame.midX, "The displaced button goes first")
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = "Keep in More from the handle"
+        image.lifetime = .keepAlways
+        add(image)
+        app.segmentedControls.buttons["Toolbar"].tap()
+        let items = app.descendants(matching: .any)
+        XCTAssertTrue(items["toolbar.slot.more"].firstMatch.appears())
+        XCTAssertFalse(items["toolbar.tray.history"].firstMatch.exists)
+        app.buttons["Done"].tap()
+        let menu = app.buttons["More Toolbar Buttons"]
+        XCTAssertTrue(menu.appears())
+        menu.tap()
+        chooseMenuItem("Search")
+        waitForAddressKeyboard()
+    }
+
+    func testSavedOverflowOpensItsToolbarAction() {
+        configure(["-xenon.pill.bottom": "NO",
+                   "-xenon.pill.buttons": "tabs,handle,share,reload,bookmarks,newTab,find,newPrivateTab,history",
+                   "-xenon.pill.overflow": "settings"])
+        let more = app.buttons["More Toolbar Buttons"]
+        XCTAssertTrue(more.appears(), "Saved overflow actions need a menu even on a tall toolbar")
+        let items = app.descendants(matching: .any)
+        let handle = items["Move buttons"].firstMatch
+        XCTAssertFalse(app.buttons["History"].firstMatch.exists)
+        handle.waitForRest()
+        handle.press(forDuration: 0.7)
+        XCTAssertTrue(items["toolbar.slot.handle"].firstMatch.appears())
+        XCTAssertFalse(items["toolbar.slot.history"].firstMatch.exists, "Editing must not bring the eighth button back")
+        let editMore = items["toolbar.slot.more"].firstMatch
+        XCTAssertTrue(editMore.appears())
+        editMore.tap()
+        let displaced = app.buttons["toolbar.more.history"]
+        XCTAssertTrue(displaced.appears())
+        XCTAssertTrue(displaced.isSelected, "A previously saved full toolbar should also put its last action in More")
+        app.buttons["Done"].tap()
+        more.waitForRest()
+        more.tap()
+        XCTAssertTrue(app.collectionViews.buttons["History"].firstMatch.appears())
+        chooseMenuItem("Settings")
+        XCTAssertTrue(app.buttons["Search Settings"].appears())
+    }
+
     func testShortEditingRailScrollsToTheLastButton() throws {
         configure(["-xenon.pill.bottom": "NO",
                    "-xenon.pill.buttons": "tabs,handle,share,reload,bookmarks,newTab,find,newPrivateTab,history"])
@@ -11,17 +107,22 @@ final class EdgeToolbarUITests: BrowserUITests {
         grip.press(forDuration: 0.7)
         let middle = items["toolbar.slot.bookmarks"].firstMatch
         XCTAssertTrue(middle.appears())
-        let last = items["toolbar.slot.history"].firstMatch
-        XCTAssertFalse(last.exists && last.isHittable)
-        middle.swipeUp()
+        XCTAssertFalse(items["toolbar.slot.history"].firstMatch.exists)
+        let last = items["toolbar.slot.more"].firstMatch
+        // More replaces the last saved actions. The shorter editing rail can now fit
+        // without a swipe on some phones, but a clipped last slot must still scroll.
+        if !last.exists || !last.isHittable { middle.swipeUp() }
         let reached = NSPredicate { _, _ in last.exists && last.isHittable }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: reached, object: nil)],
-                                      timeout: uiTimeout), .completed, "A swipe must reveal the last saved button")
+                                      timeout: uiTimeout), .completed, "The last editing slot must stay reachable")
+        last.tap()
+        XCTAssertTrue(app.segmentedControls.buttons["More"].isSelected)
         app.buttons["Done"].tap()
     }
 
     func testToolbarTrayScrollsFromAButtonWithoutAddingIt() {
-        configure(["-xenon.pill.bottom": "NO"])
+        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": "",
+                   "-xenon.pill.buttons": "backForward,handle,share,tabs"])
         let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
         XCTAssertTrue(handle.appears())
         // Move before lifting. If opening waits for release this moves the whole pill instead.
@@ -44,8 +145,11 @@ final class EdgeToolbarUITests: BrowserUITests {
         configure(["-xenon.pill.bottom": "NO"])
         openPrivateTab()
         app.buttons["Cancel"].firstMatch.tap()
+        waitForKeyboardDismissal()
         let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
         XCTAssertTrue(handle.appears())
+        // The handle is accessible while the toolbar is still sliding back into place.
+        handle.waitForRest()
         handle.press(forDuration: 0.65)
         let settings = app.buttons["Toolbar Settings"]
         XCTAssertTrue(settings.appears(), "Holding the handle should open Customize Toolbar")

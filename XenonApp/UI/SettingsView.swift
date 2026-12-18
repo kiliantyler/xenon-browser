@@ -1,3 +1,4 @@
+import AVFoundation
 import StoreKit
 import SwiftUI
 import Translation
@@ -871,6 +872,12 @@ private struct ToolbarSettings: View {
                 NavigationLink("Toolbar Buttons") {
                     ToolbarButtonSettings().settingsPage("Toolbar Buttons")
                 }
+                NavigationLink("More Toolbar Buttons") {
+                    ToolbarButtonSettings(editingOverflow: true).settingsPage("More Toolbar Buttons")
+                }
+                NavigationLink("Contextual Buttons") {
+                    ContextualButtonSettings().settingsPage("Contextual Buttons")
+                }
                 choice("Toolbar Position", position, ["Left", "Right", "Bottom"])
                 NavigationLink("Page Menu") {
                     PageMenuSettings().settingsPage("Page Menu")
@@ -922,43 +929,39 @@ private struct ToolbarPreview: View {
     @AppStorage(ToolbarOptions.bottomKey) private var atBottom = false
     @AppStorage(ToolbarOptions.besideKey) private var beside = true
     @AppStorage("xenon.pill.fraction") private var fraction = 1.0
-    @AppStorage(ToolbarButton.key) private var stored = ToolbarButton.standard
+    private var toolbarButtons = ToolbarButtonPreferences()
 
     var body: some View {
-        let handle = ToolbarButton.named(stored).contains(.handle)
-        var fit: (shown: [ToolbarButton], left: [ToolbarButton]) = ([], [])
+        let order = toolbarButtons.order
+        let handle = order.pinned.contains(.handle)
+        var fit = ToolbarButton.Layout.empty
         let controls = BrowserLayout.controls(pane: window, lane: nil, addressAtTop: addressAtTop, atBottom: atBottom,
                                               beside: beside, onRight: onRight, fraction: fraction,
                                               handle: handle) { room, bar in
-            fit = ToolbarButton.fitting(stored, room: room, bar: bar, testFlight: browser.profile.isTestFlight)
-            return fit.shown.reduce(0) { $0 + $1.weight }
+            fit = ToolbarButton.layout(order.pinnedValue, room: room, bar: bar, testFlight: browser.profile.isTestFlight,
+                                       overflow: order.moreValue)
+            return fit.slots(forward: true)
         }
         let shown = controls.bar ? fit.shown.filter { $0 != .handle } : fit.shown
-        VStack(alignment: .leading, spacing: 10) {
-            GeometryReader { proxy in
-                let width = hidden == nil ? proxy.size.width : (proxy.size.width - 12) / 2
-                let scale = max(0, min(width / window.width, proxy.size.height / window.height))
-                HStack(spacing: 12) {
-                    previewWindow(controls, shown: shown, scale: scale, style: nil)
-                    if let hidden {
-                        previewWindow(controls, shown: shown, scale: scale, style: hidden)
-                    }
+        GeometryReader { proxy in
+            let width = hidden == nil ? proxy.size.width : (proxy.size.width - 12) / 2
+            let scale = max(0, min(width / window.width, proxy.size.height / window.height))
+            HStack(spacing: 12) {
+                previewWindow(controls, shown: shown, more: fit.hasMenu, scale: scale, style: nil)
+                if let hidden {
+                    previewWindow(controls, shown: shown, more: fit.hasMenu, scale: scale, style: hidden)
                 }
-                .frame(width: proxy.size.width, height: proxy.size.height)
             }
-            .frame(height: height)
-            .animation(motion, value: controls)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Toolbar preview")
-            .accessibilityValue(summary(shown, bar: controls.bar))
-            if !fit.left.isEmpty {
-                Text("No room for \(fit.left.map(\.title).formatted()) in this layout.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
         }
+        .frame(height: height)
+        .animation(motion, value: controls)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Toolbar preview")
+        .accessibilityValue(summary(shown, bar: controls.bar, extra: fit.left))
     }
 
-    private func previewWindow(_ controls: BrowserLayout.Controls, shown: [ToolbarButton],
+    private func previewWindow(_ controls: BrowserLayout.Controls, shown: [ToolbarButton], more: Bool,
                                scale: CGFloat, style: HiddenToolbars?) -> some View {
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 14).fill(theme.canvas)
@@ -982,7 +985,7 @@ private struct ToolbarPreview: View {
                     .overlay { Text("example.com").font(.caption2).lineLimit(1).padding(.horizontal, 4) }
                     .frame(width: controls.address.width * scale, height: controls.address.height * scale)
                     .offset(x: controls.address.minX * scale, y: controls.address.minY * scale)
-                ToolbarButton.preview(shown, bar: controls.bar, scale: scale)
+                ToolbarButton.preview(shown, bar: controls.bar, scale: scale, more: more)
                     .frame(width: controls.buttons.width * scale, height: controls.buttons.height * scale)
                     .foregroundStyle(theme.tint)
                     .background(theme.panel, in: Capsule())
@@ -993,9 +996,12 @@ private struct ToolbarPreview: View {
         .frame(width: window.width * scale, height: window.height * scale)
     }
 
-    private func summary(_ shown: [ToolbarButton], bar: Bool) -> String {
+    private func summary(_ shown: [ToolbarButton], bar: Bool, extra: [ToolbarButton]) -> String {
         let place = bar ? "Bottom bar" : (onRight ? "Right edge" : "Left edge")
         var parts = [place, "Address at the " + (addressAtTop ? "top" : "bottom"), shown.map(\.title).formatted()]
+        if !extra.isEmpty {
+            parts.append((bar ? "Hidden buttons, " : "More, ") + extra.map(\.title).formatted())
+        }
         if let hidden {
             parts.append(hidden.rawValue)
             if hidden == .edgeTab { parts.append("\(Int(size.width)) by \(Int(size.height)) points") }
@@ -1006,7 +1012,8 @@ private struct ToolbarPreview: View {
 
 extension ToolbarButton {
     @MainActor @ViewBuilder static func preview(_ shown: [ToolbarButton], bar: Bool, scale: CGFloat,
-                                                highlight: XenonTheme? = nil) -> some View {
+                                                more: Bool = false, highlight: XenonTheme? = nil,
+                                                contextual: [ContextualButton] = []) -> some View {
         let layout = bar ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
         layout {
             ForEach(shown) { button in
@@ -1027,6 +1034,18 @@ extension ToolbarButton {
                     }
                 }
                 .foregroundStyle(button == .feedback && highlight != nil ? AnyShapeStyle(.white) : AnyShapeStyle(.foreground))
+            }
+            ForEach(contextual) { button in
+                Image(systemName: button.symbol)
+                    .font(.system(size: max(8, 20 * scale)))
+                    .frame(width: 44 * scale, height: 44 * scale)
+                    .foregroundStyle(.tint)
+                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
+            }
+            if more {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: max(8, 20 * scale)))
+                    .frame(width: 44 * scale, height: 44 * scale)
             }
         }
     }
@@ -1065,6 +1084,8 @@ private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View
     let rest: String
     var styled = false
     var choices = Array(Item.allCases)
+    var unlimited = false
+    var canAdd: ((Item) -> Bool)?
     let save: (String) -> Void
     @ViewBuilder let footer: () -> Footer
     /// The sections under the two lists.
@@ -1097,10 +1118,10 @@ private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View
                             row(item)
                             Spacer()
                             BrowserControl(title: "Show " + item.title, symbol: "plus.circle.fill") {
-                                save(Item.insert(item, at: shown.count, into: shown))
+                                save(unlimited ? Item.store(shown + [item]) : Item.insert(item, at: shown.count, into: shown))
                             }
                             .foregroundStyle(.green)
-                            .disabled(!Item.canAdd(item, to: shown))
+                            .disabled(!unlimited && !(canAdd?(item) ?? Item.canAdd(item, to: shown)))
                         }
                     }
                 }
@@ -1129,19 +1150,41 @@ private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View
 }
 
 private struct ToolbarButtonSettings: View {
-    @AppStorage(ToolbarButton.key) private var stored = ToolbarButton.standard
+    var editingOverflow = false
+    private var toolbarButtons = ToolbarButtonPreferences()
 
     var body: some View {
-        let shown = ToolbarButton.stored(stored)
-        let used = shown.reduce(0) { $0 + $1.weight }
-        ShownItemsEditor(shown: shown, rest: "More Buttons",
-                         choices: ToolbarButton.allCases.filter { $0 != .feedback },
-                         save: { stored = $0 }) {
-            Text("\(used) of \(ToolbarButton.limit), Back and Forward counting as two. A screen too small for them all shows the first that fit.")
+        let order = toolbarButtons.order
+        let shown = editingOverflow ? order.more : order.pinned
+        let choices = editingOverflow
+            ? ToolbarButton.overflow(ToolbarButton.allCases, excluding: order.pinned)
+            : ToolbarButton.allCases.filter { $0 != .feedback && !order.more.contains($0) }
+
+        ShownItemsEditor(shown: shown, rest: "More Buttons", choices: choices,
+                         unlimited: editingOverflow, canAdd: order.canPin, save: { updated in
+            toolbarButtons.order = editingOverflow
+                ? order.replacingMore(updated)
+                : order.replacingToolbar(updated)
+        }) {
+            if editingOverflow {
+                Text("These buttons stay in More on the side toolbar. Buttons that don’t fit on the toolbar appear there too.")
+            } else {
+                let used = order.pinned.reduce(0) { $0 + $1.weight }
+                Text("\(used) of \(order.capacity), Back and Forward counting as two.")
+            }
         } more: {
             Section {
-                Button("Reset Toolbar Buttons") { stored = ToolbarButton.standard }
-                    .disabled(stored == ToolbarButton.standard)
+                if editingOverflow {
+                    Button("Reset More Toolbar Buttons") {
+                        toolbarButtons.order = ToolbarButton.Order(order.toolbarValue)
+                    }
+                    .disabled(order.more.isEmpty)
+                } else {
+                    Button("Reset Toolbar Buttons") {
+                        toolbarButtons.order = ToolbarButton.Order(ToolbarButton.standard, overflow: order.moreValue)
+                    }
+                    .disabled(order.toolbarValue == ToolbarButton.standard)
+                }
             }
         }
     }
@@ -1163,7 +1206,7 @@ private extension XenonTheme {
 }
 
 /// The same lock, selection indicator and Support destination for icons, themes and backgrounds.
-private struct AppearanceChoice<Preview: View>: View {
+struct AppearanceChoice<Preview: View>: View {
     @Environment(\.browserAnimation) private var motion
     @Environment(\.browserTheme) private var theme
     let title: String
@@ -1171,6 +1214,7 @@ private struct AppearanceChoice<Preview: View>: View {
     let locked: Bool
     let tipTier: Int?
     var canApply = true
+    var compact = false
     let choose: () -> Void
     @ViewBuilder let preview: () -> Preview
 
@@ -1181,7 +1225,13 @@ private struct AppearanceChoice<Preview: View>: View {
                     SupportSettings(tipTier: tipTier).settingsPage(SettingsPage.support.title)
                 } label: { tile }
             } else {
-                Button(action: choose) { tile }.disabled(!canApply)
+                Button(action: choose) {
+                    if compact {
+                        preview()
+                            .frame(width: 44, height: 44)
+                            .overlay { if selected { Image(systemName: "checkmark").fontWeight(.bold) } }
+                    } else { tile }
+                }.disabled(!canApply)
             }
         }
         .buttonStyle(.plain)
@@ -1389,6 +1439,38 @@ struct StartPageSettings: View {
     }
 }
 
+private struct ContextualButtonSettings: View {
+    private var choices = ContextualButtonPreferences()
+
+    var body: some View {
+        Form {
+            Section {
+                choices.toggle
+            } footer: {
+                Text("Buttons appear on the side toolbar while you read or listen. Turning them off keeps your choices and leaves the page menu available.")
+            }
+            Section("Contexts") {
+                ForEach(ContextualButton.Context.allCases, id: \.self) { context in
+                    NavigationLink {
+                        Form {
+                            ForEach(context.buttons) { button in
+                                Toggle(isOn: choices.visibility(button)) {
+                                    Label(button.title, systemImage: button.symbol)
+                                }
+                                .accessibilityIdentifier(button.title)
+                            }
+                        }
+                        .settingsPage(context.title)
+                    } label: {
+                        Label(context.title, systemImage: context.symbol)
+                    }
+                    .accessibilityIdentifier(context.title)
+                }
+            }
+        }
+    }
+}
+
 private struct PageMenuSettings: View {
     @AppStorage(PageMenuItem.key) private var stored = ""
 
@@ -1469,13 +1551,22 @@ private struct WebsiteSettings: View {
 
     private static func summary(of site: SiteSettings?) -> String {
         [site?.zoom.map { $0.formatted(.percent) }, site?.darkPage.map { $0 ? "Dark" : "Not dark" },
-         site?.desktop == true ? "Desktop" : nil].compactMap { $0 }.joined(separator: ", ")
+         site?.reader == true ? "Automatic Reader" : nil, site?.desktop == true ? "Desktop" : nil].compactMap { $0 }.joined(separator: ", ")
     }
 
     private func zoom(_ title: String, _ selection: Binding<Double>) -> some View {
         Picker(title, selection: selection) {
             ForEach(BrowserTab.zoomSteps, id: \.self) { Text($0.formatted(.percent)).tag($0) }
         }
+    }
+}
+
+private extension AVSpeechSynthesisVoice {
+    var readingLabel: String {
+        let qualityName = quality == .premium ? "Premium" : "Enhanced"
+        let region = Locale.current.localizedString(forIdentifier: language) ?? language
+        let label = name.localizedCaseInsensitiveContains(qualityName) ? name : "\(name) (\(qualityName))"
+        return "\(label) · \(region)"
     }
 }
 
@@ -1486,6 +1577,27 @@ private struct FeatureSettings: View {
     @AppStorage(BrowserRootView.startPageAfterKey) private var startPageAfter = 0
     @AppStorage(BrowserTab.translateIntoKey) private var translateInto = ""
     @State private var languages: [String] = []
+
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var speech = SpokenArticle.shared
+    @AppStorage(AVSpeechSynthesisVoice.readingVoiceKey) private var readingVoice = ""
+    @State private var catalog: AVSpeechSynthesisVoice.ReadingVoices?
+    @State private var revision = 0
+
+    private var missingVoice: Bool {
+        !readingVoice.isEmpty && readingVoice != AVSpeechSynthesisVoice.systemVoice &&
+            catalog?.installed.contains { $0.identifier == readingVoice } != true
+    }
+
+    private var voiceValue: String {
+        if readingVoice.isEmpty { return "Automatic" }
+        if readingVoice == AVSpeechSynthesisVoice.systemVoice { return "System Voice" }
+        return missingVoice ? "Unavailable" : catalog?.selected(readingVoice)?.readingLabel ?? "Unavailable"
+    }
+
+    private func stopPreview() {
+        if speech.previewing { speech.stop() }
+    }
 
     var body: some View {
         Form {
@@ -1509,7 +1621,56 @@ private struct FeatureSettings: View {
                     }
                 }
             }
+            Section {
+                Picker("Reading Voice", selection: $readingVoice) {
+                    Text("Automatic").tag("")
+                    Text("System Voice").tag(AVSpeechSynthesisVoice.systemVoice)
+                    ForEach(catalog?.installed ?? [], id: \.identifier) { voice in
+                        Text(voice.readingLabel).tag(voice.identifier)
+                    }
+                    if missingVoice {
+                        Text("Unavailable").tag(readingVoice)
+                    }
+                }
+                .accessibilityIdentifier("Reading Voice")
+                .accessibilityValue(voiceValue)
+                .disabled(catalog == nil)
+                if missingVoice {
+                    Text("This voice is no longer installed. Xenon will use Automatic.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else if readingVoice.isEmpty, let catalog {
+                    Text(catalog.automatic?.readingLabel ?? "Using the iOS speech default.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                if speech.previewing {
+                    Button("Stop Preview", systemImage: "stop.fill") { speech.stop(haptics: browser.haptics) }
+                } else {
+                    Button("Preview Voice", systemImage: "play.fill") {
+                        speech.preview(catalog?.selected(readingVoice), haptics: browser.haptics)
+                    }
+                    .disabled(catalog == nil || speech.tabID != nil)
+                }
+                Button("Open Settings", systemImage: "arrow.up.forward.app") {
+                    SpokenArticle.openVoiceSettings(haptics: browser.haptics)
+                }
+            } header: {
+                Text("Listen to Page Voices")
+            } footer: {
+                Text(SpokenArticle.voiceInstructions)
+            }
         }
+        .task(id: revision) {
+            let voices = await AVSpeechSynthesisVoice.readingVoices()
+            if !Task.isCancelled { catalog = voices }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVSpeechSynthesizer.availableVoicesDidChangeNotification)) { _ in
+            revision += 1
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { revision += 1 } else { stopPreview() }
+        }
+        .onChange(of: readingVoice) { stopPreview() }
+        .onDisappear(perform: stopPreview)
         .onChange(of: tabPreviews) { _, enabled in
             if !enabled { browser.tabs.forEach { $0.clearPagePreview() } }
         }
@@ -1626,7 +1787,7 @@ private struct AboutSettings: View {
                     Button { replaysHighlights = true } label: {
                         Label("What’s New", systemImage: "sparkles")
                     }
-                    .sheet(isPresented: $replaysHighlights) {
+                    .fullScreenCover(isPresented: $replaysHighlights) {
                         BrowserWalkthrough(highlights: browser.profile.replayHighlights)
                     }
                 }

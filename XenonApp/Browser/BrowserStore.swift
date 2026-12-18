@@ -1708,15 +1708,30 @@ final class BrowserStore: ObservableObject {
     }
 
     /// Whether a site has a setting of its own, its content blockers included.
-    func siteHasOwnSettings(_ url: URL?) -> Bool {
+    func setAutomaticReader(_ enabled: Bool, for tab: BrowserTab) {
+        if tab.isPrivate {
+            tab.setPrivateReader(enabled)
+        } else {
+            updateSite(for: tab.url) { $0.reader = enabled ? true : nil }
+        }
+    }
+
+    func siteHasOwnSettings(_ url: URL?, in tab: BrowserTab? = nil) -> Bool {
         guard let host = normalizedHost(url?.host) else { return false }
-        return siteSettings[host] != nil || shieldExceptions.contains(host)
+        var settings = siteSettings[host] ?? SiteSettings()
+        if let tab, tab.isPrivate { settings.reader = tab.usesAutomaticReader ? true : nil }
+        return settings != SiteSettings() || shieldExceptions.contains(host)
     }
 
     /// Put the tab's site back on the settings every site gets, leaving every other site as it is.
     func resetSite(for tab: BrowserTab) {
         guard let host = normalizedHost(tab.url?.host) else { return }
-        forgetSite(host)
+        if tab.isPrivate {
+            tab.setPrivateReader(false)
+            updateSite(for: tab.url) { $0 = SiteSettings(reader: $0.reader) }
+        } else {
+            forgetSite(host)
+        }
         if shieldExceptions.contains(host) { toggleShields(for: tab, feedback: .silent) }
     }
 
@@ -2195,6 +2210,7 @@ struct SiteSettings: Codable, Equatable, Sendable {
     var zoom: Double?
     var darkPage: Bool?
     var desktop: Bool?
+    var reader: Bool?
     /// Whether the site's own bars stay below the camera; `nil` follows the Toolbars setting.
     var clearCamera: Bool?
 }

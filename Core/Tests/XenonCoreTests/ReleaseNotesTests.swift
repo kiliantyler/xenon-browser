@@ -14,11 +14,19 @@ struct ReleaseNotesTests {
 
     #if SWIFT_PACKAGE
     // The simulator uses a separate preview boundary for its placeholder version.
-    @Test func upgradingFromTheLastReleaseOffersLinkCleaning() throws {
+    @Test func upgradesOfferOnlyTheHighlightsIntroducedSinceTheLastRelease() throws {
         var history = ReleaseNotes.HighlightHistory()
         let pages = history.update(ReleaseNotes.highlights, running: "1.5.1", last: "1.5.0", usedBefore: true)
         let page = try #require(pages.first { $0.id == "clean-tracking-links" })
         #expect(page.control == .trackingLinks)
+        #expect(!pages.contains { $0.id == "reader-appearance" })
+        #expect(!pages.contains { $0.id == "toolbar-overflow" })
+        #expect(!pages.contains { $0.id == "contextual-buttons" })
+        history.dismiss()
+        let next = history.update(ReleaseNotes.highlights, running: "1.6.1", last: "1.6.0", usedBefore: true)
+        #expect(next.contains { $0.id == "reader-appearance" })
+        #expect(next.contains { $0.id == "toolbar-overflow" })
+        #expect(next.contains { $0.id == "contextual-buttons" })
     }
     #endif
 

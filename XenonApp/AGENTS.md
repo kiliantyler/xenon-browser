@@ -21,6 +21,7 @@ restricted states that can occur in use all fit the design. Treat the old Helium
 | Temporary feedback and Undo | `BrowserNotices`, `NoticePill`, `LibraryNotice` | Add the state and actions to the shared presenter. Let the pill supply the current pane’s palette, badge, typography, motion and hit targets. Center page notices on their pane. Use `PagePromptLayout` to avoid the rail only when it would overlap. Tie expiry to the event identity. Preserve tab ownership and keep private activity out of regular panes. Use `PagePromptCard` for a decision. |
 | Native pages under floating controls | `PageControls`, `PageErrorView` | Use the resolved placement for that pane. Keep the scroll viewport, text, actions and expanded details clear of both the rail and horizontal rows. Let decorative backgrounds fill the pane. |
 | Toolbar, menu or prompt | `BrowserControl`, `BrowserIconButtonStyle`, `browserMenu`, `browserShortcuts`, `PagePromptCard`, `PagePromptLayout` | Use SF Symbols, accessible names, help and 44 pt minimum tap targets. Use text for choices whose meaning depends on it. Put page questions opposite the address field, clear of the movable toolbar. Keep Undo separate. |
+| Compact popout | `BrowserPopover` | Present it in a native popover for ordinary menus. Use its in-place anchor when a drag must cross between the popout and a control outside it. Keep fixed controls in the header and scrolling content below. |
 
 A compact page should need only the standard surface. For example, inside a navigation stack use
 `Form { Section { … } }.settingsPage("Page title")`. If a new entry point looks different, fix the presentation
@@ -88,6 +89,8 @@ and none with Haptic Strength off. Explain any nonstandard omission in the PR.
 
 ### Keep the walkthrough current
 
+Keep each What’s New page to a short heading, one brief benefit and a visual or interactive example. Leave detailed instructions and Settings paths out of the showcase.
+
 When a change touches any item below, review the corresponding step in
 [BrowserWalkthrough.swift](UI/BrowserWalkthrough.swift) against the running app, even when the change lives in
 Core, configuration, a shared control or artwork. Update the tour, its tests and this map in the same PR when a
@@ -103,15 +106,15 @@ gesture, label, icon, location, default, eligibility rule or behavior changes.
 | Search | Search providers, default engine, Kagi account requirements, suggestion defaults, data sent while typing and private tab behavior |
 | Privacy | Ad and tracker blocking, site exceptions in the page menu and Answer Cookie Popups (on unless turned off in the walkthrough or Settings) |
 | You’re set | Eligibility for Default Browser and the system settings shortcut, Finish and optional Explore power features |
-| Move the buttons | Drag the local practice handle to either edge or hold it to customize the toolbar without changing saved buttons, Move Aside and the bottom bar alternative |
+| Move the buttons | Drag the local practice handle to either edge or hold it to customize Toolbar and More without changing saved buttons, Move Aside and the bottom bar alternative |
 | Bangs | Search shortcuts and names from BangShortcut defaults, Kagi’s own bangs |
 | Tab groups and Search Tabs | Group pages, finding tabs by title or address in the Tabs menu |
 | Tab layout | Settings → Toolbars → Tab Layout, Stack and Tiles |
 | Website Settings | Per-site page menu controls and Privacy & Security protections |
 | Lock private tabs | Private Browsing lock, device authentication method and owner confirmation |
 | Open Links in Apps | Per-site permission and the Open Links in Apps settings page |
-| Make it yours | Toolbars, Browser Theme, App Icon, Import & Export and Finish |
-| What’s New | Hold the sample handle and drag buttons without changing the saved toolbar. Preview Hidden Toolbars, edit the shared style and Edge Tab size, then replay from Settings → About. |
+| Make it yours | Toolbars, including More Toolbar Buttons and Contextual Buttons (on by default) with Reader and Listen to Page choices, Browser Theme, App Icon, Import & Export and Finish |
+| What’s New | Keep Close, Back and Next anchored. Fit bottom sheets to each page and keep floating forms the same size across pages. Hold the sample handle and drag buttons without changing the saved toolbar. Preview Hidden Toolbars, edit the shared style and Edge Tab size, choose a Reader page color and check it in Reader Appearance. Choose shortcuts for More and toggle contextual buttons. Check the side toolbar, then replay from Settings → About. |
 | Entry and replay | First window of a new install, upgrades and incoming links, Skip, Back, Next, side taps, swipes, dots, Finish, Settings → About → Replay Walkthrough and Settings search |
 
 Use the real Settings bindings. Verify replay preserves choices, a change survives dismissal, and an ordinary relaunch

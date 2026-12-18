@@ -1,4 +1,5 @@
 #if !SWIFT_PACKAGE && os(iOS)
+import AVFoundation
 import Combine
 import Foundation
 import SwiftUI
@@ -235,10 +236,12 @@ extension BrowserSessionTests {
         let view = tab.displayWebView()
         let controller = view.configuration.userContentController
         await completedNavigation(of: tab) { tab.load(page) }
-        let script = try XCTUnwrap(controller.userScripts.first { $0.injectionTime == .atDocumentEnd })
+        let source = await PageTools.consentSource.value
+        let consent = try XCTUnwrap(source)
+        XCTAssertTrue(controller.userScripts.contains { $0.source == consent })
         fixture.defaults.set(false, forKey: BrowserTab.cookiePopupsKey)
         await completedNavigation(of: tab) { tab.load(page.appendingPathComponent("next")) }
-        XCTAssertFalse(controller.userScripts.contains { $0.source == script.source })
+        XCTAssertFalse(controller.userScripts.contains { $0.source == consent })
         withExtendedLifetime(local) {}
     }
 
@@ -294,6 +297,62 @@ extension BrowserSessionTests {
         browser.perform(.nextTab, in: third)
         XCTAssertEqual(browser.splitTabID, second.id)
         XCTAssertEqual(browser.selectedTabID, first.id)
+    }
+
+    func testListenToPagePrefersInstalledHighQualityVoicesInTheSpeechLanguage() {
+        let standard = ("standard", "en-US", AVSpeechSynthesisVoiceQuality.default)
+        let enhanced = ("enhanced", "en-US", AVSpeechSynthesisVoiceQuality.enhanced)
+        let premium = ("premium", "en-US", AVSpeechSynthesisVoiceQuality.premium)
+        let other = ("other", "fr-FR", AVSpeechSynthesisVoiceQuality.premium)
+        let voices = [standard, other, enhanced, premium]
+        XCTAssertEqual(AVSpeechSynthesisVoice.articleVoiceID(language: "en-US", installed: voices,
+                                                            preferred: "enhanced"), "enhanced")
+        XCTAssertEqual(AVSpeechSynthesisVoice.articleVoiceID(language: "en-US", installed: voices,
+                                                            preferred: "removed"), "premium")
+        XCTAssertEqual(AVSpeechSynthesisVoice.articleVoiceID(language: "en-US", installed: voices,
+                                                            preferred: "standard"), "premium")
+        XCTAssertEqual(AVSpeechSynthesisVoice.articleVoiceID(language: "en-US", installed: voices), "premium")
+        XCTAssertEqual(AVSpeechSynthesisVoice.articleVoiceID(language: "en-US", installed: [standard, other, enhanced]),
+                       "enhanced")
+        XCTAssertNil(AVSpeechSynthesisVoice.articleVoiceID(language: "en-US", installed: [standard, other]))
+    }
+
+    func testOnlyTheFirstListenWithoutAnInstalledVoiceOffersSettings() async throws {
+        for hasVoice in [false, true] {
+            let fixture = try BrowserFixture()
+            defer { fixture.remove() }
+            let browser = await fixture.browser()
+            let first = try XCTUnwrap(browser.selectedTab)
+            XCTAssertEqual(first.shouldOfferVoiceDownload(hasMatchingVoice: hasVoice), !hasVoice)
+            XCTAssertFalse(browser.newTab(isPrivate: true).shouldOfferVoiceDownload(hasMatchingVoice: false))
+            await browser.noteLeaving().value
+            let reopened = await fixture.browser()
+            let next = try XCTUnwrap(reopened.selectedTab)
+            XCTAssertFalse(next.shouldOfferVoiceDownload(hasMatchingVoice: false))
+            await reopened.noteLeaving().value
+        }
+    }
+
+    func testPrivateReaderChoicesAndResetStayInTheirTab() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        defer { browser.noteLeaving() }
+        let regular = try XCTUnwrap(browser.selectedTab)
+        let secret = browser.newTab(isPrivate: true, select: false)
+        let page = try XCTUnwrap(URL(string: "https://journal.test/story"))
+        regular.url = page
+        secret.url = page
+        browser.setAutomaticReader(true, for: secret)
+        XCTAssertTrue(secret.usesAutomaticReader)
+        XCTAssertFalse(browser.siteHasOwnSettings(page))
+        browser.setAutomaticReader(true, for: regular)
+        browser.resetSite(for: secret)
+        XCTAssertFalse(secret.usesAutomaticReader)
+        XCTAssertFalse(browser.siteHasOwnSettings(page, in: secret))
+        XCTAssertTrue(regular.usesAutomaticReader)
+        browser.resetSite(for: regular)
+        XCTAssertFalse(regular.usesAutomaticReader)
     }
 
     func testResettingOneSiteLeavesAnotherSitesSettings() async throws {

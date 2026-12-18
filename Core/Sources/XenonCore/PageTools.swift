@@ -1,3 +1,5 @@
+import Foundation
+
 /// Scripts Xenon runs in a page for its Reader, for translation and to turn a page dark. They are here, apart
 /// from the tab that runs them, so that they can be run against a page in a test.
 public enum PageTools {
@@ -126,10 +128,14 @@ public enum PageTools {
     })
     """# }
 
-    // ponytail: the reader swaps the article in for the page's body. A page that redraws its own body undoes
-    // it, and a picture a page loads late stays empty; move to a separate reader view if that bites.
-    /// Shows the page's article alone, or the page again if the article is showing. Answers whether the
-    /// article shows.
+    public static func readerSource(in directory: URL) throws -> String {
+        try ["Readability.js", "Readability-readerable.js"].map {
+            try String(contentsOf: directory.appending(path: $0), encoding: .utf8)
+        }.joined(separator: "\n")
+    }
+
+    /// The page and speech share one parse of a detached document. Keep the original body alive
+    /// so hiding Reader also restores forms, listeners and scroll position.
     public static let reader = readerScript(speaking: false)
     public static let articleText = readerScript(speaking: true)
 
@@ -137,8 +143,9 @@ public enum PageTools {
     (() => {
       const speaking = \#(speaking);
       const shown = globalThis.__xenonReader;
-      if (speaking && shown) return document.body.innerText;
       if (shown) {
+        if (speaking) return shown.speech;
+        if (typeof automatic !== 'undefined' && automatic) return true;
         document.body.replaceWith(shown.body);
         document.adoptedStyleSheets = shown.adopted;
         shown.disabled.forEach(sheet => sheet.disabled = false);
@@ -146,126 +153,104 @@ public enum PageTools {
         scrollTo({left:shown.x,top:shown.y,behavior:'instant'});
         return false;
       }
-      const text = element => element.textContent.trim();
-      // How much of an element's text is links: high in menus and lists of other stories, low in an article.
-      const linked = element => {
-        const length = text(element).length;
-        if (!length) return 0;
-        let links = 0;
-        for (const link of element.querySelectorAll('a')) links += text(link).length;
-        return links / length;
-      };
-      const hint = element => (element.getAttribute('class') || '') + ' ' + element.id;
-      const likely = /article|body|content|entry|main|page|post|text|blog|story/i;
-      const unlikely = new RegExp('(^|[-_ ])(ad|ads|advert\\w*|comments?|editsection|footer|newsletter|outbrain'
-        + '|promo\\w*|recirc\\w*|recommended|related|share|sharing|sidebar|social|sponsor\\w*|taboola|widget)'
-        + '([-_ ]|$)', 'i');
+      if (!document.body || typeof Readability !== 'function') return false;
+      if (typeof automatic !== 'undefined' && automatic &&
+          (location.href !== address || !isProbablyReaderable(document))) return false;
 
-      // Every block of prose scores for the element that holds it, and less for each of the two above that.
-      const scores = new Map();
-      const score = (element, points) => {
-        if (!element || element === document.documentElement) return;
-        if (!scores.has(element)) {
-          scores.set(element, unlikely.test(hint(element)) ? -25 : likely.test(hint(element)) ? 25 : 0);
-        }
-        scores.set(element, scores.get(element) + points);
-      };
-      for (const block of document.querySelectorAll('p,pre,blockquote,td')) {
-        const prose = text(block);
-        if (prose.length < 25) continue;
-        const points = 1 + prose.split(',').length + Math.min(Math.floor(prose.length / 100), 3);
-        let holder = block.parentElement;
-        for (const share of [1, 2, 6]) {
-          score(holder, points / share);
-          holder = holder && holder.parentElement;
-        }
+      const copy = document.cloneNode(true);
+      copy.querySelectorAll('button,nav,aside,form,.comments,#comments,.share-bar,.more,.byline time').forEach(node => node.remove());
+      // Readability falls back to the document title for short headlines. On sites whose
+      // title is only the masthead, give it the single article heading as the fallback.
+      const headings = copy.querySelectorAll('h1');
+      if (headings.length === 1 && copy.title.length < 15 && headings[0].textContent.trim()) {
+        copy.title = headings[0].textContent.trim();
       }
-      let top = null, most = 0;
-      for (const [element, points] of scores) {
-        const weighed = points * (1 - linked(element));
-        scores.set(element, weighed);
-        if (weighed > most) { top = element; most = weighed; }
-      }
-      if (!top) return false;
-      // Where the element above scores more, the article is spread over what that one holds.
-      for (let above = top.parentElement, last = most; above && above !== document.body;
-        above = above.parentElement) {
-        const points = scores.get(above);
-        if (points === undefined) continue;
-        if (points < last / 3) break;
-        if (points > last) { top = above; most = points; break; }
-        last = points;
-      }
-
-      // An article is its `article` element, or the best block with the blocks beside it that read like it.
-      const article = top.closest('article');
-      const parts = article ? [article] : Array.from(top.parentElement ? top.parentElement.children : [top])
-        .filter(part => part === top || (scores.get(part) || 0) >= most / 5
-          || (part.tagName === 'P' && text(part).length > 80 && linked(part) < 0.25));
-      const leads = element => element.compareDocumentPosition(parts[0]) & Node.DOCUMENT_POSITION_FOLLOWING;
-      const kept = element => parts.some(part => part.contains(element));
-
-      // The headline, the writer and the picture under the headline often sit outside the article's text.
-      // A page can hold headings it does not show; the headline is the one its title repeats, or the last.
-      const headings = Array.from(document.querySelectorAll('h1'))
-        .filter(heading => text(heading) && leads(heading) && heading.offsetHeight > 1);
-      const headline = headings.find(heading => document.title.includes(text(heading))) || headings.pop();
-      // What is marked as the writer often holds a date and buttons too; the name is the part with neither.
-      const writer = Array.from(document.querySelectorAll(
-        '[rel~=author],[itemprop~=author],[class*=author i],[class*=byline i]'))
-        .find(element => !kept(element) && /^\D{3,60}$/.test(text(element))
-          && !element.matches('time,button') && !element.querySelector('time,button,svg,img'));
-      const picture = headline && Array.from(document.images).find(image =>
-        !kept(image) && leads(image) && image.getBoundingClientRect().width >= 300
-          && headline.compareDocumentPosition(image) & Node.DOCUMENT_POSITION_FOLLOWING);
-
-      const page = document.createElement('div');
-      if (picture) page.append((picture.closest('figure,picture') || picture).cloneNode(true));
-      page.append(...parts.map(part => part.cloneNode(true)));
-      // A part a page folds away until it is asked for (`until-found`) is still the article.
-      page.querySelectorAll('script,style,noscript,nav,aside,form,iframe,button,input,select,svg,footer'
-        + ',[hidden]:not([hidden=until-found])').forEach(element => element.remove());
-      // What a site hangs around an article goes: sharing, other stories, comments, adverts. Something that
-      // holds a third of the text is the article, whatever its name says.
-      const whole = text(page).length;
-      for (const element of page.querySelectorAll('*')) {
-        if (!page.contains(element)) continue;
-        const length = text(element).length;
-        if (length > whole / 3) continue;
-        const prose = () => Array.from(element.querySelectorAll('p')).some(p => text(p).length > 80 && linked(p) < 0.5);
-        const listing = /^(UL|OL|DIV|SECTION|TABLE)$/.test(element.tagName) && length > 0 && linked(element) > 0.5
-          && !prose();
-        if (listing || unlikely.test(hint(element))) element.remove();
-      }
-      page.querySelectorAll('*').forEach(element =>
-        ['style', 'class', 'id', 'width', 'height', 'hidden'].forEach(name => element.removeAttribute(name)));
+      // Keep the DOM, not serialized HTML. Readability extracts content but does not sanitize it.
+      const article = new Readability(copy, {serializer: node => node}).parse();
+      if (!article || article.length < 80) return false;
+      const {title, byline, siteName, publishedTime, content} = article;
+      // Publishers may supply the same author as metadata and as a leading paragraph.
+      const lead = content.querySelector('p');
+      if (byline && lead?.textContent.trim() === byline) lead.remove();
+      const text = content.textContent.trim();
+      const speech = [title, byline, text].filter(Boolean).join('\n');
+      if (speaking) return speech;
 
       const body = document.createElement('body');
-      if (!page.querySelector('h1')) {
-        const heading = document.createElement('h1');
-        heading.textContent = headline ? text(headline) : document.title;
-        body.append(heading);
-        if (writer) {
-          const byline = document.createElement('p');
-          byline.className = 'byline';
-          byline.textContent = text(writer);
-          body.append(byline);
-        }
+      const header = document.createElement('header');
+      body.append(header);
+      function line(tag, text) {
+        if (!text) return;
+        const node = document.createElement(tag);
+        node.textContent = text;
+        header.append(node);
       }
-      body.append(...page.childNodes);
-      if (speaking) return Array.from(body.children, part => text(part)).join('\n');
+      line('small', siteName || location.hostname);
+      line('h1', title);
+      line('p', byline);
+      const date = new Date(publishedTime);
+      const minutes = Math.max(1, Math.ceil(text.split(/\s+/).length / 220));
+      line('div', [publishedTime && !isNaN(date) && date.toLocaleDateString(undefined,
+        {year:'numeric',month:'long',day:'numeric'}), minutes + ' min read'].filter(Boolean).join(' · '));
+
+      // Construct only passive HTML. Never adopt custom elements, handlers or active URLs.
+      const allowed = new Set(('p div article section h1 h2 h3 h4 h5 h6 blockquote pre code em strong b i u ' +
+        's sup sub br hr span ul ol li dl dt dd table caption thead tbody tfoot tr th td figure figcaption a img').split(' '));
+      const cell = ['rowspan', 'colspan', 'scope'];
+      const structure = {td:cell, th:cell, ol:['start', 'reversed', 'type'], li:['value']};
+      function append(node, parent) {
+        if (node.nodeType === Node.TEXT_NODE) { parent.append(node.data); return; }
+        if (node.nodeType !== Node.ELEMENT_NODE || node.matches('script,style,iframe,object,svg,math,template')) return;
+        const tag = node.localName;
+        let target = parent;
+        if (allowed.has(tag)) {
+          target = document.createElement(tag);
+          for (const name of structure[tag] || []) {
+            if (node.hasAttribute(name)) target.setAttribute(name, node.getAttribute(name));
+          }
+          if (tag === 'a' || tag === 'img') {
+            const attr = tag === 'a' ? 'href' : 'src';
+            const url = node.hasAttribute(attr) && URL.canParse(node.getAttribute(attr), document.baseURI)
+              && new URL(node.getAttribute(attr), document.baseURI);
+            if (url && /^https?:$/.test(url.protocol)) target.setAttribute(attr, url.href);
+            if (tag === 'img') target.alt = node.getAttribute('alt') || '';
+          }
+          parent.append(target);
+        }
+        for (const child of node.childNodes) append(child, target);
+      }
+      append(content, body);
+
       const x = scrollX, y = scrollY;
       const disabled = Array.from(document.styleSheets).filter(sheet => !sheet.disabled);
-      disabled.forEach(sheet => sheet.disabled = true);
       const sheet = new CSSStyleSheet();
-      sheet.replaceSync(`html{background:Canvas;color:CanvasText;color-scheme:light dark}
-        body{font:19px/1.6 ui-serif,Georgia,serif;max-width:42em;margin:0 auto;padding:24px 22px 140px}
-        img,video,figure{max-width:100%;height:auto;margin-inline:0}h1{font-size:1.6em;line-height:1.2}
-        .byline{color:GrayText;font-size:.85em}a{color:LinkText}pre{overflow:auto}`);
-      globalThis.__xenonReader = { body: document.body, adopted: [...document.adoptedStyleSheets], disabled, x, y };
+      sheet.replaceSync(`html{background:var(--paper);color:var(--ink);color-scheme:light dark}
+        body{font:var(--size)/1.65 var(--face);max-width:38em;margin:0 auto;padding:calc(32px + var(--top)) calc(20px + var(--right)) 140px calc(20px + var(--left));
+          overflow-wrap:anywhere;-webkit-text-size-adjust:100%}
+        header{margin-bottom:2em}header small{font:600 .75em system-ui;letter-spacing:.09em}
+        h1{font-size:1.85em;line-height:1.13;letter-spacing:-.025em;margin:.4em 0}
+        header p{margin:0}header div{font:.8em/1.6 system-ui;opacity:.75}
+        img,figure,table{max-width:100%;height:auto;margin-inline:0}
+        a{color:inherit;text-underline-offset:.15em}pre,table{display:block;overflow:auto}`);
+      const style = sheet.cssRules[0].style;
+      function apply({paper='Canvas',ink='CanvasText',size=19,face='ui-serif,Georgia,serif',left=0,right=0,topInset=0} = {}) {
+        const anchor = scrollY > 0 ? document.elementFromPoint(innerWidth / 2, innerHeight / 3) : null;
+        const top = anchor?.getBoundingClientRect().top;
+        style.setProperty('--left', left + 'px');
+        style.setProperty('--right', right + 'px');
+        style.setProperty('--top', topInset + 'px');
+        style.setProperty('--paper', paper);
+        style.setProperty('--ink', ink);
+        style.setProperty('--size', size + 'px');
+        style.setProperty('--face', face);
+        if (body.contains(anchor)) scrollBy({top:anchor.getBoundingClientRect().top - top,behavior:'instant'});
+      }
+      apply(typeof appearance === 'undefined' ? undefined : appearance);
+      globalThis.__xenonReader = {body:document.body, adopted:[...document.adoptedStyleSheets], disabled, x, y, apply, speech};
+      disabled.forEach(sheet => sheet.disabled = true);
       document.adoptedStyleSheets = [sheet];
       document.body.replaceWith(body);
-      scrollTo(0, 0);
+      scrollTo({top:0,left:0,behavior:'instant'});
       return true;
     })()
     """# }

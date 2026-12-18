@@ -181,15 +181,24 @@
       ],
       "message": "test-audit ready: use openAddress even for blocked destinations so the keyboard clears before tapping page controls. Wait for dismissal after closing Settings search too."
     },
+    "ready-toolbar-capacity": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": [
+        "func test\\w+\\([^)]*\\)[^{]*\\{(?:(?!\\n    \\}|buttons\\[\"New Tab\"\\]|orientation = \\.portrait)[\\s\\S])*?\"toolbar\\.slot\\.newTab\"\\]\\.firstMatch\\.exists"
+      ],
+      "message": "test-audit ready: establish room for the saved New Tab button before checking its editing slot. Compact rails may put it in More."
+    },
     "ready-animated-frame": {
       "paths": ["UITests"],
       "multiline": true,
       "patterns": [
+        "app\\.buttons\\[\"Cancel\"\\](?:\\.firstMatch)?\\.tap\\(\\)\\s+(?:waitForKeyboardDismissal\\(\\)\\s+)?let (\\w+) = [^\\n]*\\[\"Move buttons\"\\][^\\n]*\\n(?:(?!\\n    \\}|\\b\\1\\.waitForRest\\()[\\s\\S])*?\\b\\1\\.press\\(forDuration:",
         "\\bapp\\.activate\\(\\)\\s+(?:XCTAssertTrue\\([^\\n]*\\.appears\\(\\)\\)\\s+)?XCTAssert\\w*\\([^\\n]*\\.frame\\b",
         "XCTAssertTrue\\(nub\\.appears\\(\\)\\)\\s+return nub",
         "XCTAssertTrue\\(notice\\.appears\\(\\)\\)\\s+let frame = notice\\.frame"
       ],
-      "message": "test-audit ready: use waitForFrame to observe the destination frame before dragging, measuring or comparing content after app activation."
+      "message": "test-audit ready: wait for the returning toolbar handle to settle before holding it. Observe the destination frame before measuring or dragging moving controls."
     },
     "ready-address-completion": {
       "paths": ["UITests"],
@@ -213,6 +222,21 @@
       "patterns": ["\\bapp\\.frame\\.midX"],
       "message": "test-audit host: compare visible cards and notices with the displayed window center."
     },
+    "vacuous-script-identity": {
+      "paths": ["Core/Tests"],
+      "patterns": ["\\.userScripts\\.first\\s*\\{\\s*\\$0\\.injectionTime\\s*==\\s*\\.atDocument(?:Start|End)\\s*\\}"],
+      "message": "test-audit vacuous: identify the feature script before testing removal. Multiple scripts share an injection time."
+    },
+    "host-xcui-hinge-sdk": {
+      "paths": ["UITests"],
+      "patterns": ["\\bXCUIDevice\\.shared\\.hinge\\b", "\\bXCUIHinge\\b"],
+      "message": "test-audit host: Xcode 27.2 cannot compile direct hinge references. Probe the simulator capability at runtime and exercise resizing on other hosts."
+    },
+    "host-exact-frame-arrays": {
+      "paths": ["UITests"],
+      "patterns": ["XCTAssertEqual\\(\\s*\\w+\\.map\\(\\\\\\.frame\\)\\s*,"],
+      "message": "test-audit host: compare the relevant coordinates with subpixel accuracy. Scaled accessibility frames can differ by rounding alone."
+    },
     "host-scaled-frames": {
       "paths": ["UITests/ViewportUITests.swift", "UITests/StartPageUITests.swift"],
       "patterns": ["page\\.frame\\.(?:minY|maxY|height), app\\.frame\\.", "article\\.frame\\.minY \\+ offset", "app\\.frame\\.height - \\(tabBar\\.frame", "customize\\.frame\\.midX, header\\.midX"],
@@ -223,6 +247,14 @@
       "patterns": ["\\bnub\\.coordinate\\(withNormalizedOffset:.*\\.tap\\(", "deals\\.frame\\.maxY\\s*-\\s*(?:self\\.)?app\\.frame\\.maxY"],
       "message": "test-audit host: anchor clipped edge taps and bottom-bar comparisons to the visible page in scaled iPad windows."
     },
+    "host-private-reading-history": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": [
+        "openReadingFixture\\([^\\n]*\\)(?:(?!\\n    \\}|seedLibrary\\()[\\s\\S])*?app\\.buttons\\[\"Clear history\"\\]"
+      ],
+      "message": "test-audit host: the private reading fixture adds no History entry. Check the empty destination or seed regular history before testing Clear history."
+    },
     "host-empty-tap": {
       "paths": [
         "UITests"
@@ -231,7 +263,7 @@
       "patterns": [
         "\\bapp\\.coordinate\\(withNormalizedOffset:[^\\n]*\\)\\)\\.tap\\("
       ],
-      "message": "test-audit host: leave a mode through the control that ends it (its Cancel or Done), never a tap at a screen position assumed to hold nothing"
+      "message": "test-audit host: choose the menu action under test and close its destination, or use the mode’s Cancel or Done control. Never assume a screen coordinate is empty."
     },
     "host-settings-heading": {
       "paths": ["UITests"],

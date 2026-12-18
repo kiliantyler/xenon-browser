@@ -9,15 +9,18 @@ struct BrowserWalkthrough: View {
     @Environment(\.browserAnimation) private var motion
     @Environment(\.dismiss) private var dismiss
     @AppStorage(ToolbarOptions.suggestionsKey) private var suggestions = true
-    @AppStorage(ToolbarButton.key) private var storedButtons = ToolbarButton.standard
+    private var toolbarButtons = ToolbarButtonPreferences()
     @AppStorage(ToolbarOptions.rightKey) private var onRight = true
     @AppStorage(ToolbarOptions.bottomKey) private var atBottom = false
     @Environment(\.browserWindow) private var window
     @Environment(\.layoutDirection) private var direction
     private var recall = HiddenToolbarPreferences()
+    private var contextual = ContextualButtonPreferences()
     @State private var swipeStart: Step?
     @State private var paging = false
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var highlightLimit: CGFloat = 740
+    @State private var pageHeights: [Step: CGFloat] = [:]
+    @State private var navigationHeight: CGFloat = 0
     private let highlights: [ReleaseNotes.Highlight]
     let feedbackOnly: Bool
     @State private var step: Step
@@ -92,7 +95,7 @@ struct BrowserWalkthrough: View {
         }
     }
 
-    private var hasHandle: Bool { !atBottom && ToolbarButton.named(storedButtons).contains(.handle) }
+    private var hasHandle: Bool { !atBottom && toolbarButtons.order.pinned.contains(.handle) }
 
     private func detail(_ item: Step) -> String {
         let restore = recall.style == .edgeTab ? "side arrow" : "address pill"
@@ -125,7 +128,7 @@ struct BrowserWalkthrough: View {
         case .links:
             "Links stay in Xenon unless you allow them to open in an app. Xenon asks once per site and remembers your choice in Settings → Open Links in Apps."
         case .customize:
-            "Choose page menu items and buttons in Settings → Toolbars. Try Browser Theme and App Icon, or bring bookmarks from another browser with Import & Export."
+            "Choose buttons for the toolbar and its More menu in Settings → Toolbars. Try Browser Theme and App Icon, or bring bookmarks over with Import & Export."
         }
     }
 
@@ -133,7 +136,26 @@ struct BrowserWalkthrough: View {
         if highlights.isEmpty {
             content
         } else {
-            content.presentationDetents(typeSize >= .xxLarge ? [.large] : [.height(600), .large])
+            let bottom = window.usesBottomSheet
+            // Freeze the outgoing height during a swipe. Resize from the bottom up
+            // so Close, Back and Next never travel with the top of the sheet.
+            let height = pageHeights[swipeStart ?? step].map { $0 + navigationHeight }
+            content
+                .frame(maxWidth: bottom ? .infinity : 580,
+                       maxHeight: bottom ? height : max(740, highlightLimit))
+                .clipShape(.rect(cornerRadius: 32))
+                .shadow(color: .black.opacity(0.16), radius: 18, y: 6)
+                .padding(10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: bottom ? .bottom : .center)
+                .animation(motion?.speed(0.8), value: bottom ? height : nil)
+                .transaction(value: window.size) { $0.animation = nil }
+                .background {
+                    Color.black.opacity(0.25).ignoresSafeArea()
+                        .onTapGesture { dismiss() }
+                        .accessibilityHidden(true)
+                }
+                .presentationBackground(.clear)
+                .accessibilityAction(.escape) { dismiss() }
         }
     }
 
@@ -163,7 +185,8 @@ struct BrowserWalkthrough: View {
                             }
                             .scrollIndicators(.hidden)
                             .scrollTargetBehavior(.paging)
-                            .scrollPosition(id: Binding<Step?>(get: { step }, set: { if let target = $0 { step = target } }))
+                            .scrollPosition(id: Binding<Step?>(get: { step }, set: { if let target = $0 { step = target } }),
+                                            anchor: highlights.isEmpty ? nil : .center)
                             .onScrollPhaseChange { _, phase in
                                 paging = phase != .idle
                                 if phase == .interacting { swipeStart = step }
@@ -178,13 +201,27 @@ struct BrowserWalkthrough: View {
                                 if edge == .leading { move(-1) }
                                 if edge == .trailing { move(1) }
                             }
-                            .onChange(of: viewport.size) { pager.settle(on: step) }
+                            .onAppear {
+                                guard !highlights.isEmpty else { return }
+                                swipeStart = nil
+                                paging = false
+                                pager.settle(on: step)
+                            }
+                            .onChange(of: viewport.size) { _, _ in
+                                if highlights.isEmpty { pager.settle(on: step) }
+                            }
                         }
+                        // A split window expanding on Duo invalidates every horizontal offset.
+                        // Rebuild the scroll container at its new width, keeping selection here.
+                        .id(highlights.isEmpty ? 0 : viewport.size.width)
                     }
                     // Page by the screen width. Landscape safe-area insets would otherwise
                     // leave part of the neighbouring illustration inside the scroll view.
                     .ignoresSafeArea(.container, edges: .horizontal)
                     navigation
+                        .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { height in
+                            if !highlights.isEmpty { navigationHeight = height }
+                        }
                         .padding(.leading, compact ? space.size.width * 0.36 : 0)
                 }
             }
@@ -195,12 +232,7 @@ struct BrowserWalkthrough: View {
             if step == .finish && motion == nil && !paging { exploring = false }
         }
         .overlay(alignment: .topTrailing) {
-            BrowserControl(dismissing: closeTitle) {
-                if highlights.isEmpty { browser.profile.acknowledgeFeedbackTip() }
-                dismiss()
-            }
-            .floatingBrowserControl(in: Circle())
-            .padding(12)
+            if highlights.isEmpty { closeButton.padding(12) }
         }
         .foregroundStyle(theme.ink)
         .background {
@@ -210,6 +242,14 @@ struct BrowserWalkthrough: View {
         .statusClusterInCorner()
     }
 
+    private var closeButton: some View {
+        BrowserControl(dismissing: closeTitle) {
+            if highlights.isEmpty { browser.profile.acknowledgeFeedbackTip() }
+            dismiss()
+        }
+        .floatingBrowserControl(in: Circle())
+    }
+
     private var closeTitle: String {
         if !highlights.isEmpty { return "Close What’s New" }
         return feedbackOnly ? "Dismiss feedback tip" : "Skip walkthrough"
@@ -217,17 +257,24 @@ struct BrowserWalkthrough: View {
 
     private func page(_ item: Step, size: CGSize, compact: Bool, top: CGFloat) -> some View {
         let width = compact ? size.width * 0.36 : size.width
+        // Measure at the final text width, even when the pager first proposes a
+        // narrow size during presentation. A transient wrap must not size the sheet.
+        let column = compact ? size.width - width : size.width
+        let lessonWidth = min(440, max(0, column - 44))
         let fraction = feedbackOnly ? 0.5 : item == .menu || item == .tabs ? 0.26 : 0.33
         let artHeight = if item == .moveButtons {
             // Leave the practice address and the entire drag range above the pager.
             min(320, max(104, size.height * 0.2))
+        } else if highlights.isEmpty {
+            min(320, max(124, size.height * fraction))
         } else {
-            highlights.isEmpty ? min(320, max(124, size.height * fraction)) : 124
+            // Budget artwork from the window, never the sheet height it helps determine.
+            window.usesBottomSheet ? min(104, max(44, window.size.height * 0.08)) : 104
         }
         let height = compact ? size.height : artHeight
         let layout = compact ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
         return layout {
-            illustration(item, width: width)
+            illustration(item, width: width, height: height)
                 .frame(width: width, height: height)
                 .background {
                     theme.horizon(markSize: StartPageMark.side, centerY: height / 2 + top)
@@ -241,9 +288,17 @@ struct BrowserWalkthrough: View {
             ScrollView {
                 lesson(item)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: highlights.isEmpty ? nil : lessonWidth, alignment: .center)
                     .frame(maxWidth: 440)
                     .padding(.horizontal, 22)
                     .padding(.vertical, 12)
+                    // Measure the intrinsic lesson, before the viewport fills any extra space.
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        guard case .highlight = item, lessonWidth > 0 else { return 0 }
+                        return ceil(proxy.size.height + (compact ? 48 : artHeight))
+                    } action: { measured in
+                        if measured > 0 { pageHeights[item] = measured }
+                    }
                     .frame(maxWidth: .infinity, minHeight: compact ? size.height - 48 : size.height - height, alignment: .top)
                     .background { sideTaps(item, width: size.width) }
             }
@@ -265,15 +320,15 @@ struct BrowserWalkthrough: View {
         }
     }
 
-    @ViewBuilder private func illustration(_ step: Step, width: CGFloat) -> some View {
+    @ViewBuilder private func illustration(_ step: Step, width: CGFloat, height: CGFloat) -> some View {
         if case .highlight = step {
-            theme.headerMark(size: 76)
+            theme.headerMark(size: min(84, height * 0.6))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         } else if step == .welcome {
             StartPageMark()
         } else if step == .feedback {
-            let shown = ToolbarButton.fitting(storedButtons, room: ToolbarButton.limit + 1, testFlight: true).shown
+            let shown = ToolbarButton.fitting(toolbarButtons.order.pinnedValue, room: ToolbarButton.limit + 1, testFlight: true).shown
             let offset = min(92, max(0, width / 2 - 40))
             ZStack {
                 theme.headerMark(size: min(86, offset))
@@ -294,8 +349,66 @@ struct BrowserWalkthrough: View {
         }
     }
 
+    private var morePreview: some View {
+        ToolbarButton.preview([.share, .tabs], bar: false, scale: 0.88, more: true)
+            .foregroundStyle(theme.tint)
+            .padding(.vertical, 4)
+            .floatingBrowserControl()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
     @ViewBuilder private func preview(_ kind: ReleaseNotes.Highlight.Preview, active: Bool) -> some View {
         switch kind {
+        case .contextualButtons:
+            VStack(spacing: 12) {
+                HStack(spacing: 24) {
+                    ToolbarButton.preview([.share, .tabs], bar: false, scale: 0.7)
+                        .floatingBrowserControl()
+                    Image(systemName: "arrow.forward").foregroundStyle(.secondary)
+                    ToolbarButton.preview([.share, .tabs], bar: false, scale: 0.7,
+                                          contextual: contextual.enabled ? [.pauseResume, .stopListening] : [])
+                        .floatingBrowserControl()
+                        .geometryGroup()
+                }
+                .frame(height: 124)
+                .accessibilityHidden(true)
+                contextual.toggle
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(theme.panel, in: .rect(cornerRadius: 22))
+            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: 350)
+            .animation(motion, value: contextual.enabled)
+        case .toolbarOverflow:
+            let pinned = toolbarButtons.order.pinned
+            let options = ToolbarButton.overflow([.search, .bookmarks, .history, .downloads, .favorites,
+                                                  .find, .reader, .newTab, .copyLink, .reload, .settings], excluding: pinned)
+            HStack(spacing: 18) {
+                if !onRight { morePreview }
+                VStack(spacing: 0) {
+                    ForEach(options.prefix(3)) { button in
+                        Toggle(isOn: button.keptInMore(toolbarButtons.binding)) {
+                            Label(button.title, systemImage: button.symbol)
+                        }
+                        .frame(minHeight: 44)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                if onRight { morePreview }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(maxWidth: 350)
+            .background(theme.panel, in: .rect(cornerRadius: 22))
+        case .readerAppearance:
+            VStack(spacing: 8) {
+                ReaderAppearance.PaperPicker(showsSample: true)
+            }
+            .padding(10)
+            .frame(maxWidth: 334)
+            .background(theme.panel, in: .rect(cornerRadius: 22))
         case .trackingLinks:
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 0) {
@@ -321,10 +434,9 @@ struct BrowserWalkthrough: View {
                 .frame(maxWidth: 334)
         case .hiddenToolbars:
             let pill = recall.style == .addressPill
-            let trailing = onRight == (direction == .leftToRight)
             BrowserControl.showToolbars(onRight: onRight, size: recall.size, host: pill ? "example.com" : nil) {}
-                .frame(maxWidth: .infinity, minHeight: 72, alignment: pill ? .center : (trailing ? .trailing : .leading))
-                .background(theme.panel, in: .rect(cornerRadius: 22))
+                .frame(maxWidth: pill ? .infinity : nil, minHeight: 52)
+                .background(pill ? theme.panel : Color.clear, in: .rect(cornerRadius: 22))
                 .accessibilityHidden(true)
                 .allowsHitTesting(false)
                 .animation(motion, value: recall.style)
@@ -332,7 +444,7 @@ struct BrowserWalkthrough: View {
     }
 
     private func lesson(_ item: Step) -> some View {
-        VStack(spacing: 14) {
+        VStack(spacing: highlights.isEmpty ? 14 : 10) {
             if !highlights.isEmpty {
                 Text("What’s New").font(.subheadline.bold()).foregroundStyle(theme.tint).allowsHitTesting(false)
             }
@@ -346,13 +458,22 @@ struct BrowserWalkthrough: View {
                 .foregroundStyle(theme.ink.opacity(0.8))
             switch item {
             case .highlight(let highlight):
-                preview(highlight.preview, active: item == step)
+                let besideSliders = highlight.preview == .hiddenToolbars && highlight.control == .hiddenToolbars
+                    && recall.style == .edgeTab
+                if !besideSliders { preview(highlight.preview, active: item == step) }
                 if let control = highlight.control {
                     VStack(spacing: 8) {
                         switch control {
                         case .hiddenToolbars:
                             pickerRow("Hidden Toolbars", recall.picker)
-                            recall.dimensions(haptics: browser.haptics)
+                            if recall.style == .edgeTab {
+                                let trailing = onRight == (direction == .leftToRight)
+                                HStack(spacing: 12) {
+                                    if besideSliders && !trailing { preview(highlight.preview, active: item == step) }
+                                    VStack(spacing: 8) { recall.dimensions(haptics: browser.haptics) }
+                                    if besideSliders && trailing { preview(highlight.preview, active: item == step) }
+                                }
+                            }
                         case .trackingLinks:
                             PrivacyControls.trackingToggle($browser.preferences.privacy.stripTrackingParameters)
                         }
@@ -471,7 +592,8 @@ struct BrowserWalkthrough: View {
         let final = step == steps.last
         let first = index == 0 && step != .moveButtons
         let finish = highlights.isEmpty ? "Finish walkthrough" : "Finish What’s New"
-        return HStack {
+        return HStack(spacing: highlights.isEmpty ? nil : 0) {
+            if !highlights.isEmpty { closeButton }
             BrowserControl(title: "Back", symbol: "chevron.backward", feedback: .actionOwned) { move(-1) }
                 .floatingBrowserControl(in: Circle())
                 .padding(6)
@@ -509,7 +631,7 @@ struct BrowserWalkthrough: View {
             .padding(6)
             .background(theme.badgeGradient(isPrivate: false), in: Circle())
         }
-        .padding(.horizontal, 22)
+        .padding(.horizontal, highlights.isEmpty ? 22 : 12)
         .padding(.vertical, 12)
         .frame(maxWidth: 464)
     }
@@ -544,7 +666,7 @@ struct BrowserWalkthrough: View {
         @GestureState private var dragging = false
         @State private var dragCenter: CGPoint?
         @State private var practiceRight: Bool?
-        @State private var practiceButtons = "handle,tabs"
+        @State private var practiceButtons = ToolbarButton.Order("handle,tabs")
         @State private var customizing = false
         @State private var fraction = 0.5
 
@@ -628,7 +750,7 @@ struct BrowserWalkthrough: View {
                                                        atBottom: false, beside: false, onRight: right,
                                                        fraction: fraction, handle: true) { _, _ in 1 }
                 let shift = dragCenter.map { CGSize(width: $0.x - pill.midX, height: $0.y - pill.midY) }
-                ToolbarEditor(stored: $practiceButtons, pane: pane.size, placement: placement, editing: customizing,
+                ToolbarEditor(order: $practiceButtons, pane: pane.size, placement: placement, editing: customizing,
                               drag: shift ?? .zero, done: {
                                   withAnimation(motion) { customizing = false }
                                   browser.haptics.play(.close)
@@ -669,7 +791,7 @@ struct BrowserWalkthrough: View {
         }
 
         private func practiceCustomization() {
-            practiceButtons = "handle,tabs"
+            practiceButtons = ToolbarButton.Order("handle,tabs")
             withAnimation(motion) { customizing = true }
             browser.haptics.play(.open)
         }

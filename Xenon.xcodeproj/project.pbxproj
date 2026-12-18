@@ -100,6 +100,7 @@
 		9C79873EC26C99CC4F22DD64 /* LibraryUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EAF36244C078EA59C0FFBE3 /* LibraryUITests.swift */; };
 		9EDA4FE3F3EC0ACB978E1609 /* ActionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 479C1EC457628614B2A7D825 /* ActionController.swift */; };
 		9F4B375C88B743EEE911B5CB /* LibraryModelsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E713B73D2A2D950872D9F01 /* LibraryModelsTests.swift */; };
+		A3432A181CAC2C298053CBEC /* ReaderAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13432F69EEA2C9E77D7BFD9B /* ReaderAppearance.swift */; };
 		A5321E9CF78524E2B019E9F7 /* X509 in Frameworks */ = {isa = PBXBuildFile; productRef = 96140DF79BFB60E498F88ED3 /* X509 */; };
 		A77BCE7DB5033A31C16FA633 /* XenonCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 171C47177ECD124EF560C3B3 /* XenonCore.framework */; };
 		A896F9294C5C3D0F734077F3 /* SpokenArticle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B09CDBCBC3DD0427FB4D664 /* SpokenArticle.swift */; };
@@ -269,6 +270,7 @@
 		0E40D2DD7F950BE51E989931 /* XenonUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XenonUITests.swift; sourceTree = "<group>"; };
 		1052AC5307DA4E970F7CD990 /* LibraryModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryModels.swift; sourceTree = "<group>"; };
 		1163F92B47320B957A5AD24F /* DarkPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DarkPages.swift; sourceTree = "<group>"; };
+		13432F69EEA2C9E77D7BFD9B /* ReaderAppearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderAppearance.swift; sourceTree = "<group>"; };
 		143727A45A7A8E9F83749838 /* AddressResolution.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddressResolution.swift; sourceTree = "<group>"; };
 		14F2AA145633E1812AC62E25 /* BrowserFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserFixture.swift; sourceTree = "<group>"; };
 		15290C57AF894BB6ED7AC63D /* ArcadeIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = ArcadeIcon.icon; sourceTree = "<group>"; };
@@ -542,6 +544,7 @@
 				A434515710D109E0C6DC6809 /* OpenLinksInApps.swift */,
 				DE98D7228B8C326B5BB74780 /* PageErrorView.swift */,
 				439F11B1D0D45F807C560E93 /* PrivateLock.swift */,
+				13432F69EEA2C9E77D7BFD9B /* ReaderAppearance.swift */,
 				F163D68972F3A29FA3502265 /* SettingsView.swift */,
 				DB1ED1F036DD6367A5E7A591 /* ShieldsPanel.swift */,
 				775EE2CE9813896DAAB5E7A6 /* TabOverview.swift */,
@@ -952,6 +955,10 @@
 				"$(SRCROOT)/scripts/third-party.sh",
 				"$(SRCROOT)/scripts/third-party.json",
 				"$(SRCROOT)/package.json",
+				"$(SRCROOT)/node_modules/@mozilla/readability/package.json",
+				"$(SRCROOT)/node_modules/@mozilla/readability/Readability.js",
+				"$(SRCROOT)/node_modules/@mozilla/readability/Readability-readerable.js",
+				"$(SRCROOT)/node_modules/@mozilla/readability/LICENSE.md",
 				"$(SRCROOT)/node_modules/public-suffix-list/package.json",
 				"$(SRCROOT)/node_modules/public-suffix-list/public_suffix_list.dat",
 				"$(SRCROOT)/node_modules/darkreader/package.json",
@@ -998,6 +1005,9 @@
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/FilterLists/ubo-cookies.txt",
 				"$(SRCROOT)/.build/FilterLists/ubo-other.txt",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/FilterLists/ubo-other.txt",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Readability.js",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Readability-readerable.js",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Licenses/LICENSE.md",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/public_suffix_list.dat",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/darkreader.js",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Licenses/LICENSE",
@@ -1129,6 +1139,7 @@
 				AD908F4830ECD7356F58E352 /* PageErrorView.swift in Sources */,
 				CFC38F6E33F74FB6B7E4DB07 /* PageOutput.swift in Sources */,
 				FDE7FBC9EDD3672090F5A314 /* PrivateLock.swift in Sources */,
+				A3432A181CAC2C298053CBEC /* ReaderAppearance.swift in Sources */,
 				BF2E1BE9EE573620861633EE /* SettingsView.swift in Sources */,
 				DDE0A2874BD5AB5D5D6D3A77 /* ShieldsPanel.swift in Sources */,
 				A896F9294C5C3D0F734077F3 /* SpokenArticle.swift in Sources */,

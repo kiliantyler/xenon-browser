@@ -92,6 +92,7 @@ public struct BrowserLayout {
     }
 
     public static let editingSlot: CGFloat = 56
+    public static let popoverWidth: CGFloat = 280
 
     /// A short pane scrolls the contents of the pill, keeping full-sized drop targets.
     public static func toolbarEditor(pane: CGSize, placement: Controls, slots: Int) -> (pill: CGRect, tray: CGRect) {
@@ -101,7 +102,7 @@ public struct BrowserLayout {
         let edge = right ? placement.buttons.maxX - side : placement.buttons.minX
         let y = min(max(0, placement.buttons.midY - height / 2), pane.height - height)
         let pill = CGRect(x: edge, y: y, width: side, height: height)
-        let width = min(340, max(0, (right ? pill.minX : pane.width - pill.maxX) - 24))
+        let width = min(popoverWidth, max(0, (right ? pill.minX : pane.width - pill.maxX) - 24))
         let trayHeight = min(480, pane.height - 16)
         let tray = CGRect(x: right ? pill.minX - width - 12 : pill.maxX + 12,
                           y: min(max(8, pill.midY - trayHeight / 2), pane.height - trayHeight - 8),
@@ -599,6 +600,32 @@ extension StoredOrder {
     }
 }
 
+/// These actions belong to a live context. Only their opt-outs are stored, never their positions.
+public enum ContextualButton: String, StoredOrder, Identifiable, Sendable {
+    case hideReader, readerAppearance, pauseResume, stopListening
+    public var id: Self { self }
+    public static let hiddenKey = "xenon.toolbars.hiddenContextualButtons"
+
+    public enum Context: CaseIterable, Sendable {
+        case reader, listening
+
+        public var buttons: [ContextualButton] {
+            switch self {
+            case .reader: [.hideReader, .readerAppearance]
+            case .listening: [.pauseResume, .stopListening]
+            }
+        }
+    }
+
+    public static func active(reader: Bool, listening: Bool, hidden: String) -> [Self] {
+        guard reader || listening else { return [] }
+        let excluded = named(hidden)
+        // Keep transport controls within reach when the two contexts share a short edge.
+        let actions = (listening ? Context.listening.buttons : []) + (reader ? Context.reader.buttons : [])
+        return actions.filter { !excluded.contains($0) }
+    }
+}
+
 /// What the movable button pill can hold. The stored setting is the shown buttons, top to bottom.
 public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
     case backForward, handle, share, tabs, search, bookmarks, newTab, reload, history, reader, find,
@@ -616,7 +643,11 @@ public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
     public var weight: Int { self == .backForward ? 2 : self == .handle ? 0 : 1 }
 
     public static func canAdd(_ item: Self, to shown: [Self]) -> Bool {
-        item != .feedback && !shown.contains(item) && shown.reduce(item.weight) { $0 + $1.weight } <= limit
+        canAdd(item, to: shown, capacity: limit)
+    }
+
+    private static func canAdd(_ item: Self, to shown: [Self], capacity: Int) -> Bool {
+        item != .feedback && !shown.contains(item) && shown.reduce(item.weight) { $0 + $1.weight } <= capacity
     }
 
     /// Settings can hide the handle. In-place editing must preserve its own entry point.
@@ -627,11 +658,16 @@ public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
     /// Reserve a side slot for TestFlight without changing the saved order or offering it in the editor.
     public static func fitting(_ raw: String, room: Int, bar: Bool = false, testFlight: Bool = false)
         -> (shown: [ToolbarButton], left: [ToolbarButton]) {
+        fitting(named(raw), room: room, bar: bar, testFlight: testFlight)
+    }
+
+    private static func fitting(_ buttons: [Self], room: Int, bar: Bool = false, testFlight: Bool = false)
+        -> (shown: [Self], left: [Self]) {
         let feedback = testFlight && !bar && room > 0
         var remaining = min(limit, room - (feedback ? 1 : 0))
         var shown: [ToolbarButton] = []
         var left: [ToolbarButton] = []
-        for button in named(raw) where button != .feedback {
+        for button in buttons where button != .feedback {
             if button.weight <= remaining {
                 shown.append(button)
                 remaining -= button.weight
@@ -641,6 +677,114 @@ public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
         }
         if feedback { shown.append(.feedback) }
         return (shown, left)
+    }
+
+    public static let overflowKey = "xenon.pill.overflow"
+
+    /// Permanent menu choices stay in their own order. Pinning an action takes precedence.
+    public static func overflow(_ buttons: [Self], excluding pinned: [Self]) -> [Self] {
+        buttons.filter { $0 != .handle && $0 != .feedback && !pinned.contains($0) }
+    }
+
+    /// A saved More menu owns one permanent slot. Only this limit can move a saved
+    /// button; a short window and contextual controls affect Layout alone.
+    public struct Order: Equatable, Sendable {
+        // Keep the full toolbar order, including the slot lent to More. A button
+        // deliberately moved to More no longer has a slot in this list.
+        private let saved: [ToolbarButton]
+        public let pinned: [ToolbarButton]
+        public let more: [ToolbarButton]
+
+        public init(_ raw: String, overflow: String = "") {
+            saved = ToolbarButton.stored(raw)
+            let items = ToolbarButton.named(overflow)
+            if ToolbarButton.overflow(items, excluding: saved).isEmpty {
+                pinned = saved
+                more = []
+            } else {
+                let fit = ToolbarButton.fitting(saved, room: ToolbarButton.limit - 1)
+                pinned = fit.shown
+                // Prepend a newly displaced action, but honor a later reorder in Settings.
+                more = fit.left.filter { !items.contains($0) } + ToolbarButton.overflow(items, excluding: fit.shown)
+            }
+        }
+
+        public var toolbarValue: String { ToolbarButton.store(saved) }
+        public var pinnedValue: String { ToolbarButton.store(pinned) }
+        public var moreValue: String { ToolbarButton.store(more) }
+        public var capacity: Int { ToolbarButton.limit - (more.isEmpty ? 0 : 1) }
+
+        public func canPin(_ item: ToolbarButton) -> Bool {
+            !more.contains(item) && ToolbarButton.canAdd(item, to: pinned, capacity: capacity)
+        }
+
+        public func keeping(_ item: ToolbarButton, inMore keep: Bool) -> Self {
+            guard item != .handle, item != .feedback, more.contains(item) != keep else { return self }
+            let items = keep ? more + [item] : more.filter { $0 != item }
+            if keep && pinned.contains(item) {
+                return Self(ToolbarButton.remove(item, from: saved), overflow: ToolbarButton.store(items))
+            }
+            return replacingMore(ToolbarButton.store(items))
+        }
+
+        public func replacingMore(_ updated: String) -> Self {
+            let items = ToolbarButton.named(updated)
+            // Removing the displaced action itself cancels its return.
+            let retained = saved.filter { pinned.contains($0) || items.contains($0) }
+            return Self(ToolbarButton.store(retained), overflow: updated)
+        }
+
+        public func replacingToolbar(_ updated: String) -> Self {
+            var buttons = ToolbarButton.stored(updated)
+            if let displaced = saved.first(where: { !pinned.contains($0) }),
+               ToolbarButton.canAdd(displaced, to: buttons) {
+                let trailingHandle = saved.last == .handle && buttons.last == .handle
+                buttons.insert(displaced, at: buttons.count - (trailingHandle ? 1 : 0))
+            }
+            return Self(ToolbarButton.store(buttons), overflow: moreValue)
+        }
+    }
+
+    /// Only the side toolbar gets temporary controls. Never write this projection back to settings.
+    public struct Layout: Equatable, Sendable {
+        public static let empty = Layout(shown: [], left: [])
+        public let shown: [ToolbarButton]
+        public let left: [ToolbarButton]
+        public fileprivate(set) var inline: [ContextualButton] = []
+        public fileprivate(set) var inMore: [ContextualButton] = []
+        public fileprivate(set) var hasMenu = false
+
+        public func slots(forward: Bool) -> Int {
+            shown.reduce(inline.count + (hasMenu ? 1 : 0)) {
+                $0 + ($1 == .backForward && !forward ? 1 : $1.weight)
+            }
+        }
+    }
+
+    public static func layout(_ raw: String, room: Int, bar: Bool, testFlight: Bool,
+                              overflow: String, contextual: [ContextualButton] = []) -> Layout {
+        guard !bar, room > 0 else {
+            let fit = fitting(raw, room: room, bar: bar, testFlight: testFlight)
+            return Layout(shown: fit.shown, left: fit.left)
+        }
+        // A pinned Reader toggle does the same thing as Hide Reader while reading.
+        let promoted: [Self] = contextual.contains(.hideReader) ? [.reader] : []
+        let order = promoted.isEmpty ? raw : store(named(raw).filter { !promoted.contains($0) })
+        let normal = fitting(order, room: room, testFlight: testFlight)
+        let extra = self.overflow(named(overflow), excluding: normal.shown + normal.left + promoted)
+        if extra.isEmpty, normal.left.isEmpty, contextual.isEmpty {
+            return Layout(shown: normal.shown, left: [])
+        }
+        let capacity = min(limit + (testFlight ? 1 : 0), room)
+        let needed = normal.shown.reduce(contextual.count) { $0 + $1.weight }
+        let menu = !extra.isEmpty || !normal.left.isEmpty || needed > capacity
+        let available = capacity - (menu ? 1 : 0)
+        let feedback = testFlight && available > 0
+        let inline = min(contextual.count, available - (feedback ? 1 : 0))
+        let fit = fitting(order, room: available - inline, testFlight: feedback)
+        let moved = fit.left + (testFlight && !feedback ? [.feedback] : [])
+        return Layout(shown: fit.shown, left: moved + extra, inline: Array(contextual.prefix(inline)),
+                      inMore: Array(contextual.dropFirst(inline)), hasMenu: menu)
     }
 
     public static func stored(_ raw: String, room: Int = limit) -> [ToolbarButton] {

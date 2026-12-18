@@ -1,14 +1,43 @@
 import SwiftUI
 import XenonCore
 
+/// Both lists are saved together for edits from the handle, Settings and What’s New.
+struct ToolbarButtonPreferences: DynamicProperty {
+    @AppStorage(ToolbarButton.key) private var stored = ToolbarButton.standard
+    @AppStorage(ToolbarButton.overflowKey) private var overflow = ""
+
+    var order: ToolbarButton.Order {
+        get { ToolbarButton.Order(stored, overflow: overflow) }
+        nonmutating set {
+            if stored != newValue.toolbarValue { stored = newValue.toolbarValue }
+            if overflow != newValue.moreValue { overflow = newValue.moreValue }
+        }
+    }
+
+    var binding: Binding<ToolbarButton.Order> {
+        Binding { order } set: { order = $0 }
+    }
+}
+
+extension ToolbarButton {
+    func keptInMore(_ order: Binding<Order>) -> Binding<Bool> {
+        Binding {
+            order.wrappedValue.more.contains(self)
+        } set: { keep in
+            order.wrappedValue = order.wrappedValue.keeping(self, inMore: keep)
+        }
+    }
+}
+
 /// The page and the walkthrough supply different storage. Neither needs a second set of editing rules.
 struct ToolbarEditor<Resting: View>: View {
     @EnvironmentObject private var browser: BrowserStore
-    @Environment(\.browserTheme) private var theme
     @Environment(\.browserAnimation) private var motion
-    @Binding var stored: String
+    @Binding var order: ToolbarButton.Order
+    @State private var editingMore = false
     let pane: CGSize
     let placement: BrowserLayout.Controls
+    var layout: ToolbarButton.Layout?
     let editing: Bool
     let drag: CGSize
     var settings: (() -> Void)?
@@ -21,28 +50,35 @@ struct ToolbarEditor<Resting: View>: View {
     private var lift: (button: ToolbarButton, point: CGPoint)? { moving ?? pickup }
     @State private var scroll: CGFloat = 0
     private let side = BrowserLayout.editingSlot
-    private var buttons: [ToolbarButton] { ToolbarButton.stored(stored) }
+    private var saved: [ToolbarButton] { order.pinned }
+    private var buttons: [ToolbarButton] { layout?.shown.filter { $0 != .feedback } ?? saved }
+    private var showsMore: Bool { layout?.hasMenu ?? !order.more.isEmpty }
+    private var slotCount: Int { buttons.count + (showsMore ? 1 : 0) }
+
+    private func canPlace(_ item: ToolbarButton) -> Bool {
+        saved.contains(item) || order.canPin(item)
+    }
+
     private var frames: (pill: CGRect, tray: CGRect) {
-        BrowserLayout.toolbarEditor(pane: pane, placement: placement, slots: buttons.count)
+        BrowserLayout.toolbarEditor(pane: pane, placement: placement, slots: slotCount)
     }
 
     var body: some View {
         let pill = editing ? frames.pill : placement.buttons
         ZStack {
             if editing {
-                Color.black.opacity(0.32)
+                Color.clear
+                    .contentShape(Rectangle())
                     .ignoresSafeArea()
                     .onTapGesture(perform: done)
                     .accessibilityHidden(true)
                 let tray = frames.tray
-                palette
-                    .frame(width: tray.width, height: tray.height)
-                    .background(theme.paper.opacity(0.85), in: .rect(cornerRadius: 28))
-                    .clipShape(.rect(cornerRadius: 28))
-                    .floatingBrowserControl(in: RoundedRectangle(cornerRadius: 28))
-                    .geometryGroup()
-                    .transition(.scale(scale: 0.84, anchor: placement.onRight ? .trailing : .leading)
-                        .combined(with: .opacity))
+                let row = CGFloat(buttons.firstIndex(of: .handle) ?? 0) + 0.5
+                let anchor = CGPoint(x: pill.midX - tray.minX, y: pill.minY + side * row - scroll - tray.minY)
+                let origin = UnitPoint(x: placement.onRight ? 1 : 0, y: min(1, max(0, anchor.y / tray.height)))
+                BrowserPopover(width: tray.width, anchor: anchor, header: { header }) { palette }
+                    .frame(height: tray.height)
+                    .transition(.scale(scale: 0.84, anchor: origin).combined(with: .opacity))
                     .position(x: tray.midX, y: tray.midY)
             }
             // Keep the same glass and clip throughout the hold, expansion and return.
@@ -58,9 +94,9 @@ struct ToolbarEditor<Resting: View>: View {
             if editing, let lift {
                 let raised = !buttons.contains(lift.button) && !pill.contains(lift.point)
                 glyph(lift.button)
-                    .background(theme.panel, in: Circle())
-                    .overlay { Circle().strokeBorder(theme.tint.opacity(0.45)) }
-                    .shadow(color: theme.ink.opacity(0.28), radius: 8, y: 6)
+                    .background(.regularMaterial, in: Circle())
+                    .overlay { Circle().strokeBorder(.primary.opacity(0.25)) }
+                    .shadow(color: .black.opacity(0.22), radius: 8, y: 6)
                     .scaleEffect(raised && motion != nil ? 1.16 : 1)
                     .offset(y: raised ? -36 : 0)
                     .animation(motion?.speed(2), value: raised)
@@ -73,55 +109,79 @@ struct ToolbarEditor<Resting: View>: View {
         .frame(width: pane.width, height: pane.height)
         .coordinateSpace(name: space)
         .accessibilityAddTraits(editing ? .isModal : [])
-        .onChange(of: editing) { pickup = nil; scroll = 0 }
+        .onChange(of: editing) { pickup = nil; scroll = 0; editingMore = false }
+        .animation(motion, value: editingMore)
         .animation(motion, value: editing)
-        .animation(editing ? motion : nil, value: stored)
+        .animation(editing ? motion : nil, value: order)
+    }
+
+    private var header: some View {
+        HStack(spacing: 4) {
+            if let settings {
+                BrowserControl(title: "Toolbar Settings", symbol: "gearshape",
+                               feedback: .actionOwned, action: settings)
+            }
+            Spacer(minLength: 0)
+            Picker("Customize Toolbar", selection: $editingMore) {
+                Text("Toolbar").tag(false)
+                Text("More").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 210, minHeight: 44)
+            .disabled(lift != nil)
+            Spacer(minLength: 0)
+            BrowserControl(title: "Done", symbol: "checkmark", feedback: .actionOwned, action: done)
+                .foregroundStyle(Color(uiColor: .systemBackground))
+                .background { Circle().fill(.primary).padding(5) }
+        }
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
     }
 
     private var palette: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                if let settings {
-                    BrowserControl(title: "Toolbar Settings", symbol: "gearshape",
-                                   feedback: .actionOwned, action: settings)
-                }
-                Spacer(minLength: 0)
-                ViewThatFits(in: .horizontal) {
-                    Text("Customize Toolbar")
-                    Text("Toolbar")
-                    EmptyView()
-                }
-                .font(.headline)
-                .foregroundStyle(theme.ink)
-                .lineLimit(1)
-                Spacer(minLength: 0)
-                BrowserControl(title: "Done", symbol: "checkmark", feedback: .actionOwned, action: done)
-                    .foregroundStyle(theme.paper)
-                    .background { Circle().fill(theme.tint).padding(5) }
+            if editingMore {
+                Text("Tap a button to keep it in More, or drag one here from the toolbar.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 6)
             }
-            .foregroundStyle(theme.tint)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 82), spacing: 6, alignment: .top)], spacing: 12) {
-                    ForEach(ToolbarButton.allCases.filter { $0 != .feedback && !buttons.contains($0) }) { item in
-                        let enabled = ToolbarButton.canAdd(item, to: buttons)
-                        let track = { (point: CGPoint?, ended: Bool) in
-                            trackPickup(item, at: point, ended: ended)
-                        }
-                        VStack(spacing: 4) {
-                            Image(systemName: item.symbol)
-                                .font(.title2.weight(.medium))
-                                .foregroundStyle(theme.tint)
-                                .frame(width: 52, height: 52)
-                                .background(theme.panel, in: .rect(cornerRadius: 16))
-                                .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(theme.tint.opacity(0.12)) }
-                            Text(item.title).font(.caption.weight(.medium)).multilineTextAlignment(.center)
-                                .foregroundStyle(theme.ink).fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .contentShape(Rectangle())
-                        // Preserve the source frame and its recognizer while only the lifted copy is visible.
+            trayGrid
+        }
+        .id(editingMore)
+    }
+
+    private var choices: [ToolbarButton] {
+        let available = ToolbarButton.overflow(ToolbarButton.allCases, excluding: buttons + order.more)
+        return editingMore ? order.more + available : available
+    }
+
+    private var trayGrid: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 82), spacing: 6, alignment: .top)], spacing: 12) {
+            ForEach(choices) { item in
+                if editingMore {
+                    let kept = item.keptInMore($order)
+                    Button {
+                        kept.wrappedValue.toggle()
+                        browser.haptics.play(.tap)
+                    } label: {
+                        tile(item, selected: kept.wrappedValue)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(item.title)
+                    .accessibilityIdentifier("toolbar.more." + item.rawValue)
+                    .accessibilityAddTraits(kept.wrappedValue ? .isSelected : [])
+                    .help(kept.wrappedValue ? "Remove from More" : "Keep in More")
+                } else {
+                    let enabled = canPlace(item)
+                    let track = { (point: CGPoint?, ended: Bool) in
+                        trackPickup(item, at: point, ended: ended)
+                    }
+                    tile(item, selected: false)
+                        // Preserve the source frame while only the lifted copy is visible.
                         .opacity(pickup?.button == item ? 0 : enabled ? 1 : 0.4)
                         .gesture(TabPan(space: space, enabled: enabled, track: track))
                         .gesture(TilePickup(space: space, enabled: enabled, track: track))
@@ -130,13 +190,37 @@ struct ToolbarEditor<Resting: View>: View {
                         .accessibilityIdentifier("toolbar.tray." + item.rawValue)
                         .accessibilityAction(named: "Add to Toolbar") { drop(item, at: buttons.count) }
                         .disabled(!enabled)
-                    }
                 }
-                .padding(.horizontal, 10)
-                .padding(.top, 4)
-                .padding(.bottom, 18)
             }
         }
+        .padding(.horizontal, 10)
+        .padding(.top, 4)
+        .padding(.bottom, 18)
+    }
+
+    private func tile(_ item: ToolbarButton, selected: Bool) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: item.symbol)
+                .font(.title2.weight(.medium))
+                .foregroundStyle(selected ? Color(uiColor: .systemBackground) : .primary)
+                .frame(width: 52, height: 52)
+                .background(selected ? Color.primary : Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+                .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(.primary.opacity(0.1)) }
+                .overlay(alignment: .topTrailing) {
+                    if selected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(Color(uiColor: .systemBackground), Color.primary)
+                            .background(Color(uiColor: .systemBackground), in: Circle())
+                            .offset(x: 4, y: -4)
+                    }
+                }
+            Text(item.title).font(.caption.weight(.medium)).multilineTextAlignment(.center)
+                .foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+        .animation(motion, value: selected)
     }
 
     /// A direct sideways drag and a stationary pickup share the same lift and drop.
@@ -146,7 +230,7 @@ struct ToolbarEditor<Resting: View>: View {
             guard pickup?.button == item else { return }
             pickup = nil
             if let point { finishDrag(item, at: point) }
-        } else if let point, buttons.contains(item) || ToolbarButton.canAdd(item, to: buttons) {
+        } else if let point, canPlace(item) {
             if pickup == nil {
                 browser.haptics.play(.pickup)
                 withAnimation(motion?.speed(2)) { pickup = (item, point) }
@@ -159,7 +243,7 @@ struct ToolbarEditor<Resting: View>: View {
     private func glyph(_ item: ToolbarButton) -> some View {
         ToolbarButton.preview([item], bar: false, scale: 1)
             .frame(width: side, height: side)
-            .foregroundStyle(theme.tint)
+            .foregroundStyle(.primary)
     }
 
     private var rail: some View {
@@ -175,6 +259,12 @@ struct ToolbarEditor<Resting: View>: View {
                         .opacity(source == index ? 0 : 1)
                         .offset(y: target == nil ? 0 : CGFloat(position - index) * side)
                 }
+                if showsMore {
+                    BrowserControl(title: "Edit More", symbol: "ellipsis.circle") { editingMore = true }
+                        .frame(width: side, height: side)
+                        .foregroundStyle(.primary)
+                        .accessibilityIdentifier("toolbar.slot.more")
+                }
             }
             .animation(motion, value: target)
         }
@@ -185,13 +275,13 @@ struct ToolbarEditor<Resting: View>: View {
 
     private func slot(_ item: ToolbarButton, index: Int) -> some View {
         // Allow a swipe to reveal clipped slots. A hold lifts one for editing instead.
-        let overflows = CGFloat(buttons.count) * side > pane.height
+        let overflows = CGFloat(slotCount) * side > pane.height
         return TimelineView(.animation(minimumInterval: 1 / 30, paused: motion == nil)) { time in
             let angle = sin(time.date.timeIntervalSinceReferenceDate * 26 + Double(index) * .pi)
             glyph(item)
                 .rotationEffect(.degrees(motion == nil ? 0 : angle * 2))
                 .overlay {
-                    if motion == nil { Circle().strokeBorder(theme.tint).padding(5) }
+                    if motion == nil { Circle().strokeBorder(.primary).padding(5) }
                 }
         }
         .contentShape(Rectangle())
@@ -207,7 +297,10 @@ struct ToolbarEditor<Resting: View>: View {
             if item == .handle { Button("Done", action: done) }
             if index > 0 { Button("Move Up") { drop(item, at: index - 1) } }
             if index + 1 < buttons.count { Button("Move Down") { drop(item, at: index + 1) } }
-            if item != .handle { Button("Remove") { remove(item) } }
+            if item != .handle {
+                Button("Keep in More") { moveToMore(item) }
+                Button("Remove") { remove(item) }
+            }
         }
     }
 
@@ -221,8 +314,14 @@ struct ToolbarEditor<Resting: View>: View {
         if let target = index(for: item, at: point) {
             drop(item, at: target)
         } else if buttons.contains(item), frames.tray.contains(point) {
-            remove(item)
+            if editingMore { moveToMore(item) } else { remove(item) }
         }
+    }
+
+    private func moveToMore(_ item: ToolbarButton) {
+        guard item != .handle else { return }
+        order = order.keeping(item, inMore: true)
+        browser.haptics.play(.tap)
     }
 
     private func index(for item: ToolbarButton, at point: CGPoint) -> Int? {
@@ -235,17 +334,23 @@ struct ToolbarEditor<Resting: View>: View {
     }
 
     private func drop(_ item: ToolbarButton, at index: Int) {
-        commit(buttons.contains(item) ? ToolbarButton.move([item], to: index, in: buttons)
-                                     : ToolbarButton.insert(item, at: index, into: buttons))
+        guard buttons.firstIndex(of: item) != index else { return }
+        // Translate the visible drop position back into the full preference. A weighted
+        // Back/Forward pair may have been skipped even before the last visible item.
+        let others = saved.filter { $0 != item }
+        let positions = others.indices.filter { buttons.contains(others[$0]) }
+        let destination = index < positions.count ? positions[index] : positions.last.map { $0 + 1 } ?? 0
+        commit(saved.contains(item) ? ToolbarButton.move([item], to: destination, in: saved)
+                                    : ToolbarButton.insert(item, at: destination, into: saved))
     }
 
     private func remove(_ item: ToolbarButton) {
-        commit(ToolbarButton.remove(item, from: buttons))
+        commit(ToolbarButton.remove(item, from: saved))
     }
 
-    private func commit(_ order: String) {
-        guard order != ToolbarButton.store(buttons) else { return }
-        stored = order
+    private func commit(_ updated: String) {
+        guard updated != order.pinnedValue else { return }
+        order = order.replacingToolbar(updated)
         browser.haptics.play(.tap)
     }
 }
