@@ -99,7 +99,8 @@ const buttonChoices = journey("Settings", "testContextualButtonsKeepChoicesForEa
 const readerToolbar = journey("PageTools", "testReaderAndListeningShareTheSideToolbar");
 const overflow = journey("EdgeToolbar", "testSavedOverflowOpensItsToolbarAction");
 const contextual = journey("PageTools", "testDisablingContextualButtonsLeavesListeningInThePageMenu");
-const chrome = [...shared, rail, viewport, listen, overflow, contextual, readerToolbar];
+const editingInReader = journey("EdgeToolbar", "testEditingInReaderShowsTheUsualButtonsAndMore");
+const chrome = [...shared, rail, viewport, listen, overflow, contextual, readerToolbar, editingInReader];
 const cookies = [session + "/testOneTrustSavesOnlyRequiredCookies", session + "/testChefCookieKeepsProfilingOff",
   session + "/testDisablingCookieAnswersRemovesTheScriptOnNextNavigation"];
 const darkPages = [session + "/testLiveSchemeObservationInEitherScriptOrder",
@@ -141,7 +142,7 @@ const owners = {
     ...["testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage", "testUpgradeHighlightsOfferIsolatedToolbarPracticeAndReplayFromAbout"]
       .map(name => journey("Settings", name))],
   "UI/LibraryView": [library, journey("Library", "testLibraryFilterClosesWithoutDiscardingTheQuery"), journey("PageTools", "testReadingOfflineAfterOriginStops")],
-  "UI/ToolbarEditor": [rail, search, journey("EdgeToolbar", "testKeepAnExtraButtonInMoreFromTheHandle"),
+  "UI/ToolbarEditor": [rail, search, editingInReader, journey("EdgeToolbar", "testKeepAnExtraButtonInMoreFromTheHandle"),
     journey("EdgeToolbar", "testToolbarTrayScrollsFromAButtonWithoutAddingIt")],
   "UI/BrowserWalkthrough": ["EssentialsKeepPracticeGesturesOnTheirPage", "PowerFeaturesCarryTabLayoutIntoSettings",
     "CanBeSkippedAndReplayedFromAbout"].map(name => journey("Settings", "testWalkthrough" + name))

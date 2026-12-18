@@ -446,7 +446,8 @@ struct BrowserChrome: View {
 
     /// The same, with the controls moved `aside` or resting in their own place.
     private func placement(aside: Bool) -> (controls: BrowserLayout.Controls, buttons: ToolbarButton.Layout) {
-        let actions = contextual.actions(reader: tab.isReader, listening: speech.tabID == tab.id)
+        // Edit the saved toolbar at this window size, before temporary actions displace its buttons.
+        let actions = customizing ? [] : contextual.actions(reader: tab.isReader, listening: speech.tabID == tab.id)
         var layout = ToolbarButton.Layout.empty
         // The layout asks last for the room of the place the buttons end up in.
         let controls = BrowserLayout.controls(pane: size, lane: lane, addressAtTop: addressAtTop, safeBottom: safeBottom,

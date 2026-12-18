@@ -1,6 +1,34 @@
 import XCTest
 
 final class EdgeToolbarUITests: BrowserUITests {
+    func testEditingInReaderShowsTheUsualButtonsAndMore() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": "settings",
+                   "-xenon.pill.buttons": "tabs,handle,reader,share,reload,bookmarks,find,newTab,history"])
+        _ = try openReadingFixture(path: "reader-auto")
+        XCTAssertTrue(app.buttons["New Tab"].firstMatch.appears(), "The saved seventh button should fit before Reader")
+        openPageMenu()
+        chooseMenuItem("Show Reader")
+        let appearance = app.buttons["Reader Appearance"]
+        XCTAssertTrue(appearance.appears())
+        let items = app.descendants(matching: .any)
+        let handle = items["Move buttons"].firstMatch
+        handle.waitForRest()
+        handle.press(forDuration: 0.7)
+        XCTAssertTrue(items["toolbar.slot.handle"].firstMatch.appears())
+        XCTAssertTrue(items["toolbar.slot.reader"].firstMatch.exists, "Editing must restore the saved Reader shortcut")
+        XCTAssertTrue(items["toolbar.slot.newTab"].firstMatch.exists, "Editing must restore the seventh saved button")
+        XCTAssertFalse(items["toolbar.slot.history"].firstMatch.exists)
+        XCTAssertTrue(items["toolbar.slot.more"].firstMatch.exists)
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = "Editing the normal toolbar in Reader"
+        image.lifetime = .keepAlways
+        add(image)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(appearance.appears())
+        XCTAssertFalse(app.buttons["New Tab"].firstMatch.exists)
+    }
+
     func testKeepAnExtraButtonInMoreFromTheHandle() {
         configure(["-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "backForward,handle,share,tabs"])
         let handle = app.descendants(matching: .any)["Move buttons"].firstMatch

@@ -17,7 +17,6 @@ extension ToolbarButton {
 /// The page and the walkthrough supply different storage. Neither needs a second set of editing rules.
 struct ToolbarEditor<Resting: View>: View {
     @EnvironmentObject private var browser: BrowserStore
-    @Environment(\.browserTheme) private var theme
     @Environment(\.browserAnimation) private var motion
     @Binding var stored: String
     @Binding var overflow: String
@@ -81,9 +80,9 @@ struct ToolbarEditor<Resting: View>: View {
             if editing, let lift {
                 let raised = !buttons.contains(lift.button) && !pill.contains(lift.point)
                 glyph(lift.button)
-                    .background(theme.panel, in: Circle())
-                    .overlay { Circle().strokeBorder(theme.tint.opacity(0.45)) }
-                    .shadow(color: theme.ink.opacity(0.28), radius: 8, y: 6)
+                    .background(.regularMaterial, in: Circle())
+                    .overlay { Circle().strokeBorder(.primary.opacity(0.25)) }
+                    .shadow(color: .black.opacity(0.22), radius: 8, y: 6)
                     .scaleEffect(raised && motion != nil ? 1.16 : 1)
                     .offset(y: raised ? -36 : 0)
                     .animation(motion?.speed(2), value: raised)
@@ -118,10 +117,10 @@ struct ToolbarEditor<Resting: View>: View {
             .disabled(lift != nil)
             Spacer(minLength: 0)
             BrowserControl(title: "Done", symbol: "checkmark", feedback: .actionOwned, action: done)
-                .foregroundStyle(theme.paper)
-                .background { Circle().fill(theme.tint).padding(5) }
+                .foregroundStyle(Color(uiColor: .systemBackground))
+                .background { Circle().fill(.primary).padding(5) }
         }
-        .foregroundStyle(theme.tint)
+        .foregroundStyle(.primary)
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
     }
@@ -131,7 +130,7 @@ struct ToolbarEditor<Resting: View>: View {
             if editingMore {
                 Text("Tap a button to keep it in More, or drag one here from the toolbar.")
                     .font(.footnote)
-                    .foregroundStyle(theme.ink.opacity(0.8))
+                    .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 12)
                     .padding(.bottom, 6)
@@ -188,21 +187,21 @@ struct ToolbarEditor<Resting: View>: View {
         VStack(spacing: 4) {
             Image(systemName: item.symbol)
                 .font(.title2.weight(.medium))
-                .foregroundStyle(selected ? theme.paper : theme.tint)
+                .foregroundStyle(selected ? Color(uiColor: .systemBackground) : .primary)
                 .frame(width: 52, height: 52)
-                .background(selected ? theme.tint : theme.panel, in: .rect(cornerRadius: 16))
-                .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(theme.tint.opacity(0.12)) }
+                .background(selected ? Color.primary : Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+                .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(.primary.opacity(0.1)) }
                 .overlay(alignment: .topTrailing) {
                     if selected {
                         Image(systemName: "checkmark.circle.fill")
                             .symbolRenderingMode(.palette)
-                            .foregroundStyle(theme.paper, theme.tint)
-                            .background(theme.paper, in: Circle())
+                            .foregroundStyle(Color(uiColor: .systemBackground), Color.primary)
+                            .background(Color(uiColor: .systemBackground), in: Circle())
                             .offset(x: 4, y: -4)
                     }
                 }
             Text(item.title).font(.caption.weight(.medium)).multilineTextAlignment(.center)
-                .foregroundStyle(theme.ink).fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
@@ -229,7 +228,7 @@ struct ToolbarEditor<Resting: View>: View {
     private func glyph(_ item: ToolbarButton) -> some View {
         ToolbarButton.preview([item], bar: false, scale: 1)
             .frame(width: side, height: side)
-            .foregroundStyle(theme.tint)
+            .foregroundStyle(.primary)
     }
 
     private var rail: some View {
@@ -248,7 +247,7 @@ struct ToolbarEditor<Resting: View>: View {
                 if showsMore {
                     BrowserControl(title: "Edit More", symbol: "ellipsis.circle") { editingMore = true }
                         .frame(width: side, height: side)
-                        .foregroundStyle(theme.tint)
+                        .foregroundStyle(.primary)
                         .accessibilityIdentifier("toolbar.slot.more")
                 }
             }
@@ -267,7 +266,7 @@ struct ToolbarEditor<Resting: View>: View {
             glyph(item)
                 .rotationEffect(.degrees(motion == nil ? 0 : angle * 2))
                 .overlay {
-                    if motion == nil { Circle().strokeBorder(theme.tint).padding(5) }
+                    if motion == nil { Circle().strokeBorder(.primary).padding(5) }
                 }
         }
         .contentShape(Rectangle())

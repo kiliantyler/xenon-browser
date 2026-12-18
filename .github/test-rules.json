@@ -170,6 +170,14 @@
       ],
       "message": "test-audit ready: use openAddress even for blocked destinations so the keyboard clears before tapping page controls. Wait for dismissal after closing Settings search too."
     },
+    "ready-toolbar-capacity": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": [
+        "func test\\w+\\([^)]*\\)[^{]*\\{(?:(?!\\n    \\}|buttons\\[\"New Tab\"\\]|orientation = \\.portrait)[\\s\\S])*?\"toolbar\\.slot\\.newTab\"\\]\\.firstMatch\\.exists"
+      ],
+      "message": "test-audit ready: establish room for the saved New Tab button before checking its editing slot. Compact rails may put it in More."
+    },
     "ready-animated-frame": {
       "paths": ["UITests"],
       "multiline": true,
