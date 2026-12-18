@@ -71,9 +71,13 @@ final class PageToolsUITests: BrowserUITests {
 
     func testPromptShowsTheRequestingOriginAndReturnsTheEditedText() throws {
         let local = try LocalPageFixture { _ in
+            // WebKit drops a click when the page's layout changes under the touch, which a page still drawing its
+            // first frames can do. The button takes the tap once the page has loaded and drawn twice.
             let html = """
             <meta name="viewport" content="width=device-width">
-            <main style="padding:120px"><button onclick="this.textContent=prompt('Name', 'First') || 'Cancelled'">Ask</button></main>
+            <main style="padding:120px"><button onclick="this.textContent=prompt('Name', 'First') || 'Cancelled'">Wait</button></main>
+            <script>addEventListener('load', () => requestAnimationFrame(() => requestAnimationFrame(() =>
+              document.querySelector('button').textContent = 'Ask')))</script>
             """
             return ("text/html", Data(html.utf8))
         }

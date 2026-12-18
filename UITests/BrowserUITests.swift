@@ -69,6 +69,15 @@ extension XCUIElement {
     }
 }
 
+extension CGRect {
+    /// Accessibility frames carry subpixel noise from the window's scale, so a control back in its place matches
+    /// its earlier frame within a point, never exactly.
+    func matches(_ other: CGRect, within tolerance: CGFloat = 1) -> Bool {
+        abs(minX - other.minX) <= tolerance && abs(minY - other.minY) <= tolerance
+            && abs(width - other.width) <= tolerance && abs(height - other.height) <= tolerance
+    }
+}
+
 /// Each XCTest instance owns its launch configuration and its loopback server.
 /// Configure the scenario before the first access to app (including through an action).
 @MainActor
@@ -336,10 +345,11 @@ class BrowserUITests: XCTestCase {
         // Use the resolved row for fixture setup. The completion test submits Return itself.
         let open = app.buttons[address + ", Open Address"]
         XCTAssertTrue(open.appears())
-        // A slow machine can still be launching WebKit's page process or reading the page's scripts for a new tab.
-        // Time the request from when the tab can send it, so a failure says whether the tab or the page stalled.
+        // A slow machine can still be launching WebKit's page process or reading the page's scripts for a new tab,
+        // and Xenon holds an address until its blocking rules arrive. Time the request from when the tab can send
+        // it, so a failure says whether the tab or the page stalled.
         XCTAssertTrue(app.buttons.matching(identifier: "OpenAddress.ready")[address + ", Open Address"].appears(),
-                      "The tab's page process or page scripts were not ready")
+                      "The tab's page process, page scripts or blocking rules were not ready")
         guard let path = URL(string: address)?.path else { return XCTFail("Missing path") }
         awaitFixtureResponse(for: path.isEmpty ? "/" : path, submitsAddress: true, commits: commits) { open.tap() }
         // The page can answer while the address field and the controls are still moving.
@@ -369,7 +379,9 @@ class BrowserUITests: XCTestCase {
         }
         let before = origin.traffic(route)
         let sent = origin.nextResponse(for: route)
+        let mark = origin.mark("action for \(route)")
         try action()
+        origin.mark("action returned")
         if (createsPage || relaunches), !started.appears() {
             return XCTFail("WebKit did not start the page's load", file: file, line: line)
         }
@@ -380,27 +392,40 @@ class BrowserUITests: XCTestCase {
             let requested = NSPredicate { _, _ in origin.traffic(route).requests > before.requests || allowed.exists }
             guard XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: requested, object: nil)],
                                  timeout: uiTimeout) == .completed else {
-                return XCTFail("Xenon did not allow the navigation", file: file, line: line)
+                origin.mark("gave up")
+                return XCTFail("Xenon did not allow the navigation. Fixture saw \(origin.trace(from: mark))",
+                               file: file, line: line)
             }
         }
         let result = XCTWaiter.wait(for: [sent], timeout: uiTimeout)
-        guard result != .completed else { return commits ? awaitCommit(file: file, line: line) : () }
+        guard result != .completed else {
+            return commits ? awaitCommit(origin, from: mark, file: file, line: line) : ()
+        }
+        origin.mark("gave up")
         let after = origin.traffic(route)
+        // Xenon marks the page once it lets WebKit send the request, so a missing request names who held it.
+        let holder = app.webViews.matching(identifier: "Page.requested").firstMatch.exists
+            ? "after Xenon allowed the navigation" : "while Xenon had not allowed the navigation"
         let stage = app.state != .runningForeground ? "the app left the foreground, state \(app.state.rawValue)"
             : after.responses > before.responses ? "the response finished late"
             : after.requests > before.requests ? "the request arrived but its response did not finish"
-            : after.unfinished > before.unfinished ? "a connection opened without a complete request"
-            : "no request reached the fixture"
-        XCTFail("Fixture response \(result.rawValue) for \(route): \(stage)", file: file, line: line)
+            : after.unfinished > before.unfinished ? "a connection opened without a complete request " + holder
+            : "no request reached the fixture " + holder
+        XCTFail("Fixture response \(result.rawValue) for \(route): \(stage). Fixture saw \(origin.trace(from: mark))",
+                file: file, line: line)
     }
 
     /// On hosted iPads a page the fixture had answered stayed at 10% progress with no document, so its text never
     /// appeared. Name the stage it stopped at: Xenon prepares the page's scripts before it allows the response.
-    private func awaitCommit(file: StaticString, line: UInt) {
-        guard !app.webViews.matching(identifier: "Page.committed").firstMatch.appears() else { return }
-        XCTFail(app.webViews.matching(identifier: "Page.allowed").firstMatch.exists
-                ? "WebKit did not commit the page Xenon allowed" : "Xenon did not allow the page's response",
-                file: file, line: line)
+    private func awaitCommit(_ origin: LocalPageFixture, from mark: Int, file: StaticString, line: UInt) {
+        guard !app.webViews.matching(identifier: "Page.committed").firstMatch.appears() else {
+            origin.mark("committed")
+            return
+        }
+        origin.mark("gave up")
+        XCTFail((app.webViews.matching(identifier: "Page.allowed").firstMatch.exists
+                 ? "WebKit did not commit the page Xenon allowed" : "Xenon did not allow the page's response")
+                + ". Fixture saw \(origin.trace(from: mark))", file: file, line: line)
     }
 
     /// A page that does not scroll, with a target in each corner and one in the middle of its footer. The page

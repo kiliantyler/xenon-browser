@@ -71,6 +71,9 @@ final class LocalPageFixture: @unchecked Sendable {
     private var activeConnections: [ObjectIdentifier: NWConnection] = [:]
     private var responses: [String: Int] = [:]
     private var awaitingResponse: [String: XCTestExpectation] = [:]
+    private let started = ProcessInfo.processInfo.systemUptime
+    private var connections = 0
+    private var events: [String] = []
 
     init(timeout: TimeInterval = 15, truncateFirst: String? = nil, allowsCrossOrigin: Bool = false,
          resumeHTML: (@Sendable () -> Void)? = nil,
@@ -85,12 +88,15 @@ final class LocalPageFixture: @unchecked Sendable {
         listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
         listener.newConnectionHandler = { [weak self] connection in
             guard let self else { return connection.cancel() }
-            lock.withLock {
+            let id = lock.withLock {
                 unfinished += 1
                 activeConnections[ObjectIdentifier(connection)] = connection
+                connections += 1
+                return connections
             }
+            note("#\(id) opened")
             connection.start(queue: queue)
-            receive(connection, header: Data(), respond: respond)
+            receive(connection, id: id, header: Data(), respond: respond)
         }
         listener.start(queue: queue)
         guard XCTWaiter.wait(for: [ready], timeout: timeout) == .completed else {
@@ -126,6 +132,26 @@ final class LocalPageFixture: @unchecked Sendable {
         lock.withLock { (unfinished, requests[path, default: []].count, responses[path, default: 0]) }
     }
 
+    /// Records a step of the test in the fixture's own timeline, so a stalled navigation shows how long after the
+    /// action each connection opened, what it sent and when its response finished. Returns the event's index.
+    @discardableResult
+    func mark(_ step: String) -> Int { note(step) }
+
+    /// The timeline from `index` on: seconds since the fixture started listening, then the event. Routes and
+    /// connection numbers only, never bodies or headers.
+    func trace(from index: Int = 0) -> String {
+        lock.withLock { events.dropFirst(index).joined(separator: "; ") }
+    }
+
+    @discardableResult
+    private func note(_ event: String) -> Int {
+        let elapsed = ProcessInfo.processInfo.systemUptime - started
+        return lock.withLock {
+            events.append(String(format: "%.2fs ", elapsed) + event)
+            return events.count - 1
+        }
+    }
+
     /// Register before navigation so even a fast loopback response is observed.
     func nextResponse(for path: String) -> XCTestExpectation {
         let sent = XCTestExpectation(description: "Local server finished responding to GET " + path)
@@ -133,7 +159,8 @@ final class LocalPageFixture: @unchecked Sendable {
         return sent
     }
 
-    private func close(_ connection: NWConnection, releaseUnfinished: Bool) {
+    private func close(_ connection: NWConnection, id: Int, _ reason: String, releaseUnfinished: Bool) {
+        note("#\(id) \(reason)")
         let removed = lock.withLock {
             let removed = activeConnections.removeValue(forKey: ObjectIdentifier(connection)) != nil
             if removed, releaseUnfinished { unfinished = max(0, unfinished - 1) }
@@ -142,28 +169,36 @@ final class LocalPageFixture: @unchecked Sendable {
         if removed { connection.cancel() }
     }
 
-    private func receive(_ connection: NWConnection, header: Data, respond: @escaping @Sendable (String) -> Response?) {
+    private func receive(_ connection: NWConnection, id: Int, header: Data,
+                         respond: @escaping @Sendable (String) -> Response?) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { [weak self] chunk, _, complete, _ in
             guard let self else { return connection.cancel() }
-            guard let chunk else { return self.close(connection, releaseUnfinished: true) }
+            guard let chunk else {
+                return self.close(connection, id: id, "closed by the client", releaseUnfinished: true)
+            }
             let received = header + chunk
             // A TLS ClientHello (from HTTPS-First fallback) or other non-HTTP bytes will never end in \r\n\r\n.
             // Close immediately so WebKit falls back to HTTP without waiting seconds for a TLS handshake timeout.
             if let first = received.first, !(UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(first) {
-                return self.close(connection, releaseUnfinished: true)
+                return self.close(connection, id: id, String(format: "sent non-HTTP 0x%02x, closed", first),
+                                  releaseUnfinished: true)
             }
             let parts = String(decoding: received, as: UTF8.self).components(separatedBy: "\r\n\r\n")
             let length = parts[0].components(separatedBy: "\r\n").first {
                 $0.lowercased().hasPrefix("content-length:")
             }.flatMap { Int($0.dropFirst("Content-Length:".count).trimmingCharacters(in: .whitespaces)) } ?? 0
             guard parts.count > 1, parts[1].utf8.count >= length else {
-                if complete || received.count > 16_384 { self.close(connection, releaseUnfinished: true) }
-                else { self.receive(connection, header: received, respond: respond) }
+                if complete || received.count > 16_384 {
+                    self.close(connection, id: id, "closed with an incomplete request", releaseUnfinished: true)
+                } else { self.receive(connection, id: id, header: received, respond: respond) }
                 return
             }
             let fields = parts[0].split(separator: " ", maxSplits: 2)
-            guard fields.count == 3 else { return self.close(connection, releaseUnfinished: true) }
+            guard fields.count == 3 else {
+                return self.close(connection, id: id, "sent a malformed request", releaseUnfinished: true)
+            }
             let path = String(fields[1])
+            note("#\(id) \(fields[0]) \(path)")
             let sent = lock.withLock {
                 if parts[0].lowercased().components(separatedBy: "\r\n").contains(where: {
                     $0.hasPrefix("cookie:") || $0.hasPrefix("referer:")
@@ -173,11 +208,12 @@ final class LocalPageFixture: @unchecked Sendable {
                 return awaitingResponse.removeValue(forKey: path)
             }
             let finish = {
+                self.note("#\(id) answered \(path)")
                 self.lock.withLock { self.responses[path, default: 0] += 1 }
                 sent?.fulfill()
             }
             guard let reply = respond(path) else {
-                self.close(connection, releaseUnfinished: false)
+                self.close(connection, id: id, "refused \(path)", releaseUnfinished: false)
                 return finish()
             }
             let cors = allowsCrossOrigin ? "Access-Control-Allow-Origin: *\r\n" : ""
@@ -196,10 +232,11 @@ final class LocalPageFixture: @unchecked Sendable {
                             completion: .contentProcessed { [weak self] error in
                 if error == nil { finish() }
                 if error != nil || truncated {
-                    self?.close(connection, releaseUnfinished: false)
+                    self?.close(connection, id: id, error == nil ? "truncated, closed" : "send failed, closed",
+                                releaseUnfinished: false)
                 } else {
                     connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { [weak self] _, _, _, _ in
-                        self?.close(connection, releaseUnfinished: false)
+                        self?.close(connection, id: id, "closed after its response", releaseUnfinished: false)
                     }
                 }
             })
