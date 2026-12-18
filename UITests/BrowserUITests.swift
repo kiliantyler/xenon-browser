@@ -18,6 +18,19 @@ extension XCUIElement {
                        "Layout did not settle for \(self)", file: file, line: line)
     }
 
+    /// XCTest can report the app idle while a control still slides after a keyboard or overlay leaves, then tap
+    /// where it was. Read only the frame on each poll, so a loaded runner still fits two reads inside the ceiling.
+    func waitForRest(file: StaticString = #filePath, line: UInt = #line) {
+        var previous = CGRect.null
+        let resting = NSPredicate { _, _ in
+            let frame = self.frame
+            defer { previous = frame }
+            return frame == previous
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: resting, object: nil)],
+                                      timeout: uiTimeout), .completed, "\(self) kept moving", file: file, line: line)
+    }
+
     /// Turns a native switch row over with one tap and waits for the opposite value.
     /// A tap in the middle can land on the draggable thumb and leave the switch as it was, so tap the open end of
     /// the track instead. Call it on the row even when the row is itself exposed as a switch.

@@ -106,9 +106,16 @@ final class LibraryUITests: BrowserUITests {
         dismiss.tap()
         let replacement = app.buttons["Remove filter Birch"]
         XCTAssertTrue(replacement.appears(within: controlTimeout), "Reopening should select the existing query for replacement")
+        // On iPad the sheet drops back as the keyboard leaves and carries the chip with it.
+        waitForKeyboardDismissal()
+        replacement.waitForRest()
         replacement.tap()
-        XCTAssertTrue(app.buttons["Atlas, a.test"].appears(within: controlTimeout))
-        XCTAssertTrue(app.buttons["Birch, b.test"].appears(within: controlTimeout))
+        XCTAssertTrue(replacement.waitForNonExistence(timeout: controlTimeout), "Removing the filter must clear the query")
+        let atlas = app.buttons["Atlas, a.test"]
+        let birch = app.buttons["Birch, b.test"]
+        XCTAssertTrue(atlas.appears(within: controlTimeout) && birch.appears(within: controlTimeout),
+                      "Removing the filter must list every bookmark again")
+        XCTAssertTrue(atlas.isHittable && birch.isHittable)
     }
 
     func testClearLatestDayKeepsEarlierHistory() throws {

@@ -22,6 +22,12 @@
       "patterns": ["func test\\w+\\([^\\n]*\\{(?:(?!\\n    \\}|orientation\\s*=\\s*\\.portrait)[\\s\\S])*?openTabBarFixture\\((?:(?!\\n    \\}|orientation\\s*=\\s*\\.portrait)[\\s\\S])*?openSettings\\(\\)"],
       "message": "test-audit ready: expose the website menu's Settings row in portrait on phones before using openSettings."
     },
+    "ready-filter-chip-rest": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["let (\\w+) = app\\.buttons\\[\"Remove filter[^\"\\n]*\"\\](?:(?!\\n    \\}|\\b\\1\\.waitForRest\\()[\\s\\S])*?\\b\\1\\.tap\\(\\)"],
+      "message": "test-audit ready: wait for the keyboard to leave and the filter chip to rest before tapping it."
+    },
     "ready-stepped-slider-endpoint": {
       "paths": ["UITests"],
       "patterns": ["\\.adjust\\(toNormalizedSliderPosition:\\s*(?:0|1)(?:\\.0+)?\\s*\\)"],
