@@ -213,9 +213,9 @@ public enum AddressSuggestions {
         }
     }
 
-    /// The provider response, kept separately from the local matches that are available immediately.
+    /// Keep the last answer from this provider visible while the next edit is in flight.
     public struct ProviderResults {
-        private var url: URL?
+        private var providerHost: String?
         private var pending: UUID?
         private var accepted: [String] = []
 
@@ -234,9 +234,9 @@ public enum AddressSuggestions {
 
         public mutating func begin(for url: URL?) -> UUID {
             let request = UUID()
-            self.url = url
+            accepted = rows(for: url)
+            providerHost = url?.host
             pending = url == nil ? nil : request
-            accepted = []
             return request
         }
 
@@ -247,7 +247,8 @@ public enum AddressSuggestions {
         }
 
         public func rows(for url: URL?) -> [String] {
-            url != nil && self.url == url ? accepted : []
+            guard let providerHost, url?.host == providerHost else { return [] }
+            return accepted
         }
     }
 

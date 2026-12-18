@@ -429,6 +429,7 @@ struct BrowserChrome: View {
             if isEditing, !typed.isEmpty {
                 AddressSuggestionsPage(tab: tab, typed: typed, onStartPage: showStartPage, controlsEdge: controlsEdge,
                                        controlsHeight: controlsHeight, statusLane: lane, fill: { refill = $0 }) { isEditing = false }
+                    .id(tab.id)
                     .frame(width: size.width, height: size.height)
                     .offset(y: band / 2)
                     .transition(.opacity)
