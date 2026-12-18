@@ -16,6 +16,7 @@ struct BrowserWalkthrough: View {
     @Environment(\.browserWindow) private var window
     @Environment(\.layoutDirection) private var direction
     private var recall = HiddenToolbarPreferences()
+    private var contextual = ContextualButtonPreferences()
     @State private var swipeStart: Step?
     @State private var paging = false
     @ScaledMetric(relativeTo: .body) private var highlightLimit: CGFloat = 740
@@ -355,6 +356,29 @@ struct BrowserWalkthrough: View {
 
     @ViewBuilder private func preview(_ kind: ReleaseNotes.Highlight.Preview, active: Bool) -> some View {
         switch kind {
+        case .contextualButtons:
+            VStack(spacing: 8) {
+                ForEach(ContextualButton.Context.allCases, id: \.self) { context in
+                    HStack {
+                        Text(context.title).font(.subheadline.weight(.medium))
+                        Spacer()
+                        ForEach(context.buttons) { button in
+                            Image(systemName: button.symbol)
+                                .frame(width: 34, height: 34)
+                                .foregroundStyle(theme.tint)
+                                .background(theme.tint.opacity(0.12), in: Circle())
+                                .opacity(contextual.enabled && contextual.visibility(button).wrappedValue ? 1 : 0.25)
+                        }
+                    }
+                }
+                Divider()
+                contextual.toggle
+            }
+            .multilineTextAlignment(.leading)
+            .padding(16)
+            .frame(maxWidth: 350)
+            .background(theme.panel, in: .rect(cornerRadius: 22))
+            .animation(motion, value: contextual.enabled)
         case .toolbarOverflow:
             let pinned = ToolbarButton.stored(storedButtons)
             let options = ToolbarButton.overflow([.search, .bookmarks, .history, .downloads, .favorites,

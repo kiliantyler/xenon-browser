@@ -1,6 +1,52 @@
 import XCTest
 
 final class SettingsUITests: BrowserUITests {
+    func testContextualButtonsKeepChoicesForEachContext() {
+        XCUIDevice.shared.orientation = .portrait
+        openSettings()
+        openSettingsPage("Toolbars")
+        let contexts = app.buttons["Contextual Buttons"]
+        XCTAssertTrue(contexts.appears(), "Toolbars should open a list of button contexts")
+        contexts.tap()
+        let master = app.switches["Show Contextual Buttons"].firstMatch
+        XCTAssertTrue(master.appears())
+        XCTAssertEqual(master.value as? String, "1")
+        captureHighlight("Button contexts")
+        openSettingsPage("Reader")
+        let appearance = app.switches["Reader Appearance"].firstMatch
+        XCTAssertTrue(appearance.appears())
+        appearance.setSwitch(on: false)
+        XCTAssertEqual(app.switches["Hide Reader"].firstMatch.value as? String, "1")
+        captureHighlight("Reader buttons")
+        app.navigationBars["Reader"].buttons.firstMatch.tap()
+        master.flipSwitch()
+        master.flipSwitch()
+        openSettingsPage("Reader")
+        XCTAssertEqual(appearance.value as? String, "0")
+        appearance.setSwitch(on: true)
+        app.navigationBars["Reader"].buttons.firstMatch.tap()
+        openSettingsPage("Listen to Page")
+        XCTAssertTrue(app.switches["Pause and Resume"].firstMatch.appears())
+        XCTAssertEqual(app.switches["Stop Listening"].firstMatch.value as? String, "1")
+        captureHighlight("Listening buttons")
+    }
+
+    func testContextualHighlightOffersTheSharedSetting() {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.highlights.pending": "(\"contextual-buttons\")", "-xenon.highlights.seen": "()"])
+        let toggle = app.switches["Show Contextual Buttons"].firstMatch
+        XCTAssertTrue(toggle.appears(), "What’s New should let people choose contextual buttons")
+        toggle.waitForRest()
+        captureHighlight("Contextual buttons in What’s New")
+        toggle.setSwitch(on: false)
+        app.buttons["Finish What’s New"].tap()
+        openSettings()
+        openSettingsPage("Toolbars")
+        openSettingsPage("Contextual Buttons")
+        XCTAssertEqual(toggle.value as? String, "0")
+        toggle.setSwitch(on: true)
+    }
+
     func testListenVoiceCanFollowSystemSpeech() {
         XCUIDevice.shared.orientation = .portrait
         openSettings()
@@ -573,10 +619,7 @@ final class SettingsUITests: BrowserUITests {
         result.tap()
         XCTAssertTrue(app.navigationBars["Toolbars"].appears())
         XCTAssertTrue(app.segmentedControls.buttons["Unfolded"].isSelected)
-        let contextual = app.switches["Show Contextual Buttons"].firstMatch
-        XCTAssertTrue(contextual.appears())
-        XCTAssertEqual(contextual.value as? String, "1")
-        captureHighlight("Show Contextual Buttons")
+        XCTAssertTrue(app.buttons["Contextual Buttons"].appears())
         XCTAssertTrue(app.segmentedControls.buttons["Folded"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["Toolbar preview"].exists)
         app.navigationBars["Toolbars"].buttons.firstMatch.tap()

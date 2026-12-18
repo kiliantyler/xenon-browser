@@ -94,9 +94,12 @@ const viewport = journey("Viewport", "testScrollingDownTucksTheToolbarsAndScroll
 const listen = journey("PageTools", "testListeningMakesRoomOnTheSideToolbar");
 const readingVoice = journey("Settings", "testListenVoiceCanFollowSystemSpeech");
 const toolbarHighlight = journey("Settings", "testToolbarHighlightKeepsChosenActionInMore");
+const contextualHighlight = journey("Settings", "testContextualHighlightOffersTheSharedSetting");
+const buttonChoices = journey("Settings", "testContextualButtonsKeepChoicesForEachContext");
+const readerToolbar = journey("PageTools", "testReaderAndListeningShareTheSideToolbar");
 const overflow = journey("EdgeToolbar", "testSavedOverflowOpensItsToolbarAction");
 const contextual = journey("PageTools", "testDisablingContextualButtonsLeavesListeningInThePageMenu");
-const chrome = [...shared, rail, viewport, listen, overflow, contextual];
+const chrome = [...shared, rail, viewport, listen, overflow, contextual, readerToolbar];
 const cookies = [session + "/testOneTrustSavesOnlyRequiredCookies", session + "/testChefCookieKeepsProfilingOff",
   session + "/testDisablingCookieAnswersRemovesTheScriptOnNextNavigation"];
 const darkPages = [session + "/testLiveSchemeObservationInEitherScriptOrder",
@@ -125,7 +128,7 @@ const owners = {
   "UI/BrowserRootView": chrome,
   "UI/BrowserChrome": chrome,
   "UI/BrowserNotices": [held, journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
-  "UI/SettingsView": [launch, settings, search, website, overflow, readingVoice, contextual,
+  "UI/SettingsView": [launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
     journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab")],
   "UI/OpenLinksInApps": [link, settings],
   "UI/NewTabView": [launch, journey("StartPage", "testTheStartPageShowsTheSectionsChosenForIt"), typing],
@@ -141,7 +144,7 @@ const owners = {
     journey("EdgeToolbar", "testToolbarTrayScrollsFromAButtonWithoutAddingIt")],
   "UI/BrowserWalkthrough": ["EssentialsKeepPracticeGesturesOnTheirPage", "PowerFeaturesCarryTabLayoutIntoSettings",
     "CanBeSkippedAndReplayedFromAbout"].map(name => journey("Settings", "testWalkthrough" + name))
-    .concat(resizeHighlight, toolbarHighlight)
+    .concat(resizeHighlight, toolbarHighlight, contextualHighlight)
     .concat(["testWelcomeCookieChoiceCarriesIntoPrivacySettings", "testHighlightsPageBySwipeAndSideTap"]
       .map(name => journey("Settings", name))),
   "UI/ShieldsPanel": [...filters, website],
@@ -158,7 +161,7 @@ const core = {
   AppLinks: owners["Browser/AppLinks"], FilterLists: filters, Privacy: [signals, privateTabs, website],
   BrowserLayout: chrome, BrowserMenus: [settings, search, rail], AddressResolution: suggestions,
   PublicSuffixList: [signals, navigation], LibraryModels: shared, TabSets: [session + "/testRestoresAllRegularTabsAndKeepsTheFrontTab", tabs],
-  ReleaseHighlights: [session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption", toolbarHighlight,
+  ReleaseHighlights: [session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption", toolbarHighlight, contextualHighlight,
     journey("Settings", "testHighlightsPageBySwipeAndSideTap")],
   SiteIcons: [hosted + "/SiteIconLifecycleTests"],
 };

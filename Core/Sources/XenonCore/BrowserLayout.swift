@@ -599,6 +599,32 @@ extension StoredOrder {
     }
 }
 
+/// These actions belong to a live context. Only their opt-outs are stored, never their positions.
+public enum ContextualButton: String, StoredOrder, Identifiable, Sendable {
+    case hideReader, readerAppearance, pauseResume, stopListening
+    public var id: Self { self }
+    public static let hiddenKey = "xenon.toolbars.hiddenContextualButtons"
+
+    public enum Context: CaseIterable, Sendable {
+        case reader, listening
+
+        public var buttons: [ContextualButton] {
+            switch self {
+            case .reader: [.hideReader, .readerAppearance]
+            case .listening: [.pauseResume, .stopListening]
+            }
+        }
+    }
+
+    public static func active(reader: Bool, listening: Bool, hidden: String) -> [Self] {
+        guard reader || listening else { return [] }
+        let excluded = named(hidden)
+        // Keep transport controls within reach when the two contexts share a short edge.
+        let actions = (listening ? Context.listening.buttons : []) + (reader ? Context.reader.buttons : [])
+        return actions.filter { !excluded.contains($0) }
+    }
+}
+
 /// What the movable button pill can hold. The stored setting is the shown buttons, top to bottom.
 public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
     case backForward, handle, share, tabs, search, bookmarks, newTab, reload, history, reader, find,
@@ -652,39 +678,44 @@ public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
 
     /// Only the side toolbar gets temporary controls. Never write this projection back to settings.
     public struct Layout: Equatable, Sendable {
-        public static let empty = Layout(shown: [], left: [], playbackSlots: 0, hasMenu: false)
+        public static let empty = Layout(shown: [], left: [])
         public let shown: [ToolbarButton]
         public let left: [ToolbarButton]
-        public let playbackSlots: Int
-        public let hasMenu: Bool
+        public fileprivate(set) var inline: [ContextualButton] = []
+        public fileprivate(set) var inMore: [ContextualButton] = []
+        public fileprivate(set) var hasMenu = false
 
         public func slots(forward: Bool) -> Int {
-            shown.reduce(playbackSlots + (hasMenu ? 1 : 0)) {
+            shown.reduce(inline.count + (hasMenu ? 1 : 0)) {
                 $0 + ($1 == .backForward && !forward ? 1 : $1.weight)
             }
         }
     }
 
     public static func layout(_ raw: String, room: Int, bar: Bool, testFlight: Bool,
-                              overflow: String, listening: Bool) -> Layout {
-        let normal = fitting(raw, room: room, bar: bar, testFlight: testFlight)
+                              overflow: String, contextual: [ContextualButton] = []) -> Layout {
         guard !bar, room > 0 else {
-            return Layout(shown: normal.shown, left: normal.left, playbackSlots: 0, hasMenu: false)
+            let fit = fitting(raw, room: room, bar: bar, testFlight: testFlight)
+            return Layout(shown: fit.shown, left: fit.left)
         }
-        let extra = self.overflow(named(overflow), excluding: normal.shown + normal.left)
-        if extra.isEmpty, normal.left.isEmpty, !listening {
-            return Layout(shown: normal.shown, left: [], playbackSlots: 0, hasMenu: false)
+        // A pinned Reader toggle does the same thing as Hide Reader while reading.
+        let promoted: [Self] = contextual.contains(.hideReader) ? [.reader] : []
+        let order = promoted.isEmpty ? raw : store(named(raw).filter { !promoted.contains($0) })
+        let normal = fitting(order, room: room, testFlight: testFlight)
+        let extra = self.overflow(named(overflow), excluding: normal.shown + normal.left + promoted)
+        if extra.isEmpty, normal.left.isEmpty, contextual.isEmpty {
+            return Layout(shown: normal.shown, left: [])
         }
         let capacity = min(limit + (testFlight ? 1 : 0), room)
-        let transport = listening ? 2 : 0
-        let needed = normal.shown.reduce(transport) { $0 + $1.weight }
+        let needed = normal.shown.reduce(contextual.count) { $0 + $1.weight }
         let menu = !extra.isEmpty || !normal.left.isEmpty || needed > capacity
         let available = capacity - (menu ? 1 : 0)
         let feedback = testFlight && available > 0
-        let inline = min(transport, available - (feedback ? 1 : 0))
-        let fit = fitting(raw, room: available - inline, testFlight: feedback)
+        let inline = min(contextual.count, available - (feedback ? 1 : 0))
+        let fit = fitting(order, room: available - inline, testFlight: feedback)
         let moved = fit.left + (testFlight && !feedback ? [.feedback] : [])
-        return Layout(shown: fit.shown, left: moved + extra, playbackSlots: inline, hasMenu: menu)
+        return Layout(shown: fit.shown, left: moved + extra, inline: Array(contextual.prefix(inline)),
+                      inMore: Array(contextual.dropFirst(inline)), hasMenu: menu)
     }
 
     public static func stored(_ raw: String, room: Int = limit) -> [ToolbarButton] {

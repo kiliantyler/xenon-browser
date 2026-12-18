@@ -1,6 +1,6 @@
 {
   "entries": [
-    {"category": "Added", "summary": "Pause, resume or stop Listen to Page from the side toolbar. Turn off Show Contextual Buttons in Settings → Toolbars to keep those controls in the page menu."},
+    {"category": "Added", "summary": "Change Reader’s appearance, hide Reader or control playback from the side toolbar. Choose which buttons appear in Settings → Toolbars → Contextual Buttons."},
     {"category": "Added", "summary": "Extra toolbar buttons move into More. Hold the toolbar handle and choose More to keep shortcuts there."}
   ]
 }

@@ -18,7 +18,10 @@ extension ReleaseNotes {
                   preview: .readerAppearance),
         Highlight(id: "toolbar-overflow", after: boundary("1.6.0"), title: "Keep shortcuts in More",
                   detail: "Extra buttons move to More when you listen. Pick shortcuts to keep there, or hold the toolbar handle and choose More.",
-                  preview: .toolbarOverflow)
+                  preview: .toolbarOverflow),
+        Highlight(id: "contextual-buttons", after: boundary("1.6.0"), title: "Buttons for the moment",
+                  detail: "Reader and Listen to Page add controls to the side toolbar while you use them. Choose each button in Settings → Toolbars → Contextual Buttons.",
+                  preview: .contextualButtons)
     ]
 
     private static let firstBatch = boundary("1.5.0")
@@ -34,7 +37,9 @@ extension ReleaseNotes {
     }
 
     public struct Highlight: Hashable, Identifiable, Sendable {
-        public enum Preview: Sendable { case toolbarEditor, hiddenToolbars, trackingLinks, readerAppearance, toolbarOverflow }
+        public enum Preview: Sendable {
+            case toolbarEditor, hiddenToolbars, trackingLinks, readerAppearance, toolbarOverflow, contextualButtons
+        }
         public enum Control: Sendable { case hiddenToolbars, trackingLinks }
 
         public let id: String

@@ -84,18 +84,33 @@ struct BrowserMenusTests {
         let more = "tabs,reader,feedback,handle,find,reader"
         for room in 1...10 {
             let layout = ToolbarButton.layout(saved, room: room, bar: false, testFlight: true,
-                                              overflow: more, listening: true)
+                                              overflow: more, contextual: [.pauseResume, .stopListening])
             #expect(layout.slots(forward: true) <= room)
             #expect(layout.hasMenu && layout.shown.contains(.handle))
-            #expect(layout.playbackSlots == min(2, max(0, room - 2)))
+            #expect(layout.inline.count == min(2, max(0, room - 2)))
             #expect(layout.left.suffix(2) == [.reader, .find])
             let actions = layout.shown + layout.left
             #expect(actions.count == Set(actions).count)
             #expect(Set(actions) == Set(ToolbarButton.named(saved) + [.feedback, .reader, .find]))
         }
-        let bar = ToolbarButton.layout(saved, room: 4, bar: true, testFlight: true, overflow: more, listening: true)
+        let bar = ToolbarButton.layout(saved, room: 4, bar: true, testFlight: true, overflow: more, contextual: [.pauseResume, .stopListening])
         #expect(bar.shown == [.backForward, .handle, .share, .tabs])
-        #expect(!bar.hasMenu && bar.playbackSlots == 0)
+        #expect(!bar.hasMenu && bar.inline.isEmpty)
+    }
+
+    @Test func readerAndListeningRespectIndependentChoicesAndShareOverflow() {
+        let actions = ContextualButton.active(reader: true, listening: true, hidden: "readerAppearance,stopListening")
+        #expect(actions == [.pauseResume, .hideReader])
+        let short = ToolbarButton.layout("handle,reader,tabs", room: 2, bar: false, testFlight: false,
+                                         overflow: "reader,history", contextual: actions)
+        #expect(short.shown == [.handle])
+        #expect(short.inline == [.pauseResume])
+        #expect(short.inMore == [.hideReader])
+        #expect(short.left == [.tabs, .history])
+        let idle = ToolbarButton.layout("handle,reader,tabs", room: 5, bar: false, testFlight: false,
+                                        overflow: "reader,history")
+        #expect(idle.shown == [.handle, .reader, .tabs])
+        #expect(idle.left == [.history])
     }
 
     @Test func eachBrowserCommandHasItsOwnShortcut() {

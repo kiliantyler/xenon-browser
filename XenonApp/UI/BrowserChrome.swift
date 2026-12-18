@@ -35,6 +35,66 @@ enum ToolbarOptions {
     static let standardKeyboardKey = "xenon.address.standardKeyboard"
 }
 
+extension ContextualButton.Context {
+    var title: String {
+        switch self {
+        case .reader: PageMenuItem.reader.title
+        case .listening: PageMenuItem.listen.title
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .reader: PageMenuItem.reader.symbol
+        case .listening: PageMenuItem.listen.symbol
+        }
+    }
+}
+
+extension ContextualButton {
+    var title: String {
+        switch self {
+        case .hideReader: "Hide Reader"
+        case .readerAppearance: "Reader Appearance"
+        case .pauseResume: "Pause and Resume"
+        case .stopListening: "Stop Listening"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .hideReader: PageMenuItem.reader.symbol
+        case .readerAppearance: "textformat.size"
+        case .pauseResume: "pause"
+        case .stopListening: "stop"
+        }
+    }
+}
+
+/// Shared by the side toolbar, its Settings pages and the live What’s New preview.
+struct ContextualButtonPreferences: DynamicProperty {
+    @AppStorage(ToolbarOptions.contextualKey) var enabled = true
+    @AppStorage(ContextualButton.hiddenKey) private var hidden = ""
+
+    func actions(reader: Bool, listening: Bool) -> [ContextualButton] {
+        enabled ? ContextualButton.active(reader: reader, listening: listening, hidden: hidden) : []
+    }
+
+    var toggle: some View {
+        Toggle("Show Contextual Buttons", isOn: $enabled)
+    }
+
+    func visibility(_ button: ContextualButton) -> Binding<Bool> {
+        Binding {
+            !ContextualButton.named(hidden).contains(button)
+        } set: { show in
+            let excluded = ContextualButton.named(hidden)
+            hidden = show ? ContextualButton.remove([button], from: excluded)
+                          : ContextualButton.insert(button, at: excluded.count, into: excluded)
+        }
+    }
+}
+
 /// The global choice is shared by Settings, each pane and walkthrough practice.
 struct HiddenToolbarPreferences: DynamicProperty {
     @AppStorage(HiddenToolbars.key) var stored = HiddenToolbars.edgeTab.rawValue
@@ -353,12 +413,13 @@ struct BrowserChrome: View {
     let openSettings: (SettingsPage?) -> Void
     @Environment(\.scenePhase) private var scenePhase
     @State private var customizing = false
-    @State private var readerOptions = false
+    private enum ReaderAnchor { case address, toolbar }
+    @State private var readerOptions: ReaderAnchor?
 
     private var recall = HiddenToolbarPreferences()
     @AppStorage(ToolbarOptions.rightKey) private var storedRight = true
     @AppStorage(ToolbarOptions.bottomKey) private var atBottom = false
-    @AppStorage(ToolbarOptions.contextualKey) private var contextual = true
+    private var contextual = ContextualButtonPreferences()
     @AppStorage(ToolbarOptions.besideKey) private var beside = true
     @AppStorage(ToolbarOptions.startPageKey) private var startPageWhenTapped = false
     @AppStorage("xenon.pill.fraction") private var fraction = 1.0
@@ -376,7 +437,6 @@ struct BrowserChrome: View {
     private var onRight: Bool { pinnedRight ?? storedRight }
     /// Whether the pill shows its grab handle. Without one it is a slot shorter, and its buttons move it.
     private var hasHandle: Bool { ToolbarButton.named(storedButtons).contains(.handle) }
-    private var showsPlaybackButtons: Bool { contextual && speech.tabID == tab.id }
 
     /// Where the controls stand, and the stored buttons they have room for: fewer on a screen too short, or a
     /// bar too narrow, for them all.
@@ -386,13 +446,14 @@ struct BrowserChrome: View {
 
     /// The same, with the controls moved `aside` or resting in their own place.
     private func placement(aside: Bool) -> (controls: BrowserLayout.Controls, buttons: ToolbarButton.Layout) {
+        let actions = contextual.actions(reader: tab.isReader, listening: speech.tabID == tab.id)
         var layout = ToolbarButton.Layout.empty
         // The layout asks last for the room of the place the buttons end up in.
         let controls = BrowserLayout.controls(pane: size, lane: lane, addressAtTop: addressAtTop, safeBottom: safeBottom,
                                               atBottom: atBottom, beside: beside, onRight: onRight, fraction: fraction,
                                               handle: hasHandle, aside: aside) { room, bar in
             layout = ToolbarButton.layout(storedButtons, room: room, bar: bar, testFlight: browser.profile.isTestFlight,
-                                          overflow: overflow, listening: showsPlaybackButtons)
+                                          overflow: overflow, contextual: actions)
             return layout.slots(forward: tab.canGoForward)
         }
         return (controls, layout)
@@ -597,6 +658,20 @@ struct BrowserChrome: View {
                                        bottom: 0, right: rtl ? insets.leading : insets.trailing)
     }
 
+    private func presentsReaderOptions(_ source: ReaderAnchor) -> Binding<Bool> {
+        Binding { readerOptions == source } set: { showing in
+            if !showing && readerOptions == source { readerOptions = nil }
+        }
+    }
+
+    private var readerSettings: some View {
+        ReaderAppearance {
+            readerOptions = nil
+            tab.toggleReader(haptics: browser.haptics)
+        }
+        .browserPalette(theme)
+    }
+
     private var addressPill: some View {
         AddressField(tab: tab, isEditing: $isEditing, typed: $typed, refill: $refill) {
             pageMenu.background {
@@ -604,15 +679,9 @@ struct BrowserChrome: View {
             }
         }
         .id(tab.id)
-        .popover(isPresented: $readerOptions) {
-            ReaderAppearance {
-                readerOptions = false
-                tab.toggleReader(haptics: browser.haptics)
-            }
-            .browserPalette(theme)
-        }
-        .onChange(of: tab.isReader) { if !tab.isReader { readerOptions = false } }
-        .onChange(of: tab.id) { readerOptions = false }
+        .popover(isPresented: presentsReaderOptions(.address)) { readerSettings }
+        .onChange(of: tab.isReader) { if !tab.isReader { readerOptions = nil } }
+        .onChange(of: tab.id) { readerOptions = nil }
         // Pulling the address toward the middle of the screen spreads the tabs out.
         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { drag in
             let pull = addressAtTop ? drag.translation.height : -drag.translation.height
@@ -624,8 +693,7 @@ struct BrowserChrome: View {
         VStack(spacing: 0) {
             Group {
                 ForEach(buttons.shown) { pillButton($0) }
-                if buttons.playbackSlots > 0 { pauseListening }
-                if buttons.playbackSlots > 1 { stopListening }
+                ForEach(buttons.inline) { contextualButton($0, onToolbar: true) }
                 if buttons.hasMenu { moreButtons(buttons) }
             }
                 // Without a handle, each button offers VoiceOver what the handle would: the pill's moves.
@@ -729,27 +797,37 @@ struct BrowserChrome: View {
         return [edge, height, tab.controlsAside ? "Moved aside" : nil].compactMap { $0 }.joined(separator: ", ")
     }
 
-    @ViewBuilder private var pauseListening: some View {
-        if speech.paused {
-            Button("Resume Listening", systemImage: "play") { speech.resume(haptics: browser.haptics) }
-                .help("Resume Listening")
-        } else {
-            Button("Pause Listening", systemImage: "pause") { speech.pause(haptics: browser.haptics) }
-                .help("Pause Listening")
+    @ViewBuilder private func contextualButton(_ action: ContextualButton, onToolbar: Bool) -> some View {
+        switch action {
+        case .hideReader:
+            Button(action.title, systemImage: action.symbol, action: toolbarAction(.reader))
+                .help(action.title)
+        case .readerAppearance:
+            if onToolbar {
+                Button(action.title, systemImage: action.symbol, action: browser.haptics.action { readerOptions = .toolbar })
+                    .help(action.title)
+                    .popover(isPresented: presentsReaderOptions(.toolbar)) { readerSettings }
+                    .onDisappear { if readerOptions == .toolbar { readerOptions = nil } }
+            } else {
+                Button(action.title, systemImage: action.symbol, action: browser.haptics.action { readerOptions = .address })
+            }
+        case .pauseResume:
+            if speech.paused {
+                Button("Resume Listening", systemImage: "play") { speech.resume(haptics: browser.haptics) }
+                    .help("Resume Listening")
+            } else {
+                Button("Pause Listening", systemImage: action.symbol) { speech.pause(haptics: browser.haptics) }
+                    .help("Pause Listening")
+            }
+        case .stopListening:
+            Button(action.title, systemImage: action.symbol) { speech.stop(haptics: browser.haptics) }
+                .help(action.title)
         }
-    }
-
-    private var stopListening: some View {
-        Button("Stop Listening", systemImage: "stop") { speech.stop(haptics: browser.haptics) }
-            .help("Stop Listening")
     }
 
     private func moreButtons(_ layout: ToolbarButton.Layout) -> some View {
         Menu("More Toolbar Buttons", systemImage: "ellipsis.circle") {
-            if showsPlaybackButtons {
-                if layout.playbackSlots == 0 { pauseListening }
-                if layout.playbackSlots < 2 { stopListening }
-            }
+            ForEach(layout.inMore) { contextualButton($0, onToolbar: false) }
             ForEach(layout.left) { item in
                 switch item {
                 case .pageMenu:
@@ -947,14 +1025,15 @@ struct BrowserChrome: View {
             }
         case (.reader, .some):
             if tab.isReader {
-                Button("Reader Appearance", systemImage: "textformat.size",
-                       action: browser.haptics.action { readerOptions = true })
+                contextualButton(.readerAppearance, onToolbar: false)
+                contextualButton(.hideReader, onToolbar: false)
+            } else {
+                Button("Show Reader", systemImage: item.symbol, action: toolbarAction(.reader))
             }
-            Button(tab.isReader ? "Hide Reader" : "Show Reader", systemImage: item.symbol, action: toolbarAction(.reader))
         case (.listen, .some):
             if speech.tabID == tab.id {
-                pauseListening
-                stopListening
+                contextualButton(.pauseResume, onToolbar: false)
+                contextualButton(.stopListening, onToolbar: false)
             } else {
                 Button(item.title, systemImage: item.symbol) { Task { await speech.play(tab) } }
             }

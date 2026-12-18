@@ -829,7 +829,6 @@ private struct ToolbarSettings: View {
     @Environment(\.browserWindow) private var window
     @AppStorage(ToolbarOptions.rightKey) private var onRight = true
     @AppStorage(ToolbarOptions.bottomKey) private var atBottom = false
-    @AppStorage(ToolbarOptions.contextualKey) private var contextual = true
     @AppStorage(ToolbarOptions.besideKey) private var beside = true
     @AppStorage(ToolbarOptions.clearCameraKey) private var clearsCameraFolded = ToolbarOptions.clearCameraFoldedDefault
     @AppStorage(ToolbarOptions.clearCameraOpenKey) private var clearsCameraOpen = ToolbarOptions.clearCameraOpenDefault
@@ -876,8 +875,9 @@ private struct ToolbarSettings: View {
                 NavigationLink("More Toolbar Buttons") {
                     ToolbarButtonSettings(editingOverflow: true).settingsPage("More Toolbar Buttons")
                 }
-                Toggle("Show Contextual Buttons", isOn: $contextual)
-                    .accessibilityHint("Adds temporary controls to the side toolbar, such as Pause and Stop while listening.")
+                NavigationLink("Contextual Buttons") {
+                    ContextualButtonSettings().settingsPage("Contextual Buttons")
+                }
                 choice("Toolbar Position", position, ["Left", "Right", "Bottom"])
                 NavigationLink("Page Menu") {
                     PageMenuSettings().settingsPage("Page Menu")
@@ -939,7 +939,7 @@ private struct ToolbarPreview: View {
                                               beside: beside, onRight: onRight, fraction: fraction,
                                               handle: handle) { room, bar in
             fit = ToolbarButton.layout(stored, room: room, bar: bar, testFlight: browser.profile.isTestFlight,
-                                       overflow: overflow, listening: false)
+                                       overflow: overflow)
             return fit.slots(forward: true)
         }
         let shown = controls.bar ? fit.shown.filter { $0 != .handle } : fit.shown
@@ -1422,6 +1422,38 @@ struct StartPageSettings: View {
         .navigationDestination(isPresented: $showingBackgrounds) {
             ThemeSettings(selection: $ground, matching: theme)
                 .settingsPage("Background")
+        }
+    }
+}
+
+private struct ContextualButtonSettings: View {
+    private var choices = ContextualButtonPreferences()
+
+    var body: some View {
+        Form {
+            Section {
+                choices.toggle
+            } footer: {
+                Text("Buttons appear on the side toolbar while you read or listen. Turning them off keeps your choices and leaves the page menu available.")
+            }
+            Section("Contexts") {
+                ForEach(ContextualButton.Context.allCases, id: \.self) { context in
+                    NavigationLink {
+                        Form {
+                            ForEach(context.buttons) { button in
+                                Toggle(isOn: choices.visibility(button)) {
+                                    Label(button.title, systemImage: button.symbol)
+                                }
+                                .accessibilityIdentifier(button.title)
+                            }
+                        }
+                        .settingsPage(context.title)
+                    } label: {
+                        Label(context.title, systemImage: context.symbol)
+                    }
+                    .accessibilityIdentifier(context.title)
+                }
+            }
         }
     }
 }

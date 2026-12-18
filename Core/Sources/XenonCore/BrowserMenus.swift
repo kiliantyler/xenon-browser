@@ -141,7 +141,8 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .appIcon: [("App Icon", [])]
         case .startPage: [("Start Page Sections", ["favorites", "recently closed"]), ("Background", ["wallpaper"]), ("Artwork", ["glow"])]
         case .toolbars: [("Toolbar Buttons", ["pill", "toolbar"]), ("More Toolbar Buttons", ["overflow"]),
-                         ("Show Contextual Buttons", ["temporary", "smart", "listen", "playback", "pause", "stop"]),
+                         ("Contextual Buttons", ["show contextual buttons", "temporary", "smart", "listen", "playback",
+                                                 "pause", "stop", "reader appearance", "hide reader"]),
                          ("Toolbar Position", ["toolbar", "left", "right"]),
                          ("Page Menu", ["toolbar"]), ("Address", ["toolbar", "top", "bottom"]),
                          ("Hide Toolbars", ["toolbar", "scrolling"]), ("Hidden Toolbars", ["edge tab", "address pill"]),
