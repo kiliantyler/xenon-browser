@@ -23,6 +23,9 @@ for (const file of globSync(["XenonApp/**/*.swift", "Core/Sources/**/*.swift"]))
   check(owner, [
     [/\b(?:UI(?:Impact|Notification|Selection)?FeedbackGenerator|CHHaptic\w*|SensoryFeedback|kSystemSoundID_Vibrate)\b|\.\s*(?:sensoryFeedback|impactOccurred|notificationOccurred|selectionChanged)\s*\(/,
       "Send the action to BrowserHaptics so it respects Haptic Strength."],
+    // Settings' stack binds a typed path. A page pushed by a flag over it kept SwiftUI requeuing the push on every
+    // update on hosted iPads, so the main thread never went idle (XEN-264).
+    [/\.navigationDestination\s*\(\s*isPresented:/, "Push a page with a NavigationLink or a stack value, never a presentation flag."],
   ]);
 }
 
