@@ -186,9 +186,14 @@ function simulatorFixture(t) {
       echo "$artifact" >> consumed
       if [ -f inject ]; then
         paste -sd, selectors >> attempts
-        if [ "$TEST_POOL_WATCH_SPRINGBOARD" = 1 ] && { [ ! -f stalled ] || [ "$STALL_TEST" = twice ]; }; then
+        if [ "$TEST_POOL_WATCH_SPRINGBOARD" = 1 ] && { [ ! -f stalled ] || [ "$STALL_TEST" = twice ] || [ "$STALL_TEST" = app ]; }; then
           touch stalled
-          echo '{"test":"${focusMethod}","device":"12345678-1234-1234-1234-123456789ABC"}' > "$bundle.springboard.json"
+          source=""
+          if [ "$STALL_TEST" = app ]; then
+            [ "$TEST_POOL_WATCH_APP" = dev.kil.xenon ] || exit 1
+            source='"source":"application",'
+          fi
+          echo '{'"$source"'"test":"${focusMethod}","device":"12345678-1234-1234-1234-123456789ABC"}' > "$bundle.springboard.json"
           if [ -f partial ]; then
             cp partial completed
           else
@@ -225,7 +230,7 @@ function simulatorFixture(t) {
   return cwd;
 }
 
-for (const outcome of ["once", "twice", "other-failure", "same-device"]) test("local SpringBoard recovery " + outcome, t => {
+for (const outcome of ["once", "twice", "app", "other-failure", "same-device"]) test("local idle recovery " + outcome, t => {
   const cwd = simulatorFixture(t);
   writeFileSync(join(cwd, "inject"), "");
   const ids = [focusMethod + "Before", focusMethod, focusMethod + "After"];
@@ -233,6 +238,7 @@ for (const outcome of ["once", "twice", "other-failure", "same-device"]) test("l
     { cwd, stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, STALL_TEST: outcome,
       FAILED_ID: outcome === "other-failure" ? "Before" : "", XENON_IPAD: "", TEST_POOL_HOST: "local" } });
   if (outcome === "once") run();
+  else if (outcome === "app") assert.throws(run, /Xenon stalled again/);
   else if (outcome === "same-device") assert.throws(run, /requires a fresh simulator/);
   else assert.throws(run, outcome === "twice" ? /SpringBoard stalled again/ : /Other tests failed/);
   const attempts = readFileSync(join(cwd, "attempts"), "utf8").trim().replaceAll("-only-testing:", "").split("\n");
