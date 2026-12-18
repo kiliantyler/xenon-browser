@@ -31,8 +31,13 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         stop()
         let token = request
         let url = tab.url
+        var stillCurrent: Bool {
+            request == token && tab.url == url && tab.isDisplayedInWindow() && !tab.isPrivateLocked()
+        }
+        let articleVoice = await AVSpeechSynthesisVoice.articleVoice()
+        guard stillCurrent else { return }
         let text = await tab.articleText()
-        guard request == token, tab.url == url, tab.isDisplayedInWindow(), !tab.isPrivateLocked() else { return }
+        guard stillCurrent else { return }
         guard let text, !text.isEmpty else { tab.readerUnavailable = true; return }
         _ = controls
         let audio = AVAudioSession.sharedInstance()
@@ -44,6 +49,7 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
             return
         }
         let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = articleVoice
         current = utterance
         tabID = tab.id
         title = tab.isPrivate ? "Private Page" : tab.title
@@ -103,5 +109,27 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         Task { @MainActor in
             if let current, ObjectIdentifier(current) == id { stop() }
         }
+    }
+}
+
+extension AVSpeechSynthesisVoice {
+    // Downloads can change while Xenon is open. Query the local catalog off the UI actor
+    // before acquiring audio or publishing playback, then recheck tab ownership.
+    nonisolated static func articleVoice() async -> AVSpeechSynthesisVoice? {
+        await Task.detached(priority: .userInitiated) {
+            let installed = speechVoices().filter {
+                !$0.voiceTraits.contains(.isPersonalVoice) && !$0.voiceTraits.contains(.isNoveltyVoice)
+            }
+            let id = articleVoiceID(language: currentLanguageCode(),
+                                    installed: installed.map { ($0.identifier, $0.language, $0.quality) })
+            return installed.first { $0.identifier == id }
+        }.value
+    }
+
+    nonisolated static func articleVoiceID(
+        language: String, installed: [(id: String, language: String, quality: AVSpeechSynthesisVoiceQuality)]
+    ) -> String? {
+        let matching = installed.filter { $0.language == language }
+        return matching.first { $0.quality == .premium }?.id ?? matching.first { $0.quality == .enhanced }?.id
     }
 }

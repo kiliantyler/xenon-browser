@@ -1,4 +1,5 @@
 #if !SWIFT_PACKAGE && os(iOS)
+import AVFoundation
 import Combine
 import Foundation
 import SwiftUI
@@ -294,6 +295,18 @@ extension BrowserSessionTests {
         browser.perform(.nextTab, in: third)
         XCTAssertEqual(browser.splitTabID, second.id)
         XCTAssertEqual(browser.selectedTabID, first.id)
+    }
+
+    func testListenToPagePrefersInstalledHighQualityVoicesInTheSpeechLanguage() {
+        let standard = ("standard", "en-US", AVSpeechSynthesisVoiceQuality.default)
+        let enhanced = ("enhanced", "en-US", AVSpeechSynthesisVoiceQuality.enhanced)
+        let premium = ("premium", "en-US", AVSpeechSynthesisVoiceQuality.premium)
+        let other = ("other", "fr-FR", AVSpeechSynthesisVoiceQuality.premium)
+        let voices = [standard, other, enhanced, premium]
+        XCTAssertEqual(AVSpeechSynthesisVoice.articleVoiceID(language: "en-US", installed: voices), "premium")
+        XCTAssertEqual(AVSpeechSynthesisVoice.articleVoiceID(language: "en-US", installed: [standard, other, enhanced]),
+                       "enhanced")
+        XCTAssertNil(AVSpeechSynthesisVoice.articleVoiceID(language: "en-US", installed: [standard, other]))
     }
 
     func testPrivateReaderChoicesAndResetStayInTheirTab() async throws {

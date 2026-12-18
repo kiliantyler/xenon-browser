@@ -151,6 +151,51 @@ final class SettingsUITests: BrowserUITests {
         app.buttons["Close What’s New"].tap()
     }
 
+    func testResizingKeepsTheSecondHighlightInView() {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()",
+                   "-xenon.toolbars.width": "34", "-xenon.toolbars.height": "88"])
+        let title = app.staticTexts["Choose what stays visible"]
+        let height = app.sliders["Edge Tab Height"].firstMatch
+        app.buttons["Next"].tap()
+        XCTAssertTrue(title.appears())
+        XCTAssertTrue(height.appears())
+        captureHighlight("Narrow window")
+        let narrow = height.frame
+        #if targetEnvironment(simulator)
+        let hinge = XCUIDevice.shared.hinge
+        #else
+        let hinge: XCUIHinge? = nil
+        #endif
+        if let hinge {
+            let foldedWidth = windowFrame.width
+            hinge.angle = .pi
+            app.windows.firstMatch.waitForFrame { $0.width > foldedWidth }
+        } else {
+            XCUIDevice.shared.orientation = .landscapeLeft
+        }
+        XCTAssertTrue(title.appears())
+        title.waitForRest()
+        captureHighlight("Expanded window")
+        XCTAssertTrue(title.isHittable, "The selected page must stay on screen after resizing")
+        let close = app.buttons["Close What’s New"].frame
+        let next = app.buttons["Next"].frame
+        XCTAssertEqual(title.frame.midX, (close.midX + next.midX) / 2, accuracy: 8,
+                       "Page two should stay centered above its navigation, without a slice of page three")
+        if let hinge {
+            XCTAssertTrue(height.isHittable, "The inner screen should show both sliders without scrolling")
+            XCTAssertLessThanOrEqual(height.frame.maxY, next.minY)
+            hinge.angle = 0
+        }
+        XCUIDevice.shared.orientation = .portrait
+        title.waitForRest()
+        height.waitForRest()
+        captureHighlight("Restored window")
+        XCTAssertEqual(height.frame.midX, narrow.midX, accuracy: 1)
+        XCTAssertLessThanOrEqual(height.frame.maxY, app.buttons["Next"].frame.minY,
+                                 "The full 34 × 88 Edge Tab preview and both sliders should fit")
+    }
+
     func testReaderHighlightSetsTheThemeForArticles() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.highlights.pending": "(\"reader-appearance\")", "-xenon.highlights.seen": "()"])

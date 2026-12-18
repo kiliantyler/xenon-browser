@@ -147,6 +147,7 @@ struct BrowserWalkthrough: View {
                 .padding(10)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: bottom ? .bottom : .center)
                 .animation(motion?.speed(0.8), value: bottom ? height : nil)
+                .transaction(value: window.size) { $0.animation = nil }
                 .background {
                     Color.black.opacity(0.25).ignoresSafeArea()
                         .onTapGesture { dismiss() }
@@ -183,7 +184,8 @@ struct BrowserWalkthrough: View {
                             }
                             .scrollIndicators(.hidden)
                             .scrollTargetBehavior(.paging)
-                            .scrollPosition(id: Binding<Step?>(get: { step }, set: { if let target = $0 { step = target } }))
+                            .scrollPosition(id: Binding<Step?>(get: { step }, set: { if let target = $0 { step = target } }),
+                                            anchor: highlights.isEmpty ? nil : .center)
                             .onScrollPhaseChange { _, phase in
                                 paging = phase != .idle
                                 if phase == .interacting { swipeStart = step }
@@ -198,10 +200,19 @@ struct BrowserWalkthrough: View {
                                 if edge == .leading { move(-1) }
                                 if edge == .trailing { move(1) }
                             }
-                            .onChange(of: viewport.size) { old, new in
-                                if highlights.isEmpty || old.width != new.width { pager.settle(on: step) }
+                            .onAppear {
+                                guard !highlights.isEmpty else { return }
+                                swipeStart = nil
+                                paging = false
+                                pager.settle(on: step)
+                            }
+                            .onChange(of: viewport.size) { _, _ in
+                                if highlights.isEmpty { pager.settle(on: step) }
                             }
                         }
+                        // A split window expanding on Duo invalidates every horizontal offset.
+                        // Rebuild the scroll container at its new width, keeping selection here.
+                        .id(highlights.isEmpty ? 0 : viewport.size.width)
                     }
                     // Page by the screen width. Landscape safe-area insets would otherwise
                     // leave part of the neighbouring illustration inside the scroll view.
@@ -366,10 +377,9 @@ struct BrowserWalkthrough: View {
                 .frame(maxWidth: 334)
         case .hiddenToolbars:
             let pill = recall.style == .addressPill
-            let trailing = onRight == (direction == .leftToRight)
             BrowserControl.showToolbars(onRight: onRight, size: recall.size, host: pill ? "example.com" : nil) {}
-                .frame(maxWidth: .infinity, minHeight: 52, alignment: pill ? .center : (trailing ? .trailing : .leading))
-                .background(theme.panel, in: .rect(cornerRadius: 22))
+                .frame(maxWidth: pill ? .infinity : nil, minHeight: 52)
+                .background(pill ? theme.panel : Color.clear, in: .rect(cornerRadius: 22))
                 .accessibilityHidden(true)
                 .allowsHitTesting(false)
                 .animation(motion, value: recall.style)
@@ -391,13 +401,22 @@ struct BrowserWalkthrough: View {
                 .foregroundStyle(theme.ink.opacity(0.8))
             switch item {
             case .highlight(let highlight):
-                preview(highlight.preview, active: item == step)
+                let besideSliders = highlight.preview == .hiddenToolbars && highlight.control == .hiddenToolbars
+                    && recall.style == .edgeTab
+                if !besideSliders { preview(highlight.preview, active: item == step) }
                 if let control = highlight.control {
                     VStack(spacing: 8) {
                         switch control {
                         case .hiddenToolbars:
                             pickerRow("Hidden Toolbars", recall.picker)
-                            recall.dimensions(haptics: browser.haptics)
+                            if recall.style == .edgeTab {
+                                let trailing = onRight == (direction == .leftToRight)
+                                HStack(spacing: 12) {
+                                    if besideSliders && !trailing { preview(highlight.preview, active: item == step) }
+                                    VStack(spacing: 8) { recall.dimensions(haptics: browser.haptics) }
+                                    if besideSliders && trailing { preview(highlight.preview, active: item == step) }
+                                }
+                            }
                         case .trackingLinks:
                             PrivacyControls.trackingToggle($browser.preferences.privacy.stripTrackingParameters)
                         }

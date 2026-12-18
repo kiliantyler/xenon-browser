@@ -12,6 +12,7 @@ const hosted = "XenonTests";
 const ui = "XenonUITests";
 const all = [hosted, ui];
 const shortRail = ui + "/EdgeToolbarUITests/testShortEditingRailScrollsToTheLastButton";
+const resizeHighlight = ui + "/SettingsUITests/testResizingKeepsTheSecondHighlightInView";
 const phone = [
   hosted + "/BrowserSessionTests",
   ui + "/XenonUITests/testTabsCanCloseAPageWhileItsRendererIsWaiting",
@@ -105,6 +106,7 @@ const reader = ["testReaderExplainsWhenThePageHasNoArticle", "testLeavingReaderR
   "testWebsiteReaderOpensArticlesOnTheNextVisit"].map(name => journey("PageTools", name));
 const owners = {
   "UI/ReaderAppearance": reader,
+  "Browser/SpokenArticle": [session + "/testListenToPagePrefersInstalledHighQualityVoicesInTheSpeechLanguage"],
   "Browser/CookieAnswers": cookies,
   "Browser/DarkPages": darkPages,
   "Browser/FilterLists": filters,
@@ -131,6 +133,7 @@ const owners = {
   "UI/ToolbarEditor": [rail, search, journey("EdgeToolbar", "testToolbarTrayScrollsFromAButtonWithoutAddingIt")],
   "UI/BrowserWalkthrough": ["EssentialsKeepPracticeGesturesOnTheirPage", "PowerFeaturesCarryTabLayoutIntoSettings",
     "CanBeSkippedAndReplayedFromAbout"].map(name => journey("Settings", "testWalkthrough" + name))
+    .concat(resizeHighlight)
     .concat(["testWelcomeCookieChoiceCarriesIntoPrivacySettings", "testHighlightsPageBySwipeAndSideTap"]
       .map(name => journey("Settings", name))),
   "UI/ShieldsPanel": [...filters, website],
@@ -246,6 +249,7 @@ export function plan(paths, methods = new Map()) {
       onPhone(phoneSmoke);
     }
   }
+  if (chosen.has(resizeHighlight)) onPhone([resizeHighlight]);
   const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
   if (paths.some(packageInput)) result.swift = true;
   if (fallback) result.fallback = fallback;
