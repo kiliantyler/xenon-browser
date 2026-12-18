@@ -18,6 +18,9 @@ final class StartPageUITests: BrowserUITests {
         // A reconnected window can restore a website independently of the profile session.
         openTab(named: "New Tab")
         app.buttons["Cancel"].firstMatch.tap()
+        // The address rides the keyboard down. A drag that starts on it while it is still raised pulls it toward
+        // the middle, which spreads the tabs out instead of scrolling the page.
+        waitForKeyboardDismissal()
         XCTAssertTrue(app.buttons["Add favorite"].appears())
     }
 
@@ -80,9 +83,12 @@ final class StartPageUITests: BrowserUITests {
         waitForAddressKeyboard()
         XCTAssertEqual(add.frame, before, "Editing the address must preserve the space for the side toolbar")
         app.buttons["Cancel"].firstMatch.tap()
+        waitForKeyboardDismissal()
         XCTAssertEqual(add.frame, before, "Dismissing the keyboard must leave Favorites in place")
 
         scrollStartPage()
+        // The overview's preview of this page has its own Add favorite. Only the live page may answer the reads below.
+        XCTAssertFalse(app.scrollViews["browser.previewGrid"].exists, "Scrolling the start page opened the tabs")
         XCTAssertLessThan(add.frame.midY, before.midY - 50)
         // Once Customize leaves the visible window, XCTest returns its unscaled layout frame.
         let scrolled = customize.frame
