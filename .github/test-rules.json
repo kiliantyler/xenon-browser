@@ -295,6 +295,15 @@
       ],
       "message": "test-audit ready: expand a half-height Website Settings sheet before flipping a switch, since iPadOS can absorb the tap as a sheet gesture."
     },
+    "ready-pan-swipe": {
+      "paths": [
+        "UITests/SettingsUITests.swift"
+      ],
+      "patterns": [
+        "\\.swipe(?:Left|Right)\\("
+      ],
+      "message": "test-audit ready: XCTest's 0.2 s swipe reaches a loaded simulator as two moves, the last with the lift, so the walkthrough and What's New pagers and their practice pans never move. Use dragPageLeft, dragPageRight or dragLeft."
+    },
     "ready-walkthrough-swipe": {
       "paths": ["UITests/SettingsUITests.swift"],
       "multiline": true,

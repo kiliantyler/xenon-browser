@@ -32,19 +32,23 @@ extension XCUIElement {
     }
 
     /// Turns a paging scroll view to its next page by dragging across this element's row.
-    func dragPageLeft() { dragPage(by: -1) }
+    func dragPageLeft() { drag(by: -1, across: true) }
 
     /// Turns a paging scroll view to its previous page by dragging across this element's row.
-    func dragPageRight() { dragPage(by: 1) }
+    func dragPageRight() { drag(by: 1, across: true) }
 
-    /// XCTest's 0.2 s swipe reaches a loaded simulator as two moves, the last delivered with the lift, so the pager
-    /// never follows the finger. This real drag lasts about half a second and still ends in motion.
-    private func dragPage(by direction: CGFloat) {
+    /// Swipes left from this element for a custom pan that acts on where the touch began, such as a practice
+    /// address or a tab in a stack.
+    func dragLeft() { drag(by: -1, across: false) }
+
+    /// XCTest's 0.2 s swipe reaches a loaded simulator as two moves, the last delivered with the lift, so a pager or a
+    /// custom pan never follows the finger. This real drag lasts about half a second and still ends in motion.
+    private func drag(by direction: CGFloat, across: Bool) {
         let center = coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        let reach: CGFloat = 167
-        center.withOffset(CGVector(dx: -direction * reach, dy: 0))
-            .press(forDuration: 0, thenDragTo: center.withOffset(CGVector(dx: direction * reach, dy: 0)),
-                   withVelocity: XCUIGestureVelocity(600), thenHoldForDuration: 0)
+        let reach: CGFloat = 334
+        let start = across ? center.withOffset(CGVector(dx: -direction * reach / 2, dy: 0)) : center
+        start.press(forDuration: 0, thenDragTo: start.withOffset(CGVector(dx: direction * reach, dy: 0)),
+                    withVelocity: XCUIGestureVelocity(600), thenHoldForDuration: 0)
     }
 
     /// Turns a native switch row over with one tap and waits for the opposite value.
