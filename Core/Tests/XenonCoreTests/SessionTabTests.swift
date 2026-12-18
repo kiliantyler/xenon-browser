@@ -305,6 +305,10 @@ extension BrowserSessionTests {
         XCTAssertFalse(prepared.configuration.websiteDataStore.isPersistent)
         XCTAssertNil(prepared.url)
         XCTAssertFalse(prepared.isLoading)
+        // The first address waits for its page's scripts, so they are read while the keyboard comes up.
+        let read = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in blank.pageScriptsReady }, object: nil)
+        let outcome = await XCTWaiter().fulfillment(of: [read], timeout: 15)
+        XCTAssertEqual(outcome, .completed, "A new tab left its page scripts for the first address to read")
         browser.select(start)
         XCTAssertNil(blank.loadedWebView)
         fixture.defaults.set(true, forKey: BrowserStore.privateLockKey)
