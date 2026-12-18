@@ -101,25 +101,24 @@ extension BrowserSessionTests {
     func testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let started = expectation(description: "Owner confirmation is waiting")
-        let policy = AsyncStream<Bool>.makeStream()
+        // The app leaves again while the owner prompt is up, and only then does the prompt answer yes.
+        // Acting inside the prompt orders the two events without timing how soon the runner starts the unlock.
+        var leaveWhileAsking: () -> Void = {}
+        var prompts = 0
         let browser = await fixture.browser { _ in
-            started.fulfill()
-            var results = policy.stream.makeAsyncIterator()
-            return await results.next() == true
+            prompts += 1
+            leaveWhileAsking()
+            return true
         }
         await browser.setPrivateLock(true)
         let tab = browser.newTab(isPrivate: true)
         browser.noteBackgrounding()
+        leaveWhileAsking = { [weak browser] in browser?.noteBackgrounding() }
 
-        let unlock = Task { await browser.unlockPrivate() }
-        await fulfillment(of: [started], timeout: 15)
-        browser.noteBackgrounding()
-        policy.continuation.yield(true)
-        policy.continuation.finish()
-        await unlock.value
+        await browser.unlockPrivate()
         await browser.noteLeaving().value
 
+        XCTAssertEqual(prompts, 1)
         XCTAssertTrue(browser.isLocked(tab))
         XCTAssertTrue(browser.listedTabs(private: true).isEmpty)
     }
