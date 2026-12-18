@@ -443,7 +443,7 @@ final class BrowserPrivacyTests: XCTestCase {
     }
 
     /// A tab holds an address submitted before its blocking rules arrive, so it reads ready to load only once
-    /// both its page process and its rules are there. UI tests time the first request from that moment.
+    /// its page process, its page scripts and its rules are there. UI tests time the first request from that moment.
     func testNewTabReadsReadyToLoadOnlyOnceItsRulesArrive() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -451,8 +451,10 @@ final class BrowserPrivacyTests: XCTestCase {
         let browser = await fixture.browser()
         defer { browser.noteLeaving() }
         let tab = browser.newTab(isPrivate: true)
-        let started = expectation(description: "The new tab's page process answered")
-        let process = tab.$pageProcessReady.first(where: \.self).sink { _ in started.fulfill() }
+        // Its page process and page scripts are ready, so only the rules can hold the address.
+        let started = expectation(description: "The new tab's page process answered and its page scripts were read")
+        let process = tab.$pageProcessReady.combineLatest(tab.$pageScriptsReady).first { $0 && $1 }
+            .sink { _ in started.fulfill() }
         await fulfillment(of: [started], timeout: 15)
         process.cancel()
         XCTAssertFalse(tab.readyToLoad, "A tab without its blocking rules would hold the address it reads ready for")
