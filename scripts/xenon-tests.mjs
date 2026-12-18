@@ -144,11 +144,11 @@ const owners = {
   "UI/LibraryView": [library, journey("Library", "testLibraryFilterClosesWithoutDiscardingTheQuery"), journey("PageTools", "testReadingOfflineAfterOriginStops")],
   "UI/ToolbarEditor": [rail, search, editingInReader, journey("EdgeToolbar", "testKeepAnExtraButtonInMoreFromTheHandle"),
     journey("EdgeToolbar", "testToolbarTrayScrollsFromAButtonWithoutAddingIt")],
-  "UI/BrowserWalkthrough": ["EssentialsKeepPracticeGesturesOnTheirPage", "PowerFeaturesCarryTabLayoutIntoSettings",
-    "CanBeSkippedAndReplayedFromAbout"].map(name => journey("Settings", "testWalkthrough" + name))
+  "UI/BrowserWalkthrough": ["EssentialsKeepPracticeGesturesOnTheirPage", "PowerFeaturesPageOnFromYoureSet",
+    "TabLayoutCarriesIntoSettings", "ReplaysFromAboutAndEditsLiveSettings"].map(name => journey("Settings", "testWalkthrough" + name))
     .concat(resizeHighlight, toolbarHighlight, contextualHighlight)
-    .concat(["testWelcomeCookieChoiceCarriesIntoPrivacySettings", "testHighlightsPageBySwipeAndSideTap"]
-      .map(name => journey("Settings", name))),
+    .concat(["testSkippedWalkthroughStaysClosedAfterRelaunch", "testWelcomeCookieChoiceCarriesIntoPrivacySettings",
+      "testHighlightsPageBySwipeAndSideTap"].map(name => journey("Settings", name))),
   "UI/ShieldsPanel": [...filters, website],
   "UI/PrivateLock": [...shared, session + "/testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs"],
   // A page tapped as the address covers fade out (XenonTheme.fade) proves the covers stop taking touches.

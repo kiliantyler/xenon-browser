@@ -86,7 +86,7 @@ final class XenonUITests: BrowserUITests {
         wait(for: [requested], timeout: 15)
         app.buttons["Tabs"].firstMatch.tap()
         let close = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Close private tab,'")).firstMatch
-        XCTAssertTrue(close.waitForExistence(timeout: 15), "A withheld snapshot must not block Tabs")
+        XCTAssertTrue(close.appears(within: 15), "A withheld snapshot must not block Tabs")
         close.tap()
         XCTAssertTrue(close.waitForNonExistence(timeout: 15))
     }
