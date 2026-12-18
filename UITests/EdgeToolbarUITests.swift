@@ -107,11 +107,13 @@ final class EdgeToolbarUITests: BrowserUITests {
         openTab(named: "New Tab")
         openAddress(url.absoluteString)
         let article = app.webViews.firstMatch.staticTexts["Long article"]
-        XCTAssertTrue(article.appears())
+        XCTAssertTrue(article.appears(), "The website did not draw after its response")
         // The update that brings the tip reopens the website the tester left in front.
-        try relaunchUsingSavedValue(for: "-browser.session.v1", overriding: ["-xenon.feedback.tipSeen": "NO"])
-        XCTAssertTrue(article.appears())
-        XCTAssertTrue(app.buttons["Dismiss feedback tip"].appears())
+        try awaitFixtureResponse(for: "/") {
+            try relaunchUsingSavedValue(for: "-browser.session.v1", overriding: ["-xenon.feedback.tipSeen": "NO"])
+        }
+        XCTAssertTrue(article.appears(), "The restored website did not draw after its response")
+        XCTAssertTrue(app.buttons["Dismiss feedback tip"].appears(), "The feedback tip did not appear over the restored website")
     }
 
     private func reportCurrentPage() {
