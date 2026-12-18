@@ -311,6 +311,22 @@ extension BrowserSessionTests {
         XCTAssertNil(AVSpeechSynthesisVoice.articleVoiceID(language: "en-US", installed: [standard, other]))
     }
 
+    func testOnlyTheFirstListenWithoutAnInstalledVoiceOffersSettings() async throws {
+        for hasVoice in [false, true] {
+            let fixture = try BrowserFixture()
+            defer { fixture.remove() }
+            let browser = await fixture.browser()
+            let first = try XCTUnwrap(browser.selectedTab)
+            XCTAssertEqual(first.shouldOfferVoiceDownload(hasMatchingVoice: hasVoice), !hasVoice)
+            XCTAssertFalse(browser.newTab(isPrivate: true).shouldOfferVoiceDownload(hasMatchingVoice: false))
+            await browser.noteLeaving().value
+            let reopened = await fixture.browser()
+            let next = try XCTUnwrap(reopened.selectedTab)
+            XCTAssertFalse(next.shouldOfferVoiceDownload(hasMatchingVoice: false))
+            await reopened.noteLeaving().value
+        }
+    }
+
     func testPrivateReaderChoicesAndResetStayInTheirTab() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

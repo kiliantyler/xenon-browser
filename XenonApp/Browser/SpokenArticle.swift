@@ -36,6 +36,7 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         }
         let articleVoice = await AVSpeechSynthesisVoice.articleVoice()
         guard stillCurrent else { return }
+        let offer = tab.shouldOfferVoiceDownload(hasMatchingVoice: articleVoice != nil)
         let text = await tab.articleText()
         guard stillCurrent else { return }
         guard let text, !text.isEmpty else { tab.readerUnavailable = true; return }
@@ -54,6 +55,7 @@ final class SpokenArticle: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         tabID = tab.id
         title = tab.isPrivate ? "Private Page" : tab.title
         voice.speak(utterance)
+        if offer { tab.offersVoiceDownload = true }
         publish()
     }
 

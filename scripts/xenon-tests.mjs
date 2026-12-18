@@ -106,7 +106,8 @@ const reader = ["testReaderExplainsWhenThePageHasNoArticle", "testLeavingReaderR
   "testWebsiteReaderOpensArticlesOnTheNextVisit"].map(name => journey("PageTools", name));
 const owners = {
   "UI/ReaderAppearance": reader,
-  "Browser/SpokenArticle": [session + "/testListenToPagePrefersInstalledHighQualityVoicesInTheSpeechLanguage"],
+  "Browser/SpokenArticle": [session + "/testListenToPagePrefersInstalledHighQualityVoicesInTheSpeechLanguage",
+    session + "/testOnlyTheFirstListenWithoutAnInstalledVoiceOffersSettings"],
   "Browser/CookieAnswers": cookies,
   "Browser/DarkPages": darkPages,
   "Browser/FilterLists": filters,

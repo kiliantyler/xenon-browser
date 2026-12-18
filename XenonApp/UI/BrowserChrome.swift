@@ -567,6 +567,18 @@ struct BrowserChrome: View {
             updateReaderInsets(pageControls.insets)
         }
         .modifier(PageTranslation(tab: tab, into: translateInto))
+        .alert("Get a more natural voice", isPresented: $tab.offersVoiceDownload) {
+            Button("Open Settings") {
+                guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+                Task {
+                    if await UIApplication.shared.open(url) { browser.haptics.play(.tap) }
+                }
+            }
+            Button("Not Now", role: .cancel) {}
+        } message: {
+            let section = if #available(iOS 26, *) { "Read & Speak" } else { "Spoken Content" }
+            Text("Download an Enhanced or Premium voice for your language. From Xenon’s settings, return to the main list and choose Accessibility → \(section) → Voices.")
+        }
     }
 
     private func updateReaderInsets(_ insets: EdgeInsets) {

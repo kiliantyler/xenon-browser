@@ -57,6 +57,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var wantsAddressFocus = false
     @Published private(set) var isReader = false
     @Published var readerUnavailable = false
+    @Published var offersVoiceDownload = false
     private var changingReader = false
     private var manuallyChangedReader = false
     @Published private var privateReaderSites: Set<String> = []
@@ -979,6 +980,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
     }
 
+    /// The first explicit Listen request consumes the offer even when a good voice
+    /// is already installed. Store no page, voice, or tab identity.
+    func shouldOfferVoiceDownload(hasMatchingVoice: Bool) -> Bool {
+        let key = "xenon.listen.voiceTipConsidered"
+        guard !defaults.bool(forKey: key) else { return false }
+        defaults.set(true, forKey: key)
+        return !hasMatchingVoice
+    }
+
     func articleText() async -> String? {
         let revision = documents
         let result = await run(PageTools.articleText) as? String
@@ -1628,6 +1638,7 @@ extension BrowserTab: WKNavigationDelegate {
         followsTap = false
         if linkPrompt?.concerns(webView.url.map(Self.publicURL)) == false { linkPrompt = nil }
         if offeredTheme != nil { offeredTheme = nil }
+        if offersVoiceDownload { offersVoiceDownload = false }
         controls = .shown
         isReader = false
         readerUnavailable = false
