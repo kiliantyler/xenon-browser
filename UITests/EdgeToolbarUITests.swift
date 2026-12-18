@@ -102,17 +102,15 @@ final class EdgeToolbarUITests: BrowserUITests {
 
     func testExistingTesterSeesTheTipOverTheRestoredWebsite() throws {
         let url = try readingFixture()
-        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES",
-                   "-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "tabs,search"])
-        openTab(named: "New Tab")
-        openAddress(url.absoluteString)
-        let article = app.webViews.firstMatch.staticTexts["Long article"]
-        XCTAssertTrue(article.appears(), "The website did not draw after its response")
         // The update that brings the tip reopens the website the tester left in front.
-        try awaitFixtureResponse(for: "/", relaunches: true) {
-            try relaunchUsingSavedValue(for: "-browser.session.v1", overriding: ["-xenon.feedback.tipSeen": "NO"])
-        }
-        XCTAssertTrue(article.appears(), "The restored website did not draw after its response")
+        seedLibrary("-browser.session.v1", Data("""
+            [{"title":"Reading fixture","url":"\(url.absoluteString)","selected":true}]
+            """.utf8))
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "NO",
+                   "-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "tabs,search"])
+        awaitFixtureResponse(for: "/", relaunches: true) { _ = app }
+        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].appears(),
+                      "The restored website did not draw after its response")
         XCTAssertTrue(app.buttons["Dismiss feedback tip"].appears(), "The feedback tip did not appear over the restored website")
     }
 
@@ -140,8 +138,7 @@ final class EdgeToolbarUITests: BrowserUITests {
 
     func testStartPageCanBeReportedFromTheSideToolbar() {
         configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
-        openTab(named: "New Tab")
-        app.buttons["Cancel"].firstMatch.tap()
+        // A launch with no saved tabs opens on the start page.
         reportCurrentPage()
         XCTAssertTrue(app.staticTexts["Start Page"].appears())
     }

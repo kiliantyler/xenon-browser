@@ -53,6 +53,11 @@
       "patterns": ["for\\s+_\\s+in\\s+[^\\n{]+\\s+where\\s+!\\w+\\.isHittable\\s*\\{\\s*\\w+\\.swipeUp\\(velocity:\\s*\\.fast\\)"],
       "message": "test-audit heavy: check existence before hittability when flinging to a lazy footer. Use revealSettingsControl for Settings."
     },
+    "heavy-relaunch-built-session": {
+      "paths": ["UITests"],
+      "patterns": ["relaunchUsingSavedValue\\(for:\\s*\"-browser\\.session\\.v1\""],
+      "message": "test-audit heavy: seed the saved session with seedLibrary and launch once onto it instead of building it in the UI and relaunching to restore it."
+    },
     "leak-cookie-override": {
       "paths": ["UITests"],
       "multiline": true,
