@@ -389,8 +389,8 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.switches["Content Blockers"].appears(within: controlTimeout))
         XCTAssertTrue(app.switches["Request Desktop Website"].exists)
         let details = app.buttons["Show protection details"]
-        for _ in 0..<2 where !details.exists { app.collectionViews.firstMatch.swipeUp() }
-        XCTAssertTrue(details.exists)
+        revealSettingsControl(details)
+        XCTAssertTrue(details.isHittable)
 
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "Xenon iPad website settings"
@@ -399,11 +399,8 @@ final class SettingsUITests: BrowserUITests {
 
         // Opening Page Problem feedback from a Private tab allows URL sharing but never a page screenshot.
         let reportButton = app.buttons["Report a Problem with This Page"]
-        let sheetList = app.collectionViews.firstMatch
-        for _ in 0..<2 where !reportButton.exists {
-            sheetList.swipeUp()
-        }
-        XCTAssertTrue(reportButton.appears(within: controlTimeout))
+        revealSettingsControl(reportButton)
+        XCTAssertTrue(reportButton.isHittable)
         reportButton.tap()
         XCTAssertTrue(app.navigationBars["Report a Problem"].appears())
         XCTAssertTrue(app.switches["Include Page URL"].firstMatch.appears(within: controlTimeout))
@@ -465,7 +462,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertEqual(blockers.value as? String, "1")
         let global = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Protection details apply to all websites'"))
             .firstMatch
-        for _ in 0..<2 where !global.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        revealSettingsControl(global)
         XCTAssertTrue(global.exists, "The protections every site shares say so")
     }
 

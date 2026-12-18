@@ -226,14 +226,29 @@ class BrowserUITests: XCTestCase {
         return element.frame
     }
 
-    func revealSettingsControl(_ control: XCUIElement) {
+    func revealSettingsControl(_ control: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        expandSheet(file: file, line: line)
         // Even a slow fling can skip an entire section on a landscape phone.
         let list = app.collectionViews.firstMatch
-        for _ in 0..<12 where !control.exists || !control.isHittable {
+        for _ in 0..<12 {
+            guard !control.exists || !control.isHittable else { return }
             let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.82))
             let end = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.46))
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         }
+    }
+
+    /// A sheet resting at half height moves itself, not its list, under a drag on the list, and a drag too short or
+    /// slow to reach the next height springs back with the list unmoved. Raise it from its grabber and wait for the
+    /// grabber to say so, so drags scroll the list.
+    func expandSheet(file: StaticString = #filePath, line: UInt = #line) {
+        let half = "Half screen"
+        let grabber = app.buttons["Sheet Grabber"]
+        guard grabber.exists, grabber.value as? String == half else { return }
+        grabber.tap()
+        let raised = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", half), object: grabber)
+        XCTAssertEqual(XCTWaiter.wait(for: [raised], timeout: uiTimeout), .completed,
+                       "The sheet stayed at half height after its grabber was tapped", file: file, line: line)
     }
 
     // The overview presents its own popover. Only its submenus use the native collection.

@@ -178,7 +178,7 @@ final class PageToolsUITests: BrowserUITests {
         chooseMenuItem("More Page Tools", "Website Settings")
         XCTAssertTrue(app.navigationBars["Website Settings"].appears())
         let report = app.buttons["Report a Problem with This Page"]
-        for _ in 0..<2 where !report.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        revealSettingsControl(report)
         report.tap()
         XCTAssertTrue(app.navigationBars["Report a Problem"].appears())
         XCTAssertTrue(app.staticTexts[url.absoluteString].appears())
