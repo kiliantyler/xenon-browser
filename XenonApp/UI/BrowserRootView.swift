@@ -607,7 +607,7 @@ private struct BrowserPage: View {
                             .clipped()
                             .accessibilityHidden(true)
                             .allowsHitTesting(false)
-                            .transition(.opacity)
+                            .transition(tab.launchPicture == nil ? .identity : .opacity)
                         }
                     }
                     .animation(motion, value: tab.hasDrawn)

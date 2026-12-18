@@ -99,8 +99,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// A native start page has no WebKit snapshot. Keep its position in memory only, without
     /// publishing a browser update for every scroll frame.
     var startPageOffset: CGFloat = 0
-    /// Whether the web view has drawn a page. Until it has it is blank white, whatever the page or the
-    /// appearance, so its pane shows `launchPicture` or the window's colour over it.
+    /// Whether the first cover has retired. WebKit can still be drawing the document underneath.
     @Published private(set) var hasDrawn = false
     /// The page as it was when the app was last left, which the pane shows from a cold start until the page is back.
     @Published private(set) var launchPicture: UIImage?
@@ -591,8 +590,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         #endif
     }
 
-    private func uncoverAfterPaint(in webView: WKWebView) {
+    private func uncoverFirstPage(in webView: WKWebView) {
         guard !hasDrawn || launchScroll > 0 else { return }
+        // A fresh tab has no previous page to protect. Let WebKit present incremental content
+        // from commit, even when a deferred script holds DOMContentLoaded. Only restoration
+        // needs to wait for WebKit to lay out the page and reset its scroll position.
+        if reconstruction == nil, launchPicture == nil, launchScroll == 0 {
+            revealPage()
+            return
+        }
         let document = documents
         let navigation = currentNavigation
         webView.callAsyncJavaScript("""
@@ -1597,7 +1603,7 @@ extension BrowserTab: WKNavigationDelegate {
             pinsItsTop = false
             pinsItsBottom = false
         }
-        uncoverAfterPaint(in: webView)
+        uncoverFirstPage(in: webView)
         applyZoom()
     }
 
@@ -1624,7 +1630,7 @@ extension BrowserTab: WKNavigationDelegate {
         onNavigation?(self, url, resolvedTitle, countsAsVisit)
         notePinnedTop()
         // WebKit can return the new page to the top after the load finishes, on its first drawn frame.
-        if hasDrawn, launchScroll > 0 { uncoverAfterPaint(in: webView) }
+        if hasDrawn, launchScroll > 0 { uncoverFirstPage(in: webView) }
         if hasDrawn { capturePagePreview() }
         guard rawURL.scheme?.lowercased() != ReleaseNotes.bundledScheme else { return }
         let iconGeneration = siteIcons.generation
