@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { gitIn, select } from "@maudecode/ci/lib/suites.js";
+import { changedPaths, gitIn, select } from "@maudecode/ci/lib/suites.js";
 import durations from "../.github/test-durations.json" with { type: "json" };
 import routes from "../.github/ci-suites.json" with { type: "json" };
 
@@ -78,55 +78,56 @@ const website = journey("Settings", "testWebsiteSettingsPanel");
 const rail = journey("EdgeToolbar", "testCustomizeToolbarFromTheHandle");
 const tabs = journey("TabOverview", "testTabOverviewSelectsAndClosesAPrivateTab");
 const address = phone.filter(id => id.startsWith(journey("Xenon") + "/"));
-const shared = [hosted, ...address, tabs, website];
+// PR smoke is deliberately independent of the full matrix and test:phone.
+const launch = session + "/testLaunchDoesNotReadTheLibraryOnMain";
+const held = session + "/testAddressAndSplitRemainUsableWhileTheLibraryIsHeld";
+const privateTabs = hosted + "/BrowserRetentionTests/testPrivateTabsDiscardBrowsingStateAndHandBackToARegularTab";
+const signals = privacy + "/testPageSeesOnlyTheSelectedPrivacySignalsAtDocumentStart";
+const navigation = privacy + "/testGoogleCookieIsAvailableToTheNextRegularSearchTab";
+const hostedSmoke = [launch, held, privateTabs, navigation];
+const uiSmoke = [...address, tabs, settings];
+const phoneSmoke = [held, ...address, shortRail];
+const shared = [...hostedSmoke, ...address, tabs, website];
 const viewport = journey("Viewport", "testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem");
 const chrome = [...shared, rail, viewport];
-// Exercise each feature through the common launch fixture. A fixture-only edit still
-// runs every class because it has no feature owner to supply more specific coverage.
-const smoke = [...address, tabs, website, rail, viewport, settings, journey("Address", "testTypingReplacesOnlyTheCompletedAddressSuffix"),
-  journey("StartPage", "testTheStartPageShowsTheSectionsChosenForIt"),
-  journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab"),
-  journey("PageTools", "testReadingOfflineAfterOriginStops")];
-
-// The session extensions share one XCTestCase. Resolve their actual methods instead
-// of making a cookie-banner change run every launch, tab and viewport case.
-function sessionMethods(file) {
-  const path = resolve(import.meta.dirname, "../Core/Tests/XenonCoreTests", file + ".swift");
-  if (!existsSync(path)) return [session];
-  const source = readFileSync(path, "utf8");
-  const methods = [...source.matchAll(/^    func (test\w+)\(\)/gm)].map(match => session + "/" + match[1]);
-  if (!methods.length || methods.length !== source.match(/\bfunc test/g)?.length || source.includes("XCTSkip")) return [session];
-  return methods;
-}
+const cookies = [session + "/testOneTrustSavesOnlyRequiredCookies", session + "/testChefCookieKeepsProfilingOff",
+  session + "/testDisablingCookieAnswersRemovesTheScriptOnNextNavigation"];
+const darkPages = [session + "/testLiveSchemeObservationInEitherScriptOrder",
+  session + "/testPrivateDarkPageReevaluatesLateStylesAndAppearance", privacy + "/testTurningOffDarkPagesRemovesAnOutstandingPreload"];
+const filters = [privacy + "/testLocalRulesReachFirstAndLazyPagesAndFollowSiteAndPrivateSettings",
+  privacy + "/testAdOptOutKeepsTrackersBlockedWithoutWaitingForCompilation"];
+const library = journey("Library", "testHistoryFromEmptyOverviewSettingsShowsTheChosenPage");
+const typing = journey("Address", "testTypingReplacesOnlyTheCompletedAddressSuffix");
+const link = hosted + "/LinkConsentTests/testTappedLinkIsCleanedBeforeTheFirstRequest";
 
 const owners = {
-  "Browser/CookieAnswers": sessionMethods("SessionNavigationTests"),
-  "Browser/DarkPages": [...sessionMethods("SessionDarkPageTests"), privacy],
-  "Browser/FilterLists": [privacy],
-  "Browser/AppLinks": [hosted + "/LinkConsentTests", session],
+  "Browser/CookieAnswers": cookies,
+  "Browser/DarkPages": darkPages,
+  "Browser/FilterLists": filters,
+  "Browser/AppLinks": [link, session + "/testIncomingAddressStaysPublicAndPreservesItsScheme"],
   "Browser/Downloads": [hosted + "/DownloadStoreTests", journey("PageTools", "testInterruptedDownloadOffersRetryAndReplacesTheFailure")],
   "Browser/BrowserHaptics": [journey("Settings", "testHapticStrengthPersistsWhenOpenedFromSearch")],
   "Browser/BrowserStore": shared,
   "Browser/BrowserTab": shared,
-  "Browser/BrowserWebView": [...shared, journey("Viewport")],
+  "Browser/BrowserWebView": [...shared, viewport],
   "UI/BrowserRootView": chrome,
   "UI/BrowserChrome": chrome,
-  "UI/BrowserNotices": [session, journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
-  "UI/SettingsView": [hosted, settings, search, website, journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab")],
-  "UI/OpenLinksInApps": [hosted + "/LinkConsentTests", settings],
-  "UI/NewTabView": [session, journey("StartPage"), journey("Address", "testTypingReplacesOnlyTheCompletedAddressSuffix")],
-  "UI/PageErrorView": [session, journey("Address")],
-  "UI/ConnectionPanel": [session, journey("Address", "testLockAndPageMenuOpenTheConnectionPanelForAnInsecurePage")],
-  "UI/AddressSuggestionsPage": [hosted, journey("Address"), ...address],
-  "UI/TabOverview": [session, journey("TabOverview"), ...address],
-  "UI/LibraryView": [session, journey("Library"), journey("PageTools", "testReadingOfflineAfterOriginStops")],
+  "UI/BrowserNotices": [held, journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
+  "UI/SettingsView": [launch, settings, search, website, journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab")],
+  "UI/OpenLinksInApps": [link, settings],
+  "UI/NewTabView": [launch, journey("StartPage", "testTheStartPageShowsTheSectionsChosenForIt"), typing],
+  "UI/PageErrorView": [journey("Address", "testErrorMessageStaysClearOfTheSideToolbar"), journey("Address", "testEditingAFailedDestinationKeepsTheAttemptedAddress")],
+  "UI/ConnectionPanel": [session + "/testConnectionPanelReadsAndClearsTheTabsOwnSiteDataAndClosesOnNavigation", journey("Address", "testLockAndPageMenuOpenTheConnectionPanelForAnInsecurePage")],
+  "UI/AddressSuggestionsPage": [held, typing, journey("Address", "testPrivateAddressSuggestionsOmitRegularVisits"), ...address],
+  "UI/TabOverview": [held, tabs, journey("TabOverview", "testStackBrowsesSidewaysAndClosesTheCenteredTabUpward"), ...address],
+  "UI/LibraryView": [library, journey("Library", "testLibraryFilterClosesWithoutDiscardingTheQuery"), journey("PageTools", "testReadingOfflineAfterOriginStops")],
   "UI/ToolbarEditor": [rail, search, journey("EdgeToolbar", "testToolbarTrayScrollsFromAButtonWithoutAddingIt")],
   "UI/BrowserWalkthrough": ["EssentialsKeepPracticeGesturesOnTheirPage", "PowerFeaturesCarryTabLayoutIntoSettings",
     "CanBeSkippedAndReplayedFromAbout"].map(name => journey("Settings", "testWalkthrough" + name))
     .concat(journey("Settings", "testWelcomeCookieChoiceCarriesIntoPrivacySettings")),
-  "UI/ShieldsPanel": [privacy, website],
-  "UI/PrivateLock": shared,
-  "UI/XenonTheme": [session, settings, journey("Settings", "testSwipingBackFromSupportReturnsToLockedTheme")],
+  "UI/ShieldsPanel": [...filters, website],
+  "UI/PrivateLock": [...shared, session + "/testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs"],
+  "UI/XenonTheme": [session + "/testSkySheetColorsThePresentationBelowItsContent", settings, journey("Settings", "testSwipingBackFromSupportReturnsToLockedTheme")],
   "UI/FeedbackSheet": [website, journey("EdgeToolbar", "testPrivatePageReportOffersTheAddressAndCanOmitIt"),
     journey("EdgeToolbar", "testPrivatePageCanResumeAnOlderReportWithoutAddingTheCurrentAddress"),
     journey("Settings", "testSettingsAboutOffersBothTopicsAndLetsYouOptOutOfTriage")],
@@ -135,33 +136,63 @@ const owners = {
 const core = {
   Acknowledgements: [], AppIcons: [], CertificateSummary: [], DefaultBrowser: [], Feedback: [],
   NavigationFailure: [], PageColour: [], PageTools: [], ReleaseNotes: [], WellKnownSites: [],
-  AppLinks: owners["Browser/AppLinks"], FilterLists: [privacy], Privacy: [privacy, hosted + "/BrowserRetentionTests", website],
-  BrowserLayout: chrome, BrowserMenus: [settings, search, rail], AddressResolution: [session, ...address],
-  PublicSuffixList: [session, privacy], LibraryModels: shared, TabSets: [session, tabs],
-  ReleaseHighlights: [session, journey("Settings", "testHighlightsPageBySwipeAndSideTap")],
+  AppLinks: owners["Browser/AppLinks"], FilterLists: filters, Privacy: [signals, privateTabs, website],
+  BrowserLayout: chrome, BrowserMenus: [settings, search, rail], AddressResolution: [held, ...address],
+  PublicSuffixList: [signals, navigation], LibraryModels: shared, TabSets: [session + "/testRestoresAllRegularTabsAndKeepsTheFrontTab", tabs],
+  ReleaseHighlights: [session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption", journey("Settings", "testHighlightsPageBySwipeAndSideTap")],
   SiteIcons: [hosted + "/SiteIconLifecycleTests"],
 };
-// Every native plan runs SwiftPM. These files also need the app host for iOS-only
-// cases or for branches that read shipped resources from the application bundle.
-const hostedTests = new Set(["AcknowledgementsTests", "AddressResolutionTests", "AppIconsTests", "BrowserPrivacyTests",
-  "BrowserRetentionTests", "DownloadStoreTests", "FeedbackTests", "PageToolsTests", "SupportStoreTests"]);
-const packageTests = new Set(["AppLinks", "BrowserLayout", "BrowserMenus", "CertificateSummary", "DefaultBrowser",
-  "FilterList", "LibraryModels", "NavigationFailure", "PageColour", "Privacy", "ReleaseNotes", "SiteIcons"].map(key => key + "Tests"));
+// Some files contain a Swift Testing suite and a differently named iOS XCTestCase.
+const hostedTests = new Map(["AcknowledgementsTests", "AddressResolutionTests", "AppIconsTests", "BrowserPrivacyTests",
+  "BrowserRetentionTests", "DownloadStoreTests", "FeedbackTests", "PageToolsTests", "SupportStoreTests"].map(name => [name, name]));
+hostedTests.set("AppLinksTests", "LinkConsentTests");
+hostedTests.set("SiteIconsTests", "SiteIconLifecycleTests");
+hostedTests.set("LibraryModelsTests", "SnapshotOrderingTests");
+const packageTests = new Set(["BrowserLayout", "BrowserMenus", "CertificateSummary", "DefaultBrowser",
+  "FilterList", "NavigationFailure", "PageColour", "Privacy", "ReleaseNotes"].map(key => key + "Tests"));
 const phoneOwners = new Set(["Browser/BrowserStore", "Browser/BrowserWebView", "Browser/BrowserTab", "UI/BrowserRootView",
   "UI/BrowserChrome", "UI/TabOverview", "UI/AddressSuggestionsPage", "UI/ToolbarEditor", "BrowserLayout", "LibraryModels", "AddressResolution"]);
 
 // Drop a child only when the parent selector really runs it.
 function compact(ids) {
-  return [...ids].filter(id => ![...ids].some(parent => id.startsWith(parent + "/")));
+  const selected = [...ids];
+  return selected.filter(id => !selected.some(parent => id.startsWith(parent + "/")));
 }
 
-export function plan(paths, changedUI = new Map()) {
+// A session extension shares its XCTestCase with unrelated files. If an
+// edit touches setup, expand only the extension when it is safe to enumerate.
+function sessionFallback(file) {
+  // The base class owns lifecycle and shared state for every extension.
+  if (file === "BrowserSessionTests") return [session];
+  const path = "Core/Tests/XenonCoreTests/" + file + ".swift";
+  if (!existsSync(path)) return [session];
+  const source = readFileSync(path, "utf8");
+  const names = [...testMembers(source).methods.keys()].filter(key => key.startsWith("test"));
+  if (!names.length || names.length !== source.match(/\bfunc test/g)?.length || source.includes("XCTSkip")) return [session];
+  return names.map(name => session + "/" + name);
+}
+
+const isSession = name => /^(BrowserSession|Session\w+)Tests$/.test(name);
+function testSuite(path) {
+  const name = /^Core\/Tests\/XenonCoreTests\/(\w+)\.swift$/.exec(path)?.[1];
+  return hostedTests.has(name) || isSession(name) ? name : /^UITests\/(\w+UITests)\.swift$/.exec(path)?.[1];
+}
+
+function testOwner(name) {
+  if (isSession(name)) return session;
+  return hostedTests.has(name) ? hosted + "/" + hostedTests.get(name) : ui + "/" + name;
+}
+
+const packageInput = path => path.startsWith("Core/") || path === "Package.swift" || path === "Package.resolved";
+
+export function plan(paths, methods = new Map()) {
   const chosen = new Set();
   const phoneMethods = new Set();
   const checks = new Set(paths.filter(path =>
     path === "scripts/check-responsiveness.mjs" || path === "scripts/third-party.test.mjs"));
-  const appChange = paths.some(path => /^XenonApp\/.+\.swift$/.test(path) || path.startsWith("Core/Sources/"));
-  let native = false, handset = false;
+  let native = false, fallback;
+  const add = ids => ids.forEach(id => chosen.add(id));
+  const onPhone = ids => ids.forEach(id => phoneMethods.add(id));
   for (const entry of select(routes, paths).paths) {
     if (!entry.suites.includes("ios")) continue;
     const path = entry.path;
@@ -175,45 +206,44 @@ export function plan(paths, changedUI = new Map()) {
     const suite = /^Core\/Tests\/XenonCoreTests\/(\w+)\.swift$/.exec(path)?.[1];
     const feature = app ?? model;
     if (feature && Object.hasOwn(app ? owners : core, feature)) {
-      for (const id of (app ? owners : core)[feature]) chosen.add(id);
-      handset ||= phoneOwners.has(feature);
-    } else if (appChange && (path === "Xenon.xcodeproj/project.pbxproj" ||
-        (path === "UITests/BrowserUITests.swift" && !changedUI.has(path)))) {
-      // CI verifies regeneration. A project.yml change still takes the full fallback.
-      if (path === "Xenon.xcodeproj/project.pbxproj") chosen.add(hosted);
-      for (const id of smoke) chosen.add(id);
-      handset = true;
+      add((app ? owners : core)[feature]);
+      if (phoneOwners.has(feature)) onPhone(phoneSmoke);
     } else if (path.startsWith("UITests/")) {
       const name = /^UITests\/(\w+UITests)\.swift$/.exec(path)?.[1];
-      const ids = changedUI.get(path) ?? [name && name !== "BrowserUITests" ? ui + "/" + name : ui];
-      // The short rail deliberately skips on iPad. A method-only edit must run on the phone.
-      for (const id of ids) {
-        if (id !== shortRail) chosen.add(id);
-        if (phone.includes(id)) phoneMethods.add(id);
-        else handset ||= phone.some(test => test.startsWith(id + "/"));
+      const ids = methods.get(path);
+      if (!ids && (!name || name === "BrowserUITests")) {
+        add(uiSmoke);
+        onPhone(address);
+        continue;
       }
-    } else if (suite && /^(BrowserSession|Session\w+)Tests$/.test(suite)) {
-      for (const id of ["SessionNavigationTests", "SessionDarkPageTests"].includes(suite) ? sessionMethods(suite) : [session]) chosen.add(id);
-      if (suite === "SessionDarkPageTests") chosen.add(privacy);
-      handset ||= ["SessionLaunchTests", "SessionViewportTests", "SessionTabTests"].includes(suite);
+      for (const id of ids ?? [ui + "/" + name]) {
+        if (id !== shortRail) chosen.add(id);
+        onPhone(phone.filter(test => test === id || test.startsWith(id + "/")));
+      }
+    } else if (suite && isSession(suite)) {
+      const ids = methods.get(path) ?? sessionFallback(suite);
+      add(ids);
+      if (["SessionLaunchTests", "SessionViewportTests", "SessionTabTests"].includes(suite)) {
+        onPhone(ids.includes(session) ? [session] : methods.get(path) ?? phoneSmoke);
+      }
+    } else if (suite === "BrowserFixture") {
+      add(hostedSmoke);
     } else if (hostedTests.has(suite)) {
-      chosen.add(hosted + "/" + suite);
-    } else if (suite && packageTests.has(suite)) {
-      if (suite === "AppLinksTests") chosen.add(hosted + "/LinkConsentTests");
-      if (suite === "SiteIconsTests") chosen.add(hosted + "/SiteIconLifecycleTests");
-    } else if (path === "Config/Info.plist") {
-      chosen.add(hosted);
-    } else {
-      return { native: true, pad: all, handset: phone, fallback: path, ...additionalChecks(true) };
+      add(methods.get(path) ?? [testOwner(suite)]);
+    } else if (!packageTests.has(suite)) {
+      // Never discard explicit proof from another path, even for unknown inputs.
+      fallback ??= path;
+      add(hostedSmoke);
+      add(uiSmoke);
+      onPhone(phoneSmoke);
     }
   }
-  return { native, pad: compact(chosen), handset: handset ? phone : [...phoneMethods], ...additionalChecks(native) };
-
-  // Native plans already include responsiveness. Tooling-only checks do not need Xcode.
-  function additionalChecks(withNative) {
-    if (withNative) checks.delete("scripts/check-responsiveness.mjs");
-    return checks.size ? { checks: [...checks] } : {};
-  }
+  const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
+  if (paths.some(packageInput)) result.swift = true;
+  if (fallback) result.fallback = fallback;
+  if (native) checks.delete("scripts/check-responsiveness.mjs");
+  if (checks.size) result.checks = [...checks];
+  return result;
 }
 
 function uiSources() {
@@ -223,7 +253,7 @@ function uiSources() {
 
 // Only extract ordinary members in the suite's four-space layout. Lifecycle
 // overrides, properties and unfamiliar declarations stay in the fixture.
-function uiMembers(text) {
+function testMembers(text) {
   const methods = new Map();
   const member = /^    (?:@MainActor )?(?:private )?func (\w+)\([^{}]*\{(?:[^\n]*\}|\n[\s\S]*?^    \})$/gm;
   const fixture = text.replace(member, (source, method) => {
@@ -231,19 +261,20 @@ function uiMembers(text) {
     if (method.startsWith("test") && !/func test\w+\(\)/.test(source)) return source;
     methods.set(method, source);
     return "";
-  }).replace(/^\s*\/\/.*$/gm, "").replace(/^\s*\n/gm, "");
-  return { methods, fixture };
+  });
+  const layout = fixture.replace(/^\s*\/\/.*$/gm, "").replace(/^\s*\n/gm, "");
+  return { methods, fixture, layout };
 }
 
 // Follow helper references through other helpers, even when a caller's file
 // didn't change. A reference outside a method can affect every test in scope.
-function callers({ methods, fixture }, changed) {
+function callers({ methods, layout }, changed) {
   const affected = new Set(changed);
   // Interpolations can contain nested quotes and use raw-string delimiters.
   // Keep those lines intact so stripping a literal never hides a caller.
   const references = source => source.split("\n").map(line =>
     /\\#*\(/.test(line) ? line : line.replace(/"(?:\\.|[^"\\])*"|\/\/.*/g, " ")).join("\n");
-  const outside = references(fixture);
+  const outside = references(layout);
   const bodies = [...methods].map(([key, source]) => [key, references(source)]);
   // Set iteration visits newly discovered callers and terminates even for cycles.
   for (const method of affected) {
@@ -257,16 +288,28 @@ function callers({ methods, fixture }, changed) {
 }
 
 export function changedMethods(name, before, after, files = []) {
-  const first = uiMembers(before), last = uiMembers(after);
-  if (first.fixture !== last.fixture) return;
+  const first = testMembers(before), last = testMembers(after);
+  if (first.layout !== last.layout) return;
   const changed = [...new Set([...first.methods.keys(), ...last.methods.keys()])]
     .filter(key => first.methods.get(key) !== last.methods.get(key));
   const affected = callers(last, changed);
   if (!affected?.size) return;
+  // A method selected alone must execute. Keep the suite when the changed
+  // hosted method can skip, even through a helper (e.g. a legacy viewport).
+  if ((isSession(name) || hostedTests.has(name)) && after.includes("XCTSkip")) {
+    const gates = [...last.methods].filter(([, body]) => body.includes("XCTSkip")).map(([key]) => key);
+    const gated = callers(last, gates);
+    if (!gates.length || !gated || [...affected].some(key => gated.has(key))) return;
+  }
   const selected = new Set();
+  const representatives = new Map();
   function addTests(suite, members, users) {
-    for (const method of members.methods.keys()) {
-      if (method.startsWith("test") && users.has(method)) selected.add(ui + "/" + suite + "/" + method);
+    for (const [method, body] of members.methods) {
+      if (!method.startsWith("test") || !users.has(method)) continue;
+      const id = testOwner(suite) + "/" + method;
+      selected.add(id);
+      // Prefer an ordinary journey over one that requires a special screen size.
+      if (!body.includes("XCTSkip") && !representatives.has(suite)) representatives.set(suite, id);
     }
   }
   if (name === "BrowserUITests") {
@@ -274,13 +317,21 @@ export function changedMethods(name, before, after, files = []) {
       if (file === "BrowserUITests.swift") continue;
       const suite = /^(\w+UITests)\.swift$/.exec(file)?.[1];
       if (!suite || !source.includes("class " + suite + ": BrowserUITests")) return;
-      const members = uiMembers(source);
+      const members = testMembers(source);
       const users = callers(members, affected);
       if (!users) return;
       addTests(suite, members, users);
     }
   } else {
     addTests(name, last, affected);
+  }
+  // A common helper can reach nearly every class. Sample two distinct
+  // classes in stable file order plus phone journeys. Direct edits are
+  // always unioned separately by plan().
+  if (name === "BrowserUITests" && selected.size > 8) {
+    const sample = new Set([...representatives.values()].slice(0, 2));
+    for (const id of phone) if (selected.has(id)) sample.add(id);
+    if (sample.size) return [...sample];
   }
   if (selected.size) return [...selected];
 }
@@ -294,7 +345,7 @@ function changedPlan() {
   ].join("").split("\0").filter(Boolean);
   const methods = new Map();
   for (const path of paths) {
-    const name = /^UITests\/(\w+UITests)\.swift$/.exec(path)?.[1];
+    const name = testSuite(path);
     if (!name || !existsSync(path) || !git(["ls-tree", base, "--", path])) continue;
     const ids = changedMethods(name, git(["show", base + ":" + path]), readFileSync(path, "utf8"),
       name === "BrowserUITests" ? uiSources() : []);
@@ -327,9 +378,13 @@ export function cases(nodes) {
   });
 }
 
+function selectedCases(results, id) {
+  return results.filter(test => test.id === id || test.id.startsWith(id + "/"));
+}
+
 export function verify(results, selection) {
   for (const id of selection) {
-    const matches = results.filter(test => test.id === id || test.id.startsWith(id + "/"));
+    const matches = selectedCases(results, id);
     if (!matches.some(test => ["Passed", "Failed", "Expected Failure"].includes(test.result))) {
       throw new Error("No test executed for " + id);
     }
@@ -431,10 +486,9 @@ function run(command, args) {
   if (child.status !== 0) throw new Error(command + " exited with " + (child.signal || child.status));
 }
 
-function fast(prePush = false) {
+function fast(swift = true) {
   run("node", ["scripts/check-responsiveness.mjs"]);
-  // The ready PR compiles the simulator and tests the Swift package in CI.
-  if (!prePush) run("xcrun", ["swift", "test", "--jobs", "3"]);
+  if (swift) run("xcrun", ["swift", "test", "--jobs", "3"]);
 }
 
 function checkout() {
@@ -514,7 +568,9 @@ async function simulate(selection, device, build = buildLocalTests(), retries = 
   describe(report);
   verify(report.tests, selection);
   const failed = report.tests.some(t => t.result === "Failed");
-  reports?.push(report);
+  // A failed test can have passing siblings. Infrastructure errors cannot
+  // supply reusable evidence, even if Xcode wrote a partial bundle.
+  if (build.shard || status === 0 || (failed && status === 65)) reports?.push({ ...report, path });
   if (failed && retries && id && (status === 65 || status === 0)) {
     const subset = failedSelection(report.tests);
     console.warn("::warning::Retrying only failed tests on " + id + ": " + subset.join(", "));
@@ -524,52 +580,110 @@ async function simulate(selection, device, build = buildLocalTests(), retries = 
   return path;
 }
 
-// Reuse only clean, input-identical validation in this checkout. A failed invocation invalidates
-// the previous receipt before it starts. Explicit focus, retry and full runs always execute.
-function receiptKey(source, selection, pad, handset) {
+const receipt = ".build/xenon-validation.json";
+const digest = value => createHash("sha256").update(value).digest("hex");
+
+// Only isolate ordinary XCTest methods. Helpers, fixture code, app sources,
+// tooling, file modes and unrecognized inputs are shared by every method.
+function validationKeys(source, selection, pad, handset) {
   if (source.dirty || process.env.TEST_POOL_HOST === "remote") return;
   const version = execFileSync("xcodebuild", ["-version"], { encoding: "utf8" });
   const runtime = selection.pad.length || selection.handset.length
     ? execFileSync("xcrun", ["simctl", "list", "runtimes", "-j"], { encoding: "utf8" }) : undefined;
-  // Include the path, mode and blob ID of every tracked input except known
-  // documentation and release metadata. Unknown files invalidate the receipt.
+  const context = JSON.stringify({ pad, handset, version, runtime, sdk: process.env.SDKROOT,
+    toolchains: process.env.TOOLCHAINS, developer: process.env.DEVELOPER_DIR, host: process.env.TEST_POOL_HOST });
   const tree = gitIn(process.cwd())(["ls-tree", "-r", "-z", source.commit]);
-  const inputs = createHash("sha256");
+  const full = createHash("sha256").update(context);
+  const common = full.copy();
+  const methods = new Map();
+  const referenced = new Set();
   for (const entry of tree.split("\0")) {
     const path = entry.slice(entry.indexOf("\t") + 1);
-    if (!/^(?:(?:README|AGENTS|ENGINE|NOTICE)\.md$|Docs\/|changelog\.d\/|site\/)/.test(path)) inputs.update(entry + "\0");
+    if (!path || /^(?:(?:README|AGENTS|ENGINE|NOTICE)\.md$|Docs\/|changelog\.d\/|site\/)/.test(path)) continue;
+    full.update(entry + "\0");
+    const suite = testSuite(path);
+    if (!suite || !entry.startsWith("100644 blob ")) {
+      common.update(entry + "\0");
+      continue;
+    }
+    const text = readFileSync(path, "utf8");
+    // A test called as a helper can affect a different method's proof.
+    for (const match of text.matchAll(/(?<!func )\btest\w+\b/g)) referenced.add(match[0]);
+    const { methods: members, fixture } = testMembers(text);
+    common.update(path + "\0" + fixture + "\0");
+    for (const [name, body] of members) {
+      if (name.startsWith("test")) methods.set(testOwner(suite) + "/" + name, digest(body));
+      else common.update(body + "\0");
+    }
   }
-  return JSON.stringify({ inputs: inputs.digest("hex"), selection, pad, handset, version, runtime,
-    sdk: process.env.SDKROOT, toolchains: process.env.TOOLCHAINS, developer: process.env.DEVELOPER_DIR,
-    host: process.env.TEST_POOL_HOST });
+  for (const [id, hash] of methods) {
+    if (referenced.has(id.split("/").at(-1))) common.update(id + "\0" + hash);
+  }
+  // A whole suite or an unrecognized method needs the exact source tree.
+  const base = common.digest("hex");
+  const key = full.digest("hex");
+  return { key, method: id => methods.has(id) ? base + methods.get(id) : key };
 }
 
 async function validate(selection, pad, handset) {
   const source = checkout();
-  const receipt = ".build/xenon-validation.json";
-  const key = receiptKey(source, selection, pad, handset);
-  if (key && existsSync(receipt)) {
-    const previous = JSON.parse(readFileSync(receipt, "utf8"));
-    if (previous.key === key && previous.bundles.every(path => existsSync(path))) {
-      console.log("Reusing verified validation from", previous.commit, "for", source.commit, previous.bundles);
-      return;
+  const keys = validationKeys(source, selection, pad, handset);
+  const previous = keys && existsSync(receipt) ? JSON.parse(readFileSync(receipt, "utf8")) : {};
+  rmSync(receipt, { force: true });
+  const passes = {};
+  const pending = [];
+  for (const [ids, device] of [[selection.pad, pad], [selection.handset, handset]]) {
+    const remaining = ids.filter(id => {
+      const name = device + "/" + id;
+      const saved = previous.passes?.[name];
+      if (!saved || saved.key !== keys.method(id) || !existsSync(saved.bundle)) return true;
+      console.log("Reusing", id, "on", device, "from", saved.commit, saved.bundle);
+      passes[name] = saved;
+      return false;
+    });
+    if (remaining.length) pending.push([remaining, device]);
+  }
+  const reused = keys && previous.key === keys.key && (!selection.swift || previous.swift);
+  if (reused) console.log("Reusing verified validation from", previous.commit, "for", source.commit, "(non-simulator checks)");
+  else fast(!!selection.swift);
+  const build = pending.length ? buildLocalTests(source) : undefined;
+  for (const [ids, device] of pending) {
+    const reports = [];
+    try {
+      await simulate(ids, device, build, 0, reports);
+    } finally {
+      if (keys && reports.length) {
+        const [report] = reports;
+        for (const id of ids) {
+          const matches = selectedCases(report.tests, id);
+          if (matches.length && matches.every(test => test.result === "Passed")) {
+            passes[device + "/" + id] = { key: keys.method(id), commit: source.commit, bundle: report.path };
+          }
+        }
+        save();
+      }
     }
   }
-  rmSync(receipt, { force: true });
-  fast();
-  const bundles = [];
-  if (selection.pad.length || selection.handset.length) {
-    const build = buildLocalTests(source);
-    if (selection.pad.length) bundles.push(await simulate(selection.pad, pad, build));
-    if (selection.handset.length) bundles.push(await simulate(selection.handset, handset, build));
-  }
-  if (key && JSON.stringify(checkout()) === JSON.stringify(source)) {
+  if (!pending.length) save();
+
+  function save() {
+    if (!keys || JSON.stringify(checkout()) !== JSON.stringify(source)) return;
     mkdirSync(".build", { recursive: true });
-    writeFileSync(receipt, JSON.stringify({ key, commit: source.commit, bundles }));
+    writeFileSync(receipt, JSON.stringify({ key: keys.key, commit: reused ? previous.commit : source.commit,
+      swift: selection.swift, passes }));
   }
 }
 
 async function main([mode, ...args]) {
+  if (mode === "package-changed") {
+    const [base] = args;
+    // Run SwiftPM if the PR base is unavailable in the shallow checkout.
+    try {
+      return console.log(!base || changedPaths(gitIn(process.cwd()), base, "HEAD").some(packageInput));
+    } catch {
+      return console.log(true);
+    }
+  }
   if (mode === "health") {
     if (!args.length) throw new Error("Specify one or more .xcresult paths");
     const reports = [...new Set(args.map(path => resolve(path)))].map(path => readBundle(path));
@@ -632,7 +746,7 @@ async function main([mode, ...args]) {
   if (args.length) throw new Error("Unexpected arguments for " + mode);
   switch (mode) {
     case "fast": return fast();
-    case "prepush": return fast(true);
+    case "prepush": return fast(false);
     case "phone": return simulate(phone, handset);
     case "integration": return simulate([hosted], pad);
     case "ui": return simulate([ui], pad);
@@ -644,7 +758,7 @@ async function main([mode, ...args]) {
 if (import.meta.main) {
   const args = process.argv.slice(2);
   // A kernel lock survives neither a crash nor a killed process. Waiting here holds no lease.
-  if (process.platform === "darwin" && !args.includes("--dry-run") && !["health", "fast", "prepush"].includes(args[0]) &&
+  if (process.platform === "darwin" && !args.includes("--dry-run") && !["health", "fast", "prepush", "package-changed"].includes(args[0]) &&
       process.env.XENON_TEST_LOCK !== process.cwd()) {
     mkdirSync(".build", { recursive: true });
     const child = spawnSync("/usr/bin/lockf", ["-k", ".build/xenon-test.lock", process.execPath, process.argv[1], ...args], {
@@ -653,6 +767,12 @@ if (import.meta.main) {
     if (child.error) throw child.error;
     process.exitCode = child.status ?? 1;
   } else {
-    await main(args);
+    try {
+      await main(args);
+    } catch (error) {
+      // A failed explicit rerun supersedes earlier successful local evidence.
+      if (["focus", "phone", "failed", "integration", "ui", "full"].includes(args[0])) rmSync(receipt, { force: true });
+      throw error;
+    }
   }
 }

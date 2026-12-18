@@ -98,15 +98,17 @@ PRs and prior decisions first. Audits never change labels, code or release statu
 
 **Validation.** Read the [native test workflow](README.md#native-test-workflow) before adding or changing tests.
 Every agent, including Factory workers, uses `pnpm test` as the app PR gate. Preview with
-`pnpm test --dry-run`. The runner includes responsiveness and Swift package checks for native work
-and selects hosted tests, UI journeys and devices from the diff. Add `pnpm test:focus` for any changed
-behavior the selection misses and update its owner mapping. Preserve UI evidence for changed interactions
+`pnpm test --dry-run`. The runner checks responsiveness for native work and runs Swift package tests
+for changes to package inputs. It selects hosted tests, UI journeys and devices from the diff.
+Add `pnpm test:focus` for any changed behavior the selection misses and update its owner mapping. Preserve UI evidence for changed interactions
 and inspect revised wording on affected layouts. Use the Xenon scheme and the shared Simlock queue.
 Keep local runs serial per checkout. Never dispatch or wait for a separate full regression for an
 ordinary PR. If a run is interrupted, keep the completed cases and pass only unrun selectors to
 `pnpm test:focus` on iPad or `pnpm test:phone` on iPhone. Report the original tested commit for any
 reused local results. Always require CI on the current PR head.
-Unknown native inputs select broader coverage automatically. [Hosted regression](README.md#hosted-regression) runs on
+Use the changed methods and smoke tests in the preview. Unmapped native inputs get smoke coverage.
+Add focused tests for uncovered risks, especially privacy and session restoration. Never substitute
+a smoke pass for direct proof of the fix. [Hosted regression](README.md#hosted-regression) runs on
 five parallel GitHub-hosted Macs for main and manual CI. Releases reuse a complete pass on the selected
 commit or run the suite on three GetMac runners.
 Record the selection and results in the PR.
