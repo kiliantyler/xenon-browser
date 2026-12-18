@@ -170,7 +170,9 @@ function simulatorFixture(t) {
         -destination) destination=$2 ;;
         -xctestrun) artifact=$2 ;;
         -resultBundlePath) bundle=$2 ;;
+        -test-enumeration-output-path) cp inventory "$2"; exit 0 ;;
         -only-testing:*) echo "$1" >> selectors ;;
+        -skip-testing:*) echo "$1" >> exclusions ;;
       esac
       shift
     done
@@ -182,6 +184,21 @@ function simulatorFixture(t) {
     else
       mkdir "$bundle"
       echo "$artifact" >> consumed
+      if [ -f inject ]; then
+        paste -sd, selectors >> attempts
+        if [ "$TEST_POOL_WATCH_SPRINGBOARD" = 1 ] && { [ ! -f stalled ] || [ "$STALL_TEST" = twice ]; }; then
+          touch stalled
+          echo '{"test":"${focusMethod}","device":"12345678-1234-1234-1234-123456789ABC"}' > "$bundle.springboard.json"
+          if [ -f partial ]; then
+            cp partial completed
+          else
+            head -n 1 selectors > completed
+          fi
+          mv completed "$bundle/ran"
+          exit 130
+        fi
+      fi
+      cp selectors "$bundle/ran"
       if [ ! -f original ]; then echo newer > head; fi
     fi
   `);
@@ -194,17 +211,58 @@ function simulatorFixture(t) {
         { nodeType: "Test Case", result: "Passed", nodeIdentifierURL: "test://com.apple.xcode/Xenon/${focusMethod}Other" },
       ] }));
     } else if (process.argv[2] === "xcresulttool") {
-      const ids = require("node:fs").readFileSync("selectors", "utf8").trim().split("\\n");
+      const ids = require("node:fs").readFileSync(process.argv.at(-1) + "/ran", "utf8").trim().split("\\n");
       const testNodes = ids.map(id => ({
         nodeType: "Test Case", result: id.endsWith(process.env.FAILED_ID || "!") ? "Failed" : "Passed",
         nodeIdentifierURL: id.replace("-only-testing:", "test://com.apple.xcode/Xenon/") +
           (id.includes("/") ? (id.split("/").length === 2 ? "/testCase" : "") : "/Suite/testCase"),
       }));
-      console.log(JSON.stringify({ devices: [], testNodes }));
+      const devices = process.env.STALL_TEST ? [{ deviceId: process.env.STALL_TEST === "same-device"
+        ? "12345678-1234-1234-1234-123456789ABC" : "another" }] : [];
+      console.log(JSON.stringify({ devices, testNodes }));
     }
   `, { mode: 0o755 });
   return cwd;
 }
+
+for (const outcome of ["once", "twice", "other-failure", "same-device"]) test("local SpringBoard recovery " + outcome, t => {
+  const cwd = simulatorFixture(t);
+  writeFileSync(join(cwd, "inject"), "");
+  const ids = [focusMethod + "Before", focusMethod, focusMethod + "After"];
+  const run = () => execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "focus", ...ids],
+    { cwd, stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, STALL_TEST: outcome,
+      FAILED_ID: outcome === "other-failure" ? "Before" : "", XENON_IPAD: "", TEST_POOL_HOST: "local" } });
+  if (outcome === "once") run();
+  else if (outcome === "same-device") assert.throws(run, /requires a fresh simulator/);
+  else assert.throws(run, outcome === "twice" ? /SpringBoard stalled again/ : /Other tests failed/);
+  const attempts = readFileSync(join(cwd, "attempts"), "utf8").trim().replaceAll("-only-testing:", "").split("\n");
+  const rest = outcome === "once" ? [ids[2]] : [];
+  assert.deepEqual(attempts, [ids.join(","), focusMethod, ...rest]);
+  const actions = readFileSync(join(cwd, "actions"), "utf8").trim().split("\n");
+  assert.equal(actions.filter(action => action.startsWith("build-for-testing")).length, 1);
+  assert.match(actions[2], /id=12345678-1234-1234-1234-123456789ABC$/);
+});
+
+for (const last of [true, false]) test("SpringBoard recovery excludes exhausted suites, last method " + last, t => {
+  const cwd = simulatorFixture(t);
+  const settings = "XenonUITests/SettingsUITests";
+  const library = "XenonUITests/LibraryUITests";
+  const before = [library + "/testDone", focusMethod + "Before"];
+  const enabled = [...before, focusMethod, ...last ? [] : [focusMethod + "After"]];
+  writeFileSync(join(cwd, "inventory"), JSON.stringify({ errors: [], values: [{
+    enabledTests: enabled.map(id => ({ identifier: id + "()" })),
+    disabledTests: [{ identifier: library + "/testDisabled()" }],
+  }] }));
+  writeFileSync(join(cwd, "inject"), "");
+  writeFileSync(join(cwd, "partial"), before.map(id => "-only-testing:" + id).join("\n"));
+  execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "focus", library, settings],
+    { cwd, stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, STALL_TEST: "suite",
+      XENON_IPAD: "", TEST_POOL_HOST: "local" } });
+  const attempts = readFileSync(join(cwd, "attempts"), "utf8").trim().replaceAll("-only-testing:", "").split("\n");
+  assert.deepEqual(attempts, [library + "," + settings, focusMethod, ...last ? [] : [settings]]);
+  if (!last) assert.deepEqual(readFileSync(join(cwd, "exclusions"), "utf8").trim().split("\n"),
+    ["-skip-testing:" + focusMethod, "-skip-testing:" + focusMethod + "Before"]);
+});
 
 for (const [mode, args, devices] of [
   ["affected", [], ["pad", "phone"]],
