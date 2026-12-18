@@ -387,10 +387,12 @@ function selectedCases(results, id) {
   return results.filter(test => test.id === id || test.id.startsWith(id + "/"));
 }
 
-export function verify(results, selection) {
+// A retried method that now skips failed before reaching its device check: the skip is its outcome there.
+export function verify(results, selection, retried = false) {
+  const ran = ["Passed", "Failed", "Expected Failure", ...retried ? ["Skipped"] : []];
   for (const id of selection) {
     const matches = selectedCases(results, id);
-    if (!matches.some(test => ["Passed", "Failed", "Expected Failure"].includes(test.result))) {
+    if (!matches.some(test => ran.includes(test.result))) {
       throw new Error("No test executed for " + id);
     }
   }
@@ -409,7 +411,7 @@ function readBundle(path, allowRelaunch = false) {
   return { devices, tests: cases(testNodes) };
 }
 
-// Xcode reports a pre-test runner startup crash as a synthetic case under
+// Xcode reports a pre-test runner startup crash or timeout as a synthetic case under
 // System Failures, sometimes without a symbolicated handleStalledWait: frame.
 // Require a single path down the entire tree so a partially executed suite never restarts.
 function startupStall(nodes) {
@@ -419,7 +421,7 @@ function startupStall(nodes) {
       const [issue] = node.children;
       return issue.nodeType === "Test Case" && !issue.nodeIdentifierURL && issue.result === "Failed"
         && failureMessages(issue.children).some(message =>
-          message.startsWith("The test runner crashed while preparing to run tests:"));
+          /^The test runner (?:crashed|timed out) while preparing to run tests\b/.test(message));
     }
     if (node.nodeType === "Test Case") return false;
     nodes = node.children;
@@ -615,7 +617,7 @@ async function recoverIdleStall(path, selection, build, recovery) {
   return simulate(pending, destination, build, 0, undefined, { device, skip });
 }
 
-async function simulate(selection, device, build = buildLocalTests(), retries = 0, reports, recovery) {
+async function simulate(selection, device, build = buildLocalTests(), retries = 0, reports, recovery, retried = false) {
   const root = ".build/xenon-results";
   mkdirSync(root, { recursive: true });
   const dir = mkdtempSync(join(root, "run-"));
@@ -655,10 +657,10 @@ async function simulate(selection, device, build = buildLocalTests(), retries = 
   }
   if (report.stalled) {
     console.warn("::warning::XCTest stalled before running any tests. Relaunching once on " + id);
-    return simulate(selection, "id=" + id, build, retries, reports);
+    return simulate(selection, "id=" + id, build, retries, reports, undefined, retried);
   }
   describe(report);
-  verify(report.tests, selection);
+  verify(report.tests, selection, retried);
   const failed = report.tests.some(t => t.result === "Failed");
   // A failed test can have passing siblings. Infrastructure errors cannot
   // supply reusable evidence, even if Xcode wrote a partial bundle.
@@ -666,7 +668,7 @@ async function simulate(selection, device, build = buildLocalTests(), retries = 
   if (failed && retries && id && (status === 65 || status === 0)) {
     const subset = failedSelection(report.tests);
     console.warn("::warning::Retrying only failed tests on " + id + ": " + subset.join(", "));
-    return simulate(subset, "id=" + id, build, retries - 1, reports);
+    return simulate(subset, "id=" + id, build, retries - 1, reports, undefined, true);
   }
   if (status !== 0 || failed) throw new Error("Check " + path);
   return path;
