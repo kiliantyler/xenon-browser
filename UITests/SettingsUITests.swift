@@ -596,7 +596,8 @@ final class SettingsUITests: BrowserUITests {
 
     // BrowserMenusTests covers the query matrix. All matches use one NavigationLink in SettingsView.
     func testSettingsSearchOpensToolbarsOnTheActiveLayout() {
-        configure(["-xenon.device.folds": "YES"])
+        configure(["-xenon.device.folds": "YES", "-xenon.pill.bottom": "NO",
+                   "-xenon.pill.buttons": "tabs,handle,share", "-xenon.pill.overflow": "history,downloads,settings"])
         openSettings()
         XCTAssertFalse(app.searchFields["Search Settings"].exists)
         let search = app.buttons["Search Settings"]
@@ -621,7 +622,11 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.segmentedControls.buttons["Unfolded"].isSelected)
         XCTAssertTrue(app.buttons["Contextual Buttons"].appears())
         XCTAssertTrue(app.segmentedControls.buttons["Folded"].exists)
-        XCTAssertTrue(app.descendants(matching: .any)["Toolbar preview"].exists)
+        let preview = app.descendants(matching: .any)["Toolbar preview"].firstMatch
+        XCTAssertTrue(preview.appears())
+        captureHighlight("Toolbar preview with More")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'In More:'")).firstMatch.exists)
+        XCTAssertTrue((preview.value as? String)?.contains("Downloads") == true)
         app.navigationBars["Toolbars"].buttons.firstMatch.tap()
         let close = app.buttons["Close search"]
         XCTAssertTrue(close.appears())

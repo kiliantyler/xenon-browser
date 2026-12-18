@@ -258,6 +258,10 @@ struct BrowserWalkthrough: View {
 
     private func page(_ item: Step, size: CGSize, compact: Bool, top: CGFloat) -> some View {
         let width = compact ? size.width * 0.36 : size.width
+        // Measure at the final text width, even when the pager first proposes a
+        // narrow size during presentation. A transient wrap must not size the sheet.
+        let column = compact ? size.width - width : size.width
+        let lessonWidth = min(440, max(0, column - 44))
         let fraction = feedbackOnly ? 0.5 : item == .menu || item == .tabs ? 0.26 : 0.33
         let artHeight = if item == .moveButtons {
             // Leave the practice address and the entire drag range above the pager.
@@ -285,12 +289,13 @@ struct BrowserWalkthrough: View {
             ScrollView {
                 lesson(item)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: highlights.isEmpty ? nil : lessonWidth, alignment: .center)
                     .frame(maxWidth: 440)
                     .padding(.horizontal, 22)
                     .padding(.vertical, 12)
                     // Measure the intrinsic lesson, before the viewport fills any extra space.
                     .onGeometryChange(for: CGFloat.self) { proxy in
-                        guard case .highlight = item else { return 0 }
+                        guard case .highlight = item, lessonWidth > 0 else { return 0 }
                         return ceil(proxy.size.height + (compact ? 48 : artHeight))
                     } action: { measured in
                         if measured > 0 { pageHeights[item] = measured }
@@ -357,27 +362,25 @@ struct BrowserWalkthrough: View {
     @ViewBuilder private func preview(_ kind: ReleaseNotes.Highlight.Preview, active: Bool) -> some View {
         switch kind {
         case .contextualButtons:
-            VStack(spacing: 8) {
-                ForEach(ContextualButton.Context.allCases, id: \.self) { context in
-                    HStack {
-                        Text(context.title).font(.subheadline.weight(.medium))
-                        Spacer()
-                        ForEach(context.buttons) { button in
-                            Image(systemName: button.symbol)
-                                .frame(width: 34, height: 34)
-                                .foregroundStyle(theme.tint)
-                                .background(theme.tint.opacity(0.12), in: Circle())
-                                .opacity(contextual.enabled && contextual.visibility(button).wrappedValue ? 1 : 0.25)
-                        }
-                    }
+            VStack(spacing: 12) {
+                HStack(spacing: 24) {
+                    ToolbarButton.preview([.share, .tabs], bar: false, scale: 0.7)
+                        .floatingBrowserControl()
+                    Image(systemName: "arrow.forward").foregroundStyle(.secondary)
+                    ToolbarButton.preview([.share, .tabs], bar: false, scale: 0.7,
+                                          contextual: contextual.enabled ? [.pauseResume, .stopListening] : [])
+                        .floatingBrowserControl()
+                        .geometryGroup()
                 }
-                Divider()
+                .frame(height: 124)
+                .accessibilityHidden(true)
                 contextual.toggle
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(theme.panel, in: .rect(cornerRadius: 22))
             }
             .multilineTextAlignment(.leading)
-            .padding(16)
             .frame(maxWidth: 350)
-            .background(theme.panel, in: .rect(cornerRadius: 22))
             .animation(motion, value: contextual.enabled)
         case .toolbarOverflow:
             let pinned = ToolbarButton.stored(storedButtons)

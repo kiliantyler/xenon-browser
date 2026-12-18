@@ -5,22 +5,22 @@ extension ReleaseNotes {
     /// release containing a feature has a number. A rebuild of that tag is not an upgrade.
     public static let highlights: [Highlight] = [
         Highlight(id: "side-toolbar-editor", after: firstBatch, title: "Make the toolbar yours",
-                  detail: "Hold the handle and drag buttons to rearrange them. Try it here without changing your toolbar.",
+                  detail: "Hold the handle to try a new button layout.",
                   preview: .toolbarEditor),
         Highlight(id: "hidden-toolbars", after: firstBatch, title: "Choose what stays visible",
-                  detail: "When toolbars hide, keep the address visible or resize the edge tab.",
+                  detail: "Keep the address or a small edge tab in reach.",
                   preview: .hiddenToolbars, control: .hiddenToolbars),
         Highlight(id: "clean-tracking-links", after: firstBatch, title: "Cleaner links",
-                  detail: "Xenon removes common tracking codes from links you open, copy and share. Change this in Privacy & Security.",
+                  detail: "Xenon strips tracking codes from links you open or share.",
                   preview: .trackingLinks, control: .trackingLinks),
         Highlight(id: "reader-appearance", after: boundary("1.6.0"), title: "Read articles your way",
-                  detail: "Pick a color here. In Reader, tap Reader Appearance in the page menu for fonts and text size. Turn on Use Reader Automatically in Website Settings.",
+                  detail: "Choose a page color, font and text size for Reader.",
                   preview: .readerAppearance),
         Highlight(id: "toolbar-overflow", after: boundary("1.6.0"), title: "Keep shortcuts in More",
-                  detail: "Extra buttons move to More when you listen. Pick shortcuts to keep there, or hold the toolbar handle and choose More.",
+                  detail: "Keep favorite actions handy without crowding the toolbar.",
                   preview: .toolbarOverflow),
-        Highlight(id: "contextual-buttons", after: boundary("1.6.0"), title: "Buttons for the moment",
-                  detail: "Reader and Listen to Page add controls to the side toolbar while you use them. Choose each button in Settings → Toolbars → Contextual Buttons.",
+        Highlight(id: "contextual-buttons", after: boundary("1.6.0"), title: "A toolbar that adapts",
+                  detail: "Extra buttons appear when you need them, then tuck away.",
                   preview: .contextualButtons)
     ]
 

@@ -92,6 +92,7 @@ public struct BrowserLayout {
     }
 
     public static let editingSlot: CGFloat = 56
+    public static let popoverWidth: CGFloat = 280
 
     /// A short pane scrolls the contents of the pill, keeping full-sized drop targets.
     public static func toolbarEditor(pane: CGSize, placement: Controls, slots: Int) -> (pill: CGRect, tray: CGRect) {
@@ -101,7 +102,7 @@ public struct BrowserLayout {
         let edge = right ? placement.buttons.maxX - side : placement.buttons.minX
         let y = min(max(0, placement.buttons.midY - height / 2), pane.height - height)
         let pill = CGRect(x: edge, y: y, width: side, height: height)
-        let width = min(340, max(0, (right ? pill.minX : pane.width - pill.maxX) - 24))
+        let width = min(popoverWidth, max(0, (right ? pill.minX : pane.width - pill.maxX) - 24))
         let trayHeight = min(480, pane.height - 16)
         let tray = CGRect(x: right ? pill.minX - width - 12 : pill.maxX + 12,
                           y: min(max(8, pill.midY - trayHeight / 2), pane.height - trayHeight - 8),

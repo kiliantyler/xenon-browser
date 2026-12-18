@@ -58,12 +58,7 @@ struct ReaderAppearance: View {
     let hide: () -> Void
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            controls.fixedSize(horizontal: false, vertical: true)
-            ScrollView { controls }
-        }
-        .frame(width: 280)
-        .presentationCompactAdaptation(.popover)
+        BrowserPopover { controls }
     }
 
     private var controls: some View {

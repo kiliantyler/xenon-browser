@@ -54,19 +54,18 @@ struct ToolbarEditor<Resting: View>: View {
         let pill = editing ? frames.pill : placement.buttons
         ZStack {
             if editing {
-                Color.black.opacity(0.32)
+                Color.clear
+                    .contentShape(Rectangle())
                     .ignoresSafeArea()
                     .onTapGesture(perform: done)
                     .accessibilityHidden(true)
                 let tray = frames.tray
-                palette
-                    .frame(width: tray.width, height: tray.height)
-                    .background(theme.paper.opacity(0.85), in: .rect(cornerRadius: 28))
-                    .clipShape(.rect(cornerRadius: 28))
-                    .floatingBrowserControl(in: RoundedRectangle(cornerRadius: 28))
-                    .geometryGroup()
-                    .transition(.scale(scale: 0.84, anchor: placement.onRight ? .trailing : .leading)
-                        .combined(with: .opacity))
+                let row = CGFloat(buttons.firstIndex(of: .handle) ?? 0) + 0.5
+                let anchor = CGPoint(x: pill.midX - tray.minX, y: pill.minY + side * row - scroll - tray.minY)
+                let origin = UnitPoint(x: placement.onRight ? 1 : 0, y: min(1, max(0, anchor.y / tray.height)))
+                BrowserPopover(width: tray.width, anchor: anchor, header: { header }) { palette }
+                    .frame(height: tray.height)
+                    .transition(.scale(scale: 0.84, anchor: origin).combined(with: .opacity))
                     .position(x: tray.midX, y: tray.midY)
             }
             // Keep the same glass and clip throughout the hold, expansion and return.
@@ -103,44 +102,43 @@ struct ToolbarEditor<Resting: View>: View {
         .animation(editing ? motion : nil, value: stored)
     }
 
+    private var header: some View {
+        HStack(spacing: 4) {
+            if let settings {
+                BrowserControl(title: "Toolbar Settings", symbol: "gearshape",
+                               feedback: .actionOwned, action: settings)
+            }
+            Spacer(minLength: 0)
+            Picker("Customize Toolbar", selection: $editingMore) {
+                Text("Toolbar").tag(false)
+                Text("More").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 210, minHeight: 44)
+            .disabled(lift != nil)
+            Spacer(minLength: 0)
+            BrowserControl(title: "Done", symbol: "checkmark", feedback: .actionOwned, action: done)
+                .foregroundStyle(theme.paper)
+                .background { Circle().fill(theme.tint).padding(5) }
+        }
+        .foregroundStyle(theme.tint)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+    }
+
     private var palette: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                if let settings {
-                    BrowserControl(title: "Toolbar Settings", symbol: "gearshape",
-                                   feedback: .actionOwned, action: settings)
-                }
-                Spacer(minLength: 0)
-                Picker("Customize Toolbar", selection: $editingMore) {
-                    Text("Toolbar").tag(false)
-                    Text("More").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 210, minHeight: 44)
-                .disabled(lift != nil)
-                Spacer(minLength: 0)
-                BrowserControl(title: "Done", symbol: "checkmark", feedback: .actionOwned, action: done)
-                    .foregroundStyle(theme.paper)
-                    .background { Circle().fill(theme.tint).padding(5) }
+            if editingMore {
+                Text("Tap a button to keep it in More, or drag one here from the toolbar.")
+                    .font(.footnote)
+                    .foregroundStyle(theme.ink.opacity(0.8))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 6)
             }
-            .foregroundStyle(theme.tint)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            ScrollView {
-                VStack(spacing: 0) {
-                    if editingMore {
-                        Text("Tap a button to keep it in More, or drag one here from the toolbar.")
-                            .font(.footnote)
-                            .foregroundStyle(theme.ink.opacity(0.8))
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 12)
-                            .padding(.bottom, 6)
-                    }
-                    trayGrid
-                }
-            }
-            .id(editingMore)
+            trayGrid
         }
+        .id(editingMore)
     }
 
     private var trayGrid: some View {

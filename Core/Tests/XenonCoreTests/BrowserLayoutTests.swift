@@ -310,6 +310,7 @@ struct BrowserLayoutTests {
                 #expect(right ? tray.maxX < pill.minX : tray.minX > pill.maxX)
                 #expect(pill.width == 56 && pill.height == min(504, pane.height))
                 #expect(tray.width >= 160 && tray.height >= 200)
+                #expect(tray.width <= 280, "The editor should fit the same compact width as Reader Appearance")
             }
         }
     }

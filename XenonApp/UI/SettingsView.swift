@@ -943,31 +943,22 @@ private struct ToolbarPreview: View {
             return fit.slots(forward: true)
         }
         let shown = controls.bar ? fit.shown.filter { $0 != .handle } : fit.shown
-        VStack(alignment: .leading, spacing: 10) {
-            GeometryReader { proxy in
-                let width = hidden == nil ? proxy.size.width : (proxy.size.width - 12) / 2
-                let scale = max(0, min(width / window.width, proxy.size.height / window.height))
-                HStack(spacing: 12) {
-                    previewWindow(controls, shown: shown, more: fit.hasMenu, scale: scale, style: nil)
-                    if let hidden {
-                        previewWindow(controls, shown: shown, more: fit.hasMenu, scale: scale, style: hidden)
-                    }
+        GeometryReader { proxy in
+            let width = hidden == nil ? proxy.size.width : (proxy.size.width - 12) / 2
+            let scale = max(0, min(width / window.width, proxy.size.height / window.height))
+            HStack(spacing: 12) {
+                previewWindow(controls, shown: shown, more: fit.hasMenu, scale: scale, style: nil)
+                if let hidden {
+                    previewWindow(controls, shown: shown, more: fit.hasMenu, scale: scale, style: hidden)
                 }
-                .frame(width: proxy.size.width, height: proxy.size.height)
             }
-            .frame(height: height)
-            .animation(motion, value: controls)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Toolbar preview")
-            .accessibilityValue(summary(shown, bar: controls.bar))
-            if fit.hasMenu {
-                Text("In More: \(fit.left.map(\.title).formatted()).")
-                    .font(.footnote).foregroundStyle(.secondary)
-            } else if !fit.left.isEmpty {
-                Text("No room for \(fit.left.map(\.title).formatted()) in this layout.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
         }
+        .frame(height: height)
+        .animation(motion, value: controls)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Toolbar preview")
+        .accessibilityValue(summary(shown, bar: controls.bar, extra: fit.left))
     }
 
     private func previewWindow(_ controls: BrowserLayout.Controls, shown: [ToolbarButton], more: Bool,
@@ -1005,9 +996,12 @@ private struct ToolbarPreview: View {
         .frame(width: window.width * scale, height: window.height * scale)
     }
 
-    private func summary(_ shown: [ToolbarButton], bar: Bool) -> String {
+    private func summary(_ shown: [ToolbarButton], bar: Bool, extra: [ToolbarButton]) -> String {
         let place = bar ? "Bottom bar" : (onRight ? "Right edge" : "Left edge")
         var parts = [place, "Address at the " + (addressAtTop ? "top" : "bottom"), shown.map(\.title).formatted()]
+        if !extra.isEmpty {
+            parts.append((bar ? "Hidden buttons, " : "More, ") + extra.map(\.title).formatted())
+        }
         if let hidden {
             parts.append(hidden.rawValue)
             if hidden == .edgeTab { parts.append("\(Int(size.width)) by \(Int(size.height)) points") }
@@ -1018,7 +1012,8 @@ private struct ToolbarPreview: View {
 
 extension ToolbarButton {
     @MainActor @ViewBuilder static func preview(_ shown: [ToolbarButton], bar: Bool, scale: CGFloat,
-                                                more: Bool = false, highlight: XenonTheme? = nil) -> some View {
+                                                more: Bool = false, highlight: XenonTheme? = nil,
+                                                contextual: [ContextualButton] = []) -> some View {
         let layout = bar ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
         layout {
             ForEach(shown) { button in
@@ -1039,6 +1034,13 @@ extension ToolbarButton {
                     }
                 }
                 .foregroundStyle(button == .feedback && highlight != nil ? AnyShapeStyle(.white) : AnyShapeStyle(.foreground))
+            }
+            ForEach(contextual) { button in
+                Image(systemName: button.symbol)
+                    .font(.system(size: max(8, 20 * scale)))
+                    .frame(width: 44 * scale, height: 44 * scale)
+                    .foregroundStyle(.tint)
+                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
             }
             if more {
                 Image(systemName: "ellipsis.circle")

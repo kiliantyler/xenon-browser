@@ -21,6 +21,7 @@ restricted states that can occur in use all fit the design. Treat the old Helium
 | Temporary feedback and Undo | `BrowserNotices`, `NoticePill`, `LibraryNotice` | Add the state and actions to the shared presenter. Let the pill supply the current pane’s palette, badge, typography, motion and hit targets. Center page notices on their pane. Use `PagePromptLayout` to avoid the rail only when it would overlap. Tie expiry to the event identity. Preserve tab ownership and keep private activity out of regular panes. Use `PagePromptCard` for a decision. |
 | Native pages under floating controls | `PageControls`, `PageErrorView` | Use the resolved placement for that pane. Keep the scroll viewport, text, actions and expanded details clear of both the rail and horizontal rows. Let decorative backgrounds fill the pane. |
 | Toolbar, menu or prompt | `BrowserControl`, `BrowserIconButtonStyle`, `browserMenu`, `browserShortcuts`, `PagePromptCard`, `PagePromptLayout` | Use SF Symbols, accessible names, help and 44 pt minimum tap targets. Use text for choices whose meaning depends on it. Put page questions opposite the address field, clear of the movable toolbar. Keep Undo separate. |
+| Compact popout | `BrowserPopover` | Present it in a native popover for ordinary menus. Use its in-place anchor when a drag must cross between the popout and a control outside it. Keep fixed controls in the header and scrolling content below. |
 
 A compact page should need only the standard surface. For example, inside a navigation stack use
 `Form { Section { … } }.settingsPage("Page title")`. If a new entry point looks different, fix the presentation
@@ -87,6 +88,8 @@ Check each new or changed interaction for one confirmation on success, none on c
 and none with Haptic Strength off. Explain any nonstandard omission in the PR.
 
 ### Keep the walkthrough current
+
+Keep each What’s New page to a short heading, one brief benefit and a visual or interactive example. Leave detailed instructions and Settings paths out of the showcase.
 
 When a change touches any item below, review the corresponding step in
 [BrowserWalkthrough.swift](UI/BrowserWalkthrough.swift) against the running app, even when the change lives in
