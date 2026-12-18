@@ -173,7 +173,7 @@ final class AddressUITests: BrowserUITests {
         openPageMenu()
         chooseMenuItem("Tab Actions", "Close Tab")
         XCTAssertTrue(saved.waitForNonExistence(timeout: uiTimeout))
-        awaitFixtureResponse(for: "/saved") { app.typeKey("t", modifierFlags: [.command, .shift]) }
+        awaitFixtureResponse(for: "/saved", createsPage: true) { app.typeKey("t", modifierFlags: [.command, .shift]) }
         XCTAssertTrue(saved.appears())
         XCTAssertEqual(tabs.value as? String, count)
     }

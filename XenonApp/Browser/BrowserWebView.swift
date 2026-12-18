@@ -60,6 +60,9 @@ struct BrowserWebView: UIViewRepresentable {
         if webView.overrideUserInterfaceStyle != style { webView.overrideUserInterfaceStyle = style }
         if tab.defaultZoom != defaultZoom { tab.defaultZoom = defaultZoom }
         if webView.allowsLinkPreview != linkPreviews { webView.allowsLinkPreview = linkPreviews }
+        // UI tests time a page's first request from here when the action that showed it created its web view.
+        let marker = tab.pageProcessReady || tab.committed ? "Page.ready" : nil
+        if webView.accessibilityIdentifier != marker { webView.accessibilityIdentifier = marker }
         let scroll = webView.scrollView
         if scroll.bounces != bounces { scroll.bounces = bounces }
         if host.bottom != tab.pageBottom { host.bottom = tab.pageBottom }

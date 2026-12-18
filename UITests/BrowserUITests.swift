@@ -327,13 +327,22 @@ class BrowserUITests: XCTestCase {
 
     /// Performs `action` and waits for the local fixture to serve `route`. Check the rendered document only after
     /// this, so each stage of a navigation (the request reaching the fixture, then the page drawing) has its own
-    /// ceiling and a failure says which stage stalled.
-    func awaitFixtureResponse(for route: String, after action: () throws -> Void,
+    /// ceiling and a failure says which stage stalled. Pass `createsPage` when the action creates the tab's web view
+    /// (Undo of a closed tab, Reopen Closed Tab, a History row with no tab open): WebKit then launches the page's
+    /// process at the action, so the page starting its load is a stage of its own before the response is timed.
+    func awaitFixtureResponse(for route: String, createsPage: Bool = false, after action: () throws -> Void,
                               file: StaticString = #filePath, line: UInt = #line) rethrows {
         guard let origin else { return XCTFail("Missing local origin", file: file, line: line) }
+        let started = app.webViews.matching(identifier: "Page.ready").firstMatch
+        if createsPage, started.exists {
+            return XCTFail("A page on screen had already started loading before the action", file: file, line: line)
+        }
         let before = origin.traffic(route)
         let sent = origin.nextResponse(for: route)
         try action()
+        if createsPage, !started.appears() {
+            return XCTFail("WebKit did not start the page's load", file: file, line: line)
+        }
         let result = XCTWaiter.wait(for: [sent], timeout: uiTimeout)
         guard result != .completed else { return }
         let after = origin.traffic(route)
