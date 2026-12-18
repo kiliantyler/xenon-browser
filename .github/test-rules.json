@@ -171,6 +171,11 @@
       "patterns": ["_\\s*=\\s*\\w+\\.displayWebView\\(\\)(?:(?!\\n    \\}|\\bshowing\\()[\\s\\S])*?\\.siteDataRecords\\("],
       "message": "test-audit host: keep the participating web views in visible windows through the site data fetch and clear."
     },
+    "host-remote-share-sheet": {
+      "paths": ["UITests"],
+      "patterns": ["\"ActivityListView\""],
+      "message": "test-audit host: the share sheet draws its rows in another process that can lag seconds behind on a loaded runner. Wait for the app's ShareSheet.RemoteContainerView and prove the shared item in a hosted test."
+    },
     "host-window-centers": {
       "paths": ["UITests/TabOverviewUITests.swift"],
       "patterns": ["\\bapp\\.frame\\.midX"],

@@ -67,12 +67,26 @@ final class AddressUITests: BrowserUITests {
         XCTAssertFalse(visit.exists, "The regular visit must never be offered in a private tab")
     }
 
-    func testShareOffersTheAddressOfAFailedPage() throws {
-        let url = try openFailedPage()
-        app.buttons["Share"].firstMatch.tap()
-        let share = app.otherElements["ActivityListView"].firstMatch
-        XCTAssertTrue(share.appears(), "A failed page still has a shareable URL")
-        XCTAssertTrue(share.descendants(matching: .any)[try XCTUnwrap(url.host)].firstMatch.appears())
+    /// The share sheet draws its rows in another process, so wait only for the container the app presents.
+    /// `testAFailedPageSharesTheDestinationItCouldNotOpen` owns the address the sheet receives.
+    func testSharePresentsTheShareSheetOnAFailedPage() throws {
+        _ = try openFailedPage()
+        let share = app.buttons["Share"].firstMatch
+        // The toolbar slides back once the address is submitted, and XCTest can report the app idle mid-slide.
+        // Read only the frame on each poll, so a loaded runner still fits two reads inside the ceiling.
+        XCTAssertTrue(share.appears(), "A failed page keeps the toolbar's Share button")
+        var previous = CGRect.null
+        let resting = NSPredicate { _, _ in
+            let frame = share.frame
+            defer { previous = frame }
+            return frame == previous
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: resting, object: nil)],
+                                      timeout: uiTimeout), .completed, "Share kept moving")
+        XCTAssertTrue(share.isEnabled, "A failed page still has a shareable URL")
+        share.tap()
+        XCTAssertTrue(app.otherElements["ShareSheet.RemoteContainerView"].firstMatch.appears(),
+                      "Share must present the share sheet")
     }
 
     private func openFailedPage() throws -> URL {
