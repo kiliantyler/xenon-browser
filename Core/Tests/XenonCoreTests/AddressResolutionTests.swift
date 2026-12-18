@@ -30,16 +30,39 @@ struct AddressResolutionTests {
         #expect(requests.map(\.scheme) == ["https", "https", "https"])
     }
 
-    @Test func changingTheTextRetiresThePreviousProviderActions() throws {
-        let first = try #require(SearchEngine.duckDuckGo.suggestionsURL(for: "cats"))
-        let second = try #require(SearchEngine.duckDuckGo.suggestionsURL(for: "dogs"))
+    @Test func providerRowsStayVisibleUntilTheNextAnswer() throws {
+        let first = try #require(SearchEngine.duckDuckGo.suggestionsURL(for: "cat"))
+        let second = try #require(SearchEngine.duckDuckGo.suggestionsURL(for: "cats"))
         var results = AddressSuggestions.ProviderResults()
         let request = results.begin(for: first)
-        results.receive(["cats in space"], from: request)
-        #expect(results.rows(for: first) == ["cats in space"])
+        results.receive(["cat videos"], from: request)
 
-        #expect(results.rows(for: second).isEmpty)
-        #expect(results.rows(for: nil).isEmpty)
+        // SwiftUI reads the new edit before its task starts.
+        #expect(results.rows(for: second) == ["cat videos"])
+        let next = results.begin(for: second)
+        #expect(results.rows(for: second) == ["cat videos"])
+        results.receive(["cats in space"], from: next)
+        #expect(results.rows(for: second) == ["cats in space"])
+        let retry = results.begin(for: first)
+        results.receive([], from: retry)
+        #expect(results.rows(for: first).isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func leavingTheProviderDiscardsRowsAndPendingAnswers(switchEngine: Bool) throws {
+        typealias Provider = AddressSuggestions.ProviderResults
+        let url = try #require(Provider.request(for: "cats", engine: .google, enabled: true, isPrivate: false))
+        let next = Provider.request(for: switchEngine ? "cats" : "c", engine: .duckDuckGo, enabled: true, isPrivate: false)
+        #expect((next != nil) == switchEngine)
+        var results = Provider()
+        let request = results.begin(for: url)
+        results.receive(["cat videos"], from: request)
+        let pending = results.begin(for: url)
+        #expect(results.rows(for: next).isEmpty)
+        _ = results.begin(for: next)
+        results.receive(["late"], from: pending)
+        _ = results.begin(for: url)
+        #expect(results.rows(for: url).isEmpty)
     }
 
     @Test func anOlderAnswerCannotReplaceTheCurrentRequestsResult() throws {

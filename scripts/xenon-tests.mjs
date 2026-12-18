@@ -81,6 +81,7 @@ const address = phone.filter(id => id.startsWith(journey("Xenon") + "/"));
 // PR smoke is deliberately independent of the full matrix and test:phone.
 const launch = session + "/testLaunchDoesNotReadTheLibraryOnMain";
 const held = session + "/testAddressAndSplitRemainUsableWhileTheLibraryIsHeld";
+const suggestions = [held, session + "/testSuggestionsReuseOneRankingUntilTheEditOrLibraryChanges", ...address];
 const privateTabs = hosted + "/BrowserRetentionTests/testPrivateTabsDiscardBrowsingStateAndHandBackToARegularTab";
 const signals = privacy + "/testPageSeesOnlyTheSelectedPrivacySignalsAtDocumentStart";
 const navigation = privacy + "/testGoogleCookieIsAvailableToTheNextRegularSearchTab";
@@ -118,7 +119,7 @@ const owners = {
   "UI/NewTabView": [launch, journey("StartPage", "testTheStartPageShowsTheSectionsChosenForIt"), typing],
   "UI/PageErrorView": [journey("Address", "testErrorMessageStaysClearOfTheSideToolbar"), journey("Address", "testEditingAFailedDestinationKeepsTheAttemptedAddress")],
   "UI/ConnectionPanel": [session + "/testConnectionPanelReadsAndClearsTheTabsOwnSiteDataAndClosesOnNavigation", journey("Address", "testLockAndPageMenuOpenTheConnectionPanelForAnInsecurePage")],
-  "UI/AddressSuggestionsPage": [held, typing, journey("Address", "testPrivateAddressSuggestionsOmitRegularVisits"), ...address],
+  "UI/AddressSuggestionsPage": [...suggestions, typing, journey("Address", "testPrivateAddressSuggestionsOmitRegularVisits")],
   "UI/TabOverview": [held, tabs, journey("TabOverview", "testStackBrowsesSidewaysAndClosesTheCenteredTabUpward"), ...address],
   "UI/LibraryView": [library, journey("Library", "testLibraryFilterClosesWithoutDiscardingTheQuery"), journey("PageTools", "testReadingOfflineAfterOriginStops")],
   "UI/ToolbarEditor": [rail, search, journey("EdgeToolbar", "testToolbarTrayScrollsFromAButtonWithoutAddingIt")],
@@ -137,7 +138,7 @@ const core = {
   Acknowledgements: [], AppIcons: [], CertificateSummary: [], DefaultBrowser: [], Feedback: [],
   NavigationFailure: [], PageColour: [], PageTools: [], ReleaseNotes: [], WellKnownSites: [],
   AppLinks: owners["Browser/AppLinks"], FilterLists: filters, Privacy: [signals, privateTabs, website],
-  BrowserLayout: chrome, BrowserMenus: [settings, search, rail], AddressResolution: [held, ...address],
+  BrowserLayout: chrome, BrowserMenus: [settings, search, rail], AddressResolution: suggestions,
   PublicSuffixList: [signals, navigation], LibraryModels: shared, TabSets: [session + "/testRestoresAllRegularTabsAndKeepsTheFrontTab", tabs],
   ReleaseHighlights: [session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption", journey("Settings", "testHighlightsPageBySwipeAndSideTap")],
   SiteIcons: [hosted + "/SiteIconLifecycleTests"],

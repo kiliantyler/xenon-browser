@@ -32,11 +32,10 @@ struct AddressSuggestionsPage: View {
     /// Ends the typing; called before a chosen row opens.
     let done: () -> Void
     private struct Edit: Equatable {
-        let tab: UUID
         let typed: String
         let revision: Int
     }
-    @State private var ranked: (edit: Edit, results: AddressSuggestions.LocalResults)?
+    @State private var ranked: (revision: Int, results: AddressSuggestions.LocalResults)?
     @State private var remote = AddressSuggestions.ProviderResults()
     @AppStorage(ToolbarOptions.suggestionsKey) private var searchSuggestions = true
     @AppStorage(ToolbarOptions.pastSearchesKey) private var pastSearches = true
@@ -55,8 +54,9 @@ struct AddressSuggestionsPage: View {
         let resolved = BrowserAddressResolver(searchEngine: engine).resolveDetailed(typed)
         // An address typed in full is opened as it stands, so it is not also offered as a search.
         let address = resolved?.kind == .direct ? resolved?.url : nil
-        let edit = Edit(tab: tab.id, typed: typed, revision: browser.suggestionRevision)
-        let local = ranked?.edit == edit ? ranked?.results : nil
+        let edit = Edit(typed: typed, revision: browser.suggestionRevision)
+        // Keep this tab's matches through typing, but never show a removed bookmark or cleared visit.
+        let local = ranked?.revision == edit.revision ? ranked?.results : nil
         let sites = local?.sites.filter { $0.url != address } ?? []
         let tabs = matchingTabs
         let pages = local?.pages(besides: Set(sites.map(\.url) + tabs.compactMap(\.url) + [address].compactMap { $0 })) ?? []
@@ -207,10 +207,11 @@ struct AddressSuggestionsPage: View {
             let work = browser.suggestions(for: typed, in: tab)
             let results = await work.value
             guard !work.isCancelled, !Task.isCancelled else { return }
-            ranked = (edit, results)
+            ranked = (edit.revision, results)
         }
         // The local sections stay on screen while the provider answers the current edit.
         .task(id: requestURL) {
+            guard !Task.isCancelled else { return }
             let request = remote.begin(for: requestURL)
             let rows = await AddressSuggestions.ProviderResults.fetch(requestURL) {
                 try await suggestionSession.data(from: $0)
