@@ -54,8 +54,11 @@ final class EdgeToolbarUITests: BrowserUITests {
         configure(["-xenon.pill.bottom": "NO"])
         openPrivateTab()
         app.buttons["Cancel"].firstMatch.tap()
+        waitForKeyboardDismissal()
         let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
         XCTAssertTrue(handle.appears())
+        // The handle is accessible while the toolbar is still sliding back into place.
+        handle.waitForRest()
         handle.press(forDuration: 0.65)
         let settings = app.buttons["Toolbar Settings"]
         XCTAssertTrue(settings.appears(), "Holding the handle should open Customize Toolbar")
