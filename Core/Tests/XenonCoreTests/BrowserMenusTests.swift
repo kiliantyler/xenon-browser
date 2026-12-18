@@ -79,6 +79,25 @@ struct BrowserMenusTests {
         #expect(ToolbarButton.fitting("", room: 0, testFlight: true).shown.isEmpty)
     }
 
+    @Test func theFirstPermanentShortcutMovesOnlyTheLastActionToMore() {
+        let full = ToolbarButton.Order("tabs,share,search,find,reader,history,backForward,handle")
+        let order = full.keeping(.settings, inMore: true)
+        #expect(order.pinned == [.tabs, .share, .search, .find, .reader, .history, .handle])
+        #expect(order.more == [.backForward, .settings])
+        #expect(order.canPin(.bookmarks))
+        #expect(!order.canPin(.backForward))
+        let reopened = ToolbarButton.Order(order.toolbarValue, overflow: order.moreValue)
+        #expect(reopened == order)
+        #expect(ToolbarButton.Order(full.toolbarValue, overflow: "settings") == order)
+        #expect(order.keeping(.settings, inMore: false).more == [.backForward])
+
+        // Moving an already pinned action frees a slot, so the pair stays on the rail.
+        let moved = full.keeping(.share, inMore: true)
+        #expect(moved.more == [.share])
+        #expect(moved.pinned.contains(.backForward))
+        #expect(!moved.canPin(.bookmarks))
+    }
+
     @Test func aShortSideToolbarKeepsEveryActionReachableOnce() {
         let saved = "backForward,handle,share,tabs,history"
         let more = "tabs,reader,feedback,handle,find,reader"

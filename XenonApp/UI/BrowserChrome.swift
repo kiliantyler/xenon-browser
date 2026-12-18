@@ -423,8 +423,7 @@ struct BrowserChrome: View {
     @AppStorage(ToolbarOptions.besideKey) private var beside = true
     @AppStorage(ToolbarOptions.startPageKey) private var startPageWhenTapped = false
     @AppStorage("xenon.pill.fraction") private var fraction = 1.0
-    @AppStorage(ToolbarButton.key) private var storedButtons = ToolbarButton.standard
-    @AppStorage(ToolbarButton.overflowKey) private var overflow = ""
+    private var toolbarButtons = ToolbarButtonPreferences()
     @AppStorage(PageMenuItem.key) private var hiddenMenuItems = ""
     @AppStorage(BrowserTab.translateIntoKey) private var translateInto = ""
     @GestureState(resetTransaction: Transaction(animation: .spring(.browser))) private var drag = CGSize.zero
@@ -436,7 +435,7 @@ struct BrowserChrome: View {
 
     private var onRight: Bool { pinnedRight ?? storedRight }
     /// Whether the pill shows its grab handle. Without one it is a slot shorter, and its buttons move it.
-    private var hasHandle: Bool { ToolbarButton.named(storedButtons).contains(.handle) }
+    private var hasHandle: Bool { toolbarButtons.order.pinned.contains(.handle) }
 
     /// Where the controls stand, and the stored buttons they have room for: fewer on a screen too short, or a
     /// bar too narrow, for them all.
@@ -447,14 +446,15 @@ struct BrowserChrome: View {
     /// The same, with the controls moved `aside` or resting in their own place.
     private func placement(aside: Bool) -> (controls: BrowserLayout.Controls, buttons: ToolbarButton.Layout) {
         // Edit the saved toolbar at this window size, before temporary actions displace its buttons.
+        let order = toolbarButtons.order
         let actions = customizing ? [] : contextual.actions(reader: tab.isReader, listening: speech.tabID == tab.id)
         var layout = ToolbarButton.Layout.empty
         // The layout asks last for the room of the place the buttons end up in.
         let controls = BrowserLayout.controls(pane: size, lane: lane, addressAtTop: addressAtTop, safeBottom: safeBottom,
                                               atBottom: atBottom, beside: beside, onRight: onRight, fraction: fraction,
                                               handle: hasHandle, aside: aside) { room, bar in
-            layout = ToolbarButton.layout(storedButtons, room: room, bar: bar, testFlight: browser.profile.isTestFlight,
-                                          overflow: overflow, contextual: actions)
+            layout = ToolbarButton.layout(order.toolbarValue, room: room, bar: bar, testFlight: browser.profile.isTestFlight,
+                                          overflow: order.moreValue, contextual: actions)
             return layout.slots(forward: tab.canGoForward)
         }
         return (controls, layout)
@@ -600,7 +600,7 @@ struct BrowserChrome: View {
         .accessibilityHidden(customizing)
         .overlay {
             if !hidden && !isEditing && !controls.bar && (buttonSlots > 0 || hasHandle) {
-                ToolbarEditor(stored: $storedButtons, overflow: $overflow, pane: size, placement: controls,
+                ToolbarEditor(order: toolbarButtons.binding, pane: size, placement: controls,
                               layout: buttons, editing: customizing,
                               drag: drag, settings: { confirmCustomization(); openSettings(.toolbars) },
                               done: confirmCustomization) {

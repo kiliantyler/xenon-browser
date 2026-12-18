@@ -9,8 +9,7 @@ struct BrowserWalkthrough: View {
     @Environment(\.browserAnimation) private var motion
     @Environment(\.dismiss) private var dismiss
     @AppStorage(ToolbarOptions.suggestionsKey) private var suggestions = true
-    @AppStorage(ToolbarButton.key) private var storedButtons = ToolbarButton.standard
-    @AppStorage(ToolbarButton.overflowKey) private var overflow = ""
+    private var toolbarButtons = ToolbarButtonPreferences()
     @AppStorage(ToolbarOptions.rightKey) private var onRight = true
     @AppStorage(ToolbarOptions.bottomKey) private var atBottom = false
     @Environment(\.browserWindow) private var window
@@ -96,7 +95,7 @@ struct BrowserWalkthrough: View {
         }
     }
 
-    private var hasHandle: Bool { !atBottom && ToolbarButton.named(storedButtons).contains(.handle) }
+    private var hasHandle: Bool { !atBottom && toolbarButtons.order.pinned.contains(.handle) }
 
     private func detail(_ item: Step) -> String {
         let restore = recall.style == .edgeTab ? "side arrow" : "address pill"
@@ -329,7 +328,7 @@ struct BrowserWalkthrough: View {
         } else if step == .welcome {
             StartPageMark()
         } else if step == .feedback {
-            let shown = ToolbarButton.fitting(storedButtons, room: ToolbarButton.limit + 1, testFlight: true).shown
+            let shown = ToolbarButton.fitting(toolbarButtons.order.toolbarValue, room: ToolbarButton.limit + 1, testFlight: true).shown
             let offset = min(92, max(0, width / 2 - 40))
             ZStack {
                 theme.headerMark(size: min(86, offset))
@@ -383,14 +382,14 @@ struct BrowserWalkthrough: View {
             .frame(maxWidth: 350)
             .animation(motion, value: contextual.enabled)
         case .toolbarOverflow:
-            let pinned = ToolbarButton.stored(storedButtons)
+            let pinned = toolbarButtons.order.pinned
             let options = ToolbarButton.overflow([.search, .bookmarks, .history, .downloads, .favorites,
                                                   .find, .reader, .newTab, .copyLink, .reload, .settings], excluding: pinned)
             HStack(spacing: 18) {
                 if !onRight { morePreview }
                 VStack(spacing: 0) {
                     ForEach(options.prefix(3)) { button in
-                        Toggle(isOn: button.keptInMore($overflow)) {
+                        Toggle(isOn: button.keptInMore(toolbarButtons.binding)) {
                             Label(button.title, systemImage: button.symbol)
                         }
                         .frame(minHeight: 44)
@@ -667,8 +666,7 @@ struct BrowserWalkthrough: View {
         @GestureState private var dragging = false
         @State private var dragCenter: CGPoint?
         @State private var practiceRight: Bool?
-        @State private var practiceButtons = "handle,tabs"
-        @State private var practiceOverflow = ""
+        @State private var practiceButtons = ToolbarButton.Order("handle,tabs")
         @State private var customizing = false
         @State private var fraction = 0.5
 
@@ -752,7 +750,7 @@ struct BrowserWalkthrough: View {
                                                        atBottom: false, beside: false, onRight: right,
                                                        fraction: fraction, handle: true) { _, _ in 1 }
                 let shift = dragCenter.map { CGSize(width: $0.x - pill.midX, height: $0.y - pill.midY) }
-                ToolbarEditor(stored: $practiceButtons, overflow: $practiceOverflow, pane: pane.size, placement: placement, editing: customizing,
+                ToolbarEditor(order: $practiceButtons, pane: pane.size, placement: placement, editing: customizing,
                               drag: shift ?? .zero, done: {
                                   withAnimation(motion) { customizing = false }
                                   browser.haptics.play(.close)
@@ -793,8 +791,7 @@ struct BrowserWalkthrough: View {
         }
 
         private func practiceCustomization() {
-            practiceButtons = "handle,tabs"
-            practiceOverflow = ""
+            practiceButtons = ToolbarButton.Order("handle,tabs")
             withAnimation(motion) { customizing = true }
             browser.haptics.play(.open)
         }

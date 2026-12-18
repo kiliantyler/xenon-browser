@@ -1,15 +1,30 @@
 import SwiftUI
 import XenonCore
 
+/// Both lists are saved together for edits from the handle, Settings and What’s New.
+struct ToolbarButtonPreferences: DynamicProperty {
+    @AppStorage(ToolbarButton.key) private var stored = ToolbarButton.standard
+    @AppStorage(ToolbarButton.overflowKey) private var overflow = ""
+
+    var order: ToolbarButton.Order {
+        get { ToolbarButton.Order(stored, overflow: overflow) }
+        nonmutating set {
+            if stored != newValue.toolbarValue { stored = newValue.toolbarValue }
+            if overflow != newValue.moreValue { overflow = newValue.moreValue }
+        }
+    }
+
+    var binding: Binding<ToolbarButton.Order> {
+        Binding { order } set: { order = $0 }
+    }
+}
+
 extension ToolbarButton {
-    /// Shared by the live highlight and the editor. The walkthrough passes its own scratch order.
-    func keptInMore(_ order: Binding<String>) -> Binding<Bool> {
+    func keptInMore(_ order: Binding<Order>) -> Binding<Bool> {
         Binding {
-            Self.named(order.wrappedValue).contains(self)
+            order.wrappedValue.more.contains(self)
         } set: { keep in
-            let items = Self.named(order.wrappedValue)
-            guard items.contains(self) != keep else { return }
-            order.wrappedValue = keep ? Self.store(items + [self]) : Self.remove([self], from: items)
+            order.wrappedValue = order.wrappedValue.keeping(self, inMore: keep)
         }
     }
 }
@@ -18,8 +33,7 @@ extension ToolbarButton {
 struct ToolbarEditor<Resting: View>: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserAnimation) private var motion
-    @Binding var stored: String
-    @Binding var overflow: String
+    @Binding var order: ToolbarButton.Order
     @State private var editingMore = false
     let pane: CGSize
     let placement: BrowserLayout.Controls
@@ -36,13 +50,13 @@ struct ToolbarEditor<Resting: View>: View {
     private var lift: (button: ToolbarButton, point: CGPoint)? { moving ?? pickup }
     @State private var scroll: CGFloat = 0
     private let side = BrowserLayout.editingSlot
-    private var saved: [ToolbarButton] { ToolbarButton.stored(stored) }
+    private var saved: [ToolbarButton] { order.pinned }
     private var buttons: [ToolbarButton] { layout?.shown.filter { $0 != .feedback } ?? saved }
-    private var showsMore: Bool { layout?.hasMenu ?? !overflow.isEmpty }
+    private var showsMore: Bool { layout?.hasMenu ?? !order.more.isEmpty }
     private var slotCount: Int { buttons.count + (showsMore ? 1 : 0) }
 
     private func canPlace(_ item: ToolbarButton) -> Bool {
-        saved.contains(item) || ToolbarButton.canAdd(item, to: saved)
+        saved.contains(item) || order.canPin(item)
     }
 
     private var frames: (pill: CGRect, tray: CGRect) {
@@ -98,7 +112,7 @@ struct ToolbarEditor<Resting: View>: View {
         .onChange(of: editing) { pickup = nil; scroll = 0; editingMore = false }
         .animation(motion, value: editingMore)
         .animation(motion, value: editing)
-        .animation(editing ? motion : nil, value: stored)
+        .animation(editing ? motion : nil, value: order)
     }
 
     private var header: some View {
@@ -140,18 +154,19 @@ struct ToolbarEditor<Resting: View>: View {
         .id(editingMore)
     }
 
+    private var choices: [ToolbarButton] {
+        let available = ToolbarButton.overflow(ToolbarButton.allCases, excluding: buttons + order.more)
+        return editingMore ? order.more + available : available
+    }
+
     private var trayGrid: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 82), spacing: 6, alignment: .top)], spacing: 12) {
-            ForEach(ToolbarButton.overflow(ToolbarButton.allCases, excluding: buttons)) { item in
+            ForEach(choices) { item in
                 if editingMore {
-                    let kept = item.keptInMore($overflow)
+                    let kept = item.keptInMore($order)
                     Button {
-                        if saved.contains(item) {
-                            moveToMore(item)
-                        } else {
-                            kept.wrappedValue.toggle()
-                            browser.haptics.play(.tap)
-                        }
+                        kept.wrappedValue.toggle()
+                        browser.haptics.play(.tap)
                     } label: {
                         tile(item, selected: kept.wrappedValue)
                     }
@@ -305,8 +320,8 @@ struct ToolbarEditor<Resting: View>: View {
 
     private func moveToMore(_ item: ToolbarButton) {
         guard item != .handle else { return }
-        item.keptInMore($overflow).wrappedValue = true
-        remove(item)
+        order = order.keeping(item, inMore: true)
+        browser.haptics.play(.tap)
     }
 
     private func index(for item: ToolbarButton, at point: CGPoint) -> Int? {
@@ -333,9 +348,9 @@ struct ToolbarEditor<Resting: View>: View {
         commit(ToolbarButton.remove(item, from: saved))
     }
 
-    private func commit(_ order: String) {
-        guard order != ToolbarButton.store(saved) else { return }
-        stored = order
+    private func commit(_ updated: String) {
+        guard updated != order.toolbarValue else { return }
+        order = ToolbarButton.Order(updated, overflow: order.moreValue)
         browser.haptics.play(.tap)
     }
 }

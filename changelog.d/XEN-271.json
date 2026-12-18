@@ -1,6 +1,6 @@
 {
   "entries": [
     {"category": "Added", "summary": "Change Reader’s appearance, hide Reader or control playback from the side toolbar. Choose which buttons appear in Settings → Toolbars → Contextual Buttons."},
-    {"category": "Added", "summary": "Extra toolbar buttons move into More. Hold the toolbar handle and choose More to keep shortcuts there."}
+    {"category": "Added", "summary": "Hold the toolbar handle and choose More to keep extra shortcuts there. On a full toolbar, the last button moves to the top of More."}
   ]
 }

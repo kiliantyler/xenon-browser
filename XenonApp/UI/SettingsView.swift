@@ -929,17 +929,17 @@ private struct ToolbarPreview: View {
     @AppStorage(ToolbarOptions.bottomKey) private var atBottom = false
     @AppStorage(ToolbarOptions.besideKey) private var beside = true
     @AppStorage("xenon.pill.fraction") private var fraction = 1.0
-    @AppStorage(ToolbarButton.key) private var stored = ToolbarButton.standard
-    @AppStorage(ToolbarButton.overflowKey) private var overflow = ""
+    private var toolbarButtons = ToolbarButtonPreferences()
 
     var body: some View {
-        let handle = ToolbarButton.named(stored).contains(.handle)
+        let order = toolbarButtons.order
+        let handle = order.pinned.contains(.handle)
         var fit = ToolbarButton.Layout.empty
         let controls = BrowserLayout.controls(pane: window, lane: nil, addressAtTop: addressAtTop, atBottom: atBottom,
                                               beside: beside, onRight: onRight, fraction: fraction,
                                               handle: handle) { room, bar in
-            fit = ToolbarButton.layout(stored, room: room, bar: bar, testFlight: browser.profile.isTestFlight,
-                                       overflow: overflow)
+            fit = ToolbarButton.layout(order.toolbarValue, room: room, bar: bar, testFlight: browser.profile.isTestFlight,
+                                       overflow: order.moreValue)
             return fit.slots(forward: true)
         }
         let shown = controls.bar ? fit.shown.filter { $0 != .handle } : fit.shown
@@ -1085,6 +1085,7 @@ private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View
     var styled = false
     var choices = Array(Item.allCases)
     var unlimited = false
+    var canAdd: ((Item) -> Bool)?
     let save: (String) -> Void
     @ViewBuilder let footer: () -> Footer
     /// The sections under the two lists.
@@ -1120,7 +1121,7 @@ private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View
                                 save(unlimited ? Item.store(shown + [item]) : Item.insert(item, at: shown.count, into: shown))
                             }
                             .foregroundStyle(.green)
-                            .disabled(!unlimited && !Item.canAdd(item, to: shown))
+                            .disabled(!unlimited && !(canAdd?(item) ?? Item.canAdd(item, to: shown)))
                         }
                     }
                 }
@@ -1150,29 +1151,39 @@ private struct ShownItemsEditor<Item: ShownItem, Footer: View, More: View>: View
 
 private struct ToolbarButtonSettings: View {
     var editingOverflow = false
-    @AppStorage(ToolbarButton.key) private var stored = ToolbarButton.standard
-    @AppStorage(ToolbarButton.overflowKey) private var overflow = ""
+    private var toolbarButtons = ToolbarButtonPreferences()
 
     var body: some View {
-        let pinned = ToolbarButton.stored(stored)
-        let shown = editingOverflow ? ToolbarButton.overflow(ToolbarButton.named(overflow), excluding: pinned) : pinned
-        let used = shown.reduce(0) { $0 + $1.weight }
-        let choices = ToolbarButton.allCases.filter { $0 != .feedback }
-        ShownItemsEditor(shown: shown, rest: "More Buttons",
-                         choices: editingOverflow ? ToolbarButton.overflow(choices, excluding: pinned) : choices,
-                         unlimited: editingOverflow, save: { if editingOverflow { overflow = $0 } else { stored = $0 } }) {
+        let order = toolbarButtons.order
+        let shown = editingOverflow ? order.more : order.pinned
+        let choices = editingOverflow
+            ? ToolbarButton.overflow(ToolbarButton.allCases, excluding: order.pinned)
+            : ToolbarButton.allCases.filter { $0 != .feedback && !order.more.contains($0) }
+
+        ShownItemsEditor(shown: shown, rest: "More Buttons", choices: choices,
+                         unlimited: editingOverflow, canAdd: order.canPin, save: { updated in
+            toolbarButtons.order = editingOverflow
+                ? ToolbarButton.Order(order.toolbarValue, overflow: updated)
+                : ToolbarButton.Order(updated, overflow: order.moreValue)
+        }) {
             if editingOverflow {
                 Text("These buttons stay in More on the side toolbar. Buttons that don’t fit on the toolbar appear there too.")
             } else {
-                Text("\(used) of \(ToolbarButton.limit), Back and Forward counting as two. Extra buttons go in More on the side toolbar.")
+                let used = order.pinned.reduce(0) { $0 + $1.weight }
+                Text("\(used) of \(order.capacity), Back and Forward counting as two.")
             }
         } more: {
             Section {
                 if editingOverflow {
-                    Button("Reset More Toolbar Buttons") { overflow = "" }.disabled(overflow.isEmpty)
+                    Button("Reset More Toolbar Buttons") {
+                        toolbarButtons.order = ToolbarButton.Order(order.toolbarValue)
+                    }
+                    .disabled(order.more.isEmpty)
                 } else {
-                    Button("Reset Toolbar Buttons") { stored = ToolbarButton.standard }
-                        .disabled(stored == ToolbarButton.standard)
+                    Button("Reset Toolbar Buttons") {
+                        toolbarButtons.order = ToolbarButton.Order(ToolbarButton.standard, overflow: order.moreValue)
+                    }
+                    .disabled(order.toolbarValue == ToolbarButton.standard)
                 }
             }
         }

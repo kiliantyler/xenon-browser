@@ -643,7 +643,11 @@ public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
     public var weight: Int { self == .backForward ? 2 : self == .handle ? 0 : 1 }
 
     public static func canAdd(_ item: Self, to shown: [Self]) -> Bool {
-        item != .feedback && !shown.contains(item) && shown.reduce(item.weight) { $0 + $1.weight } <= limit
+        canAdd(item, to: shown, capacity: limit)
+    }
+
+    private static func canAdd(_ item: Self, to shown: [Self], capacity: Int) -> Bool {
+        item != .feedback && !shown.contains(item) && shown.reduce(item.weight) { $0 + $1.weight } <= capacity
     }
 
     /// Settings can hide the handle. In-place editing must preserve its own entry point.
@@ -654,11 +658,16 @@ public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
     /// Reserve a side slot for TestFlight without changing the saved order or offering it in the editor.
     public static func fitting(_ raw: String, room: Int, bar: Bool = false, testFlight: Bool = false)
         -> (shown: [ToolbarButton], left: [ToolbarButton]) {
+        fitting(named(raw), room: room, bar: bar, testFlight: testFlight)
+    }
+
+    private static func fitting(_ buttons: [Self], room: Int, bar: Bool = false, testFlight: Bool = false)
+        -> (shown: [Self], left: [Self]) {
         let feedback = testFlight && !bar && room > 0
         var remaining = min(limit, room - (feedback ? 1 : 0))
         var shown: [ToolbarButton] = []
         var left: [ToolbarButton] = []
-        for button in named(raw) where button != .feedback {
+        for button in buttons where button != .feedback {
             if button.weight <= remaining {
                 shown.append(button)
                 remaining -= button.weight
@@ -675,6 +684,43 @@ public enum ToolbarButton: String, StoredOrder, Identifiable, Sendable {
     /// Permanent menu choices stay in their own order. Pinning an action takes precedence.
     public static func overflow(_ buttons: [Self], excluding pinned: [Self]) -> [Self] {
         buttons.filter { $0 != .handle && $0 != .feedback && !pinned.contains($0) }
+    }
+
+    /// A saved More menu owns one permanent slot. Only this limit can move a saved
+    /// button; a short window and contextual controls affect Layout alone.
+    public struct Order: Equatable, Sendable {
+        public let pinned: [ToolbarButton]
+        public let more: [ToolbarButton]
+
+        public init(_ raw: String, overflow: String = "") {
+            let saved = ToolbarButton.stored(raw)
+            let choices = ToolbarButton.overflow(ToolbarButton.named(overflow), excluding: saved)
+            // Use the same weighted fit as the live rail. A trailing handle costs no slot.
+            if choices.isEmpty {
+                pinned = saved
+                more = []
+            } else {
+                let fit = ToolbarButton.fitting(saved, room: ToolbarButton.limit - 1)
+                pinned = fit.shown
+                more = fit.left + choices
+            }
+        }
+
+        public var toolbarValue: String { ToolbarButton.store(pinned) }
+        public var moreValue: String { ToolbarButton.store(more) }
+        public var capacity: Int { ToolbarButton.limit - (more.isEmpty ? 0 : 1) }
+
+        public func canPin(_ item: ToolbarButton) -> Bool {
+            !more.contains(item) && ToolbarButton.canAdd(item, to: pinned, capacity: capacity)
+        }
+
+        public func keeping(_ item: ToolbarButton, inMore keep: Bool) -> Self {
+            guard item != .handle, item != .feedback, more.contains(item) != keep else { return self }
+            // A deliberate move from the rail already frees the slot that More needs.
+            let buttons = keep ? pinned.filter { $0 != item } : pinned
+            let items = keep ? more + [item] : more.filter { $0 != item }
+            return Self(ToolbarButton.store(buttons), overflow: ToolbarButton.store(items))
+        }
     }
 
     /// Only the side toolbar gets temporary controls. Never write this projection back to settings.

@@ -30,7 +30,10 @@ final class EdgeToolbarUITests: BrowserUITests {
     }
 
     func testKeepAnExtraButtonInMoreFromTheHandle() {
-        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "backForward,handle,share,tabs"])
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.pill.bottom": "NO",
+                   "-xenon.pill.buttons": "backForward,handle,share,tabs,reload,find,newTab,history"])
+        XCTAssertTrue(app.buttons["History"].firstMatch.appears(), "History should fill the last regular slot")
         let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
         XCTAssertTrue(handle.appears())
         handle.waitForRest()
@@ -45,10 +48,20 @@ final class EdgeToolbarUITests: BrowserUITests {
         XCTAssertLessThanOrEqual(hint.frame.maxY, search.frame.minY, "More instructions should sit above the grid")
         if !search.isSelected { search.tap() }
         XCTAssertTrue(search.wait(for: \.isSelected, toEqual: true, timeout: uiTimeout))
+        let history = app.buttons["toolbar.more.history"]
+        XCTAssertTrue(history.appears())
+        XCTAssertTrue(history.isSelected, "The displaced last button must immediately belong to More")
+        history.waitForRest()
+        XCTAssertEqual(history.frame.midY, search.frame.midY, accuracy: 1)
+        XCTAssertLessThan(history.frame.midX, search.frame.midX, "The displaced button goes first")
         let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         image.name = "Keep in More from the handle"
         image.lifetime = .keepAlways
         add(image)
+        app.segmentedControls.buttons["Toolbar"].tap()
+        let items = app.descendants(matching: .any)
+        XCTAssertTrue(items["toolbar.slot.more"].firstMatch.appears())
+        XCTAssertFalse(items["toolbar.tray.history"].firstMatch.exists)
         app.buttons["Done"].tap()
         let menu = app.buttons["More Toolbar Buttons"]
         XCTAssertTrue(menu.appears())
@@ -73,7 +86,9 @@ final class EdgeToolbarUITests: BrowserUITests {
         let editMore = items["toolbar.slot.more"].firstMatch
         XCTAssertTrue(editMore.appears())
         editMore.tap()
-        XCTAssertTrue(app.buttons["toolbar.more.history"].appears())
+        let displaced = app.buttons["toolbar.more.history"]
+        XCTAssertTrue(displaced.appears())
+        XCTAssertTrue(displaced.isSelected, "A previously saved full toolbar should also put its last action in More")
         app.buttons["Done"].tap()
         more.waitForRest()
         more.tap()
@@ -106,7 +121,8 @@ final class EdgeToolbarUITests: BrowserUITests {
     }
 
     func testToolbarTrayScrollsFromAButtonWithoutAddingIt() {
-        configure(["-xenon.pill.bottom": "NO"])
+        configure(["-xenon.pill.bottom": "NO", "-xenon.pill.overflow": "",
+                   "-xenon.pill.buttons": "backForward,handle,share,tabs"])
         let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
         XCTAssertTrue(handle.appears())
         // Move before lifting. If opening waits for release this moves the whole pill instead.
