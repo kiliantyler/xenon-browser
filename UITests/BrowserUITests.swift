@@ -313,12 +313,12 @@ class BrowserUITests: XCTestCase {
     /// Performs `action` and waits for the local fixture to serve `route`. Check the rendered document only after
     /// this, so each stage of a navigation (the request reaching the fixture, then the page drawing) has its own
     /// ceiling and a failure says which stage stalled.
-    func awaitFixtureResponse(for route: String, after action: () -> Void,
-                              file: StaticString = #filePath, line: UInt = #line) {
+    func awaitFixtureResponse(for route: String, after action: () throws -> Void,
+                              file: StaticString = #filePath, line: UInt = #line) rethrows {
         guard let origin else { return XCTFail("Missing local origin", file: file, line: line) }
         let before = origin.traffic(route)
         let sent = origin.nextResponse(for: route)
-        action()
+        try action()
         let result = XCTWaiter.wait(for: [sent], timeout: uiTimeout)
         guard result != .completed else { return }
         let after = origin.traffic(route)

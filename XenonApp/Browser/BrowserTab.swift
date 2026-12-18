@@ -195,6 +195,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var attemptedProcessRecovery = false
     private var attemptedBackgroundRecovery = false
     private var recovering = false
+    /// The launch deadline failed a page the tab was holding for its privacy rules. It never reached the network,
+    /// so it opens when the rules arrive.
+    private var heldForRules = false
     /// Whether the main frame has committed the page being loaded; until then WebKit still holds the last page's trust.
     @Published private(set) var committed = false
     /// Whether a new tab's page process has answered. A slow machine can take seconds to launch one.
@@ -548,6 +551,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func interruptFirstLoad(_ message: String) {
         guard !hasDrawn || !hasRenderedDocument else { return }
         recovering = reconstruction != nil || pendingLoad?.countsAsVisit == false
+        heldForRules = pendingLoad != nil && privacySettings == nil
         pendingLoad = nil
         retireNavigation()
         showNavigationFailure(NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut,
@@ -664,6 +668,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         committed = false
         attemptedBundledRecovery = false
         recovering = false
+        heldForRules = false
         loadedFromForm = false
         clearLaunchPicture()
         followsTap = false
@@ -1364,6 +1369,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         self.filters = filters
         privacySettings = settings
         if let webView = loadedWebView { applyPrivacy(to: webView) }
+        guard heldForRules else { return }
+        heldForRules = false
+        // A restored page stays a restored page here: the retry keeps it from counting as a new visit.
+        retryFailedNavigation()
     }
 
     private func applyPrivacy(to webView: WKWebView) {

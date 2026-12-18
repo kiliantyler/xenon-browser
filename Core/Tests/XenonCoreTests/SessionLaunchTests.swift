@@ -305,10 +305,11 @@ extension BrowserSessionTests {
         XCTAssertTrue(browser.isLocked(secret))
     }
 
-    func testNativeDeadlineRetiresCoverWithoutAWebKitReply() async throws {
+    func testNativeDeadlineRetiresCoverWithoutAWebKitReplyAndOpensThePageOnceItsRulesArrive() async throws {
+        let local = try LocalPageFixture { _ in ("text/html", Data("<title>Restored</title>".utf8)) }
+        let restoredURL = try local.url("/restored")
         let clock = CoverClock()
-        let tab = BrowserTab(url: URL(string: "https://waiting.example/"), restoring: true,
-                             clock: clock, websiteDataStore: .nonPersistent())
+        let tab = BrowserTab(url: restoredURL, restoring: true, clock: clock, websiteDataStore: .nonPersistent())
         tab.showAtLaunch(UIImage(), scrolledTo: 20)
         let revealed = expectation(description: "The native cover ended")
         let observer = tab.$hasDrawn.first(where: { $0 }).sink { _ in revealed.fulfill() }
@@ -323,6 +324,18 @@ extension BrowserSessionTests {
         XCTAssertEqual(tab.pageError?.kind, .timedOut)
         XCTAssertEqual(tab.pageError?.allowsMiniGame, true)
         XCTAssertFalse(view.isLoading, "The deadline must not bypass pending privacy rules")
+        XCTAssertEqual(local.count("/restored"), 0)
+
+        // On a slow launch the rules arrive after the deadline. The page the tab held for them never reached the
+        // network, so it opens then, still as a restored page and not a new history visit.
+        var countedVisits: [Bool] = []
+        tab.onNavigation = { _, _, _, countsAsVisit in countedVisits.append(countsAsVisit) }
+        await completedNavigation(of: tab) {
+            tab.configurePrivacy(ruleList: nil, filters: [], settings: PrivacySettings())
+        }
+        XCTAssertEqual(local.count("/restored"), 1)
+        XCTAssertNil(tab.pageError)
+        XCTAssertEqual(countedVisits, [false])
     }
 
     func testSupersededFailuresAndDownloadsCannotRetireAReplacement() throws {
