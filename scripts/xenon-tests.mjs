@@ -120,12 +120,16 @@ const owners = {
   "UI/PageErrorView": [journey("Address", "testErrorMessageStaysClearOfTheSideToolbar"), journey("Address", "testEditingAFailedDestinationKeepsTheAttemptedAddress")],
   "UI/ConnectionPanel": [session + "/testConnectionPanelReadsAndClearsTheTabsOwnSiteDataAndClosesOnNavigation", journey("Address", "testLockAndPageMenuOpenTheConnectionPanelForAnInsecurePage")],
   "UI/AddressSuggestionsPage": [...suggestions, typing, journey("Address", "testPrivateAddressSuggestionsOmitRegularVisits")],
-  "UI/TabOverview": [held, tabs, journey("TabOverview", "testStackBrowsesSidewaysAndClosesTheCenteredTabUpward"), ...address],
+  // TabPan also serves the walkthrough practice and the toolbar tray in the What’s New sheet.
+  "UI/TabOverview": [held, tabs, journey("TabOverview", "testStackBrowsesSidewaysAndClosesTheCenteredTabUpward"), ...address,
+    ...["testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage", "testUpgradeHighlightsOfferIsolatedToolbarPracticeAndReplayFromAbout"]
+      .map(name => journey("Settings", name))],
   "UI/LibraryView": [library, journey("Library", "testLibraryFilterClosesWithoutDiscardingTheQuery"), journey("PageTools", "testReadingOfflineAfterOriginStops")],
   "UI/ToolbarEditor": [rail, search, journey("EdgeToolbar", "testToolbarTrayScrollsFromAButtonWithoutAddingIt")],
   "UI/BrowserWalkthrough": ["EssentialsKeepPracticeGesturesOnTheirPage", "PowerFeaturesCarryTabLayoutIntoSettings",
     "CanBeSkippedAndReplayedFromAbout"].map(name => journey("Settings", "testWalkthrough" + name))
-    .concat(journey("Settings", "testWelcomeCookieChoiceCarriesIntoPrivacySettings")),
+    .concat(["testWelcomeCookieChoiceCarriesIntoPrivacySettings", "testHighlightsPageBySwipeAndSideTap"]
+      .map(name => journey("Settings", name))),
   "UI/ShieldsPanel": [...filters, website],
   "UI/PrivateLock": [...shared, session + "/testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs"],
   "UI/XenonTheme": [session + "/testSkySheetColorsThePresentationBelowItsContent", settings, journey("Settings", "testSwipingBackFromSupportReturnsToLockedTheme")],

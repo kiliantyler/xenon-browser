@@ -112,13 +112,13 @@ final class SettingsUITests: BrowserUITests {
         let nextPage = app.scrollViews.containing(.staticText, identifier: "Choose what stays visible").firstMatch
         nextPage.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.18)).tap()
         XCTAssertTrue(first.appears(), "Tapping the leading edge should go back")
-        first.swipeLeft()
+        first.dragPageLeft()
         XCTAssertTrue(second.appears(), "Swiping left should advance")
         app.buttons["Next"].tap()
         XCTAssertTrue(app.switches["Clean Tracking Links"].firstMatch.appears())
         app.buttons["Back"].firstMatch.tap()
         XCTAssertTrue(second.appears())
-        second.swipeRight()
+        second.dragPageRight()
         XCTAssertTrue(first.appears(), "Swiping right should go back")
         app.buttons["Close What’s New"].tap()
     }
@@ -163,10 +163,10 @@ final class SettingsUITests: BrowserUITests {
         let toolbars = app.staticTexts["Hide the toolbars"]
         XCTAssertTrue(welcome.appears())
         let center = app.frame.midX
-        welcome.swipeLeft()
+        welcome.dragPageLeft()
         XCTAssertTrue(toolbars.appears(), "Swiping the welcome page should advance to Hide the toolbars")
         toolbars.waitForFrame { abs($0.midX - center) <= 1 }
-        toolbars.swipeRight()
+        toolbars.dragPageRight()
         XCTAssertTrue(welcome.appears())
         welcome.waitForFrame { abs($0.midX - center) <= 1 }
         let address = app.staticTexts["xenonbrowser.com"]
@@ -259,7 +259,7 @@ final class SettingsUITests: BrowserUITests {
         handle.waitForFrame { $0.midX < center && $0.midY < origin.midY }
 
         func swipe(from title: String, to destination: String) {
-            app.staticTexts[title].swipeLeft()
+            app.staticTexts[title].dragPageLeft()
             XCTAssertTrue(app.staticTexts[destination].appears(), "Expected \(destination)")
         }
         swipe(from: "Move the buttons", to: "Bangs")

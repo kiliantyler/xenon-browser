@@ -31,6 +31,22 @@ extension XCUIElement {
                                       timeout: uiTimeout), .completed, "\(self) kept moving", file: file, line: line)
     }
 
+    /// Turns a paging scroll view to its next page by dragging across this element's row.
+    func dragPageLeft() { dragPage(by: -1) }
+
+    /// Turns a paging scroll view to its previous page by dragging across this element's row.
+    func dragPageRight() { dragPage(by: 1) }
+
+    /// XCTest's 0.2 s swipe reaches a loaded simulator as two moves, the last delivered with the lift, so the pager
+    /// never follows the finger. This real drag lasts about half a second and still ends in motion.
+    private func dragPage(by direction: CGFloat) {
+        let center = coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let reach: CGFloat = 167
+        center.withOffset(CGVector(dx: -direction * reach, dy: 0))
+            .press(forDuration: 0, thenDragTo: center.withOffset(CGVector(dx: direction * reach, dy: 0)),
+                   withVelocity: XCUIGestureVelocity(600), thenHoldForDuration: 0)
+    }
+
     /// Turns a native switch row over with one tap and waits for the opposite value.
     /// A tap in the middle can land on the draggable thumb and leave the switch as it was, so tap the open end of
     /// the track instead. Call it on the row even when the row is itself exposed as a switch.
