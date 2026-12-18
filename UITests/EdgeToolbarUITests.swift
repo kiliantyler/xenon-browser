@@ -143,16 +143,16 @@ final class EdgeToolbarUITests: BrowserUITests {
 
     func testCustomizeToolbarFromTheHandle() {
         configure(["-xenon.pill.bottom": "NO"])
-        openPrivateTab()
-        app.buttons["Cancel"].firstMatch.tap()
-        waitForKeyboardDismissal()
+        // The launch's start page already shows every standard button at rest.
         let handle = app.descendants(matching: .any)["Move buttons"].firstMatch
         XCTAssertTrue(handle.appears())
-        // The handle is accessible while the toolbar is still sliding back into place.
         handle.waitForRest()
         handle.press(forDuration: 0.65)
         let settings = app.buttons["Toolbar Settings"]
         XCTAssertTrue(settings.appears(), "Holding the handle should open Customize Toolbar")
+        // XCTest reports a modal view as an alert and checks it before each action outside it. VoiceOver keeps to it.
+        XCTAssertTrue(app.alerts.firstMatch.buttons["Toolbar Settings"].exists,
+                      "The editor's controls must belong to its modal view")
 
         let items = app.descendants(matching: .any)
         let share = items["toolbar.slot.share"].firstMatch
