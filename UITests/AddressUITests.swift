@@ -72,17 +72,9 @@ final class AddressUITests: BrowserUITests {
     func testSharePresentsTheShareSheetOnAFailedPage() throws {
         _ = try openFailedPage()
         let share = app.buttons["Share"].firstMatch
-        // The toolbar slides back once the address is submitted, and XCTest can report the app idle mid-slide.
-        // Read only the frame on each poll, so a loaded runner still fits two reads inside the ceiling.
+        // The toolbar slides back once the address is submitted.
         XCTAssertTrue(share.appears(), "A failed page keeps the toolbar's Share button")
-        var previous = CGRect.null
-        let resting = NSPredicate { _, _ in
-            let frame = share.frame
-            defer { previous = frame }
-            return frame == previous
-        }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: resting, object: nil)],
-                                      timeout: uiTimeout), .completed, "Share kept moving")
+        share.waitForRest()
         XCTAssertTrue(share.isEnabled, "A failed page still has a shareable URL")
         share.tap()
         XCTAssertTrue(app.otherElements["ShareSheet.RemoteContainerView"].firstMatch.appears(),
