@@ -473,6 +473,8 @@ extension BrowserSessionTests {
         await browser.prepareContentRules()
         let tab = try XCTUnwrap(browser.selectedTab)
         let view = tab.displayWebView()
+        // Time the held request from the load, not from WebKit launching the page's process.
+        guard await pageProcessAnswers(view) else { return }
 
         let firstNav = try XCTUnwrap(view.load(URLRequest(url: firstURL)))
         tab.webView(view, didStartProvisionalNavigation: firstNav)
