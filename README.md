@@ -156,6 +156,17 @@ runs build once for a generic arm64 simulator with `build-for-testing`. The buil
 before `test-without-building` requests a lease for each selected destination. Another checkout can
 compile while tests run. Explicit focus, failed-only and full commands always execute.
 
+The local test queue prefers iOS 27.3 when installed for the requested model. Explicit runtime
+requests and retries keep their original runtime. Simulator runners start one at a time and can
+execute concurrently once ready. Use `test-pool timings` to check startup delays and SpringBoard stalls.
+
+Two SpringBoard idle timeouts in the same local UI test interrupt that run. The queue releases
+the device and Xenon retries just that method once on a fresh matching lease using the same build.
+The original bundle and its adjacent `.springboard.json` file identify the interruption. Record both
+attempts. When other tests were selected, the runner checks the original bundle for failures
+before continuing unrun cases. An unreadable partial batch, another stall or a failed retry
+requires investigation. Hosted CI and release runs use their own retry policy.
+
 Each simulator run prints a fresh directory under `.build/xenon-results/` containing the Xcode result bundle,
 `run.json` (build commit, working tree state, destination and selection) and `results.json` (devices and cases).
 `xctestrun` identifies the build shared by the selected destinations and `checkout` records

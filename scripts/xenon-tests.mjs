@@ -507,9 +507,10 @@ export async function runDestinations(pad, handset, parallel = false) {
   if (failures.length) throw new AggregateError(failures, "Simulator validation failed");
 }
 
+const udid = /^id=[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+
 async function full(pad, handset, parallel) {
   if (parallel) {
-    const udid = /^id=[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
     if (!udid.test(pad) || !udid.test(handset) || pad.toLowerCase() === handset.toLowerCase()) {
       throw new Error("Parallel runs need separate simulator UDIDs in XENON_IPAD and XENON_IPHONE");
     }
@@ -541,23 +542,71 @@ function builtTests(derivedData, source) {
   return { ...source, xctestrun: join(products, runs[0]) };
 }
 
-async function simulate(selection, device, build = buildLocalTests(), retries = 0, reports) {
+// Only the local queue emits this receipt. A retired lease ID resolves to
+// another simulator of the same model and runtime, using the same products.
+async function recoverSpringBoard(path, selection, build, recovery) {
+  const { test, device } = JSON.parse(readFileSync(path + ".springboard.json", "utf8"));
+  const destination = "id=" + device;
+  if (typeof test !== "string" || !/^XenonUITests\/\w+\/test\w+$/.test(test) || !udid.test(destination)
+      || !selection.some(id => test === id || test.startsWith(id + "/"))) {
+    throw new Error("Unexpected SpringBoard stall receipt for " + path);
+  }
+  if (recovery?.retry || recovery?.skip.includes(test)) throw new Error("SpringBoard stalled again during " + test + ". Check " + path);
+  console.warn("SpringBoard stalled twice during", test, "in", path, "Retrying only that method on a fresh lease.");
+  const retry = await simulate([test], destination, build, 0, undefined, { device, retry: true, skip: [] });
+  if (selection.length === 1 && selection[0] === test) return retry;
+
+  // An interrupted class is not a class pass. Keep the raw bundles separate
+  // and never cache a partial result as evidence for the whole selection.
+  const partial = readBundle(path);
+  describe(partial);
+  const siblings = partial.tests.filter(t => t.id !== test);
+  if (siblings.some(t => t.result === "Failed")) throw new Error("Other tests failed. Check " + path);
+  const completed = new Set([test, ...recovery?.skip ?? []]);
+  for (const sibling of siblings) {
+    if (["Passed", "Expected Failure"].includes(sibling.result)) completed.add(sibling.id);
+  }
+  const pending = selection.filter(id => !completed.has(id));
+  if (!pending.length) return retry;
+  const skip = [...completed].filter(id => pending.some(parent => id.startsWith(parent + "/")));
+  console.warn("Continuing unrun tests on a fresh lease", pending, "excluding", skip);
+  return simulate(pending, destination, build, 0, undefined, { device, skip });
+}
+
+async function simulate(selection, device, build = buildLocalTests(), retries = 0, reports, recovery) {
   const root = ".build/xenon-results";
   mkdirSync(root, { recursive: true });
   const dir = mkdtempSync(join(root, "run-"));
   const path = join(dir, "tests.xcresult");
   const action = "test-without-building";
-  const metadata = { ...build, checkout: checkout(), selection, device, action };
+  const metadata = { ...build, checkout: checkout(), selection, device, action, recovery };
   writeFileSync(join(dir, "run.json"), JSON.stringify(metadata, null, 2));
   console.log("Results", path, metadata);
   const args = [action, "-xctestrun", build.xctestrun, "-destination", "platform=iOS Simulator," + device,
     "-parallel-testing-enabled", "NO", "-resultBundlePath", path, ...selection.map(id => "-only-testing:" + id)];
-  const [status, signal] = await once(spawn("xcodebuild", args, { stdio: "inherit" }), "close");
+  if (recovery) args.push(...recovery.skip.map(id => "-skip-testing:" + id));
+  const env = { ...process.env };
+  if (!build.shard && selection.some(id => id === ui || id.startsWith(ui + "/"))) env.TEST_POOL_WATCH_SPRINGBOARD = "1";
+  else delete env.TEST_POOL_WATCH_SPRINGBOARD;
+  if (recovery) {
+    env.TEST_POOL_HOST = "local";
+    env.TEST_POOL_REQUIRE_SIMLOCK = "1";
+  }
+  const [status, signal] = await once(spawn("xcodebuild", args, { stdio: "inherit", env }), "close");
+  if (!build.shard && status !== 0 && existsSync(path + ".springboard.json")) {
+    return recoverSpringBoard(path, selection, build, recovery);
+  }
   if (!existsSync(path)) throw new Error(`No result bundle for ${device} (xcodebuild ${signal ?? status})`);
   // The relaunch and all focused retries pin the simulator by ID.
   const report = readBundle(path, build.shard && status === 65 && !device.startsWith("id="));
   writeFileSync(join(dir, "results.json"), JSON.stringify(report, null, 2));
   const id = report.devices.length === 1 && report.devices[0].deviceId;
+  if (recovery && (!id || id.toUpperCase() === recovery.device.toUpperCase())) {
+    throw new Error("SpringBoard recovery requires a fresh simulator. Check " + path);
+  }
+  if (recovery?.retry && report.tests.some(t => t.id !== selection[0])) {
+    throw new Error("Unexpected test in focused SpringBoard retry. Check " + path);
+  }
   if (build.shard && (!id || (device.startsWith("id=") && device !== "id=" + id))) {
     throw new Error("Unexpected regression simulator for " + path);
   }
