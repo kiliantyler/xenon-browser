@@ -326,14 +326,18 @@ class BrowserUITests: XCTestCase {
             // A toolbar button behind the menu can have the same label.
             let menu = app.collectionViews.containing(.button, identifier: name).firstMatch
             let item = ready(menu.buttons[name])
-            // A menu item can exist before the presentation finishes. Only scroll a clipped row.
-            for _ in 0..<6 where !item.isHittable && menu.exists {
+            // A menu item can exist before the presentation finishes. Only scroll a clipped row, and stop at the first
+            // check that finds it tappable: each check reads the app's whole tree, seconds apiece on a loaded runner.
+            var hittable = item.isHittable
+            for _ in 0..<6 {
+                guard !hittable, menu.exists else { break }
                 let visible = menu.frame.intersection(app.frame)
                 let row = item.frame
                 guard !visible.isEmpty, !row.isEmpty, row.midY >= visible.maxY else { break }
                 menu.swipeUp(velocity: .slow)
+                hittable = item.isHittable
             }
-            guard item.isHittable || item.wait(for: \.isHittable, toEqual: true, timeout: uiTimeout) else {
+            guard hittable || item.wait(for: \.isHittable, toEqual: true, timeout: uiTimeout) else {
                 return XCTFail("Menu item never became tappable: \(name)")
             }
             item.tap()

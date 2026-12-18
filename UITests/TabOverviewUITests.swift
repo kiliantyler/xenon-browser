@@ -51,6 +51,16 @@ final class TabOverviewUITests: BrowserUITests {
         XCTAssertTrue(regular.isHittable)
     }
 
+    /// A private tab on its Start Page, for checks of the stack itself. Load a page only when a check reads it or
+    /// must tell two cards apart: on hosted iPads its load was the stage that failed before any gesture ran.
+    @MainActor
+    private func openBlankPrivateTab() -> XCUIElement {
+        openPrivateTab()
+        app.buttons["Cancel"].firstMatch.tap()
+        waitForKeyboardDismissal()
+        return app.buttons["Private tab, Start Page"].firstMatch
+    }
+
     @MainActor
     private func centerPrivateArticle() throws -> (start: XCUIElement, article: XCUIElement) {
         _ = try openReadingFixture()
@@ -88,10 +98,9 @@ final class TabOverviewUITests: BrowserUITests {
     }
 
     @MainActor
-    func testPullingPastTheFirstCardAsksBeforeClosingAndCanBeCancelled() throws {
-        _ = try openReadingFixture()
+    func testPullingPastTheFirstCardAsksBeforeClosingAndCanBeCancelled() {
+        let card = openBlankPrivateTab()
         app.buttons["Tabs"].firstMatch.tap()
-        let card = app.buttons["Private tab, Reading fixture"].firstMatch
         XCTAssertTrue(card.appears())
         pullPastFirstCard(card)
         XCTAssertTrue(app.staticTexts["Close Private Tab?"].appears())
@@ -117,14 +126,12 @@ final class TabOverviewUITests: BrowserUITests {
 
     @MainActor func testTabSearchKeepsAMatchReadableAndTappableAboveTheKeyboard() {
         XCUIDevice.shared.orientation = .portrait
-        openPrivateTab()
-        app.buttons["Cancel"].firstMatch.tap()
+        let match = openBlankPrivateTab()
         app.buttons["Tabs"].firstMatch.tap()
         chooseTabOption("Search Tabs")
         waitForAddressKeyboard()
         let field = app.textFields["Search tabs"].firstMatch
         field.typeText("start")
-        let match = app.buttons["Private tab, Start Page"].firstMatch
         XCTAssertTrue(match.appears())
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
             XCUIDevice.shared.orientation = orientation
@@ -138,12 +145,10 @@ final class TabOverviewUITests: BrowserUITests {
     }
 
     @MainActor func testTabActionsCanSelectAndCloseAStackCard() {
-        openPrivateTab()
-        app.buttons["Cancel"].firstMatch.tap()
+        let card = openBlankPrivateTab()
         app.buttons["Tabs"].firstMatch.tap()
         chooseTabOption("Tab Actions")
         chooseMenuItem("Select Tabs")
-        let card = app.buttons["Private tab, Start Page"].firstMatch
         XCTAssertTrue(card.appears())
         card.tap()
         app.buttons["Tab options"].tap()
@@ -152,11 +157,10 @@ final class TabOverviewUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["New private tab"].isHittable)
     }
 
-    func testSwipingATileLeftClosesTheTab() throws {
+    func testSwipingATileLeftClosesTheTab() {
         configure(["-xenon.tabs.layout": "Tiles"])
-        _ = try openReadingFixture()
+        let card = openBlankPrivateTab()
         app.buttons["Tabs"].firstMatch.tap()
-        let card = app.buttons["Private tab, Reading fixture"].firstMatch
         XCTAssertTrue(card.appears())
         card.swipeLeft()
         XCTAssertTrue(card.waitForNonExistence(timeout: uiTimeout))
@@ -164,10 +168,10 @@ final class TabOverviewUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["New private tab"].exists)
     }
 
-    func testALongPressOnNewTabOffersToCloseThePagesTabs() throws {
-        _ = try openReadingFixture()
+    func testALongPressOnNewTabOffersToCloseThePagesTabs() {
+        let card = openBlankPrivateTab()
         closeTabsFromShortcut(privateTab: true)
-        XCTAssertTrue(app.buttons["Private tab, Reading fixture"].waitForNonExistence(timeout: uiTimeout))
+        XCTAssertTrue(card.waitForNonExistence(timeout: uiTimeout))
         XCTAssertTrue(app.buttons["New private tab"].isHittable)
     }
 
