@@ -480,8 +480,8 @@ function reportHealth({ commit, shard }, reports) {
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
 }
 
-function run(command, args) {
-  const child = spawnSync(command, args, { stdio: "inherit" });
+function run(command, args, env = process.env) {
+  const child = spawnSync(command, args, { stdio: "inherit", env });
   if (child.error) throw child.error;
   if (child.status !== 0) throw new Error(command + " exited with " + (child.signal || child.status));
 }
@@ -542,6 +542,38 @@ function builtTests(derivedData, source) {
   return { ...source, xctestrun: join(products, runs[0]) };
 }
 
+function simulatorArgs(build, device, selection) {
+  return ["test-without-building", "-xctestrun", build.xctestrun, "-destination", "platform=iOS Simulator," + device,
+    "-parallel-testing-enabled", "NO", ...selection.map(id => "-only-testing:" + id)];
+}
+
+function localRecoveryEnv() {
+  return { ...process.env, TEST_POOL_HOST: "local", TEST_POOL_REQUIRE_SIMLOCK: "1" };
+}
+
+// A method result alone cannot prove that a class or target is exhausted.
+// Ask the original build for the enabled methods only when that ambiguity arises.
+function remainingSelectors(path, build, destination, selection, completed) {
+  const pending = selection.filter(id => !completed.has(id));
+  const suites = pending.filter(id => [...completed].some(done => done.startsWith(id + "/")));
+  if (!suites.length) return pending;
+  const output = path + ".inventory.json";
+  run("xcodebuild", [...simulatorArgs(build, destination, suites), "-enumerate-tests",
+    "-test-enumeration-style", "flat", "-test-enumeration-format", "json",
+    "-test-enumeration-output-path", resolve(output)], localRecoveryEnv());
+  const { errors, values } = JSON.parse(readFileSync(output, "utf8"));
+  if (errors?.length || !values?.length) throw new Error("Cannot enumerate tests. Check " + output);
+  const enabled = values.flatMap(value => value.enabledTests.map(test => test.identifier));
+  return pending.filter(id => {
+    if (!suites.includes(id)) return true;
+    const methods = enabled.filter(name => name.startsWith(id + "/"));
+    if (!methods.length) throw new Error("No enabled tests found for " + id);
+    // Flat Xcode enumeration includes () on XCTest selectors. Swift Testing
+    // signatures may already include them in the original result bundle.
+    return methods.some(name => !completed.has(name) && !completed.has(name.replace(/\(\)$/, "")));
+  });
+}
+
 // Only the local queue emits this receipt. A retired lease ID resolves to
 // another simulator of the same model and runtime, using the same products.
 async function recoverSpringBoard(path, selection, build, recovery) {
@@ -566,7 +598,7 @@ async function recoverSpringBoard(path, selection, build, recovery) {
   for (const sibling of siblings) {
     if (["Passed", "Expected Failure"].includes(sibling.result)) completed.add(sibling.id);
   }
-  const pending = selection.filter(id => !completed.has(id));
+  const pending = remainingSelectors(path, build, destination, selection, completed);
   if (!pending.length) return retry;
   const skip = [...completed].filter(id => pending.some(parent => id.startsWith(parent + "/")));
   console.warn("Continuing unrun tests on a fresh lease", pending, "excluding", skip);
@@ -578,20 +610,16 @@ async function simulate(selection, device, build = buildLocalTests(), retries = 
   mkdirSync(root, { recursive: true });
   const dir = mkdtempSync(join(root, "run-"));
   const path = join(dir, "tests.xcresult");
-  const action = "test-without-building";
+  const args = simulatorArgs(build, device, selection);
+  const action = args[0];
   const metadata = { ...build, checkout: checkout(), selection, device, action, recovery };
   writeFileSync(join(dir, "run.json"), JSON.stringify(metadata, null, 2));
   console.log("Results", path, metadata);
-  const args = [action, "-xctestrun", build.xctestrun, "-destination", "platform=iOS Simulator," + device,
-    "-parallel-testing-enabled", "NO", "-resultBundlePath", path, ...selection.map(id => "-only-testing:" + id)];
+  args.push("-resultBundlePath", path);
   if (recovery) args.push(...recovery.skip.map(id => "-skip-testing:" + id));
-  const env = { ...process.env };
+  const env = recovery ? localRecoveryEnv() : { ...process.env };
   if (!build.shard && selection.some(id => id === ui || id.startsWith(ui + "/"))) env.TEST_POOL_WATCH_SPRINGBOARD = "1";
   else delete env.TEST_POOL_WATCH_SPRINGBOARD;
-  if (recovery) {
-    env.TEST_POOL_HOST = "local";
-    env.TEST_POOL_REQUIRE_SIMLOCK = "1";
-  }
   const [status, signal] = await once(spawn("xcodebuild", args, { stdio: "inherit", env }), "close");
   if (!build.shard && status !== 0 && existsSync(path + ".springboard.json")) {
     return recoverSpringBoard(path, selection, build, recovery);
