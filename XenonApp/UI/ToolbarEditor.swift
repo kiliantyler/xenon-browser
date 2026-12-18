@@ -108,6 +108,9 @@ struct ToolbarEditor<Resting: View>: View {
         }
         .frame(width: pane.width, height: pane.height)
         .coordinateSpace(name: space)
+        // Keep the modal trait on the editor itself. On its own it reaches each child, and the hidden backdrop
+        // then surfaces as an unlabeled alert.
+        .accessibilityElement(children: .contain)
         .accessibilityAddTraits(editing ? .isModal : [])
         .onChange(of: editing) { pickup = nil; scroll = 0; editingMore = false }
         .animation(motion, value: editingMore)
