@@ -289,7 +289,11 @@ final class BrowserRetentionTests: XCTestCase {
             let browser = await fixture.browser(data: data)
             await browser.prepareContentRules()
             let tab = browser.newTab(url: try local.url("/storage"))
-            await completedNavigation(of: tab) { _ = tab.displayWebView() }
+            // Detached, the tab's web content process drops to a background role and is suspended with its storage
+            // write pending. Keep the tab's page on screen from its first load.
+            var window: UIWindow?
+            await completedNavigation(of: tab) { window = try? self.showing(tab.displayWebView()) }
+            defer { window?.isHidden = true }
             let view = try XCTUnwrap(tab.loadedWebView)
             let written = try await view.callAsyncJavaScript("""
                 localStorage.setItem("fixture", "kept");
@@ -309,6 +313,7 @@ final class BrowserRetentionTests: XCTestCase {
             let after = await reopened.websiteData()
             XCTAssertFalse(after.contains { $0.dataTypes.contains(WKWebsiteDataTypeLocalStorage) })
             XCTAssertFalse(after.contains { $0.dataTypes.contains(WKWebsiteDataTypeFetchCache) })
+            XCTAssertNotNil(view.window, "The tab's page was off screen, so WebKit could suspend its web content process")
         }
     }
 
