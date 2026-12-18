@@ -1,0 +1,1 @@
+{"entries": [{"category": "Changed", "summary": "New tabs finish preparing their page scripts before you open the first website, so pages start loading sooner."}]}

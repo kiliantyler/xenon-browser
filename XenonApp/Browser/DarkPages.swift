@@ -243,6 +243,7 @@ final class DarkPages: NSObject, WKScriptMessageHandlerWithReply {
     private var policyTransition = false
     private var fetches: [UUID: (owner: String?, task: Task<Void, Never>)] = [:]
     private var library: WKUserScript?
+    var hasLibrary: Bool { library != nil }
     private(set) var enabled = false
     private(set) var installed: Bool?
 

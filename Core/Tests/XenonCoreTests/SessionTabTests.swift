@@ -305,10 +305,21 @@ extension BrowserSessionTests {
         XCTAssertFalse(prepared.configuration.websiteDataStore.isPersistent)
         XCTAssertNil(prepared.url)
         XCTAssertFalse(prepared.isLoading)
-        // The first address waits for its page's scripts, so they are read while the keyboard comes up.
+        // The first address waits for its page's scripts, so they are read and installed while the keyboard comes up.
         let read = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in blank.pageScriptsReady }, object: nil)
         let outcome = await XCTWaiter().fulfillment(of: [read], timeout: 15)
         XCTAssertEqual(outcome, .completed, "A new tab left its page scripts for the first address to read")
+        let installed = prepared.configuration.userContentController.userScripts
+        XCTAssertTrue(installed.contains { $0.source.contains("__xenonSetDark") },
+                      "A new tab must install its dark page script before reporting page scripts ready")
+        XCTAssertTrue(installed.contains { $0.source.contains("Readability") },
+                      "A new tab must install its reader script before reporting page scripts ready")
+        // Applying unchanged privacy settings must keep the installed scripts instead of resending them over IPC.
+        blank.configurePrivacy(ruleList: nil, filters: [], settings: browser.preferences.privacy)
+        let afterPrivacy = prepared.configuration.userContentController.userScripts
+        XCTAssertEqual(afterPrivacy.count, installed.count)
+        XCTAssertTrue(zip(installed, afterPrivacy).allSatisfy(===),
+                      "Unchanged privacy settings must not reinstall user scripts")
         browser.select(start)
         XCTAssertNil(blank.loadedWebView)
         fixture.defaults.set(true, forKey: BrowserStore.privateLockKey)

@@ -184,6 +184,7 @@ struct BrowserWalkthrough: View {
                                 .scrollTargetLayout()
                             }
                             .scrollIndicators(.hidden)
+                            .scrollDisabled(pages.count <= 1)
                             .scrollTargetBehavior(.paging)
                             .scrollPosition(id: Binding<Step?>(get: { step }, set: { if let target = $0 { step = target } }),
                                             anchor: highlights.isEmpty ? nil : .center)
@@ -309,7 +310,7 @@ struct BrowserWalkthrough: View {
     }
 
     @ViewBuilder private func sideTaps(_ item: Step, width: CGFloat) -> some View {
-        if !feedbackOnly {
+        if !feedbackOnly, steps.count > 1 {
             Color.clear.contentShape(Rectangle())
                 .onTapGesture(coordinateSpace: .named(item)) { point in
                     let x = direction == .rightToLeft ? width - point.x : point.x
