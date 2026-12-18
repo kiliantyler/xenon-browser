@@ -17,7 +17,9 @@ struct BrowserWalkthrough: View {
     private var recall = HiddenToolbarPreferences()
     @State private var swipeStart: Step?
     @State private var paging = false
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var highlightLimit: CGFloat = 740
+    @State private var pageHeights: [Step: CGFloat] = [:]
+    @State private var navigationHeight: CGFloat = 0
     private let highlights: [ReleaseNotes.Highlight]
     let feedbackOnly: Bool
     @State private var step: Step
@@ -133,7 +135,25 @@ struct BrowserWalkthrough: View {
         if highlights.isEmpty {
             content
         } else {
-            content.presentationDetents(typeSize >= .xxLarge ? [.large] : [.height(600), .large])
+            let bottom = window.usesBottomSheet
+            // Freeze the outgoing height during a swipe. Resize from the bottom up
+            // so Close, Back and Next never travel with the top of the sheet.
+            let height = pageHeights[swipeStart ?? step].map { $0 + navigationHeight }
+            content
+                .frame(maxWidth: bottom ? .infinity : 580,
+                       maxHeight: bottom ? height : max(740, highlightLimit))
+                .clipShape(.rect(cornerRadius: 32))
+                .shadow(color: .black.opacity(0.16), radius: 18, y: 6)
+                .padding(10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: bottom ? .bottom : .center)
+                .animation(motion?.speed(0.8), value: bottom ? height : nil)
+                .background {
+                    Color.black.opacity(0.25).ignoresSafeArea()
+                        .onTapGesture { dismiss() }
+                        .accessibilityHidden(true)
+                }
+                .presentationBackground(.clear)
+                .accessibilityAction(.escape) { dismiss() }
         }
     }
 
@@ -178,13 +198,18 @@ struct BrowserWalkthrough: View {
                                 if edge == .leading { move(-1) }
                                 if edge == .trailing { move(1) }
                             }
-                            .onChange(of: viewport.size) { pager.settle(on: step) }
+                            .onChange(of: viewport.size) { old, new in
+                                if highlights.isEmpty || old.width != new.width { pager.settle(on: step) }
+                            }
                         }
                     }
                     // Page by the screen width. Landscape safe-area insets would otherwise
                     // leave part of the neighbouring illustration inside the scroll view.
                     .ignoresSafeArea(.container, edges: .horizontal)
                     navigation
+                        .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { height in
+                            if !highlights.isEmpty { navigationHeight = height }
+                        }
                         .padding(.leading, compact ? space.size.width * 0.36 : 0)
                 }
             }
@@ -195,12 +220,7 @@ struct BrowserWalkthrough: View {
             if step == .finish && motion == nil && !paging { exploring = false }
         }
         .overlay(alignment: .topTrailing) {
-            BrowserControl(dismissing: closeTitle) {
-                if highlights.isEmpty { browser.profile.acknowledgeFeedbackTip() }
-                dismiss()
-            }
-            .floatingBrowserControl(in: Circle())
-            .padding(12)
+            if highlights.isEmpty { closeButton.padding(12) }
         }
         .foregroundStyle(theme.ink)
         .background {
@@ -208,6 +228,14 @@ struct BrowserWalkthrough: View {
             else { theme.startCanvas(sparse: true).ignoresSafeArea() }
         }
         .statusClusterInCorner()
+    }
+
+    private var closeButton: some View {
+        BrowserControl(dismissing: closeTitle) {
+            if highlights.isEmpty { browser.profile.acknowledgeFeedbackTip() }
+            dismiss()
+        }
+        .floatingBrowserControl(in: Circle())
     }
 
     private var closeTitle: String {
@@ -221,13 +249,16 @@ struct BrowserWalkthrough: View {
         let artHeight = if item == .moveButtons {
             // Leave the practice address and the entire drag range above the pager.
             min(320, max(104, size.height * 0.2))
+        } else if highlights.isEmpty {
+            min(320, max(124, size.height * fraction))
         } else {
-            highlights.isEmpty ? min(320, max(124, size.height * fraction)) : 124
+            // Budget artwork from the window, never the sheet height it helps determine.
+            window.usesBottomSheet ? min(104, max(44, window.size.height * 0.08)) : 104
         }
         let height = compact ? size.height : artHeight
         let layout = compact ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
         return layout {
-            illustration(item, width: width)
+            illustration(item, width: width, height: height)
                 .frame(width: width, height: height)
                 .background {
                     theme.horizon(markSize: StartPageMark.side, centerY: height / 2 + top)
@@ -244,6 +275,13 @@ struct BrowserWalkthrough: View {
                     .frame(maxWidth: 440)
                     .padding(.horizontal, 22)
                     .padding(.vertical, 12)
+                    // Measure the intrinsic lesson, before the viewport fills any extra space.
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        guard case .highlight = item else { return 0 }
+                        return ceil(proxy.size.height + (compact ? 48 : artHeight))
+                    } action: { measured in
+                        if measured > 0 { pageHeights[item] = measured }
+                    }
                     .frame(maxWidth: .infinity, minHeight: compact ? size.height - 48 : size.height - height, alignment: .top)
                     .background { sideTaps(item, width: size.width) }
             }
@@ -265,9 +303,9 @@ struct BrowserWalkthrough: View {
         }
     }
 
-    @ViewBuilder private func illustration(_ step: Step, width: CGFloat) -> some View {
+    @ViewBuilder private func illustration(_ step: Step, width: CGFloat, height: CGFloat) -> some View {
         if case .highlight = step {
-            theme.headerMark(size: 76)
+            theme.headerMark(size: min(84, height * 0.6))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         } else if step == .welcome {
@@ -296,6 +334,13 @@ struct BrowserWalkthrough: View {
 
     @ViewBuilder private func preview(_ kind: ReleaseNotes.Highlight.Preview, active: Bool) -> some View {
         switch kind {
+        case .readerAppearance:
+            VStack(spacing: 8) {
+                ReaderAppearance.PaperPicker(showsSample: true)
+            }
+            .padding(10)
+            .frame(maxWidth: 334)
+            .background(theme.panel, in: .rect(cornerRadius: 22))
         case .trackingLinks:
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 0) {
@@ -323,7 +368,7 @@ struct BrowserWalkthrough: View {
             let pill = recall.style == .addressPill
             let trailing = onRight == (direction == .leftToRight)
             BrowserControl.showToolbars(onRight: onRight, size: recall.size, host: pill ? "example.com" : nil) {}
-                .frame(maxWidth: .infinity, minHeight: 72, alignment: pill ? .center : (trailing ? .trailing : .leading))
+                .frame(maxWidth: .infinity, minHeight: 52, alignment: pill ? .center : (trailing ? .trailing : .leading))
                 .background(theme.panel, in: .rect(cornerRadius: 22))
                 .accessibilityHidden(true)
                 .allowsHitTesting(false)
@@ -332,7 +377,7 @@ struct BrowserWalkthrough: View {
     }
 
     private func lesson(_ item: Step) -> some View {
-        VStack(spacing: 14) {
+        VStack(spacing: highlights.isEmpty ? 14 : 10) {
             if !highlights.isEmpty {
                 Text("What’s New").font(.subheadline.bold()).foregroundStyle(theme.tint).allowsHitTesting(false)
             }
@@ -471,7 +516,8 @@ struct BrowserWalkthrough: View {
         let final = step == steps.last
         let first = index == 0 && step != .moveButtons
         let finish = highlights.isEmpty ? "Finish walkthrough" : "Finish What’s New"
-        return HStack {
+        return HStack(spacing: highlights.isEmpty ? nil : 0) {
+            if !highlights.isEmpty { closeButton }
             BrowserControl(title: "Back", symbol: "chevron.backward", feedback: .actionOwned) { move(-1) }
                 .floatingBrowserControl(in: Circle())
                 .padding(6)
@@ -509,7 +555,7 @@ struct BrowserWalkthrough: View {
             .padding(6)
             .background(theme.badgeGradient(isPrivate: false), in: Circle())
         }
-        .padding(.horizontal, 22)
+        .padding(.horizontal, highlights.isEmpty ? 22 : 12)
         .padding(.vertical, 12)
         .frame(maxWidth: 464)
     }

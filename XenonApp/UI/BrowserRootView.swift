@@ -6,6 +6,8 @@ import XenonCore
 
 struct BrowserRootView: View {
     weak var windowScene: UIWindowScene?
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserAnimation) private var motion
     @State private var activePane: UUID?
@@ -69,7 +71,8 @@ struct BrowserRootView: View {
         .fullScreenCover(isPresented: $browser.showsWalkthrough) {
             BrowserWalkthrough(includesFeedback: !browser.profile.feedbackTipSeen)
         }
-        .environment(\.browserWindow, BrowserWindow(size: viewportSize, folds: deviceFolds))
+        .environment(\.browserWindow, BrowserWindow(size: viewportSize, folds: deviceFolds,
+                                                    usesBottomSheet: horizontal == .compact && vertical == .regular))
         .onOpenURL(perform: open)
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
             guard let url = activity.webpageURL, BrowserEntry.web(url) else { return }
@@ -154,6 +157,77 @@ struct BrowserRootView: View {
     }
 
     @State private var pageControls: [UUID: PageControls] = [:]
+
+    // Keep one owner for links, tab closure and privacy changes, but give highlights
+    // a transparent presentation so native sheet resizing cannot displace the buttons.
+    private func presentation(highlights: Bool) -> Binding<BrowserSheet.Presentation?> {
+        Binding {
+            guard let sheet, (sheet.destination == .highlights) == highlights else { return nil }
+            return sheet
+        } set: { value in
+            if (sheet?.destination == .highlights) == highlights { sheet = value }
+        }
+    }
+
+    private func sheetContent(_ presentation: BrowserSheet.Presentation) -> some View {
+        let tab = presentation.tab
+        // The tab list chooses its own palette when switching groups.
+        let palette = tab.isPrivate && presentation.destination != .tabs ? privateTheme : regularTheme
+        return Group {
+            switch presentation.destination {
+            case .highlights:
+                BrowserWalkthrough(highlights: browser.profile.highlights)
+                    .background { HighlightEntrance().allowsHitTesting(false) }
+            case .feedbackIntro:
+                BrowserWalkthrough(feedbackOnly: true)
+                    .sheetSurface(palette)
+                    .presentationDetents([.height(420), .large])
+            case .feedback:
+                feedbackSheet(for: tab)
+            case .shields:
+                if browser.tabs.contains(where: { $0 === tab }) {
+                    SiteSettingsPanel(tab: tab) {
+                        pageFeedbackTab = tab
+                        opensFeedbackAfterShields = true
+                        sheet = nil
+                    }
+                    .sheetSurface(palette)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+                }
+            case .bookmarks, .history, .reading, .recentlyClosed, .favorites:
+                LibraryView(selection: presentation.destination, tab: tab)
+                    .id(presentation.id)
+            case .downloads:
+                NavigationStack {
+                    DownloadsList()
+                        .settingsPage("Downloads")
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                BrowserControl(dismissing: "Close") { sheet = nil }
+                            }
+                        }
+                }
+                .sheetSurface(palette)
+            case .tabs:
+                TabList(page: tab.set) {
+                    sheet = nil
+                    if browser.selectedTab != nil { showsTabOverview = false }
+                }
+            case .startPage:
+                NavigationStack {
+                    StartPageSettings(showsSky: true)
+                        .settingsPage("Start Page")
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                BrowserControl(dismissing: "Done", symbol: "checkmark") { sheet = nil }
+                            }
+                        }
+                }
+            }
+        }
+        .browserPalette(palette)
+    }
 
     private var offersHighlights: Bool {
         // Let the browser appear first. Startup suppresses the sheet's bottom-up transition.
@@ -259,71 +333,14 @@ struct BrowserRootView: View {
                 guard none, !showsTabOverview else { return }
                 showsTabOverview = true
             }
-            .sheet(item: $sheet, onDismiss: {
-                browser.dismissHighlights()
+            .fullScreenCover(item: presentation(highlights: true), onDismiss: browser.dismissHighlights,
+                             content: sheetContent)
+            .sheet(item: presentation(highlights: false), onDismiss: {
                 if opensFeedbackAfterShields {
                     opensFeedbackAfterShields = false
                     if let tab = pageFeedbackTab { presentPageFeedback(for: tab) }
                 }
-            }) { presentation in
-                let tab = presentation.tab
-                // The tab list chooses its own palette when switching groups.
-                let palette = tab.isPrivate && presentation.destination != .tabs ? privateTheme : regularTheme
-                Group {
-                    switch presentation.destination {
-                    case .highlights:
-                        BrowserWalkthrough(highlights: browser.profile.highlights)
-                            .background { HighlightEntrance().allowsHitTesting(false) }
-                    case .feedbackIntro:
-                        BrowserWalkthrough(feedbackOnly: true)
-                            .sheetSurface(palette)
-                            .presentationDetents([.height(420), .large])
-                    case .feedback:
-                        feedbackSheet(for: tab)
-                    case .shields:
-                        if browser.tabs.contains(where: { $0 === tab }) {
-                            SiteSettingsPanel(tab: tab) {
-                                pageFeedbackTab = tab
-                                opensFeedbackAfterShields = true
-                                sheet = nil
-                            }
-                            .sheetSurface(palette)
-                            .presentationDetents([.medium, .large])
-                            .presentationDragIndicator(.visible)
-                        }
-                    case .bookmarks, .history, .reading, .recentlyClosed, .favorites:
-                        LibraryView(selection: presentation.destination, tab: tab)
-                            .id(presentation.id)
-                    case .downloads:
-                        NavigationStack {
-                            DownloadsList()
-                                .settingsPage("Downloads")
-                                .toolbar {
-                                    ToolbarItem(placement: .confirmationAction) {
-                                        BrowserControl(dismissing: "Close") { sheet = nil }
-                                    }
-                                }
-                        }
-                        .sheetSurface(palette)
-                    case .tabs:
-                        TabList(page: tab.set) {
-                            sheet = nil
-                            if browser.selectedTab != nil { showsTabOverview = false }
-                        }
-                    case .startPage:
-                        NavigationStack {
-                            StartPageSettings(showsSky: true)
-                                .settingsPage("Start Page")
-                                .toolbar {
-                                    ToolbarItem(placement: .confirmationAction) {
-                                        BrowserControl(dismissing: "Done", symbol: "checkmark") { sheet = nil }
-                                    }
-                                }
-                        }
-                    }
-                }
-                .browserPalette(palette)
-            }
+            }, content: sheetContent)
             .sheet(isPresented: Binding(
                 get: { feedbackPresentation != nil },
                 set: { if !$0 { feedbackPresentation = nil } }
@@ -640,6 +657,8 @@ struct BrowserWindow: Equatable {
     static let foldsKey = "xenon.device.folds"
     var size: CGSize
     var folds: Bool
+    // The presenter’s size classes distinguish a bottom sheet from a compact form on iPad.
+    var usesBottomSheet = false
     var layout: ToolbarLayout { ToolbarLayout(window: size) }
 }
 
@@ -662,11 +681,11 @@ extension EnvironmentValues {
     @Entry var browserWindow = BrowserWindow(size: ToolbarLayout.compact.sample(folds: false), folds: false)
 }
 
-/// Move the entire native sheet, including its rounded background and grabber, once its
-/// final frame is known. The presentation controller still owns detents and interactive dismissal.
+/// Start the upgrade presentation after layout without covering the browser above the panel.
 private struct HighlightEntrance: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> Controller {
         let controller = Controller()
+        controller.view.backgroundColor = .clear
         controller.shouldAnimate = context.environment.browserAnimation != nil
         return controller
     }

@@ -52,10 +52,8 @@ struct ReaderAppearance: View {
         return values
     }
 
-    @AppStorage(paperKey) private var paper = Paper.auto
     @AppStorage(faceKey) private var face = Face.serif
     @AppStorage(scaleKey) private var scale = 100
-    @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserAnimation) private var motion
     let hide: () -> Void
 
@@ -79,6 +77,41 @@ struct ReaderAppearance: View {
                 BrowserControl(title: "Hide Reader", symbol: "doc.plaintext", feedback: .actionOwned, action: hide)
             }
             Divider()
+            PaperPicker()
+            Divider()
+            HStack {
+                BrowserControl(title: "Decrease text size", symbol: "textformat.size.smaller") { scale -= 5 }
+                    .disabled(scale <= Self.sizes.lowerBound)
+                Spacer()
+                Text("\(scale)%").monospacedDigit().contentTransition(.numericText())
+                    .animation(motion, value: scale)
+                Spacer()
+                BrowserControl(title: "Increase text size", symbol: "textformat.size.larger") { scale += 5 }
+                    .disabled(scale >= Self.sizes.upperBound)
+            }
+        }
+        .padding(16)
+    }
+
+    struct PaperPicker: View {
+        @AppStorage(ReaderAppearance.paperKey) private var paper = Paper.auto
+        @EnvironmentObject private var browser: BrowserStore
+        @Environment(\.browserAnimation) private var motion
+        var showsSample = false
+
+        var body: some View {
+            if showsSample {
+                let colors = paper.colors
+                Text("Along the winter tide")
+                    .font(.system(.title2, design: .serif, weight: .bold))
+                    .foregroundStyle(colors.map { Color(uiColor: XenonTheme.rgb($0.ink)) } ?? Color(uiColor: .label))
+                    .frame(maxWidth: .infinity)
+                    .padding(12)
+                    .background(colors.map { Color(uiColor: XenonTheme.rgb($0.paper)) } ?? Color(uiColor: .systemBackground),
+                                in: .rect(cornerRadius: 12))
+                    .animation(motion, value: paper)
+                    .accessibilityHidden(true)
+            }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4)) {
                 ForEach(Paper.allCases, id: \.self) { option in
                     AppearanceChoice(title: option.rawValue.capitalized, selected: paper == option,
@@ -99,18 +132,6 @@ struct ReaderAppearance: View {
                     .help(option.rawValue.capitalized)
                 }
             }
-            Divider()
-            HStack {
-                BrowserControl(title: "Decrease text size", symbol: "textformat.size.smaller") { scale -= 5 }
-                    .disabled(scale <= Self.sizes.lowerBound)
-                Spacer()
-                Text("\(scale)%").monospacedDigit().contentTransition(.numericText())
-                    .animation(motion, value: scale)
-                Spacer()
-                BrowserControl(title: "Increase text size", symbol: "textformat.size.larger") { scale += 5 }
-                    .disabled(scale >= Self.sizes.upperBound)
-            }
         }
-        .padding(16)
     }
 }

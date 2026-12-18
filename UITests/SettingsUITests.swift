@@ -99,6 +99,13 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Replay Walkthrough"].appears())
     }
 
+    private func captureHighlight(_ name: String) {
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
     func testHighlightsPageBySwipeAndSideTap() {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.version": "0.0.0", "-xenon.highlights.seen": "()"])
@@ -109,18 +116,61 @@ final class SettingsUITests: BrowserUITests {
         let right = page.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.18))
         right.tap()
         XCTAssertTrue(second.appears(), "Tapping the trailing edge should advance")
+        let controls = ["Close What’s New", "Back", "Next"].map { app.buttons[$0].firstMatch }
+        let anchors = controls.map(\.frame)
+        let tallerTitle = second.frame.minY
+        captureHighlight("Hidden Toolbars")
+        let height = app.sliders["Edge Tab Height"].firstMatch
+        XCTAssertTrue(height.appears())
+        XCTAssertLessThanOrEqual(height.frame.maxY, app.buttons["Next"].frame.minY,
+                                 "The last slider must fit above navigation without scrolling")
         let nextPage = app.scrollViews.containing(.staticText, identifier: "Choose what stays visible").firstMatch
         nextPage.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.18)).tap()
         XCTAssertTrue(first.appears(), "Tapping the leading edge should go back")
+        captureHighlight("Toolbar practice")
         first.dragPageLeft()
         XCTAssertTrue(second.appears(), "Swiping left should advance")
         app.buttons["Next"].tap()
         XCTAssertTrue(app.switches["Clean Tracking Links"].firstMatch.appears())
+        captureHighlight("Cleaner links")
+        for (control, anchor) in zip(controls, anchors) {
+            let frame = control.frame
+            XCTAssertEqual(frame.midX, anchor.midX, accuracy: 0.01)
+            XCTAssertEqual(frame.midY, anchor.midY, accuracy: 0.01)
+        }
+        let shorterTitle = app.staticTexts["Cleaner links"].frame.minY
+        if app.windows.firstMatch.horizontalSizeClass == .regular {
+            XCTAssertEqual(shorterTitle, tallerTitle, accuracy: 0.01, "The floating sheet should keep its height")
+        } else {
+            XCTAssertGreaterThan(shorterTitle, tallerTitle, "Only the bottom sheet should shrink")
+        }
         app.buttons["Back"].firstMatch.tap()
         XCTAssertTrue(second.appears())
         second.dragPageRight()
         XCTAssertTrue(first.appears(), "Swiping right should go back")
         app.buttons["Close What’s New"].tap()
+    }
+
+    func testReaderHighlightSetsTheThemeForArticles() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.highlights.pending": "(\"reader-appearance\")", "-xenon.highlights.seen": "()"])
+        let sepia = app.buttons["Sepia"]
+        XCTAssertTrue(sepia.appears(), "The Reader highlight should offer the paper colors")
+        let choice = sepia.isSelected ? app.buttons["Sky"] : sepia
+        choice.tap()
+        XCTAssertTrue(choice.wait(for: \.isSelected, toEqual: true, timeout: uiTimeout))
+        captureHighlight("Reader appearance in What’s New")
+        app.buttons["Close What’s New"].tap()
+        XCTAssertTrue(choice.waitForNonExistence(timeout: uiTimeout))
+
+        try relaunchUsingSavedValue(for: "-xenon.highlights.pending")
+        _ = try openReadingFixture(path: "reader-scroll")
+        openPageMenu()
+        chooseMenuItem("Show Reader")
+        openPageMenu()
+        chooseMenuItem("Reader Appearance")
+        XCTAssertTrue(choice.appears())
+        XCTAssertTrue(choice.isSelected)
     }
 
     func testHighlightEditPersistsInToolbarSettings() throws {

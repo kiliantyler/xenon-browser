@@ -4,26 +4,34 @@ extension ReleaseNotes {
     /// Ordered, compiled into the app. The previous shipping tag is known even before the
     /// release containing a feature has a number. A rebuild of that tag is not an upgrade.
     public static let highlights: [Highlight] = [
-        Highlight(id: "side-toolbar-editor", after: previousRelease, title: "Make the toolbar yours",
-                  detail: "Hold the handle on the side toolbar, then drag buttons in, out or into a new order. Try it here without changing your toolbar.",
+        Highlight(id: "side-toolbar-editor", after: firstBatch, title: "Make the toolbar yours",
+                  detail: "Hold the handle and drag buttons to rearrange them. Try it here without changing your toolbar.",
                   preview: .toolbarEditor),
-        Highlight(id: "hidden-toolbars", after: previousRelease, title: "Choose what stays visible",
-                  detail: "When the toolbars hide, keep the site’s address in view or resize the tab at the edge of the screen.",
+        Highlight(id: "hidden-toolbars", after: firstBatch, title: "Choose what stays visible",
+                  detail: "When toolbars hide, keep the address visible or resize the edge tab.",
                   preview: .hiddenToolbars, control: .hiddenToolbars),
-        Highlight(id: "clean-tracking-links", after: previousRelease, title: "Cleaner links",
-                  detail: "Xenon removes common tracking codes from links you open, copy and share. You can change this in Privacy & Security.",
-                  preview: .trackingLinks, control: .trackingLinks)
+        Highlight(id: "clean-tracking-links", after: firstBatch, title: "Cleaner links",
+                  detail: "Xenon removes common tracking codes from links you open, copy and share. Change this in Privacy & Security.",
+                  preview: .trackingLinks, control: .trackingLinks),
+        Highlight(id: "reader-appearance", after: boundary("1.6.0"), title: "Read articles your way",
+                  detail: "Pick a color here. In Reader, tap Reader Appearance in the page menu for fonts and text size. Turn on Use Reader Automatically in Website Settings.",
+                  preview: .readerAppearance)
     ]
 
+    private static let firstBatch = boundary("1.5.0")
+
     // Xcode's simulator scheme uses a placeholder marketing version, before any shipping tag.
-    #if DEBUG && targetEnvironment(simulator)
-    private static let previousRelease = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == "0.1.0" ? "0.0.0" : "1.5.0"
-    #else
-    private static let previousRelease = "1.5.0"
-    #endif
+    private static func boundary(_ shipped: String) -> String {
+        #if DEBUG && targetEnvironment(simulator)
+        if Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == "0.1.0" {
+            return "0.0.0"
+        }
+        #endif
+        return shipped
+    }
 
     public struct Highlight: Hashable, Identifiable, Sendable {
-        public enum Preview: Sendable { case toolbarEditor, hiddenToolbars, trackingLinks }
+        public enum Preview: Sendable { case toolbarEditor, hiddenToolbars, trackingLinks, readerAppearance }
         public enum Control: Sendable { case hiddenToolbars, trackingLinks }
 
         public let id: String

@@ -202,6 +202,11 @@
       "patterns": ["\\bapp\\.frame\\.midX"],
       "message": "test-audit host: compare visible cards and notices with the displayed window center."
     },
+    "host-exact-frame-arrays": {
+      "paths": ["UITests"],
+      "patterns": ["XCTAssertEqual\\(\\s*\\w+\\.map\\(\\\\\\.frame\\)\\s*,"],
+      "message": "test-audit host: compare the relevant coordinates with subpixel accuracy. Scaled accessibility frames can differ by rounding alone."
+    },
     "host-scaled-frames": {
       "paths": ["UITests/ViewportUITests.swift", "UITests/StartPageUITests.swift"],
       "patterns": ["page\\.frame\\.(?:minY|maxY|height), app\\.frame\\.", "article\\.frame\\.minY \\+ offset", "app\\.frame\\.height - \\(tabBar\\.frame", "customize\\.frame\\.midX, header\\.midX"],

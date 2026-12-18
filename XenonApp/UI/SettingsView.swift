@@ -1633,7 +1633,7 @@ private struct AboutSettings: View {
                     Button { replaysHighlights = true } label: {
                         Label("What’s New", systemImage: "sparkles")
                     }
-                    .sheet(isPresented: $replaysHighlights) {
+                    .fullScreenCover(isPresented: $replaysHighlights) {
                         BrowserWalkthrough(highlights: browser.profile.replayHighlights)
                     }
                 }
