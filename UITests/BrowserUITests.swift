@@ -3,6 +3,13 @@ import XCTest
 // Keep the existing ceilings separate from the longer renderer-stall safety guard.
 let uiTimeout: TimeInterval = 5
 let controlTimeout: TimeInterval = 3
+/// An action that creates a tab's web view (Undo of a closed tab, Reopen Closed Tab, a History row with no tab open)
+/// launches the page's WebKit process cold. On GitHub-hosted iPad shards (runs 50264160497 and 50313299816) the page
+/// had not started its load 6.7–9.1 s after the tap began in any failed attempt, one History pass started at 8.2 s,
+/// and earlier hosted runs measured 8–11 s for that launch. The regression job sets `TEST_RUNNER_XENON_HOSTED`, which
+/// xcodebuild passes on as `XENON_HOSTED`, to give this one stage a finite cold-launch ceiling. Local runs keep the
+/// interaction deadline.
+let pageStartTimeout: TimeInterval = ProcessInfo.processInfo.environment["XENON_HOSTED"] == nil ? uiTimeout : 15
 
 extension XCUIElement {
     /// XCTest may delay the first poll. Keep the same wait budget if the control is still arriving.
@@ -382,7 +389,7 @@ class BrowserUITests: XCTestCase {
         let mark = origin.mark("action for \(route)")
         try action()
         origin.mark("action returned")
-        if (createsPage || relaunches), !started.appears() {
+        if (createsPage || relaunches), !started.appears(within: createsPage ? pageStartTimeout : uiTimeout) {
             return XCTFail("WebKit did not start the page's load", file: file, line: line)
         }
         if submitsAddress {
