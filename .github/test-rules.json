@@ -207,6 +207,11 @@
       "patterns": ["\\.userScripts\\.first\\s*\\{\\s*\\$0\\.injectionTime\\s*==\\s*\\.atDocument(?:Start|End)\\s*\\}"],
       "message": "test-audit vacuous: identify the feature script before testing removal. Multiple scripts share an injection time."
     },
+    "host-xcui-hinge-sdk": {
+      "paths": ["UITests"],
+      "patterns": ["\\bXCUIDevice\\.shared\\.hinge\\b", "\\bXCUIHinge\\b"],
+      "message": "test-audit host: Xcode 27.2 cannot compile direct hinge references. Probe the simulator capability at runtime and exercise resizing on other hosts."
+    },
     "host-exact-frame-arrays": {
       "paths": ["UITests"],
       "patterns": ["XCTAssertEqual\\(\\s*\\w+\\.map\\(\\\\\\.frame\\)\\s*,"],

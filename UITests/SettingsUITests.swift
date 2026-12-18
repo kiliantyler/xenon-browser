@@ -162,14 +162,19 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(height.appears())
         captureHighlight("Narrow window")
         let narrow = height.frame
-        #if targetEnvironment(simulator)
-        let hinge = XCUIDevice.shared.hinge
-        #else
-        let hinge: XCUIHinge? = nil
-        #endif
+        // The simulator has a hinge API in Xcode 27.3. CI also builds this test with 27.2.
+        let hinge: NSObject? = {
+            #if targetEnvironment(simulator)
+            let device = XCUIDevice.shared
+            if device.responds(to: NSSelectorFromString("hinge")) {
+                return device.value(forKey: "hinge") as? NSObject
+            }
+            #endif
+            return nil
+        }()
         if let hinge {
             let foldedWidth = windowFrame.width
-            hinge.angle = .pi
+            hinge.setValue(CGFloat.pi, forKey: "angle")
             app.windows.firstMatch.waitForFrame { $0.width > foldedWidth }
         } else {
             XCUIDevice.shared.orientation = .landscapeLeft
@@ -185,7 +190,7 @@ final class SettingsUITests: BrowserUITests {
         if let hinge {
             XCTAssertTrue(height.isHittable, "The inner screen should show both sliders without scrolling")
             XCTAssertLessThanOrEqual(height.frame.maxY, next.minY)
-            hinge.angle = 0
+            hinge.setValue(CGFloat.zero, forKey: "angle")
         }
         XCUIDevice.shared.orientation = .portrait
         title.waitForRest()
