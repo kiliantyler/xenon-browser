@@ -123,7 +123,13 @@ private final class BrowserScene: NSObject, UIWindowSceneDelegate, ObservableObj
         didDisconnect = false
         Self.activeScenes.add(self)
         let connected = BrowserApplication.profile.connect(session.persistentIdentifier)
-        if scene.activationState == .background { connected.noteBackgrounding() }
+        if scene.activationState == .background {
+            connected.noteBackgrounding()
+        } else {
+            // Start cached filter lookup and built-in shields as soon as the scene connects,
+            // in parallel with SwiftUI's initial layout pass and session restore.
+            connected.activate()
+        }
         if !options.urlContexts.isEmpty || !options.userActivities.isEmpty || options.shortcutItem != nil {
             connected.deferHighlights()
         }

@@ -448,24 +448,40 @@ final class BrowserPrivacyTests: XCTestCase {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let local = try LocalPageFixture { _ in ("text/html", Data("<p>Requested</p>".utf8)) }
-        let browser = await fixture.browser()
+        let ads = fixture.directory.appending(path: "ads.txt")
+        try edition("1", rule: "/ad.png$image").write(to: ads)
+        var compiled = false
+        var tab: BrowserTab?
+        let filters = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
+                                  bundled: ["easylist": ads], store: fixture.ruleStore,
+                                  compiler: { store, id, json in
+            if id.contains(".filters.") {
+                XCTAssertTrue(tab?.readyToLoad == true,
+                              "Built-in shields must unlock waiting tabs before missing filter lists compile")
+                compiled = true
+            }
+            return try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
+        })
+        let browser = await fixture.browser(filterLists: filters)
         defer { browser.noteLeaving() }
-        let tab = browser.newTab(isPrivate: true)
+        let opened = browser.newTab(isPrivate: true)
+        tab = opened
         // Its page process and page scripts are ready, so only the rules can hold the address.
         let started = expectation(description: "The new tab's page process answered and its page scripts were read")
-        let process = tab.$pageProcessReady.combineLatest(tab.$pageScriptsReady).first { $0 && $1 }
+        let process = opened.$pageProcessReady.combineLatest(opened.$pageScriptsReady).first { $0 && $1 }
             .sink { _ in started.fulfill() }
         await fulfillment(of: [started], timeout: 15)
         process.cancel()
-        XCTAssertFalse(tab.readyToLoad, "A tab without its blocking rules would hold the address it reads ready for")
+        XCTAssertFalse(opened.readyToLoad, "A tab without its blocking rules would hold the address it reads ready for")
 
         await browser.prepareContentRules()
-        XCTAssertTrue(tab.readyToLoad)
+        XCTAssertTrue(compiled)
+        XCTAssertTrue(opened.readyToLoad)
         let sent = local.nextResponse(for: "/")
-        browser.navigate(try local.url("/").absoluteString, in: tab)
+        browser.navigate(try local.url("/").absoluteString, in: opened)
         await fulfillment(of: [sent], timeout: 5)
         // UI tests name a missing request by this mark: Xenon sets it before WebKit may send the request.
-        XCTAssertTrue(tab.allowedNavigation)
+        XCTAssertTrue(opened.allowedNavigation)
     }
 
     func testLocalRulesReachFirstAndLazyPagesAndFollowSiteAndPrivateSettings() async throws {

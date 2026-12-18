@@ -309,17 +309,26 @@ extension BrowserSessionTests {
         let read = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in blank.pageScriptsReady }, object: nil)
         let outcome = await XCTWaiter().fulfillment(of: [read], timeout: 15)
         XCTAssertEqual(outcome, .completed, "A new tab left its page scripts for the first address to read")
-        let installed = prepared.configuration.userContentController.userScripts
+        // Snapshot script identities eagerly: WebKit's userScripts getter can alias its live mutable array.
+        let installed = prepared.configuration.userContentController.userScripts.map { (id: ObjectIdentifier($0), source: $0.source) }
         XCTAssertTrue(installed.contains { $0.source.contains("__xenonSetDark") },
                       "A new tab must install its dark page script before reporting page scripts ready")
         XCTAssertTrue(installed.contains { $0.source.contains("Readability") },
                       "A new tab must install its reader script before reporting page scripts ready")
-        // Applying unchanged privacy settings must keep the installed scripts instead of resending them over IPC.
+        // When privacy settings first arrive after prewarm, append the small privacy script without
+        // removing and re-sending the prewarmed page scripts over IPC.
         blank.configurePrivacy(ruleList: nil, filters: [], settings: browser.preferences.privacy)
-        let afterPrivacy = prepared.configuration.userContentController.userScripts
-        XCTAssertEqual(afterPrivacy.count, installed.count)
-        XCTAssertTrue(zip(installed, afterPrivacy).allSatisfy(===),
-                      "Unchanged privacy settings must not reinstall user scripts")
+        let afterPrivacy = prepared.configuration.userContentController.userScripts.map { (id: ObjectIdentifier($0), source: $0.source) }
+        XCTAssertTrue(afterPrivacy.contains { $0.source.contains("globalPrivacyControl") },
+                      "Privacy settings must install the privacy script")
+        XCTAssertEqual(afterPrivacy.count, installed.count + 1)
+        XCTAssertTrue(afterPrivacy.map(\.id).starts(with: installed.map(\.id)),
+                      "Initial privacy settings must append without removing and reinstalling prewarmed page scripts")
+        // Applying unchanged privacy settings must keep every installed script intact.
+        blank.configurePrivacy(ruleList: nil, filters: [], settings: browser.preferences.privacy)
+        let afterRepeatIDs = prepared.configuration.userContentController.userScripts.map(ObjectIdentifier.init)
+        XCTAssertEqual(afterRepeatIDs, afterPrivacy.map(\.id),
+                       "Unchanged privacy settings must not reinstall user scripts")
         browser.select(start)
         XCTAssertNil(blank.loadedWebView)
         fixture.defaults.set(true, forKey: BrowserStore.privateLockKey)
