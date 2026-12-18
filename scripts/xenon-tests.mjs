@@ -162,6 +162,8 @@ function compact(ids) {
 // A session extension shares its XCTestCase with unrelated files. If an
 // edit touches setup, expand only the extension when it is safe to enumerate.
 function sessionFallback(file) {
+  // The base class owns lifecycle and shared state for every extension.
+  if (file === "BrowserSessionTests") return [session];
   const path = "Core/Tests/XenonCoreTests/" + file + ".swift";
   if (!existsSync(path)) return [session];
   const source = readFileSync(path, "utf8");

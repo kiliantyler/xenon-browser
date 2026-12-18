@@ -60,6 +60,17 @@ test("hosted fixtures and session edits stay out of unrelated UI journeys", () =
   assert.ok(plan(["Package.resolved"]).swift);
 });
 
+test("session setup covers every extension while a base-class method edit stays focused", () => {
+  const path = "Core/Tests/XenonCoreTests/BrowserSessionTests.swift";
+  const suite = "XenonTests/BrowserSessionTests";
+  const source = `final class BrowserSessionTests: XCTestCase {
+    func testRestore() { restore() }
+}`;
+  const edited = after => plan([path], new Map([[path, changedMethods("BrowserSessionTests", source, after)]])).pad;
+  assert.deepEqual(edited(source.replace("restore()", "launch()")), [suite + "/testRestore"]);
+  assert.deepEqual(edited(source.replace("    func", "    override func setUp() { seed() }\n    func")), [suite]);
+});
+
 test("a hosted runtime gate in a helper keeps runnable siblings without broadening unrelated edits", () => {
   const source = `extension BrowserSessionTests {
     private func page() throws { throw XCTSkip("requires an older runtime") }
