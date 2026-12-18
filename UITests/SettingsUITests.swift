@@ -170,7 +170,7 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(welcome.appears())
         welcome.waitForFrame { abs($0.midX - center) <= 1 }
         let address = app.staticTexts["xenonbrowser.com"]
-        address.swipeLeft()
+        address.dragLeft()
         XCTAssertTrue(app.staticTexts["example.org"].appears())
         XCTAssertTrue(welcome.exists)
 
@@ -206,7 +206,7 @@ final class SettingsUITests: BrowserUITests {
         app.buttons["Show Tabs"].tap()
         let sample = app.staticTexts["example.org"]
         XCTAssertTrue(sample.appears())
-        sample.swipeLeft()
+        sample.dragLeft()
         XCTAssertTrue(sample.waitForNonExistence(timeout: uiTimeout))
         XCTAssertTrue(tabs.exists)
         next.tap()

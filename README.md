@@ -213,9 +213,10 @@ results and result bundles from each attempt.
 
 A failed simulator test gets at most two more attempts on the same device and build. Each attempt
 selects only the methods that just failed. A warning identifies the retries and the original failure
-remains in the results. If XCTest crashes while preparing to run tests and that system failure is the
-sole result (whether or not the crash report includes a symbolicated `handleStalledWait:` frame),
-CI relaunches once on the same simulator. No completed test repeats.
+remains in the results. A retried method that now skips its device check ends its retries: the first
+attempt failed before reaching the check. If XCTest crashes or times out while preparing to run tests
+and that system failure is the sole result (whether or not a crash report includes a symbolicated
+`handleStalledWait:` frame), CI relaunches once on the same simulator. No completed test repeats.
 Missing results, missing selectors, other infrastructure errors and exhausted retries fail the job.
 The phone selection and other Macs still report their own results after an iPad failure.
 
