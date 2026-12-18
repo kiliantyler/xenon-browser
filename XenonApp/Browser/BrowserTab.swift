@@ -460,7 +460,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         heldPageWaitsForPictures = false
     }
 
-    private func track(_ navigation: WKNavigation?, restoring: Bool = false) {
+    /// Pass `started` when the page process reports a navigation it began, which Xenon has already allowed.
+    private func track(_ navigation: WKNavigation?, restoring: Bool = false, started: Bool = false) {
         guard navigation !== currentNavigation else { return }
         if currentNavigation != nil {
             retireNavigation()
@@ -472,6 +473,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if restoring { reconstruction = navigation }
         committed = false
         allowedResponse = false
+        if !started { allowedNavigation = false }
         startCoverDeadline()
     }
 
@@ -1539,7 +1541,7 @@ extension BrowserTab: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         guard loadedWebView === webView, let navigation, !retired.contains(navigation) else { return }
         cancelPanel()
-        track(navigation)
+        track(navigation, started: true)
         holdPage(of: webView)
         // Only the page process reports a load it started.
         if !pageProcessReady { pageProcessReady = true }
