@@ -103,7 +103,9 @@ final class XenonUITests: BrowserUITests {
         XCTAssertTrue(app.buttons[host + ", " + host].appears())
         // A matching suggestion may appear before the field publishes its completed suffix.
         waitForAddress(address, toEqual: host)
-        address.typeText("\n")
+        XCTAssertTrue(app.buttons.matching(identifier: "OpenAddress.ready").firstMatch.appears(),
+                      "WebKit did not start the tab's page process")
+        awaitFixtureResponse(for: "/") { address.typeText("\n") }
         XCTAssertTrue(app.webViews.staticTexts["Long article"].appears())
     }
 

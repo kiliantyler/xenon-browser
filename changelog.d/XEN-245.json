@@ -1,0 +1,1 @@
+{"skip": "Lets UI tests see whether a page is waiting on Xenon to allow its response or on WebKit to show it; browsing is unchanged."}
