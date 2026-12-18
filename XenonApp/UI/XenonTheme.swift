@@ -256,6 +256,16 @@ struct XenonTheme {
     /// Controls and notices rise from their resting edge and settle as one piece.
     @MainActor static let rise = AnyTransition.scale(scale: 0.9, anchor: .bottom)
         .combined(with: .offset(y: 16)).combined(with: .opacity)
+
+    /// Fades like `.opacity`, but a view on its way out takes no touch. A page covered while the address is typed
+    /// in gets a tap made as the cover fades, not the cover.
+    @MainActor static let fade = AnyTransition(Fade())
+
+    private struct Fade: Transition {
+        func body(content: Content, phase: TransitionPhase) -> some View {
+            content.opacity(phase.isIdentity ? 1 : 0).allowsHitTesting(phase.isIdentity)
+        }
+    }
 }
 
 extension SupportStore {

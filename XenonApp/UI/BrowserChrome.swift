@@ -418,13 +418,13 @@ struct BrowserChrome: View {
                 NewTabView(tab: tab, controlsEdge: controlsEdge, controlsHeight: controlsHeight)
                     .frame(width: size.width, height: size.height)
                     .offset(y: band / 2)
-                    .transition(.opacity)
+                    .transition(XenonTheme.fade)
             } else if isEditing, !showStartPage, typed.isEmpty {
                 Color.black.opacity(0.4)
                     .ignoresSafeArea()
                     .onTapGesture { isEditing = false }
                     .accessibilityHidden(true)
-                    .transition(.opacity)
+                    .transition(XenonTheme.fade)
             }
             if isEditing, !typed.isEmpty {
                 AddressSuggestionsPage(tab: tab, typed: typed, onStartPage: showStartPage, controlsEdge: controlsEdge,
@@ -432,7 +432,7 @@ struct BrowserChrome: View {
                     .id(tab.id)
                     .frame(width: size.width, height: size.height)
                     .offset(y: band / 2)
-                    .transition(.opacity)
+                    .transition(XenonTheme.fade)
             }
             if hidden && recall.style == .addressPill {
                 BrowserControl.showToolbars(onRight: controls.onRight, size: recall.size,

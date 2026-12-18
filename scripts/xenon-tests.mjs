@@ -132,7 +132,9 @@ const owners = {
       .map(name => journey("Settings", name))),
   "UI/ShieldsPanel": [...filters, website],
   "UI/PrivateLock": [...shared, session + "/testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs"],
-  "UI/XenonTheme": [session + "/testSkySheetColorsThePresentationBelowItsContent", settings, journey("Settings", "testSwipingBackFromSupportReturnsToLockedTheme")],
+  // A page tapped as the address covers fade out (XenonTheme.fade) proves the covers stop taking touches.
+  "UI/XenonTheme": [session + "/testSkySheetColorsThePresentationBelowItsContent", settings, journey("Settings", "testSwipingBackFromSupportReturnsToLockedTheme"),
+    journey("Xenon", "testRevealedPasswordInRegularTab")],
   "UI/FeedbackSheet": [website, journey("EdgeToolbar", "testPrivatePageReportOffersTheAddressAndCanOmitIt"),
     journey("EdgeToolbar", "testPrivatePageCanResumeAnOlderReportWithoutAddingTheCurrentAddress"),
     journey("Settings", "testSettingsAboutOffersBothTopicsAndLetsYouOptOutOfTriage")],
