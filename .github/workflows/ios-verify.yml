@@ -44,6 +44,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
+          # A PR checkout is the merge commit. Its first parent is the tested base.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
           persist-credentials: false
       - uses: ./.github/actions/setup-ci
       - uses: ./.github/actions/setup-ios
@@ -58,8 +60,16 @@ jobs:
           node --test --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=junit --test-reporter-destination="$RUNNER_TEMP/third-party.xml" scripts/third-party.test.mjs
           pnpm exec maudecode-ci test-durations --config .github/test-durations.json "$RUNNER_TEMP/third-party.xml"
+      - name: Check whether the PR changes Swift package inputs
+        if: matrix.shard == 0 && github.event_name == 'pull_request'
+        id: package
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          changed="$(node scripts/xenon-tests.mjs package-changed "$BASE")"
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
       - name: Run the Swift package tests on macOS
-        if: matrix.shard == 0 || matrix.shard == 2
+        if: matrix.shard == 2 || (matrix.shard == 0 && steps.package.outputs.changed != 'false')
         # Swift Testing writes its JUnit report beside the XCTest one, as xenon-core-swift-testing.xml.
         run: |
           swift test --xunit-output "$RUNNER_TEMP/xenon-core.xml"

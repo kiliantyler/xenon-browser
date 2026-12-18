@@ -93,9 +93,9 @@ Turn on the pre-push hook once per clone, after `pnpm install --frozen-lockfile`
 git config core.hooksPath .githooks
 ```
 
-For iOS changes the hook checks test rules and responsiveness without compiling Swift. The ready PR runs Swift package tests and builds the simulator targets. Never push with `--no-verify`; fix what it reports and push again.
+For iOS changes the hook checks test rules and responsiveness without compiling Swift. Ready iOS PRs build the simulator targets and run Swift package tests when package inputs change. Never push with `--no-verify`; fix what it reports and push again.
 
-CI (`.github/workflows/ci.yml`) runs on every pull request, every push to `main` and on manual dispatch. It routes each change through `.github/ci-suites.json`, following the shared [CI contract](https://github.com/MaudeCode/.github/blob/main/CI.md): documentation-only PRs run no suite, app changes run the `ios` suite (Swift package tests and a simulator build, plus hosted regression outside PRs), routing scripts, the suites file, release workflows and the Git hook run the `tooling` suite, the iOS verify workflow and its setup run the `ios` suite, and the CI workflow, shared setup, test configuration and toolchain run every suite. A change to the suites file is also routed by the file on `main` and runs the suites either version selects, so it cannot skip a suite by editing a rule. Every tracked path must match a rule: a path no rule names fails the routing test. A manual run on main runs every suite. `CI Gate` reports whether the selected suites passed and is the check `main` requires. Ordinary PRs use the local simulator pool for targeted UI tests.
+CI (`.github/workflows/ci.yml`) runs on every pull request, every push to `main` and on manual dispatch. It routes each change through `.github/ci-suites.json`, following the shared [CI contract](https://github.com/MaudeCode/.github/blob/main/CI.md): documentation-only PRs run no suite, app changes run the `ios` suite (a simulator build, Swift package tests for package changes, plus full verification outside PRs), routing scripts, the suites file, release workflows and the Git hook run the `tooling` suite, the iOS verify workflow and its setup run the `ios` suite, and the CI workflow, shared setup, test configuration and toolchain run every suite. A change to the suites file is also routed by the file on `main` and runs the suites either version selects, so it cannot skip a suite by editing a rule. Every tracked path must match a rule: a path no rule names fails the routing test. A manual run on main runs every suite. `CI Gate` reports whether the selected suites passed and is the check `main` requires. Ordinary PRs use the local simulator pool for targeted UI tests.
 
 ### Native test workflow
 
@@ -129,29 +129,32 @@ the result bundle. Pass only the missing selectors to `pnpm test:focus` for iPad
 `pnpm test:phone` for iPhone. Without selectors the phone command runs the entire phone selection.
 
 The default command compares the merge base with `origin/main` to this checkout, including staged,
-unstaged and untracked work. It uses the CI paths, then selects feature owners in
-`scripts/xenon-tests.mjs`. All native changes run responsiveness and Swift package tests.
+unstaged and untracked work. It uses the CI paths and the feature owners in `scripts/xenon-tests.mjs`.
+All native plans run the responsiveness checks. Local and PR Swift package tests run for changes to
+`Core/`, `Package.swift` or `Package.resolved`. PR CI also runs them if it cannot compare the base.
 Changes to the responsiveness checker and third-party bundle test run their Node checks without
-adding simulator targets. Package-only
-logic can finish without a simulator. Cookie and dark-page behavior use hosted WebKit methods.
-Changes to common storage and browser controls exercise the hosted target, critical iPad journeys and
-iPhone responsiveness. For changes to UI test helpers, the runner follows references through other
-helpers to the test methods that use them. It checks unchanged suites for callers of helpers in
-`BrowserUITests.swift`. A matching iPhone journey runs individually. Helper names are matched by
-identifier, so unrelated methods with the same name can add coverage.
+adding simulator targets. A ready iOS PR always builds the app and the simulator tests.
 
-Changes to shared setup, or helper changes the runner cannot trace, keep broader coverage.
-A shared UI fixture or generated project change alongside app source adds representative journeys
-across every UI class. A standalone fixture change selects the UI target. Unmapped inputs and shared
-test origins expand to both iPad targets and the iPhone selection. The preview prints the fallback path.
-Check the plan against the change and add focused proof and an owner rule for missed behavior.
+- A change to an XCTest method selects that method. A class helper selects the methods that call it,
+  including through other helpers. Changes to class setup or unsupported declarations keep suite
+  coverage. Swift Testing suites retain their package or app-hosted coverage.
+- A change to a helper in `BrowserUITests.swift` also finds callers in unchanged suites. Up to eight
+  callers run directly. Larger sets use one representative per affected class plus matching iPhone
+  journeys. Direct test edits always add their own coverage. Name matching can include extra callers.
+- Shared UI launch setup selects critical UI journeys. The app-hosted browser fixture selects hosted
+  checks. Common app code, shared page origins and unmapped native inputs use targeted smoke tests
+  for launch, held storage, privacy, navigation, tabs, typing and Return across the relevant devices.
+  Unmapped paths appear in the preview. The preview keeps the tests selected by other changes.
+
+Aim for ordinary PR validation under ten minutes. Check the preview against the actual change.
+Add a focused reproduction and an owner mapping for any missing behavior. For high-risk changes
+such as privacy boundaries or session restoration, explicitly exercise the affected failure modes
+on the relevant devices. Keep all required device approvals. Main and releases retain full regression.
 
 A checkout serializes native commands and retains one incremental DerivedData tree. Local simulator
 runs build once for a generic arm64 simulator with `build-for-testing`. The build slot is released
 before `test-without-building` requests a lease for each selected destination. Another checkout can
-compile while tests run. A clean repeat with the same commit, selection, destinations, Xcode and
-installed runtimes can reuse a successful default run while its bundles exist. Focused and explicit
-full runs always execute.
+compile while tests run. Explicit focus, failed-only and full commands always execute.
 
 Each simulator run prints a fresh directory under `.build/xenon-results/` containing the Xcode result bundle,
 `run.json` (build commit, working tree state, destination and selection) and `results.json` (devices and cases).
@@ -164,10 +167,13 @@ navigation before changing the fixture. Pass multiple single-device bundles to `
 repeated cases with failures or skips grouped by model and runtime. They may span different commits, so
 check the run metadata before drawing conclusions. Keep result bundles local.
 
-A later commit can also reuse the last clean pass for the same selection and toolchain when only
-root documentation, `Docs/`, release fragments or site files changed. The runner prints both commits.
-Keep the original tested commit in the PR evidence. Missing bundles or edits to other tracked files
-require fresh validation. Ready CI must pass on the current commit.
+`pnpm test` reuses passing methods from a clean checkout while their result bundles exist.
+An edit to another ordinary XCTest method can keep an unchanged method's result on the same
+destination. Editing app code, a fixture or a helper invalidates the shared evidence. Suite selectors
+require identical inputs. Dirty checkouts, forced remote runs, missing results and toolchain or runtime
+changes require fresh evidence. Failed and skipped methods never count as cached passes. Root docs,
+`Docs/`, release fragments and site changes alone do not invalidate tests. Record the original commit
+printed for reused results. Ready CI must pass on the current commit.
 
 #### Hosted regression
 

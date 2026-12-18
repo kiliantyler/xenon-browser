@@ -8,29 +8,56 @@ import { changedMethods, plan, regressionShards, cases, failedSelection, recurri
 
 const affected = paths => plan(paths).pad;
 
-test("a focused UI edit expands to its siblings for shared setup and both targets for a shared origin", () => {
-  const edits = ["README.md", "UITests/LibraryUITests.swift"];
-  assert.deepEqual(affected(edits), ["XenonUITests/LibraryUITests"]);
-  assert.deepEqual(affected([...edits, "UITests/BrowserUITests.swift"]), ["XenonUITests"]);
-  assert.deepEqual(affected([...edits, "Core/Tests/XenonCoreTests/LocalPageFixture.swift"]), ["XenonTests", "XenonUITests"]);
-});
-
-test("a hosted extension keeps its suite selector until another change needs the whole target", () => {
-  const edits = ["Core/Tests/XenonCoreTests/SessionLaunchTests.swift"];
-  assert.deepEqual(affected(edits), ["XenonTests/BrowserSessionTests"]);
-  const dark = affected(["Core/Tests/XenonCoreTests/SessionDarkPageTests.swift"]);
-  assert.ok(dark.includes("XenonTests/BrowserSessionTests/testLiveSchemeObservationInEitherScriptOrder"));
-  assert.ok(dark.includes("XenonTests/BrowserPrivacyTests"));
-  const combined = affected([...edits, "XenonApp/UI/AddressSuggestionsPage.swift"]);
-  assert.ok(combined.includes("XenonTests"));
-  assert.ok(!combined.includes("XenonTests/BrowserSessionTests"));
-  assert.ok(combined.includes("XenonUITests/AddressUITests"));
-  assert.ok(combined.includes("XenonUITests/XenonUITests/testTypingAnAddressSuggestsASiteToOpen"));
-});
-
-test("an unknown native input cannot silently take the documentation route", () => {
+test("PR smoke preserves direct edits without expanding shared or unknown inputs to whole targets", () => {
+  const path = "UITests/LibraryUITests.swift";
+  const direct = "XenonUITests/LibraryUITests/testClearLatestDayKeepsEarlierHistory";
+  for (const shared of ["UITests/BrowserUITests.swift", "Core/Tests/XenonCoreTests/LocalPageFixture.swift",
+    "XenonApp/Browser/BrowserStore.swift", "XenonApp/Unknown.swift", "Future/Widget.swift", "project.yml"]) {
+    const selected = plan([shared, path], new Map([[path, [direct]]]));
+    assert.ok(selected.pad.includes(direct), shared);
+    assert.ok(selected.pad.some(id => id.endsWith("/testTabsCanCloseAPageWhileItsRendererIsWaiting")), shared);
+    assert.ok(selected.handset.some(id => id.endsWith("/testReturnOpensTheCompletedLocalService")), shared);
+    assert.ok([...selected.pad, ...selected.handset].every(id => id.split("/").length === 3), shared);
+    assert.ok(selected.pad.length <= 12 && selected.handset.length <= 6, shared);
+  }
+  assert.equal(plan(["Future/Widget.swift"]).fallback, "Future/Widget.swift");
+  assert.deepEqual(affected(["README.md", path]), ["XenonUITests/LibraryUITests"]);
   assert.deepEqual(affected(["README.md", "site/index.html"]), []);
-  assert.deepEqual(affected(["XenonApp/UI/NewTabView.swift", "Future/Widget.swift"]), ["XenonTests", "XenonUITests"]);
+});
+
+test("hosted XCTest follows private helpers and isolates added methods, with a class fallback for fixtures", () => {
+  const path = "Core/Tests/XenonCoreTests/BrowserPrivacyTests.swift";
+  const suite = "XenonTests/BrowserPrivacyTests";
+  const before = `final class BrowserPrivacyTests: XCTestCase {
+    private func prepare() { install() }
+    private func nested() { prepare() }
+    func testFirst() async throws { nested() }
+    func testSecond() { prepare() }
+    func testOther() { open() }
+}`;
+  function select(after) {
+    const ids = changedMethods("BrowserPrivacyTests", before, after);
+    return plan([path], new Map([[path, ids]])).pad;
+  }
+  assert.deepEqual(select(before.replace("    func testOther", "    func testShare() throws { share() }\n    func testOther")),
+    [suite + "/testShare"]);
+  assert.deepEqual(select(before.replace("install()", "load()")), [suite + "/testFirst", suite + "/testSecond"]);
+  assert.deepEqual(select(before.replace("open()", "close()")), [suite + "/testOther"]);
+  assert.deepEqual(select(before.replace("    private", "    let flag = true\n    private")), [suite]);
+  assert.deepEqual(affected([path]), [suite]);
+});
+
+test("hosted fixtures and session edits stay out of unrelated UI journeys", () => {
+  const path = "Core/Tests/XenonCoreTests/SessionLaunchTests.swift";
+  const id = "XenonTests/BrowserSessionTests/testAWindowsStartPageWaitsForItsOwnSavedTabs";
+  const selected = plan([path, "Core/Tests/XenonCoreTests/BrowserFixture.swift"], new Map([[path, [id]]]));
+  assert.ok(selected.pad.includes(id));
+  assert.ok(selected.pad.every(test => test.startsWith("XenonTests/") && test.split("/").length === 3));
+  assert.deepEqual(selected.handset, [id]);
+  assert.ok(selected.swift);
+  assert.equal(plan(["UITests/LibraryUITests.swift"]).swift, undefined);
+  assert.equal(plan(["XenonApp/UI/BrowserWalkthrough.swift"]).swift, undefined);
+  assert.ok(plan(["Package.resolved"]).swift);
 });
 
 test("a rerun selects only failures by bundle and method even when display names collide", () => {
@@ -97,12 +124,7 @@ test("parallel validation starts both destinations and preserves both failures b
 // The pool charges "test" for a build slot until XCTest exits. Exercise the
 // actual CLI arguments without an Apple toolchain or an allocated simulator.
 const focusMethod = "XenonUITests/SettingsUITests/testSettingsSurface";
-for (const [mode, args, devices] of [
-  ["affected", [], ["pad", "phone"]],
-  ["focus", [focusMethod], ["pad"]],
-  ["failed", ["previous.xcresult"], ["original"]],
-  ["full", [], ["pad", "phone"]],
-]) test(`local ${mode} builds once before requesting any simulator`, t => {
+function simulatorFixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), "xenon-run-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   mkdirSync(join(cwd, "scripts"));
@@ -110,7 +132,9 @@ for (const [mode, args, devices] of [
   const command = (name, body) => writeFileSync(join(cwd, name), "#!/bin/sh\nset -eu\n" + body, { mode: 0o755 });
   command("git", `case "$1" in
     rev-parse) cat head ;;
-    diff) printf 'XenonApp/Browser/BrowserStore.swift\\0' ;;
+    show) cat original ;;
+    ls-tree) if [ -f original ]; then printf '100644 blob %s\\tUITests/FormsUITests.swift\\0' "$(cat head)"; fi ;;
+    diff) if [ -f original ]; then printf 'UITests/FormsUITests.swift\\0'; else printf 'XenonApp/Browser/BrowserStore.swift\\0'; fi ;;
   esac`);
   writeFileSync(join(cwd, "head"), "built");
   command("xcodebuild", `
@@ -136,11 +160,12 @@ for (const [mode, args, devices] of [
     else
       mkdir "$bundle"
       echo "$artifact" >> consumed
-      echo newer > head
+      if [ ! -f original ]; then echo newer > head; fi
     fi
   `);
   // Return one synthetic case under each requested selector.
   writeFileSync(join(cwd, "xcrun"), `#!${process.execPath}
+    if (process.argv[2] === "swift") require("node:fs").writeFileSync("swift-ran", "yes");
     if (process.argv.at(-1) === "previous.xcresult") {
       console.log(JSON.stringify({ devices: [{ deviceId: "original" }], testNodes: [
         { nodeType: "Test Case", result: "Failed", nodeIdentifierURL: "test://com.apple.xcode/Xenon/${focusMethod}" },
@@ -149,14 +174,26 @@ for (const [mode, args, devices] of [
     } else if (process.argv[2] === "xcresulttool") {
       const ids = require("node:fs").readFileSync("selectors", "utf8").trim().split("\\n");
       const testNodes = ids.map(id => ({
-        nodeType: "Test Case", result: "Passed",
-        nodeIdentifierURL: id.replace("-only-testing:", "test://com.apple.xcode/Xenon/") + "/Suite/testCase",
+        nodeType: "Test Case", result: id.endsWith(process.env.FAILED_ID || "!") ? "Failed" : "Passed",
+        nodeIdentifierURL: id.replace("-only-testing:", "test://com.apple.xcode/Xenon/") +
+          (id.includes("/") ? (id.split("/").length === 2 ? "/testCase" : "") : "/Suite/testCase"),
       }));
       console.log(JSON.stringify({ devices: [], testNodes }));
     }
   `, { mode: 0o755 });
+  return cwd;
+}
+
+for (const [mode, args, devices] of [
+  ["affected", [], ["pad", "phone"]],
+  ["focus", [focusMethod], ["pad"]],
+  ["failed", ["previous.xcresult"], ["original"]],
+  ["full", [], ["pad", "phone"]],
+]) test(`local ${mode} builds once before requesting any simulator`, t => {
+  const cwd = simulatorFixture(t);
   execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), mode, ...args],
     { cwd, env: { ...process.env, PATH: cwd + ":" + process.env.PATH, XENON_IPAD: "pad", XENON_IPHONE: "phone" } });
+  assert.equal(existsSync(join(cwd, "swift-ran")), mode === "full");
   assert.deepEqual(readFileSync(join(cwd, "actions"), "utf8").trim().split("\n"), [
     "build-for-testing generic/platform=iOS Simulator",
     ...devices.map(id => "test-without-building platform=iOS Simulator,id=" + id),
@@ -173,14 +210,47 @@ for (const [mode, args, devices] of [
   assert.deepEqual(records.map(r => r.checkout.commit).sort(), ["built", "newer"].slice(0, devices.length));
 });
 
+test("a clean review edit reuses only passing methods with intact evidence and matching fixtures", t => {
+  const cwd = simulatorFixture(t);
+  const file = join(cwd, "UITests/FormsUITests.swift");
+  mkdirSync(join(cwd, "UITests"));
+  const suite = (first, second, fixture = "open") => `final class FormsUITests: BrowserUITests {
+    private func setupForm() { ${fixture}() }
+    func testFirst() { setupForm(); ${first}() }
+    func testSecond() { setupForm(); ${second}() }
+}`;
+  writeFileSync(join(cwd, "original"), suite("oldFirst", "oldSecond"));
+  const run = (commit, source, failed = "", device = "pad") => {
+    writeFileSync(join(cwd, "head"), commit);
+    writeFileSync(file, source);
+    rmSync(join(cwd, "selectors"), { force: true });
+    execFileSync(process.execPath, [join(import.meta.dirname, "xenon-tests.mjs"), "affected"],
+      { cwd, stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH, TEST_POOL_HOST: "local",
+        XENON_IPAD: device, FAILED_ID: failed } });
+    const selectors = join(cwd, "selectors");
+    return existsSync(selectors) ? readFileSync(selectors, "utf8").trim().split("\n").map(line => line.split("/").at(-1)) : [];
+  };
+  const both = ["testFirst", "testSecond"];
+  assert.deepEqual(run("initial", suite("first", "second")), both);
+  assert.deepEqual(run("review", suite("first", "corrected")), ["testSecond"]);
+  rmSync(join(cwd, ".build/xenon-results"), { recursive: true });
+  assert.deepEqual(run("review", suite("first", "corrected")), both);
+  const changed = suite("first", "corrected", "load");
+  assert.throws(() => run("fixture", changed, "testSecond"), /Check .*xcresult/);
+  assert.equal(readFileSync(join(cwd, "selectors"), "utf8").trim().split("\n").length, 2);
+  assert.deepEqual(run("fixture", changed), ["testSecond"]);
+  assert.deepEqual(run("fixture", changed), []);
+  assert.deepEqual(run("fixture", changed, "", "another-pad"), both);
+});
+
 test("package-only changes avoid simulators and WebKit owners keep their hosted cases", () => {
-  assert.deepEqual(plan(["Core/Sources/XenonCore/CertificateSummary.swift"]), { native: true, pad: [], handset: [] });
+  assert.deepEqual(plan(["Core/Sources/XenonCore/CertificateSummary.swift"]), { native: true, pad: [], handset: [], swift: true });
   const cookie = plan(["XenonApp/Browser/CookieAnswers.swift", "Core/Tests/XenonCoreTests/SessionNavigationTests.swift"]);
   assert.ok(cookie.pad.includes("XenonTests/BrowserSessionTests/testChefCookieKeepsProfilingOff"));
   assert.ok(cookie.pad.every(id => id.startsWith("XenonTests/BrowserSessionTests/test")));
   assert.deepEqual(cookie.handset, []);
   const store = plan(["XenonApp/Browser/BrowserStore.swift"]);
-  assert.ok(store.pad.includes("XenonTests"));
+  assert.ok(store.pad.some(id => id.endsWith("/testLaunchDoesNotReadTheLibraryOnMain")));
   assert.ok(store.handset.includes("XenonUITests/XenonUITests/testTabsCanCloseAPageWhileItsRendererIsWaiting"));
   assert.ok(!store.pad.includes("XenonUITests"));
   assert.deepEqual(plan(["XenonApp/Unknown.swift"]).handset, store.handset);
@@ -194,10 +264,10 @@ test("package-only changes avoid simulators and WebKit owners keep their hosted 
 test("mixed package and app tests also run the hosted suite on a test-only change", () => {
   for (const suite of ["AddressResolutionTests", "FeedbackTests", "PageToolsTests", "AcknowledgementsTests"]) {
     assert.deepEqual(plan(["Core/Tests/XenonCoreTests/" + suite + ".swift"]),
-      { native: true, pad: ["XenonTests/" + suite], handset: [] }, suite);
+      { native: true, pad: ["XenonTests/" + suite], handset: [], swift: true }, suite);
   }
   assert.deepEqual(plan(["Core/Tests/XenonCoreTests/CertificateSummaryTests.swift"]),
-    { native: true, pad: [], handset: [] });
+    { native: true, pad: [], handset: [], swift: true });
 });
 
 test("the responsiveness checker adds no simulator selectors to a storage change", () => {
@@ -206,6 +276,32 @@ test("the responsiveness checker adds no simulator selectors to a storage change
   const checks = ["scripts/check-responsiveness.mjs", "scripts/third-party.test.mjs"];
   assert.deepEqual(plan(checks), { native: false, pad: [], handset: [], checks });
   assert.deepEqual(plan([...paths, ...checks]), { ...plan(paths), checks: ["scripts/third-party.test.mjs"] });
+});
+
+test("PR CI and local SwiftPM selection use the same package inputs and fail closed without a base", t => {
+  const cwd = simulatorFixture(t);
+  const cli = (...args) => execFileSync(process.execPath,
+    [join(import.meta.dirname, "xenon-tests.mjs"), "package-changed", ...args],
+    { cwd, encoding: "utf8", stdio: "pipe", env: { ...process.env, PATH: cwd + ":" + process.env.PATH } }).trim();
+  assert.equal(cli(), "true");
+  assert.equal(cli("base"), "false");
+  writeFileSync(join(cwd, "git"), '#!/bin/sh\nexit 128\n');
+  assert.equal(cli("missing"), "true");
+  writeFileSync(join(cwd, "git"), '#!/bin/sh\nprintf "Package.resolved\\\\0"\n');
+  assert.equal(cli("base"), "true");
+});
+
+test("a widely used UI helper samples each affected class without dropping directly edited cases", () => {
+  const before = "class BrowserUITests {\n    func menu() { tap() }\n}";
+  const files = ["Address", "Settings"].map(name => [name + "UITests.swift",
+    `final class ${name}UITests: BrowserUITests {\n` +
+    Array.from({ length: 10 }, (_, i) => `    func testMenu${i}() { menu() }`).join("\n") + "\n}"]);
+  const shared = "UITests/BrowserUITests.swift", direct = "UITests/SettingsUITests.swift";
+  const sampled = changedMethods("BrowserUITests", before, before.replace("tap()", "press()"), files);
+  const selected = plan([shared, direct], new Map([[shared, sampled], [direct, ["XenonUITests/SettingsUITests/testMenu9"]]]));
+  assert.equal(selected.pad.length, 3);
+  assert.ok(selected.pad.includes("XenonUITests/SettingsUITests/testMenu9"));
+  assert.ok(selected.pad.some(id => id.startsWith("XenonUITests/AddressUITests/")));
 });
 
 test("test:phone runs only named missing methods on the phone", t => {
@@ -325,15 +421,10 @@ for (const total of [3, 5]) test(`${total} regression shards partition every iPa
   assert.deepEqual(suites, files.filter(([file]) => file !== "BrowserUITests.swift")
     .map(([file]) => "XenonUITests/" + file.replace(/\.swift$/, "")).sort());
   assert.equal(shards.flatMap(s => s.pad).filter(id => id === "XenonTests").length, 1);
-  const app = ["XenonApp/UI/SettingsView.swift", "UITests/BrowserUITests.swift", "Xenon.xcodeproj/project.pbxproj"];
-  const selected = plan(app);
-  assert.ok(selected.pad.includes("XenonTests"));
-  for (const suite of suites) {
-    assert.ok(selected.pad.some(id => id.startsWith(suite + "/")), suite);
-  }
-  assert.ok(plan([...app, "project.yml"]).pad.includes("XenonUITests"));
-  const expectedPhone = plan(["XenonApp/Browser/BrowserStore.swift"]).handset;
-  assert.ok(expectedPhone.length);
+  const pr = plan(["XenonApp/Browser/BrowserStore.swift"]);
+  const expectedPhone = ["XenonTests/BrowserSessionTests", ...pr.handset.filter(id => id.startsWith("XenonUITests/"))];
+  assert.equal(expectedPhone.length, 5);
+  assert.ok(!pr.handset.includes("XenonTests/BrowserSessionTests"));
   assert.deepEqual(shards.at(-1).handset, expectedPhone);
   assert.deepEqual(shards.flatMap(s => s.handset), expectedPhone);
   const fallback = regressionShards([...files, ["Extra.swift", "class Other: XCTestCase {}"]], total);
