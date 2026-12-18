@@ -332,43 +332,42 @@ final class EdgeToolbarUITests: BrowserUITests {
         try assertHiddenToolbarsLeaveAnEdgeNub(["-xenon.pill.onRight": "NO", "-xenon.pill.fraction": "0"], aside: true)
     }
 
-    func testHiddenToolbarsSwitchBetweenTheHostPillAndASizedEdgeTab() throws {
-        // Settings is below the visible part of a website's menu on a landscape phone.
-        if UIDevice.current.userInterfaceIdiom == .phone { XCUIDevice.shared.orientation = .portrait }
-        configure(["-xenon.address.open": "Bottom", "-xenon.address.folded": "Bottom"],
-                  usingSavedValuesFor: ["-xenon.toolbars.hidden", "-xenon.toolbars.width", "-xenon.toolbars.height"])
+    func testHiddenToolbarsLeaveTheHostPillAboveASitesTabBar() throws {
+        // The launch argument fixes the style. testHighlightEditPersistsInToolbarSettings owns choosing it.
+        configure(["-xenon.address.open": "Bottom", "-xenon.address.folded": "Bottom",
+                   "-xenon.toolbars.hidden": "Address Pill"])
         let page = try openTabBarFixture(["-xenon.pill.bottom": "NO"])
-        func choose(_ style: String) {
-            openSettings()
-            openSettingsPage("Toolbars")
-            let picker = app.buttons["Hidden Toolbars"]
-            revealSettingsControl(picker)
-            XCTAssertTrue(picker.isHittable, "Layout must offer Hidden Toolbars")
-            picker.tap()
-            app.buttons[style].tap()
-            if style == "Edge Tab" {
-                // A clipped track can report hittable. Expose both thumbs and drag past the last step.
-                revealSettingsControl(app.sliders["Edge Tab Height"])
-                for (name, maximum) in [("Edge Tab Width", 40), ("Edge Tab Height", 120)] {
-                    let slider = app.sliders[name]
-                    let start = slider.coordinate(withNormalizedOffset: CGVector(dx: slider.normalizedSliderPosition, dy: 0.5))
-                    let end = slider.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
-                        .withOffset(CGVector(dx: 16, dy: 0))
-                    start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
-                    XCTAssertEqual(slider.value as? String, "\(maximum) points")
-                }
-            }
-            app.navigationBars["Toolbars"].buttons.firstMatch.tap()
-            app.buttons["Done"].tap()
-        }
-        choose("Address Pill")
         let pill = try hideToolbarsWithTheHandle { $0.width > 62 && abs($0.height - 44) <= 1 }
         XCTAssertEqual(pill.value as? String, "127.0.0.1")
         XCTAssertTrue(pill.label.contains("Private Browsing"))
         page.buttons["Deals"].waitForFrame { $0.maxY <= pill.frame.minY }
         assertTheSitesTabsTakeTaps(in: page)
         pill.tap()
-        choose("Edge Tab")
+        XCTAssertTrue(app.buttons["Tabs"].firstMatch.appears(), "A tap on the pill brings no toolbars back")
+    }
+
+    func testHiddenToolbarsLeaveAnEdgeTabSizedInSettings() throws {
+        // The page menu can clip its Settings row on a landscape phone.
+        if UIDevice.current.userInterfaceIdiom == .phone { XCUIDevice.shared.orientation = .portrait }
+        // The shared launch arguments fix the Edge Tab style. Saved sizes stay writable, where a launch argument would
+        // override the edit. The edge tab's size does not depend on a page, so the launch's start page is enough.
+        configure(["-xenon.address.open": "Bottom", "-xenon.address.folded": "Bottom", "-xenon.pill.bottom": "NO"],
+                  usingSavedValuesFor: ["-xenon.toolbars.width", "-xenon.toolbars.height"])
+        openSettings()
+        openSettingsPage("Toolbars")
+        // A clipped track can report hittable. Expose both thumbs and drag past the last step, where the hold
+        // settles the endpoint however fast the thumb got there.
+        revealSettingsControl(app.sliders["Edge Tab Height"])
+        for (name, maximum) in [("Edge Tab Width", 40), ("Edge Tab Height", 120)] {
+            let slider = app.sliders[name]
+            let start = slider.coordinate(withNormalizedOffset: CGVector(dx: slider.normalizedSliderPosition, dy: 0.5))
+            let end = slider.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+                .withOffset(CGVector(dx: 16, dy: 0))
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.2)
+            XCTAssertEqual(slider.value as? String, "\(maximum) points")
+        }
+        app.navigationBars["Toolbars"].buttons.firstMatch.tap()
+        app.buttons["Done"].tap()
         _ = try hideToolbarsWithTheHandle { abs($0.width - 62) <= 1 && abs($0.height - 128) <= 1 }
     }
 
