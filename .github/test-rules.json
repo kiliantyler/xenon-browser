@@ -83,6 +83,12 @@
       "patterns": ["\\.(?:launch|terminate)\\s*\\(", "\\.launchArguments\\b"],
       "message": "test-audit heavy: configure before first app access. Only restart through the shared persistence helper."
     },
+    "heavy-mirrored-log": {
+      "paths": ["UITests/BrowserUITests.swift"],
+      "multiline": true,
+      "patterns": ["\\n(?![^\\n]*OS_ACTIVITY_DT_MODE)[^\\n]*\\n[^\\n]*\\.launch\\(\\)"],
+      "message": "test-audit heavy: set OS_ACTIVITY_DT_MODE to NO on the line before launching the app, so XCTest's tree logging never waits on the test run's terminal."
+    },
     "heavy-eager-launch": {
       "paths": ["UITests"],
       "multiline": true,
