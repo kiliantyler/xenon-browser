@@ -58,6 +58,15 @@
       "patterns": ["relaunchUsingSavedValue\\(for:\\s*\"-browser\\.session\\.v1\""],
       "message": "test-audit heavy: seed the saved session with seedLibrary and launch once onto it instead of building it in the UI and relaunching to restore it."
     },
+    "oversized-settings-visit-per-state": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": [
+        "func test\\w+\\([^\\n]*\\{(?:(?!\\n    \\})[\\s\\S])*?\\n        func \\w+\\([^\\n]*\\{(?:(?!\\n        \\})[\\s\\S])*?openSettings\\(\\)",
+        "func test\\w+\\([^\\n]*\\{(?:(?!\\n    \\})[\\s\\S])*?openSettings\\(\\)(?:(?!\\n    \\}|relaunch\\w*\\()[\\s\\S])*?openSettings\\(\\)"
+      ],
+      "message": "test-audit oversized: give each state of a preference its own test. Fix a state with its launch argument and spend one Settings visit on the edit under test, never one visit per state."
+    },
     "leak-cookie-override": {
       "paths": ["UITests"],
       "multiline": true,
