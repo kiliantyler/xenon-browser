@@ -142,12 +142,14 @@ const core = {
   ReleaseHighlights: [session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption", journey("Settings", "testHighlightsPageBySwipeAndSideTap")],
   SiteIcons: [hosted + "/SiteIconLifecycleTests"],
 };
-// These package files also need the app host for iOS-only
-// cases or for branches that read shipped resources from the application bundle.
-const hostedTests = new Set(["AcknowledgementsTests", "AddressResolutionTests", "AppIconsTests", "BrowserPrivacyTests",
-  "BrowserRetentionTests", "DownloadStoreTests", "FeedbackTests", "PageToolsTests", "SupportStoreTests"]);
-const packageTests = new Set(["AppLinks", "BrowserLayout", "BrowserMenus", "CertificateSummary", "DefaultBrowser",
-  "FilterList", "LibraryModels", "NavigationFailure", "PageColour", "Privacy", "ReleaseNotes", "SiteIcons"].map(key => key + "Tests"));
+// Some files contain a Swift Testing suite and a differently named iOS XCTestCase.
+const hostedTests = new Map(["AcknowledgementsTests", "AddressResolutionTests", "AppIconsTests", "BrowserPrivacyTests",
+  "BrowserRetentionTests", "DownloadStoreTests", "FeedbackTests", "PageToolsTests", "SupportStoreTests"].map(name => [name, name]));
+hostedTests.set("AppLinksTests", "LinkConsentTests");
+hostedTests.set("SiteIconsTests", "SiteIconLifecycleTests");
+hostedTests.set("LibraryModelsTests", "SnapshotOrderingTests");
+const packageTests = new Set(["BrowserLayout", "BrowserMenus", "CertificateSummary", "DefaultBrowser",
+  "FilterList", "NavigationFailure", "PageColour", "Privacy", "ReleaseNotes"].map(key => key + "Tests"));
 const phoneOwners = new Set(["Browser/BrowserStore", "Browser/BrowserWebView", "Browser/BrowserTab", "UI/BrowserRootView",
   "UI/BrowserChrome", "UI/TabOverview", "UI/AddressSuggestionsPage", "UI/ToolbarEditor", "BrowserLayout", "LibraryModels", "AddressResolution"]);
 
@@ -176,7 +178,7 @@ function testSuite(path) {
 
 function testOwner(name) {
   if (isSession(name)) return session;
-  return (hostedTests.has(name) ? hosted : ui) + "/" + name;
+  return hostedTests.has(name) ? hosted + "/" + hostedTests.get(name) : ui + "/" + name;
 }
 
 const packageInput = path => path.startsWith("Core/") || path === "Package.swift" || path === "Package.resolved";
@@ -220,17 +222,13 @@ export function plan(paths, methods = new Map()) {
       const ids = methods.get(path) ?? sessionFallback(suite);
       add(ids);
       if (["SessionLaunchTests", "SessionViewportTests", "SessionTabTests"].includes(suite)) {
-        onPhone(methods.get(path) ?? phoneSmoke);
+        onPhone(ids.includes(session) ? [session] : methods.get(path) ?? phoneSmoke);
       }
     } else if (suite === "BrowserFixture") {
       add(hostedSmoke);
     } else if (hostedTests.has(suite)) {
-      add(methods.get(path) ?? [hosted + "/" + suite]);
-    } else if (suite && packageTests.has(suite)) {
-      if (suite === "AppLinksTests") chosen.add(hosted + "/LinkConsentTests");
-      if (suite === "SiteIconsTests") chosen.add(hosted + "/SiteIconLifecycleTests");
-      if (suite === "LibraryModelsTests") chosen.add(hosted + "/SnapshotOrderingTests");
-    } else {
+      add(methods.get(path) ?? [testOwner(suite)]);
+    } else if (!packageTests.has(suite)) {
       // Never discard explicit proof from another path, even for unknown inputs.
       fallback ??= path;
       add(hostedSmoke);
@@ -294,6 +292,13 @@ export function changedMethods(name, before, after, files = []) {
     .filter(key => first.methods.get(key) !== last.methods.get(key));
   const affected = callers(last, changed);
   if (!affected?.size) return;
+  // A method selected alone must execute. Keep the suite when the changed
+  // hosted method can skip, even through a helper (e.g. a legacy viewport).
+  if ((isSession(name) || hostedTests.has(name)) && after.includes("XCTSkip")) {
+    const gates = [...last.methods].filter(([, body]) => body.includes("XCTSkip")).map(([key]) => key);
+    const gated = callers(last, gates);
+    if (!gates.length || !gated || [...affected].some(key => gated.has(key))) return;
+  }
   const selected = new Set();
   const representatives = new Map();
   function addTests(suite, members, users) {
@@ -318,10 +323,12 @@ export function changedMethods(name, before, after, files = []) {
   } else {
     addTests(name, last, affected);
   }
-  // Small helper edits keep every caller. For a widely shared helper, take
-  // one journey per affected class. Direct edits are unioned separately by plan().
+  // A common helper can reach nearly every class. Sample two distinct
+  // classes in stable file order plus phone journeys. Direct edits are
+  // always unioned separately by plan().
   if (name === "BrowserUITests" && selected.size > 8) {
-    const sample = new Set([...representatives.values(), ...phone.filter(id => selected.has(id))]);
+    const sample = new Set([...representatives.values()].slice(0, 2));
+    for (const id of phone) if (selected.has(id)) sample.add(id);
     if (sample.size) return [...sample];
   }
   if (selected.size) return [...selected];

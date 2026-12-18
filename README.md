@@ -139,8 +139,8 @@ adding simulator targets. A ready iOS PR always builds the app and the simulator
   including through other helpers. Changes to class setup or unsupported declarations keep suite
   coverage. Swift Testing suites retain their package or app-hosted coverage.
 - A change to a helper in `BrowserUITests.swift` also finds callers in unchanged suites. Up to eight
-  callers run directly. Larger sets use one representative per affected class plus matching iPhone
-  journeys. Direct test edits always add their own coverage. Name matching can include extra callers.
+  callers run directly. Larger sets sample two distinct classes in file order and keep matching
+  iPhone journeys. Direct test edits always add their own coverage. Name matching can include extra callers.
 - Shared UI launch setup selects critical UI journeys. The app-hosted browser fixture selects hosted
   checks. Common app code, shared page origins and unmapped native inputs use targeted smoke tests
   for launch, held storage, privacy, navigation, tabs, typing and Return across the relevant devices.

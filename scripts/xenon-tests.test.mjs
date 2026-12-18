@@ -60,6 +60,17 @@ test("hosted fixtures and session edits stay out of unrelated UI journeys", () =
   assert.ok(plan(["Package.resolved"]).swift);
 });
 
+test("a hosted runtime gate in a helper keeps runnable siblings without broadening unrelated edits", () => {
+  const source = `extension BrowserSessionTests {
+    private func page() throws { throw XCTSkip("requires an older runtime") }
+    func testLegacy() throws { try page() }
+    func testCurrent() { check() }
+}`;
+  const select = after => changedMethods("SessionViewportTests", source, after);
+  assert.equal(select(source.replace("try page()", "try self.page()")), undefined);
+  assert.deepEqual(select(source.replace("check()", "validate()")), ["XenonTests/BrowserSessionTests/testCurrent"]);
+});
+
 test("a rerun selects only failures by bundle and method even when display names collide", () => {
   const tests = cases([{ children: [
     { nodeType: "Test Case", nodeIdentifierURL: "test://com.apple.xcode/Xenon/XenonUITests/Forms/testEdit",
@@ -268,6 +279,14 @@ test("mixed package and app tests also run the hosted suite on a test-only chang
   }
   assert.deepEqual(plan(["Core/Tests/XenonCoreTests/CertificateSummaryTests.swift"]),
     { native: true, pad: [], handset: [], swift: true });
+  const path = "Core/Tests/XenonCoreTests/SiteIconsTests.swift";
+  const before = `struct SiteIconsTests {}
+final class SiteIconLifecycleTests: XCTestCase {
+    func testPhoto() { pick() }
+    func testWarm() { warm() }
+}`;
+  const changed = changedMethods("SiteIconsTests", before, before.replace("pick()", "replace()"));
+  assert.deepEqual(plan([path], new Map([[path, changed]])).pad, ["XenonTests/SiteIconLifecycleTests/testPhoto"]);
 });
 
 test("the responsiveness checker adds no simulator selectors to a storage change", () => {
@@ -291,9 +310,9 @@ test("PR CI and local SwiftPM selection use the same package inputs and fail clo
   assert.equal(cli("base"), "true");
 });
 
-test("a widely used UI helper samples each affected class without dropping directly edited cases", () => {
+test("a widely used UI helper samples two classes without dropping directly edited cases", () => {
   const before = "class BrowserUITests {\n    func menu() { tap() }\n}";
-  const files = ["Address", "Settings"].map(name => [name + "UITests.swift",
+  const files = ["Address", "Library", "Settings", "Viewport"].map(name => [name + "UITests.swift",
     `final class ${name}UITests: BrowserUITests {\n` +
     Array.from({ length: 10 }, (_, i) => `    func testMenu${i}() { menu() }`).join("\n") + "\n}"]);
   const shared = "UITests/BrowserUITests.swift", direct = "UITests/SettingsUITests.swift";
