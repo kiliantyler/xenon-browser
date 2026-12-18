@@ -291,7 +291,8 @@ struct BrowserWebView: UIViewRepresentable {
         struct Edges: Equatable {
             var band: CGFloat, inset: CGFloat, bottom: CGFloat
         }
-        private var slide: (link: CADisplayLink, start: CFTimeInterval, from: Edges, to: Edges,
+        /// `start` is the frame the slide's first step follows, and is unknown until that step.
+        private var slide: (link: CADisplayLink, start: CFTimeInterval?, from: Edges, to: Edges,
                             lift: CGFloat, lifted: CGFloat)?
         var slidingTo: Edges? { slide?.to }
 
@@ -308,7 +309,7 @@ struct BrowserWebView: UIViewRepresentable {
             link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
             slidingHost = host
             host.sliding = from.inset != target.inset
-            slide = (link, CACurrentMediaTime(), from, target, lift, 0)
+            slide = (link, nil, from, target, lift, 0)
             link.add(to: .main, forMode: .common)
         }
 
@@ -323,8 +324,12 @@ struct BrowserWebView: UIViewRepresentable {
         @objc private func stepBand() {
             guard let slide, let host = slidingHost, let view = tab.loadedWebView,
                   view.superview === host else { return stopBandAnimation() }
-            // The edges move on the controls' own curve, so a site's bar keeps pace with them.
-            let time = max(0, slide.link.targetTimestamp - slide.start)
+            // The edges move on the controls' own curve, so a site's bar keeps pace with them. That curve starts
+            // with the first frame drawn after the change, however late a busy main thread lets it come: timed
+            // from the change itself, a late first frame would find the curve over and drop the bar in one step.
+            let start = slide.start ?? slide.link.timestamp
+            self.slide?.start = start
+            let time = max(0, slide.link.targetTimestamp - start)
             let done = time >= Spring.browser.settlingDuration
             let eased = Spring.browser.value(target: 1.0, time: time)
             // UIScrollView rounds offsets to pixels. Round the absolute position
