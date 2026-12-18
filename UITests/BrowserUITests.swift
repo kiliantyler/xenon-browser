@@ -111,6 +111,11 @@ class BrowserUITests: XCTestCase {
 
     private func launch(_ application: XCUIApplication) {
         application.launchArguments = arguments.sorted { $0.key < $1.key }.flatMap { [$0.key, $0.value] }
+        // XCTest logs the whole accessibility tree for each query it evaluates in the app, and Xcode mirrors the
+        // app's log to a terminal the test run drains. On a loaded runner every query then waited on that terminal
+        // with the app's main thread held, long enough to hold back the keyboard a check was waiting for.
+        // The unified log keeps every message.
+        application.launchEnvironment["OS_ACTIVITY_DT_MODE"] = "NO"
         application.launch()
         // XCTest can report the app idle while SpringBoard's launch zoom is still drawing it at a smaller scale,
         // and a first tap then lands where a control was mid-zoom. Setting the orientation the device already
