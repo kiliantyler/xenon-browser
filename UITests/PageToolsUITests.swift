@@ -83,6 +83,9 @@ final class PageToolsUITests: BrowserUITests {
         openAddress(page.absoluteString)
         let ask = app.webViews.buttons["Ask"]
         XCTAssertTrue(ask.appears())
+        // A tap sent the moment the page's button appears can be focused by WebKit without a click, while the
+        // toolbars still settle from the address field. The prompt appeared every time the button had held still.
+        ask.waitForRest()
         ask.tap()
         let panel = app.alerts["http://127.0.0.1:\(try XCTUnwrap(page.port))"]
         XCTAssertTrue(panel.appears(), "The prompt must identify the requesting origin")

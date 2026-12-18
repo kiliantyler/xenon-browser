@@ -442,6 +442,32 @@ final class BrowserPrivacyTests: XCTestCase {
         await other.noteLeaving().value
     }
 
+    /// A tab holds an address submitted before its blocking rules arrive, so it reads ready to load only once
+    /// its page process, its page scripts and its rules are there. UI tests time the first request from that moment.
+    func testNewTabReadsReadyToLoadOnlyOnceItsRulesArrive() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let local = try LocalPageFixture { _ in ("text/html", Data("<p>Requested</p>".utf8)) }
+        let browser = await fixture.browser()
+        defer { browser.noteLeaving() }
+        let tab = browser.newTab(isPrivate: true)
+        // Its page process and page scripts are ready, so only the rules can hold the address.
+        let started = expectation(description: "The new tab's page process answered and its page scripts were read")
+        let process = tab.$pageProcessReady.combineLatest(tab.$pageScriptsReady).first { $0 && $1 }
+            .sink { _ in started.fulfill() }
+        await fulfillment(of: [started], timeout: 15)
+        process.cancel()
+        XCTAssertFalse(tab.readyToLoad, "A tab without its blocking rules would hold the address it reads ready for")
+
+        await browser.prepareContentRules()
+        XCTAssertTrue(tab.readyToLoad)
+        let sent = local.nextResponse(for: "/")
+        browser.navigate(try local.url("/").absoluteString, in: tab)
+        await fulfillment(of: [sent], timeout: 5)
+        // UI tests name a missing request by this mark: Xenon sets it before WebKit may send the request.
+        XCTAssertTrue(tab.allowedNavigation)
+    }
+
     func testLocalRulesReachFirstAndLazyPagesAndFollowSiteAndPrivateSettings() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

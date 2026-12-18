@@ -183,7 +183,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var displayedPage: URL?
 
     private var observations: [NSKeyValueObservation] = []
-    private var privacySettings: PrivacySettings?
+    /// Nil until the profile's blocking rules arrive. A load submitted before then is held for them.
+    @Published private var privacySettings: PrivacySettings?
     private var pendingLoad: PendingLoad?
     private var reconstruction: WKNavigation?
     private var currentNavigation: WKNavigation?
@@ -208,6 +209,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published private(set) var pageProcessReady = false
     /// Whether the tab's page scripts are read, so Xenon can allow its next navigation at once.
     @Published private(set) var pageScriptsReady = false
+    /// Whether an address submitted now is requested at once: the page process has answered, the page's scripts
+    /// are read and the blocking rules have arrived. UI tests time a first request from here.
+    var readyToLoad: Bool { committed || pageProcessReady && pageScriptsReady && privacySettings != nil }
     private var finished = false
     private var hasRenderedDocument = false
     private var loadedFromForm = false

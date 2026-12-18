@@ -206,7 +206,7 @@ final class ViewportUITests: BrowserUITests {
         openPageMenu()
         chooseMenuItem("Move Aside")
         // The page does not scroll, and every target takes a tap once the controls stand aside.
-        let aside = NSPredicate { _, _ in pill.frame != tabs }
+        let aside = NSPredicate { _, _ in !pill.frame.matches(tabs) }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: aside, object: nil)], timeout: uiTimeout),
                        .completed)
         let moved = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -220,9 +220,10 @@ final class ViewportUITests: BrowserUITests {
         }
         openPageMenu()
         chooseMenuItem("Put Back")
-        let returned = NSPredicate { _, _ in pill.frame == tabs }
+        let returned = NSPredicate { _, _ in pill.frame.matches(tabs) }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: returned, object: nil)], timeout: uiTimeout),
                        .completed, "The buttons go back to the place they had")
-        XCTAssertEqual(app.textFields.firstMatch.frame, address)
+        let field = app.textFields.firstMatch.frame
+        XCTAssertTrue(field.matches(address), "The address came back at \(field), not \(address)")
     }
 }
