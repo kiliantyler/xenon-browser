@@ -1,3 +1,4 @@
+import CoreMotion
 import SwiftUI
 import XenonCore
 
@@ -160,9 +161,9 @@ struct XenonTheme {
                                         paper: (0xf7f0ff, 0x1d0e36), mist: (0xe6d6ff, 0x371f5a), panel: 0x40265f,
                                         accents: (0x975be8, 0x6230ac, 0xba5adb), hue: 48)
 
-    static let christmas = palette(.christmas, tint: (0xaf1839, 0xff92a0), ink: (0x092f33, 0xf0fcf9),
-                                   paper: (0xf2fbfa, 0x071f2a), mist: (0xc5e6e5, 0x123c41), panel: 0x194147,
-                                   accents: (0xd73350, 0x087461, 0xd59629))
+    static let christmas = palette(.christmas, tint: (0x2452a0, 0xa7d9ff), ink: (0x132d55, 0xf4f8ff),
+                                   paper: (0xf4f8ff, 0x0a1530), mist: (0xd4e5ff, 0x182d57), panel: 0x1c3256,
+                                   accents: (0x4080ce, 0x315aa3, 0x6168b6))
     static let t3 = palette(.t3, tint: (0x1b4ed8, 0x7ca6ff), ink: (0x27272a, 0xf5f5f5),
                             paper: (0xfcfcfc, 0x0a0a0a), mist: (0xe9edf5, 0x15171c), panel: 0x191b20,
                             accents: (0x346bf1, 0x1b4ed8, 0x606d86))
@@ -302,6 +303,108 @@ struct XenonTheme {
     }
 }
 
+/// One event clock per window. Fixtures share the snowfall, never a sensor or a timer per tile.
+@MainActor @Observable
+final class Snowpack {
+    private(set) var cleared: Date?
+    private(set) var frames: [Date]
+    private let start: Date
+
+    init(now: Date = .now) {
+        start = now.addingTimeInterval(-4)
+        frames = Self.schedule(from: start)
+    }
+
+    /// A brief flight, then slow accumulation. Stop updating once the snow has settled.
+    private static func schedule(from date: Date) -> [Date] {
+        (0...24).map { date.addingTimeInterval(Double($0) / 30) }
+            + (4...64).map { date.addingTimeInterval(Double($0) / 4) }
+    }
+
+    func depth(at date: Date) -> Double {
+        min(1, max(0, date.timeIntervalSince(cleared ?? start) / 16))
+    }
+
+    func shed(at date: Date = .now) {
+        guard depth(at: date) >= 0.08 else { return }
+        cleared = date
+        frames = Self.schedule(from: date)
+    }
+
+    nonisolated func moved(x: Double, y: Double, z: Double, at date: Date) async {
+        if x * x + y * y + z * z > 0.75 * 0.75, !Task.isCancelled { await shed(at: date) }
+    }
+
+    /// Ignore gravity, slow turns and ordinary hand tremor. No motion samples leave this task.
+    @concurrent func observeMovement() async throws {
+        let manager = CMMotionManager()
+        guard manager.isDeviceMotionAvailable else { return }
+        manager.deviceMotionUpdateInterval = 1.0 / 20
+        manager.startDeviceMotionUpdates()
+        defer { manager.stopDeviceMotionUpdates() }
+        while !Task.isCancelled {
+            try await Task.sleep(for: .milliseconds(50))
+            guard let a = manager.deviceMotion?.userAcceleration else { continue }
+            await moved(x: a.x, y: a.y, z: a.z, at: .now)
+        }
+    }
+}
+
+/// A shallow, scalloped drift above a fixture's hit area. A shake sends clumps over the lip.
+struct SnowCap: View {
+    @Environment(\.snowpack) private var snow
+    @Environment(\.browserTheme) private var theme
+
+    var body: some View {
+        if let snow, theme.collection == .christmas {
+            TimelineView(.explicit(snow.frames)) { frame in
+                let depth = snow.depth(at: frame.date)
+                let flight = snow.cleared.map { frame.date.timeIntervalSince($0) } ?? 1
+                Canvas { context, size in
+                    let width = size.width
+                    let inset = min(18, width * 0.19)
+                    let span = width - 2 * inset
+                    let base = 11.0
+                    let height = min(9, width * 0.15) * depth
+                    var drift = Path()
+                    drift.move(to: CGPoint(x: inset, y: base))
+                    let lobes = max(2, Int(span / 19))
+                    let step = span / CGFloat(lobes)
+                    for i in 0..<lobes {
+                        let x = inset + step * CGFloat(i)
+                        let lift = height * (1.05 + 0.34 * sin(Double(i) * 2 + width))
+                        drift.addQuadCurve(to: CGPoint(x: x + step, y: base - (i == lobes - 1 ? 0 : height * 0.56)),
+                                           control: CGPoint(x: x + step * 0.46, y: base - lift))
+                    }
+                    drift.addQuadCurve(to: CGPoint(x: inset, y: base),
+                                       control: CGPoint(x: width / 2, y: base + height * 0.58))
+                    context.fill(drift, with: .linearGradient(Gradient(colors: [.white, theme.paper.opacity(0.85)]),
+                                                             startPoint: CGPoint(x: 0, y: base - 2),
+                                                             endPoint: CGPoint(x: 0, y: base + 4)))
+                    if flight >= 0, flight < 0.8 {
+                        for i in 0..<min(28, Int(width / 5)) {
+                            let seed = Double(i)
+                            let x = inset + span * (seed * 0.618).truncatingRemainder(dividingBy: 1)
+                            let dx = 54 * sin(seed * 3.4) * flight
+                            let dy = 152 * flight * flight - (34 + 30 * cos(seed)) * flight
+                            let radius = 1.8 + 1.2 * sin(seed)
+                            let dot = CGRect(x: x + dx, y: base + dy, width: 2 * radius, height: 2 * radius)
+                            context.fill(Path(ellipseIn: dot), with: .color(.white.opacity(1 - flight / 0.8)))
+                        }
+                    }
+                }
+            }
+            .id(snow.cleared)
+            // Leave room below the edge for the loose snow to fall inside the canvas.
+            .frame(height: 108)
+            .offset(y: -10)
+            .shadow(color: theme.secondary.opacity(0.38), radius: 1.2, y: 1)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
 /// The still sky is always present. Only the flakes need a moving timeline.
 private struct Snowfall: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -368,6 +471,7 @@ extension EnvironmentValues {
         return false
     }
 
+    @Entry var snowpack: Snowpack?
     @Entry var browserTheme: XenonTheme = .standard
     /// Settings may be presented in the private palette while editing the regular appearance.
     @Entry var regularCollection: XenonTheme.Collection = .standard
@@ -839,6 +943,7 @@ extension View {
 
     func floatingBrowserControl(in shape: some Shape = Capsule()) -> some View {
         background { BrowserGlass(shape: shape) }
+            .overlay(alignment: .top) { SnowCap() }
     }
 }
 
@@ -849,7 +954,7 @@ private struct BrowserGlass<Outline: Shape>: View {
 
     var body: some View {
         let festive = theme.collection == .christmas
-        let tint = festive ? theme.secondary.opacity(0.16) : nil
+        let tint = festive ? theme.primary.opacity(0.09) : nil
         if #available(iOS 26, *) {
             Color.clear.glassEffect(.regular.tint(tint), in: shape)
         } else {
@@ -858,7 +963,7 @@ private struct BrowserGlass<Outline: Shape>: View {
                 .shadow(color: .black.opacity(0.13), radius: 5, y: 2)
         }
         if festive {
-            shape.stroke(theme.tertiary.opacity(0.52), lineWidth: 1)
+            shape.stroke(.white.opacity(0.48), lineWidth: 0.75)
                 .allowsHitTesting(false)
         }
     }

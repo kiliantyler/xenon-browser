@@ -68,6 +68,20 @@ final class SupportStoreTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: XenonTheme.Collection.themeKey), "Default")
     }
 
+    func testSnowAccumulatesAndOnlyAStrongMovementShedsIt() async {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let snow = Snowpack(now: start)
+        let settled = start + 20
+        XCTAssertGreaterThan(snow.depth(at: settled), snow.depth(at: start))
+        await snow.moved(x: 0.05, y: -0.05, z: 0.1, at: settled)
+        XCTAssertEqual(snow.depth(at: settled), 1)
+        await snow.moved(x: -0.6, y: 0.6, z: 0, at: settled)
+        XCTAssertEqual(snow.depth(at: settled), 0)
+        await snow.moved(x: 0, y: 0, z: 1, at: settled + 0.2)
+        XCTAssertGreaterThan(snow.depth(at: settled + 0.2), 0)
+        XCTAssertEqual(snow.depth(at: settled + 20), 1)
+    }
+
     func testGoldArtworkKeepsCircularRingsCenteredOnTheMark() {
         // Intrinsic GoldSky dimensions and the center of its concentric paths, in pixels.
         let center = CGPoint(x: 1150, y: 335.8)

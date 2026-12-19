@@ -175,6 +175,7 @@ const owners = {
   // A page tapped as the address covers fade out (XenonTheme.fade) proves the covers stop taking touches.
   "UI/XenonTheme": [holidays, hosted + "/SupportStoreTests/testEachThemeBundlesDayAndNightArtwork",
     hosted + "/SupportStoreTests/testPrivateDefaultHasItsOwnColorsWithoutASubscription",
+    hosted + "/SupportStoreTests/testSnowAccumulatesAndOnlyAStrongMovementShedsIt",
     hosted + "/SupportStoreTests/testChristmasUsesLocalMidnightAndBothHolidayPreferences",
     hosted + "/SupportStoreTests/testChoosingAThemeAtChristmasOptsOutOfChristmasOnly",
     session + "/testSkySheetColorsThePresentationBelowItsContent", settings, journey("Settings", "testSwipingBackFromSupportReturnsToLockedTheme"),

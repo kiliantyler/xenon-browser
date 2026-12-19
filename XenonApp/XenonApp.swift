@@ -178,6 +178,7 @@ private struct BrowserSceneRoot: View {
     @AppStorage(XenonTheme.Collection.groundKey) private var background: XenonTheme.Collection?
     @AppStorage(XenonTheme.Collection.holidaysKey) private var automaticHolidays = true
     @AppStorage(XenonTheme.Collection.christmasKey) private var christmas = true
+    @State private var snow = Snowpack()
     @State private var date = Date.now
     @State private var previousAppearance: UIView?
 
@@ -185,11 +186,16 @@ private struct BrowserSceneRoot: View {
         if let browser = scene.browser {
             let holiday = XenonTheme.Collection.holiday(at: date, automatic: automaticHolidays, christmas: christmas)
             let regular = holiday ?? theme.available
+            let snowing = regular == .christmas && phase == .active && motion != nil
             BrowserRootView(windowScene: scene.windowScene)
                 .environmentObject(browser)
                 .focusedSceneObject(browser)
                 .browserPalette(regular.palette)
                 .environment(\.regularCollection, regular)
+                .environment(\.snowpack, snowing ? snow : nil)
+                .task(id: snowing) {
+                    if snowing { try? await snow.observeMovement() }
+                }
                 // Keep the saved private appearance, including purple Default, across seasonal changes.
                 .environment(\.privateBrowserTheme, SupportStore.shared.privatePalette(matching: theme, selection: privateTheme))
                 .onChange(of: [regular, privateTheme, background]) { blendAppearance() }
