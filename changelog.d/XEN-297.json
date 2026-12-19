@@ -1,4 +1,5 @@
 {"entries": [
-  {"category": "Added", "summary": "When a page tries to open a pop-up automatically, tap Open to see it in a new tab or swipe the notice away."},
+  {"category": "Added", "summary": "Tap the connection icon in the address bar to see and open pop-ups blocked on this page."},
+  {"category": "Added", "summary": "Turn the pop-up banner on or off for one site or all sites in Website Settings."},
   {"category": "Changed", "summary": "Page notices slide out of the address bar and move down when you scroll the bar away."}
 ]}

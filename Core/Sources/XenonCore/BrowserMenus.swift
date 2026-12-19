@@ -63,6 +63,7 @@ public enum PageMenuItem: String, CaseIterable, Identifiable, Sendable {
 
 /// A page of Settings, and the controls on it, as Settings lists them and as its search finds them.
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
+    public static let popUpBannerTitle = "Pop-up Blocked Banner"
     case search, privacy, privateBrowsing, bookmarks, readingList, history, downloads, tabGroups, importExport,
          browserTheme, appIcon, startPage, toolbars, haptics, websiteSettings, openLinks, features, support, about
 
@@ -151,6 +152,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
                          ("Show Tabs Opens", ["toolbar"]), ("Tab Layout", ["stack", "tiles", "overview"])]
         case .haptics: [("Haptic Strength", ["vibration"]), ("Try Haptics", [])]
         case .websiteSettings: [("Dark Pages", []), ("Page Zoom", ["zoom", "text size"]), ("Scroll Bounce", []),
+                                (Self.popUpBannerTitle, ["popups", "pop ups", "blocked pop-ups", "notifications"]),
                                 ("Websites", ["site"])]
         case .openLinks: [("Open Links in Apps", ["app links"])]
         case .features: [("Link Previews", []), ("Tab Previews", []), ("Open Start Page After", []),

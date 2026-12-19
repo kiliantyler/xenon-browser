@@ -10,6 +10,12 @@
   "filePattern": "((?:Tests|Fixture)[.]swift|[.]test[.][cm]js)$",
   "baseline": ".github/test-rules-baseline.json",
   "rules": {
+    "ready-retracting-notice": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["\\bdismiss\\.firstMatch\\.tap\\(\\)\\s*app\\.buttons\\[\"Connection is not secure\"\\]"],
+      "message": "test-audit ready: wait for the notice to disappear before tapping the connection button behind it."
+    },
     "ready-child-window-sign-in": {
       "paths": ["UITests"],
       "multiline": true,

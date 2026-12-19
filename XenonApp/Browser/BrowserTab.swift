@@ -32,7 +32,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         didSet {
             if url != oldValue {
                 showsConnection = false
-                blockedPopUp = nil
+                clearPopUps()
             }
         }
     }
@@ -66,6 +66,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var changingReader = false
     private var manuallyChangedReader = false
     @Published private var privateReaderSites: Set<String> = []
+    @Published private var privatePopUpBanners: [String: Bool] = [:]
     private var readerEngine: WKUserScript?
     private static let readerSource = Task.detached { () -> String? in
         guard let resources = Bundle.main.resourceURL else { return nil }
@@ -159,8 +160,49 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var onAppFound: ((URL) -> Void)?
     /// The question shown over the page: whether a link opens in another app.
     @Published var linkPrompt: LinkPrompt?
-    /// Only the originating page can offer this destination. Never put it in saved tab state.
-    @Published private(set) var blockedPopUp: (id: UUID, url: URL)?
+    /// A page can keep trying indefinitely. Count attempts but bound the addresses retained in memory.
+    struct BlockedPopUps {
+        var recent: [(id: UUID, url: URL)] = []
+        var count = 0
+        var noticeID: UUID?
+
+        mutating func record(_ url: URL, announce: Bool) {
+            let id = UUID()
+            count += 1
+            recent.insert((id, url), at: 0)
+            if recent.count > 50 { recent.removeLast() }
+            // Keep the existing expiry task and swipe gesture during a burst.
+            if announce && noticeID == nil { noticeID = id }
+        }
+    }
+    @Published private(set) var blockedPopUps = BlockedPopUps()
+    @Published var showsBlockedPopUps = false
+
+    private func clearPopUps() {
+        if blockedPopUps.count > 0 { blockedPopUps = BlockedPopUps() }
+        if showsBlockedPopUps { showsBlockedPopUps = false }
+    }
+
+    nonisolated static let popUpBannersKey = "xenon.website.popUpBanners"
+    var popUpBannerOverride: Bool? {
+        guard let host = BrowserStore.siteHost(url?.host) else { return nil }
+        return isPrivate ? privatePopUpBanners[host] : siteSettings(url).popUpBanners
+    }
+
+    var allowsPopUpBanners: Bool {
+        popUpBannerOverride ?? (defaults.object(forKey: Self.popUpBannersKey) as? Bool ?? true)
+    }
+
+    func setPrivatePopUpBanners(_ value: Bool?) {
+        guard isPrivate, let host = BrowserStore.siteHost(url?.host) else { return }
+        privatePopUpBanners[host] = value
+        refreshPopUpBanner()
+    }
+
+    private func refreshPopUpBanner() {
+        if blockedPopUps.noticeID != nil, !allowsPopUpBanners { blockedPopUps.noticeID = nil }
+    }
+
     /// The unlock persists across windows. Only the page that earned it offers to switch.
     @Published var offeredTheme: XenonTheme.Collection?
 
@@ -399,6 +441,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             .sink { [weak self] _ in
                 guard let self else { return }
                 self.refreshDarkPreference()
+                self.refreshPopUpBanner()
                 self.refreshReaderAppearance()
                 if let view = self.loadedWebView, self.cookieAnswers != nil, !self.answersCookies {
                     self.cookieAnswers = nil
@@ -1006,6 +1049,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// A site's stored choice changed while this tab shows it.
     func siteSettingsChanged(from old: SiteSettings, reload: (SettingsReload) -> Void) {
         let new = siteSettings(url)
+        if new.popUpBanners != old.popUpBanners { refreshPopUpBanner() }
         if new.desktop != old.desktop {
             desktopRequest = nil
             if let currentNavigation { reload(.desktop(navigation: currentNavigation, url: url)) }
@@ -2203,7 +2247,7 @@ extension BrowserTab: WKUIDelegate {
     }
 
     func cancelPanel() {
-        if blockedPopUp != nil { blockedPopUp = nil }
+        clearPopUps()
         panel?.dismiss(animated: false)
         finishPanel(nil)
     }
@@ -2290,22 +2334,32 @@ extension BrowserTab: WKUIDelegate {
             guard message.frameInfo.isMainFrame, let view = message.webView,
                   let tab = view.uiDelegate as? BrowserTab,
                   view === tab.loadedWebView, tab.committed, !tab.isPrivateLocked(),
-                  tab.blockedPopUp == nil, let address = message.body as? String,
+                  let address = message.body as? String, address.utf8.count <= 16_384,
                   let url = URL(string: address), BrowserEntry.web(url) else { return }
-            tab.blockedPopUp = (UUID(), url)
+            let announce = tab.allowsPopUpBanners && !tab.showsConnection
+            tab.blockedPopUps.record(url, announce: announce)
         }
     }
 
     @discardableResult
     func dismissPopUp(_ id: UUID) -> Bool {
-        guard blockedPopUp?.id == id else { return false }
-        blockedPopUp = nil
+        guard blockedPopUps.noticeID == id else { return false }
+        blockedPopUps.noticeID = nil
         return true
     }
 
-    func openPopUp(_ id: UUID) async -> Bool {
-        guard let view = loadedWebView, let pending = blockedPopUp, isDisplayedInWindow(),
-              !isPrivateLocked(), !isSceneBackgrounded(), dismissPopUp(id) else { return false }
+    func openPopUp(_ id: UUID, fromNotice: Bool = false) async -> Bool {
+        guard let view = loadedWebView, isDisplayedInWindow(), !isPrivateLocked(), !isSceneBackgrounded() else { return false }
+        if fromNotice {
+            guard dismissPopUp(id) else { return false }
+            if blockedPopUps.count > 1 {
+                controls = .shown
+                showsBlockedPopUps = true
+                showsConnection = true
+                return true
+            }
+        }
+        guard let pending = blockedPopUps.recent.first(where: { $0.id == id }) else { return false }
         let destination = cleanLink(pending.url)
         let document = documents
         let source = view.url

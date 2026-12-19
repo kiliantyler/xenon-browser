@@ -1530,6 +1530,7 @@ private struct PageMenuSettings: View {
 }
 
 private struct WebsiteSettings: View {
+    @AppStorage(BrowserTab.popUpBannersKey) private var popUpBanners = true
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserWindow) private var window
     @AppStorage(BrowserTab.darkPagesKey) private var darkPages = BrowserTab.darkPagesDefault
@@ -1555,6 +1556,11 @@ private struct WebsiteSettings: View {
             Section {
                 Toggle("Scroll Bounce", isOn: $bounces)
             }
+            Section {
+                Toggle(SettingsPage.popUpBannerTitle, isOn: $popUpBanners)
+            } footer: {
+                Text("Even with the banner off, Xenon blocks automatic pop-ups. Tap the connection icon in the address bar to see them.")
+            }
             if !browser.siteSettings.isEmpty {
                 Section {
                     ForEach(browser.siteSettings.keys.sorted(), id: \.self) { host in
@@ -1574,6 +1580,7 @@ private struct WebsiteSettings: View {
 
     private static func summary(of site: SiteSettings?) -> String {
         [site?.zoom.map { $0.formatted(.percent) }, site?.darkPage.map { $0 ? "Dark" : "Not dark" },
+         site?.popUpBanners.map { $0 ? "Pop-up banner on" : "Pop-up banner off" },
          site?.reader == true ? "Automatic Reader" : nil, site?.desktop == true ? "Desktop" : nil].compactMap { $0 }.joined(separator: ", ")
     }
 

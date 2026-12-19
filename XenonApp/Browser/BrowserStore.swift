@@ -1718,10 +1718,21 @@ final class BrowserStore: ObservableObject {
         }
     }
 
+    func setPopUpBanners(_ value: Bool?, for tab: BrowserTab) {
+        if tab.isPrivate {
+            tab.setPrivatePopUpBanners(value)
+        } else {
+            updateSite(for: tab.url) { $0.popUpBanners = value }
+        }
+    }
+
     func siteHasOwnSettings(_ url: URL?, in tab: BrowserTab? = nil) -> Bool {
         guard let host = normalizedHost(url?.host) else { return false }
         var settings = siteSettings[host] ?? SiteSettings()
-        if let tab, tab.isPrivate { settings.reader = tab.usesAutomaticReader ? true : nil }
+        if let tab, tab.isPrivate {
+            settings.reader = tab.usesAutomaticReader ? true : nil
+            settings.popUpBanners = tab.popUpBannerOverride
+        }
         return settings != SiteSettings() || shieldExceptions.contains(host)
     }
 
@@ -1730,7 +1741,8 @@ final class BrowserStore: ObservableObject {
         guard let host = normalizedHost(tab.url?.host) else { return }
         if tab.isPrivate {
             tab.setPrivateReader(false)
-            updateSite(for: tab.url) { $0 = SiteSettings(reader: $0.reader) }
+            tab.setPrivatePopUpBanners(nil)
+            updateSite(for: tab.url) { $0 = SiteSettings(reader: $0.reader, popUpBanners: $0.popUpBanners) }
         } else {
             forgetSite(host)
         }
@@ -2213,6 +2225,7 @@ struct SiteSettings: Codable, Equatable, Sendable {
     var darkPage: Bool?
     var desktop: Bool?
     var reader: Bool?
+    var popUpBanners: Bool?
     /// Whether the site's own bars stay below the camera; `nil` follows the Toolbars setting.
     var clearCamera: Bool?
 }

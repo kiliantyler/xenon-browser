@@ -36,6 +36,8 @@ extension BrowserTab {
 /// Whether the page's connection is secure, its certificates, its site data and a way to its Website Settings.
 /// The lock in the address field and the page menu's Connection item both open it.
 struct ConnectionPanel: View {
+    @EnvironmentObject private var browser: BrowserStore
+    @Environment(\.browserAnimation) private var motion
     @Environment(\.dismiss) private var dismiss
     @Environment(\.showSheet) private var showSheet
     @ObservedObject var tab: BrowserTab
@@ -64,6 +66,44 @@ struct ConnectionPanel: View {
                 } header: {
                     Text(tab.displayHost ?? "")
                 }
+                if tab.blockedPopUps.count > 0 {
+                    Section {
+                        Button {
+                            withAnimation(motion) { tab.showsBlockedPopUps.toggle() }
+                            browser.haptics.play(.tap)
+                        } label: {
+                            LabeledContent {
+                                HStack(spacing: 8) {
+                                    Text(tab.blockedPopUps.count.formatted()).contentTransition(.numericText())
+                                    Image(systemName: tab.showsBlockedPopUps ? "chevron.up" : "chevron.down")
+                                        .font(.caption.weight(.semibold))
+                                }
+                            } label: {
+                                Label("Blocked Pop-ups", systemImage: "rectangle.on.rectangle")
+                            }
+                        }
+                        .accessibilityLabel("Blocked Pop-ups")
+                        .accessibilityValue(tab.blockedPopUps.count.formatted())
+                        .accessibilityHint(tab.showsBlockedPopUps ? "Hide list" : "Show list")
+                        if tab.showsBlockedPopUps {
+                            ForEach(tab.blockedPopUps.recent, id: \.id) { item in
+                                LibraryRow(title: Text(item.url.host ?? ""), detail: item.url.path.isEmpty ? "/" : item.url.path,
+                                           symbol: "arrow.up.forward.square") {
+                                    afterDismissal = {
+                                        Task {
+                                            if await tab.openPopUp(item.id) { browser.haptics.play(.open) }
+                                        }
+                                    }
+                                    dismiss()
+                                }
+                            }
+                        }
+                    } footer: {
+                        if tab.blockedPopUps.count > tab.blockedPopUps.recent.count {
+                            Text("Showing the most recent \(tab.blockedPopUps.recent.count) pop-ups.")
+                        }
+                    }
+                }
                 if connection.hasCertificate { certificateSection }
                 Section { siteDataRows }
                 Section {
@@ -76,6 +116,7 @@ struct ConnectionPanel: View {
                 }
             }
             .settingsPage("Connection")
+            .animation(motion, value: tab.blockedPopUps.count)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     BrowserControl(dismissing: "Close") { dismiss() }
@@ -101,6 +142,7 @@ struct ConnectionPanel: View {
             }
         }
         .onDisappear {
+            tab.showsBlockedPopUps = false
             let next = afterDismissal
             afterDismissal = nil
             next?()

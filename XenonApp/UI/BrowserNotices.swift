@@ -29,7 +29,8 @@ struct BrowserNotices: View {
         .padding(.horizontal, 8)
         .animation(noticeMotion, value: browser.notice?.id)
         .animation(noticeMotion, value: tab.readerUnavailable)
-        .animation(noticeMotion, value: tab.blockedPopUp?.id)
+        .animation(noticeMotion, value: tab.blockedPopUps.count)
+        .animation(noticeMotion, value: tab.blockedPopUps.noticeID)
         .animation(noticeMotion, value: tab.translation)
         .animation(noticeMotion, value: downloads.completed)
         .animation(noticeMotion, value: downloads.transfers.last?.id)
@@ -39,15 +40,18 @@ struct BrowserNotices: View {
     }
 
     @ViewBuilder private var pageNotice: some View {
-        if let popUp = tab.blockedPopUp {
-            NoticePill(symbol: "rectangle.on.rectangle", trigger: popUp.id) {
-                Text("Pop-up blocked")
-                BrowserControl(title: "Open", symbol: "arrow.up.forward.square", feedback: .actionOwned) {
+        if let id = tab.blockedPopUps.noticeID {
+            let count = tab.blockedPopUps.count
+            NoticePill(symbol: "rectangle.on.rectangle", trigger: id) {
+                Text(count == 1 ? "Pop-up blocked" : "\(count.formatted()) pop-ups blocked")
+                    .contentTransition(.numericText())
+                BrowserControl(title: count == 1 ? "Open" : "Show blocked pop-ups",
+                               symbol: count == 1 ? "arrow.up.forward.square" : "list.bullet", feedback: .actionOwned) {
                     Task {
-                        if await tab.openPopUp(popUp.id) { browser.haptics.play(.open) }
+                        if await tab.openPopUp(id, fromNotice: true) { browser.haptics.play(.open) }
                     }
                 }
-                BrowserControl(dismissing: "Dismiss pop-up") { tab.dismissPopUp(popUp.id) }
+                BrowserControl(dismissing: "Dismiss pop-up") { tab.dismissPopUp(id) }
             }
             .offset(x: noticeMotion == nil ? 0 : swipe)
             .gesture(DragGesture(minimumDistance: 12)
@@ -56,15 +60,15 @@ struct BrowserNotices: View {
                     let drag = value.translation
                     guard abs(drag.width) > abs(drag.height),
                           abs(value.predictedEndTranslation.width) > 80,
-                          tab.dismissPopUp(popUp.id) else { return }
+                          tab.dismissPopUp(id) else { return }
                     browser.haptics.play(.swipeOrBulkClose)
                 })
             .transition(noticeMotion == nil ? .identity : .asymmetric(
                 insertion: .notice(from: edge),
                 removal: swipe == 0 ? .notice(from: edge) : .move(edge: swipe < 0 ? .leading : .trailing).combined(with: .opacity)
             ))
-            .id(popUp.id)
-            .noticeExpiry(popUp.id) { tab.dismissPopUp(popUp.id) }
+            .id(id)
+            .noticeExpiry(id) { tab.dismissPopUp(id) }
         } else if tab.readerUnavailable {
             NoticePill(symbol: "doc.plaintext") {
                 Text("Reader isn’t available for this page.")

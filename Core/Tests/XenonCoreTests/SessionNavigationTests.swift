@@ -343,15 +343,24 @@ extension BrowserSessionTests {
         let page = try XCTUnwrap(URL(string: "https://journal.test/story"))
         regular.url = page
         secret.url = page
+        fixture.defaults.set(false, forKey: BrowserTab.popUpBannersKey)
+        XCTAssertFalse(regular.allowsPopUpBanners)
+        browser.setPopUpBanners(true, for: secret)
+        XCTAssertTrue(secret.allowsPopUpBanners)
+        XCTAssertFalse(regular.allowsPopUpBanners)
         browser.setAutomaticReader(true, for: secret)
         XCTAssertTrue(secret.usesAutomaticReader)
         XCTAssertFalse(browser.siteHasOwnSettings(page))
         browser.setAutomaticReader(true, for: regular)
+        browser.setPopUpBanners(true, for: regular)
         browser.resetSite(for: secret)
+        XCTAssertFalse(secret.allowsPopUpBanners)
+        XCTAssertTrue(regular.allowsPopUpBanners)
         XCTAssertFalse(secret.usesAutomaticReader)
         XCTAssertFalse(browser.siteHasOwnSettings(page, in: secret))
         XCTAssertTrue(regular.usesAutomaticReader)
         browser.resetSite(for: regular)
+        XCTAssertFalse(regular.allowsPopUpBanners)
         XCTAssertFalse(regular.usesAutomaticReader)
     }
 
@@ -580,15 +589,38 @@ extension BrowserSessionTests {
         }
         let page = try local.url()
         let offered = expectation(description: "The first offered window belongs to the page")
-        let observer = source.$blockedPopUp.compactMap { $0 }.first().sink { _ in offered.fulfill() }
+        let observer = source.$blockedPopUps.compactMap(\.noticeID).first().sink { _ in offered.fulfill() }
         defer { observer.cancel() }
         await completedNavigation(of: source) { source.load(page); _ = source.displayWebView() }
         await fulfillment(of: [offered], timeout: 15)
         XCTAssertEqual(local.count("/frame"), 1)
-        XCTAssertEqual(source.blockedPopUp?.url, try local.url("/page-window"))
+        XCTAssertEqual(source.blockedPopUps.recent.map(\.url), [try local.url("/page-window")])
         let next = try local.url("/next")
         await completedNavigation(of: source) { source.load(next) }
-        XCTAssertNil(source.blockedPopUp)
+        XCTAssertTrue(source.blockedPopUps.recent.isEmpty)
+        XCTAssertEqual(source.blockedPopUps.count, 0)
+        XCTAssertNil(source.blockedPopUps.noticeID)
+    }
+
+    func testMutedPopUpsKeepTheLatestDestinationsWithoutPublishingANotice() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let source = try XCTUnwrap(browser.selectedTab)
+        let local = try LocalPageFixture { _ in
+            ("text/html", Data("<script>for (let i = 1; i <= 51; i++) window.open('/' + i)</script>".utf8))
+        }
+        let page = try local.url()
+        browser.updateSite(for: page) { $0.popUpBanners = false }
+        let recorded = expectation(description: "All blocked attempts were counted")
+        let observer = source.$blockedPopUps.first { $0.count == 51 }.sink { _ in recorded.fulfill() }
+        defer { observer.cancel() }
+        await completedNavigation(of: source) { source.load(page); _ = source.displayWebView() }
+        await fulfillment(of: [recorded], timeout: 15)
+        XCTAssertNil(source.blockedPopUps.noticeID)
+        XCTAssertEqual(source.blockedPopUps.recent.map(\.url.path), (2...51).reversed().map { "/\($0)" })
+        XCTAssertTrue(browser.selectedTab === source)
     }
 
     func testNewWindowSubmitsTheOriginalFormOnce() async throws {
