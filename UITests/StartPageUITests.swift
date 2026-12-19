@@ -113,6 +113,11 @@ final class StartPageUITests: BrowserUITests {
         let tabs = app.buttons["Tabs"].firstMatch
         tabs.tap()
         app.buttons["New tab"].firstMatch.tap()
+        // The new page flies out of the overview before its address takes the keyboard, and XCTest's idle wait ends
+        // before that flight does. On a hosted iPad the flight took 4–6 s of the keyboard's ceiling, so the overview
+        // closing is a stage of its own.
+        XCTAssertTrue(app.scrollViews["browser.previewGrid"].waitForNonExistence(timeout: uiTimeout),
+                      "The overview did not close for the new tab")
         waitForAddressKeyboard()
         endAddressEditing()
         XCTAssertEqual(add.frame.midY, top, accuracy: 1, "A new tab starts at the top")
