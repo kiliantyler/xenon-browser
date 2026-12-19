@@ -3,7 +3,7 @@ import XCTest
 final class XenonUITests: BrowserUITests {
     func testAutomaticPopUpWaitsForOpenInPrivateTab() throws {
         // Stack hides every card but the front one from accessibility.
-        configure(["-xenon.tabs.layout": "Tiles"])
+        configure(["-xenon.tabs.layout": "Tiles", "-xenon.address.folded": "Top", "-xenon.address.open": "Top"])
         let local = try LocalPageFixture(timeout: uiTimeout) { path in
             let html = path == "/" ? """
                 <!doctype html><meta name="viewport" content="width=device-width">
@@ -19,6 +19,8 @@ final class XenonUITests: BrowserUITests {
         guard notice.appears() else { return XCTFail("Automatic window has no Pop-up blocked notice") }
         XCTAssertEqual(local.submissions("/receipt"), [])
         notice.waitForRest()
+        let gap = app.buttons["Dismiss pop-up"].frame.minY - app.buttons["Xenon menu"].firstMatch.frame.maxY
+        XCTAssertTrue((0...8).contains(gap), "Notice should sit against the top address bar, gap was \(gap)")
         let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         picture.name = "Blocked private pop-up"
         picture.lifetime = .keepAlways

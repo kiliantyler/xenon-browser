@@ -590,11 +590,16 @@ struct BrowserChrome: View {
         }
         .overlay {
             if showsNotices, !isEditing, tab.linkPrompt == nil, tab.offeredTheme == nil {
-                let rail = hidden ? nil : pageControls.rail?.offsetBy(dx: 0, dy: band)
-                PagePromptLayout(atBottom: true, toolbar: rail, bar: false, centersNotice: true) {
+                // Clip the slide at the inner edge of the address, including when it sits in the status band.
+                let anchor = hidden ? alone : address
+                let inset = atTop ? anchor.maxY + band : size.height - anchor.minY
+                let rail = hidden ? nil : pageControls.rail?.offsetBy(dx: 0, dy: band - (atTop ? inset : 0))
+                PagePromptLayout(atBottom: !atTop, toolbar: rail, bar: false, noticeCenter: anchor.midX) {
                     BrowserNotices(tab: tab, downloads: browser.downloads)
+                        .environment(\.noticeEdge, controlsEdge)
                 }
-                .padding(.bottom, pageControls.insets.bottom)
+                .clipped()
+                .padding(atTop ? .top : .bottom, inset)
             }
         }
         .accessibilityHidden(customizing)

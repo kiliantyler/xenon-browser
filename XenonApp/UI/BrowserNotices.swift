@@ -4,6 +4,7 @@ import SwiftUI
 /// Page actions stay local to their tab. Window actions appear only once in a split.
 struct BrowserNotices: View {
     @Environment(\.noticeMotion) private var noticeMotion
+    @Environment(\.noticeEdge) private var edge
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.showSheet) private var showSheet
     @ObservedObject var tab: BrowserTab
@@ -13,7 +14,7 @@ struct BrowserNotices: View {
     var body: some View {
         let primary = browser.selectedTabID == tab.id
         let undo = primary ? browser.undoTabs.first?.id : nil
-        VStack(spacing: 8) {
+        VStack(spacing: 0) {
             if primary, browser.notice != nil {
                 LibraryNotice()
             } else {
@@ -25,7 +26,7 @@ struct BrowserNotices: View {
             }
         }
         .frame(maxWidth: 420)
-        .padding(12)
+        .padding(.horizontal, 8)
         .animation(noticeMotion, value: browser.notice?.id)
         .animation(noticeMotion, value: tab.readerUnavailable)
         .animation(noticeMotion, value: tab.blockedPopUp?.id)
@@ -59,10 +60,11 @@ struct BrowserNotices: View {
                     browser.haptics.play(.swipeOrBulkClose)
                 })
             .transition(noticeMotion == nil ? .identity : .asymmetric(
-                insertion: XenonTheme.rise,
-                removal: swipe == 0 ? XenonTheme.rise : .move(edge: swipe < 0 ? .leading : .trailing).combined(with: .opacity)
+                insertion: .notice(from: edge),
+                removal: swipe == 0 ? .notice(from: edge) : .move(edge: swipe < 0 ? .leading : .trailing).combined(with: .opacity)
             ))
             .id(popUp.id)
+            .noticeExpiry(popUp.id) { tab.dismissPopUp(popUp.id) }
         } else if tab.readerUnavailable {
             NoticePill(symbol: "doc.plaintext") {
                 Text("Reader isn’t available for this page.")
@@ -156,9 +158,20 @@ private extension View {
     }
 }
 
-private extension EnvironmentValues {
-    var noticeMotion: Animation? {
-        browserAnimation == nil ? nil : .spring(duration: 0.34, bounce: 0.14)
+extension EnvironmentValues {
+    /// Only notices in a page pane emerge from its address. Library sheets and Tabs keep their own transition.
+    @Entry var noticeEdge: VerticalEdge?
+
+    fileprivate var noticeMotion: Animation? {
+        if noticeEdge != nil { return browserAnimation }
+        return browserAnimation == nil ? nil : .spring(duration: 0.34, bounce: 0.14)
+    }
+}
+
+private extension AnyTransition {
+    @MainActor static func notice(from edge: VerticalEdge?) -> AnyTransition {
+        guard let edge else { return XenonTheme.rise }
+        return .offset(y: edge == .top ? -32 : 32).combined(with: .opacity)
     }
 }
 
@@ -166,14 +179,16 @@ private extension EnvironmentValues {
 private struct NoticePill<Content: View>: View {
     @Environment(\.browserTheme) private var theme
     @Environment(\.browserAnimation) private var motion
+    @Environment(\.noticeEdge) private var edge
     let symbol: String?
     var trigger: UUID?
     var badgeAction: (title: String, perform: () -> Void)?
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        HStack(spacing: 4) {
+        let compact = edge != nil
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous).inset(by: compact ? 4 : 0)
+        HStack(spacing: compact ? 0 : 4) {
             if let badgeAction {
                 Button(action: badgeAction.perform) {
                     badge.frame(width: 44, height: 44).contentShape(Rectangle())
@@ -182,41 +197,45 @@ private struct NoticePill<Content: View>: View {
                 .accessibilityLabel(badgeAction.title)
                 .help(badgeAction.title)
             } else {
-                badge.padding(.horizontal, 5).accessibilityHidden(true)
+                badge.padding(.leading, compact ? 12 : 5).padding(.trailing, compact ? 7 : 5)
+                    .accessibilityHidden(true)
             }
             content()
         }
-        .font(.subheadline.weight(.semibold))
+        .font(compact ? .footnote.weight(.medium) : .subheadline.weight(.semibold))
         .foregroundStyle(theme.ink)
         .padding(.trailing, 4)
         .frame(minHeight: 44)
         .background(theme.panel.opacity(0.84), in: shape)
         .floatingBrowserControl(in: shape)
         .overlay(shape.strokeBorder(.white.opacity(0.28), lineWidth: 0.75).allowsHitTesting(false))
-        .shadow(color: theme.secondary.opacity(0.18), radius: 9, y: 4)
-        .contentShape(shape)
+        .shadow(color: theme.secondary.opacity(compact ? 0.08 : 0.18), radius: compact ? 3 : 9, y: compact ? 1 : 4)
+        .contentShape(Capsule())
         .geometryGroup()
-        .transition(XenonTheme.rise)
+        .transition(motion == nil ? .identity : .notice(from: edge))
     }
 
     private var badge: some View {
         ZStack {
-            Circle().fill(theme.badgeGradient(isPrivate: false))
+            if edge == nil {
+                Circle().fill(theme.badgeGradient(isPrivate: false)).frame(width: 34, height: 34)
+            }
             if let symbol {
                 Image(systemName: symbol)
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(.white)
-                    .symbolEffect(.bounce, value: motion == nil ? nil : trigger)
+                    .font(edge == nil ? .system(size: 16, weight: .bold) : .footnote.weight(.semibold))
+                    .foregroundStyle(edge == nil ? Color.white : theme.tint)
+                    .symbolEffect(.bounce, value: motion == nil || edge != nil ? nil : trigger)
             } else {
-                ProgressView().tint(.white)
+                ProgressView().tint(edge == nil ? .white : theme.tint)
             }
         }
-        .frame(width: 34, height: 34)
+        .frame(minWidth: edge == nil ? 34 : 18, minHeight: edge == nil ? 34 : 18)
     }
 }
 
 struct UndoCloseButton: View {
     @Environment(\.noticeMotion) private var noticeMotion
+    @Environment(\.noticeEdge) private var edge
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserAnimation) private var motion
     var includeRecent = false
@@ -245,7 +264,7 @@ struct UndoCloseButton: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(title)
                 .help(title)
-                .transition(XenonTheme.rise)
+                .transition(motion == nil ? .identity : .notice(from: edge))
             }
         }
         .animation(noticeMotion, value: trigger)
