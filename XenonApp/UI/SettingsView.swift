@@ -299,7 +299,7 @@ extension XenonTheme {
     }
 
     var settingsCanvas: some View {
-        canvas
+        surfaceCanvas
             .overlay(alignment: .top) {
                 LinearGradient(colors: [primary.opacity(0.16), .clear], startPoint: .top, endPoint: .bottom)
                     .frame(height: 210)
@@ -361,9 +361,9 @@ extension View {
                     .padding(.top, -6)
                 }
                 .background {
-                    theme.canvas
+                    theme.surfaceCanvas
                         .overlay(alignment: .top) {
-                            theme.horizon().frame(height: skyHeight)
+                            theme.horizon(live: true).frame(height: skyHeight)
                                 .overlay(alignment: .top) {
                                     LinearGradient(colors: [theme.secondary.opacity(0.42), .clear], startPoint: .top, endPoint: .bottom)
                                         .frame(height: skyHeight / 2)
@@ -1340,7 +1340,7 @@ struct AppearanceChoice<Preview: View>: View {
 /// Reach the same private override from Browser Theme and Private Browsing.
 private struct PrivateThemeLink: View {
     var showsChevron = false
-    @Environment(\.regularCollection) private var regular
+    @AppStorage(XenonTheme.Collection.themeKey) private var regular = XenonTheme.Collection.standard
     @AppStorage(XenonTheme.Collection.privateKey) private var selection: XenonTheme.Collection?
     @Environment(\.privateBrowserTheme) private var palette
     private let store = SupportStore.shared
@@ -1348,7 +1348,7 @@ private struct PrivateThemeLink: View {
     var body: some View {
         NavigationLink {
             if store.active {
-                ThemeSettings(selection: $selection, matching: regular.privateVariant, privateBrowsing: true)
+                ThemeSettings(selection: $selection, matching: regular.available.privateVariant, privateBrowsing: true)
             } else {
                 SupportSettings().settingsPage(SettingsPage.support.title)
             }

@@ -190,7 +190,8 @@ private struct BrowserSceneRoot: View {
                 .focusedSceneObject(browser)
                 .browserPalette(regular.palette)
                 .environment(\.regularCollection, regular)
-                .environment(\.privateBrowserTheme, SupportStore.shared.privatePalette(matching: regular, selection: privateTheme))
+                // Keep the saved private appearance, including purple Default, across seasonal changes.
+                .environment(\.privateBrowserTheme, SupportStore.shared.privatePalette(matching: theme, selection: privateTheme))
                 .onChange(of: [regular, privateTheme, background]) { blendAppearance() }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                     date = .now

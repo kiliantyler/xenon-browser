@@ -197,6 +197,11 @@ struct XenonTheme {
         LinearGradient(colors: [paper, paper, mist], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
+    /// Keep the winter landscape behind native content. Other collections keep their plain sheet canvas.
+    @ViewBuilder var surfaceCanvas: some View {
+        if collection == .christmas { startCanvas() } else { canvas }
+    }
+
     /// GoldSky's rings share a center at (1150, 335.8) in the 2300 × 860 artwork.
     /// Cover both sides of the mark vertically and keep its tips inside the innermost ring.
     func horizonFrame(in size: CGSize, markSize: CGFloat, centerY: CGFloat) -> CGRect {
@@ -210,7 +215,7 @@ struct XenonTheme {
     }
 
     /// On wide windows only stretch the outer scenery. The middle 60% contains all the rings.
-    func horizon(markSize: CGFloat = 0, centerY: CGFloat? = nil) -> some View {
+    func horizon(markSize: CGFloat = 0, centerY: CGFloat? = nil, live: Bool = false) -> some View {
         Canvas { context, size in
             let sky = context.resolve(Image(decorative: collection.rawValue + "Sky"))
             let frame = horizonFrame(in: size, markSize: markSize, centerY: centerY ?? size.height / 2)
@@ -227,6 +232,9 @@ struct XenonTheme {
             }
         }
         .hueRotation(artworkHue)
+        .overlay {
+            if live, collection == .christmas { Snowfall() }
+        }
         .mask(LinearGradient(stops: [.init(color: .black, location: 0.7), .init(color: .clear, location: 1)],
                              startPoint: .top, endPoint: .bottom))
         .allowsHitTesting(false)
@@ -290,6 +298,33 @@ struct XenonTheme {
     private struct Fade: Transition {
         func body(content: Content, phase: TransitionPhase) -> some View {
             content.opacity(phase.isIdentity ? 1 : 0).allowsHitTesting(phase.isIdentity)
+        }
+    }
+}
+
+/// The still sky is always present. Only the flakes need a moving timeline.
+private struct Snowfall: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        if phase == .active, !reduceMotion {
+            TimelineView(.animation(minimumInterval: 1.0 / 30)) { frame in
+                Canvas { context, size in
+                    let time = frame.date.timeIntervalSinceReferenceDate
+                    let height = size.height + 8
+                    for index in 0..<min(160, Int(size.width / 7)) {
+                        let seed = Double(index)
+                        let depth = (seed * 0.382).truncatingRemainder(dividingBy: 1)
+                        let x = (seed * 0.754877).truncatingRemainder(dividingBy: 1) * size.width
+                        let y = (seed * 83 + time * (16 + depth * 30)).truncatingRemainder(dividingBy: height)
+                        let drift = 12 * sin(time * 0.8 + seed) + 5 * sin(time * 1.3 + seed * 3)
+                        let side = 1.5 + 3.5 * depth
+                        let flake = CGRect(x: x + drift, y: y - 6, width: side, height: side)
+                        context.fill(Path(ellipseIn: flake), with: .color(.white.opacity(0.45 + 0.5 * depth)))
+                    }
+                }
+            }
         }
     }
 }
@@ -803,13 +838,28 @@ extension View {
     }
 
     func floatingBrowserControl(in shape: some Shape = Capsule()) -> some View {
-        background {
-            if #available(iOS 26, *) {
-                Color.clear.glassEffect(.regular, in: shape)
-            } else {
-                shape.fill(.regularMaterial)
-                    .shadow(color: .black.opacity(0.13), radius: 5, y: 2)
-            }
+        background { BrowserGlass(shape: shape) }
+    }
+}
+
+/// Read the presenting pane's palette once for bars, address fields, menus and floating actions.
+private struct BrowserGlass<Outline: Shape>: View {
+    @Environment(\.browserTheme) private var theme
+    let shape: Outline
+
+    var body: some View {
+        let festive = theme.collection == .christmas
+        let tint = festive ? theme.secondary.opacity(0.16) : nil
+        if #available(iOS 26, *) {
+            Color.clear.glassEffect(.regular.tint(tint), in: shape)
+        } else {
+            shape.fill(.regularMaterial)
+                .overlay { if let tint { shape.fill(tint) } }
+                .shadow(color: .black.opacity(0.13), radius: 5, y: 2)
+        }
+        if festive {
+            shape.stroke(theme.tertiary.opacity(0.52), lineWidth: 1)
+                .allowsHitTesting(false)
         }
     }
 }
