@@ -469,6 +469,11 @@ function describe({ devices, tests }) {
   }
 }
 
+// XCTest's own launch of the app failed before any app or test code ran. On hosted iPads testmanagerd has
+// relayed a launched app's process ID over a minute late, while its background-priority RunningBoard queue
+// waited for one of the runner's three CPUs (XEN-319). Report these apart from app and test stages.
+const xctestLaunch = /^(?:Application '[\w.]+' does not have a process ID|Failed to terminate [\w.]+:\d+)/;
+
 // Preserve call order rather than sorting randomly named result directories. Do not
 // export raw failure messages, URLs or device identifiers in the triage artifact.
 function testHistories(reports) {
@@ -476,10 +481,11 @@ function testHistories(reports) {
   for (const { devices, tests } of reports) {
     if (devices.length !== 1) throw new Error("Compare single-device bundles only");
     const [{ modelName, osVersion }] = devices;
-    for (const { id, result, seconds } of tests) {
+    for (const { id, result, seconds, failures = [] } of tests) {
       const key = JSON.stringify([modelName, osVersion, id]);
       const row = rows.get(key) ?? { modelName, osVersion, id, attempts: [] };
-      row.attempts.push({ result, seconds });
+      const launch = result === "Failed" && failures.length && failures.every(message => xctestLaunch.test(message));
+      row.attempts.push({ result, seconds, ...launch && { stage: "XCTest launch" } });
       rows.set(key, row);
     }
   }
@@ -510,7 +516,8 @@ function reportHealth({ commit, shard }, reports) {
   if (!findings.length) lines.push("No slow or failed cases recorded.");
   for (const row of findings) {
     const label = [row.id, row.modelName, row.osVersion].join(" ").replace(/[^a-zA-Z0-9_./():, -]/g, "_");
-    const outcomes = row.attempts.map(a => a.result + (a.seconds == null ? "" : " " + a.seconds.toFixed(1) + "s"));
+    const outcomes = row.attempts.map(a => a.result + (a.seconds == null ? "" : " " + a.seconds.toFixed(1) + "s")
+      + (a.stage ? " in " + a.stage : ""));
     lines.push("- `" + label + "` " + outcomes.join(" → ") + (row.flaky ? " **Recovered on retry**" : ""));
   }
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");

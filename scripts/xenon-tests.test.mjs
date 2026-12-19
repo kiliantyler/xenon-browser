@@ -566,13 +566,18 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
       const attempt = ${JSON.stringify(startupOutcomes)}.includes(process.env.OUTCOME) ? launch - 1 : launch;
       const failing = attempt < 3 || process.env.OUTCOME === "persistent";
       const methods = attempt === 1 ? ["ok", "one", "two"] : attempt === 2 ? ["one", "two"] : ["two"];
-      let testNodes = methods.map(name => ({
-        nodeType: "Test Case", result: name === "two" && failing || name === "one" && attempt === 1 ? "Failed"
-          // A method that failed before reaching its device check skips on its retry.
-          : name === "two" && process.env.OUTCOME === "skipped" ? "Skipped" : "Passed",
-        durationInSeconds: name === "ok" ? 45 : 1,
-        nodeIdentifierURL: "test://com.apple.xcode/Xenon/XenonUITests/Forms/" + name,
-      }));
+      let testNodes = methods.map(name => {
+        const failed = name === "two" && failing || name === "one" && attempt === 1;
+        return {
+          nodeType: "Test Case", result: failed ? "Failed"
+            // A method that failed before reaching its device check skips on its retry.
+            : name === "two" && process.env.OUTCOME === "skipped" ? "Skipped" : "Passed",
+          durationInSeconds: name === "ok" ? 45 : 1,
+          nodeIdentifierURL: "test://com.apple.xcode/Xenon/XenonUITests/Forms/" + name,
+          children: failed ? [{ nodeType: "Failure Message", name: name === "one"
+            ? "Application 'dev.kil.xenon' does not have a process ID" : "Xenon did not allow the navigation." }] : [],
+        };
+      });
       if (!attempt || ["stalled", "partial", "unrelated"].includes(process.env.OUTCOME)) {
         if (process.env.OUTCOME !== "partial") testNodes = [];
         const message = process.env.OUTCOME === "unsymbolicated"
@@ -622,7 +627,12 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
     assert.deepEqual(entry("two").attempts.map(a => a.result),
       outcome === "infrastructure" ? ["Failed"]
         : ["Failed", "Failed", recovered ? "Passed" : outcome === "skipped" ? "Skipped" : "Failed"]);
-    assert.match(readFileSync(join(cwd, "summary"), "utf8"), /XenonUITests\/Forms\/two/);
+    // XCTest's own launch failed before any app or test stage ran (XEN-319). An app failure keeps no stage.
+    assert.equal(entry("one").attempts[0].stage, "XCTest launch");
+    assert.ok([...entry("one").attempts.slice(1), ...entry("two").attempts].every(a => a.stage === undefined));
+    const summary = readFileSync(join(cwd, "summary"), "utf8");
+    assert.match(summary, /XenonUITests\/Forms\/two/);
+    assert.match(summary, /Forms\/one .*` Failed 1\.0s in XCTest launch/);
   });
 }
 

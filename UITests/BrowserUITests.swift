@@ -125,12 +125,21 @@ class BrowserUITests: XCTestCase {
         "-xenon.navigationTrace": "YES"
     ]
 
-    override func setUp() async throws {
+    // Keep setUp and tearDown synchronous. With an async override XCTest cannot stop a failed test in place, so it
+    // exits the runner and relaunches it, and on hosted iPads the next test's launch then waited over a minute for
+    // testmanagerd to report the app's process ID (XEN-319). XCTest calls both on the main thread.
+    nonisolated override func setUpWithError() throws {
         continueAfterFailure = false
-        XCUIDevice.shared.orientation = .landscapeLeft
+        MainActor.assumeIsolated { XCUIDevice.shared.orientation = .landscapeLeft }
     }
 
-    override func tearDown() async throws {
+    nonisolated override func tearDownWithError() throws {
+        // assumeIsolated traps off the main thread, so the test is only used on the main actor.
+        nonisolated(unsafe) let test = self
+        MainActor.assumeIsolated { test.closeScenario() }
+    }
+
+    private func closeScenario() {
         if let run = testRun, run.failureCount + run.unexpectedExceptionCount > 0 {
             // Keep URLs, content and launch arguments out of supplemental diagnostics.
             let state = running.map { String(describing: $0.state) } ?? "not launched"
