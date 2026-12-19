@@ -71,6 +71,17 @@ final class SupportStoreTests: XCTestCase {
     private let snowBounds = CGSize(width: 320, height: 600)
     private let gravity = CGVector(dx: 0, dy: 1)
 
+    func testSnowStartsAboveThePageAndRespectsTheSelectedAmount() {
+        let counts = Snowfall.Amount.allCases.map { amount in
+            var snow = Snowpack()
+            snow.precipitate(width: 390, top: -54, amount: amount, seconds: 1)
+            XCTAssertTrue(snow.flakes.allSatisfy { $0.y < -54 })
+            return snow.flakes.count
+        }
+        XCTAssertEqual(counts.first, 0)
+        XCTAssertTrue(zip(counts, counts.dropFirst()).allSatisfy { $0 < $1 })
+    }
+
     func testFallingSnowCoversOneOrTwoPixelsAtEachScreenScale() {
         for scale: CGFloat in [2, 3] {
             for (depth, pixels): (CGFloat, CGFloat) in [(0, 1), (1, 2)] {

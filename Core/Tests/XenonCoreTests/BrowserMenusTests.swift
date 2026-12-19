@@ -28,7 +28,7 @@ struct BrowserMenusTests {
                       ("popups", .websiteSettings, "Pop-up Blocked Banner", "Website Settings"),
                       ("clean links", .privacy, "Clean Tracking Links", "Privacy & Security"),
                       ("private", .privateBrowsing, "Lock Private Tabs", "Private Browsing"),
-                      ("snow", .browserTheme, "Christmas", "Browser Theme"),
+                      ("snow", .browserTheme, "Snowfall", "Browser Theme"),
                       ("holidays", .browserTheme, "Automatic Holiday Themes", "Browser Theme"),
                       ("haptics", .haptics, "Haptic Strength", "Haptics"),
                       ("vibration", .haptics, "Haptic Strength", "Haptics"),

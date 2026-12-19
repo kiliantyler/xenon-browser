@@ -192,6 +192,7 @@ struct NewTabView: View {
                 .background(alignment: .top) {
                     if glow {
                         backgroundTheme.horizon(markSize: StartPageMark.side, centerY: markCenter)
+                            .overlay { if backgroundTheme.collection == .christmas && !isPreview { SnowSky() } }
                             .padding(.horizontal, -sideInset)
                             .frame(height: 212 + contentTop).offset(y: -contentTop)
                     }
@@ -241,7 +242,7 @@ struct NewTabView: View {
                 Group {
                     if ready {
                         backgroundTheme.startCanvas(sparse: sparse)
-                            .overlay { SnowCap() }
+                            .overlay { if backgroundTheme.collection == .christmas && !isPreview { SnowSky() } }
                     } else { backgroundTheme.canvas }
                 }
                 .ignoresSafeArea(edges: isPreview ? [] : .all)

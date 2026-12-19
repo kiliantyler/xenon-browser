@@ -1379,6 +1379,10 @@ private struct PrivateThemeLink: View {
 private struct ThemeSettings: View {
     @AppStorage(XenonTheme.Collection.holidaysKey) private var automaticHolidays = true
     @AppStorage(XenonTheme.Collection.christmasKey) private var christmas = true
+    @AppStorage(Snowfall.Amount.key) private var snowfall = Snowfall.Amount.medium
+    @AppStorage(Snowfall.Amount.settlesKey) private var settles = true
+    @AppStorage(Snowfall.Amount.movementKey) private var movement = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.regularCollection) private var regular
     @Binding var selection: XenonTheme.Collection?
     var matching: XenonTheme?
@@ -1403,6 +1407,31 @@ private struct ThemeSettings: View {
         }
     }
 
+    private var snowSettings: some View {
+        Form {
+            Section {
+                Picker("Snowfall", selection: $snowfall) {
+                    ForEach(Snowfall.Amount.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.inline)
+            } footer: {
+                Text("Off keeps the winter colors and constellations.")
+            }
+            Section {
+                Toggle("Let Snow Settle", isOn: $settles)
+                Toggle("Move Snow with Device", isOn: $movement)
+            } footer: {
+                if reduceMotion {
+                    Text("Reduce Motion keeps the scene still.")
+                } else {
+                    Text("Snow can collect on favorites and toolbars. Tilt your device to slide it off.")
+                }
+            }
+            .disabled(snowfall == .off)
+        }
+        .settingsPage("Snowfall")
+    }
+
     private func gallery(_ palette: XenonTheme) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -1423,6 +1452,24 @@ private struct ThemeSettings: View {
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("Christmas")
                         .disabled(!automaticHolidays)
+                        Divider()
+                        NavigationLink {
+                            snowSettings
+                        } label: {
+                            HStack {
+                                XenonTheme.glyph("snowflake", color: palette.primary, styled: true)
+                                Text("Snowfall")
+                                Spacer(minLength: 4)
+                                Text(snowfall.rawValue).foregroundStyle(.secondary)
+                                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.tertiary).accessibilityHidden(true)
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("Snowfall")
+                        .accessibilityValue(snowfall.rawValue)
                     }
                     .padding(12)
                     .background(palette.panel, in: RoundedRectangle(cornerRadius: 17))

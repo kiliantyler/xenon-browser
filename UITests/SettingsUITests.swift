@@ -812,6 +812,35 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertEqual(link.value as? String, "Locked")
     }
 
+    func testSnowfallCanStopWithoutDisablingTheChristmasTheme() {
+        openSettings()
+        openSettingsPage("Browser Theme")
+        let christmas = app.switches["Christmas"].firstMatch
+        XCTAssertTrue(christmas.appears())
+        let original = christmas.value as? String
+        openSettingsPage("Snowfall")
+        let settle = app.switches["Let Snow Settle"].firstMatch
+        assertArrivesInPlace(settle, on: "Snowfall")
+        app.buttons["Off"].firstMatch.tap()
+        XCTAssertFalse(settle.isEnabled)
+        XCTAssertFalse(app.switches["Move Snow with Device"].firstMatch.isEnabled)
+        app.buttons["Light"].firstMatch.tap()
+        XCTAssertTrue(settle.isEnabled)
+        settle.flipSwitch()
+        let saved = settle.value as? String
+        XCTAssertNotNil(saved)
+        app.buttons["Back"].firstMatch.tap()
+        let row = app.buttons["Snowfall"]
+        XCTAssertTrue(row.appears())
+        XCTAssertEqual(row.value as? String, "Light")
+        XCTAssertEqual(christmas.value as? String, original)
+        row.tap()
+        XCTAssertTrue(settle.appears())
+        XCTAssertEqual(settle.value as? String, saved)
+        settle.flipSwitch()
+        app.buttons["Medium"].firstMatch.tap()
+    }
+
     func testAutomaticHolidayThemesRemembersTheChristmasOptOut() {
         openSettings()
         openSettingsPage("Browser Theme")

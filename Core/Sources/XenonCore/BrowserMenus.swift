@@ -199,7 +199,8 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .importExport: [("Import Bookmarks", []), ("Export Bookmarks", [])]
         case .browserTheme: [("Browser Theme", ["appearance", "colors", "colours"]),
                              ("Automatic Holiday Themes", ["seasonal", "holidays"]),
-                             ("Christmas", ["snow", "december"])]
+                             ("Christmas", ["december"]),
+                             ("Snowfall", ["snow", "let snow settle", "move snow with device", "flakes", "accumulation"])]
         case .appIcon: [("App Icon", [])]
         case .startPage: [("Start Page Sections", ["favorites", "recently closed"]), ("Background", ["wallpaper"]), ("Artwork", ["glow"])]
         case .toolbars: [("Toolbar Buttons", ["pill", "toolbar"]), ("More Toolbar Buttons", ["overflow"]),
