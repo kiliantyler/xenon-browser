@@ -473,6 +473,8 @@ final class BrowserPrivacyTests: XCTestCase {
         await fulfillment(of: [started], timeout: 15)
         process.cancel()
         XCTAssertFalse(opened.readyToLoad, "A tab without its blocking rules would hold the address it reads ready for")
+        XCTAssertEqual(opened.loadedWebView?.accessibilityIdentifier, "Page.ready",
+                       "BrowserTab must sync Page.ready onto the web view without waiting for SwiftUI updateUIView")
 
         await browser.prepareContentRules()
         XCTAssertTrue(compiled)
@@ -482,6 +484,8 @@ final class BrowserPrivacyTests: XCTestCase {
         await fulfillment(of: [sent], timeout: 5)
         // UI tests name a missing request by this mark: Xenon sets it before WebKit may send the request.
         XCTAssertTrue(opened.allowedNavigation)
+        XCTAssertTrue(["Page.requested", "Page.allowed", "Page.committed"].contains(opened.loadedWebView?.accessibilityIdentifier ?? ""),
+                      "BrowserTab must sync the navigation stage onto the web view before SwiftUI redraws")
     }
 
     func testLocalRulesReachFirstAndLazyPagesAndFollowSiteAndPrivateSettings() async throws {

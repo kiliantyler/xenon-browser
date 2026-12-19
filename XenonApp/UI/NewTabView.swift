@@ -625,6 +625,8 @@ extension XenonTheme {
                     .frame(height: sparse ? 442 : 267).clipped().opacity(sparse ? 0.78 : 0.53)
                     .mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom))
             }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
