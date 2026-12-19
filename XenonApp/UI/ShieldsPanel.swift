@@ -9,6 +9,7 @@ struct SiteSettingsPanel: View {
     @ObservedObject var tab: BrowserTab
     var onReportProblem: (() -> Void)?
     @State private var showsDetails = false
+    @State private var resumeRecording: String?
     @AppStorage(BrowserTab.darkPagesKey) private var darkPages = BrowserTab.darkPagesDefault
     @AppStorage(BrowserTab.privateDarkPagesKey) private var privateDarkPages = false
     @AppStorage(BrowserTab.zoomFoldedKey) private var foldedZoom = 1.0
@@ -35,6 +36,27 @@ struct SiteSettingsPanel: View {
                         Label("Content Blockers", systemImage: "shield.lefthalf.filled")
                     }
                     .disabled(browser.preferences.privacy.shieldLevel == .off)
+                    if !tab.isPrivate, let host = BrowserStore.siteHost(tab.url?.host) {
+                        Toggle(isOn: Binding { browser.isUnrecorded(tab.url) } set: { on in
+                            if on {
+                                browser.addUnrecordedSite(host)
+                            } else {
+                                resumeRecording = host
+                            }
+                        }) {
+                            Label("Don’t Record", systemImage: "clock.badge.xmark")
+                        }
+                        .confirmationDialog("Resume recording this site?", isPresented: Binding {
+                            resumeRecording != nil
+                        } set: { if !$0 { resumeRecording = nil } }, titleVisibility: .visible,
+                                            presenting: resumeRecording) { site in
+                            Button("Resume Recording", role: .destructive) {
+                                Task { await browser.resumeRecording(for: site) }
+                            }
+                        } message: { _ in
+                            Text("This removes matching entries from Unrecorded Sites. They may cover other subdomains too.")
+                        }
+                    }
                     Toggle(isOn: Binding { tab.usesAutomaticReader } set: { enabled in
                         browser.setAutomaticReader(enabled, for: tab)
                     }) {

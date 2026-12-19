@@ -109,6 +109,7 @@ class BrowserUITests: XCTestCase {
         // NSArgumentDomain reads <5b5d> and <7b7d> as Data containing an empty JSON array and object.
         "-browser.session.v1": "<5b5d>", "-browser.history.v1": "<5b5d>",
         "-browser.bookmarks.v1": "<5b5d>", "-browser.readingList.v1": "<5b5d>",
+        "-browser.unrecordedSites.v1": "<5b5d>", "-xenon.unrecordedSites.lock": "NO",
         "-browser.sites.v1": "<7b7d>", "-browser.shieldExceptions.v1": "<5b5d>",
         "-xenon.toolbars.hide": "When scrolling down", "-xenon.toolbars.hide.open": "When scrolling down",
         "-xenon.toolbars.hidden": "Edge Tab", "-xenon.toolbars.width": "22", "-xenon.toolbars.height": "52",

@@ -129,7 +129,7 @@ const owners = {
   "UI/BrowserRootView": chrome,
   "UI/BrowserChrome": chrome,
   "UI/BrowserNotices": [held, journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
-  "UI/SettingsView": [launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
+  "UI/SettingsView": [journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
     journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab"),
     journey("Settings", "testBackgroundChoicesOpenWhileReorderingStartSections"),
     journey("StartPage", "testTheStartPageShowsTheSectionsChosenForIt")],
@@ -153,8 +153,10 @@ const owners = {
     .concat(resizeHighlight, toolbarHighlight, contextualHighlight)
     .concat(["testSkippedWalkthroughStaysClosedAfterRelaunch", "testWelcomeCookieChoiceCarriesIntoPrivacySettings",
       "testHighlightsPageBySwipeAndSideTap"].map(name => journey("Settings", name))),
-  "UI/ShieldsPanel": [...filters, website],
-  "UI/PrivateLock": [...shared, session + "/testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs"],
+  "UI/ShieldsPanel": [...filters, website, journey("Settings", "testWebsiteSettingsExcludesTheCurrentSite")],
+  "UI/PrivateLock": [...shared, journey("Settings", "testUnrecordedSitesLockHidesTheEditor"),
+    session + "/testUnrecordedSitesLockRejectsLateRepliesAndGuardsRemoval",
+    session + "/testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs"],
   // A page tapped as the address covers fade out (XenonTheme.fade) proves the covers stop taking touches.
   "UI/XenonTheme": [session + "/testSkySheetColorsThePresentationBelowItsContent", settings, journey("Settings", "testSwipingBackFromSupportReturnsToLockedTheme"),
     journey("Xenon", "testRevealedPasswordInRegularTab")],

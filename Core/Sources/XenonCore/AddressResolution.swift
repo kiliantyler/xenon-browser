@@ -172,10 +172,12 @@ public enum AddressSuggestions {
     /// Shared by the address field and its suggestion page for the lifetime of one edit.
     public final class LocalResults: Sendable {
         public static func rank(_ typed: String, visited: [HistoryEntry], bookmarks: [Bookmark],
-                                favorites: [QuickLink]) -> Task<LocalResults, Never> {
+                                favorites: [QuickLink], excluding: @escaping @Sendable (URL) -> Bool = { _ in false })
+            -> Task<LocalResults, Never> {
             Task.detached(priority: .userInitiated) {
                 LocalResults(typed, visited: visited, bookmarks: bookmarks,
-                             favorites: favorites.compactMap { AddressResolver.resolve($0.address) })
+                             favorites: favorites.compactMap { AddressResolver.resolve($0.address) },
+                             excluding: excluding)
             }
         }
 
@@ -183,10 +185,11 @@ public enum AddressSuggestions {
         public let sites: [SiteSuggestion]
         private let pages: [(title: String, url: URL, symbol: String)]
 
-        public init(_ typed: String, visited: [HistoryEntry], bookmarks: [Bookmark], favorites: [URL], now: Date = Date()) {
+        public init(_ typed: String, visited: [HistoryEntry], bookmarks: [Bookmark], favorites: [URL],
+                    now: Date = Date(), excluding: (URL) -> Bool = { _ in false }) {
             self.typed = typed
             sites = AddressSuggestions.sites(typed, visited: visited, saved: bookmarks.map(\.url) + favorites,
-                                              limit: 6, now: now)
+                                              limit: 6, now: now).filter { !excluding($0.url) }
             guard !Task.isCancelled else { pages = []; return }
             var seen = Set<URL>()
             let saved = bookmarks.filter { seen.insert($0.url).inserted }
@@ -196,7 +199,7 @@ public enum AddressSuggestions {
             pages = AddressSuggestions.matches(typed, in: saved + history, limit: .max,
                                                 orderedBy: { $0.weight > $1.weight }) {
                 [$0.title, $0.url.host ?? "", $0.url.absoluteString]
-            }.map { ($0.title, $0.url, $0.symbol) }
+            }.filter { !excluding($0.url) }.map { ($0.title, $0.url, $0.symbol) }
         }
 
         public func pages(besides listed: Set<URL>) -> [(title: String, url: URL, symbol: String)] {
