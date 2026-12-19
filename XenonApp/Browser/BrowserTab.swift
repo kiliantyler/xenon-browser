@@ -30,7 +30,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published var title: String
     @Published var url: URL? {
         // The Connection panel describes one page, so it closes once the tab moves on.
-        didSet { if url != oldValue { showsConnection = false } }
+        didSet {
+            if url != oldValue {
+                showsConnection = false
+                cancelScreenshot()
+            }
+        }
     }
     /// Whether the Connection panel is up, opened from the lock or the page menu.
     @Published var showsConnection = false
@@ -132,6 +137,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private(set) var previewGeneration = 0
     /// How many documents the tab has shown, so that an answer about one that has gone is let go.
     private var documents = 0
+    var screenshotID: UUID?
     weak var presentedDocument: PageDocument?
     weak var activePrintFormatter: UIPrintFormatter?
     private weak var panel: UIAlertController?
@@ -222,7 +228,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// so it opens when the rules arrive.
     private var heldForRules = false
     /// Whether the main frame has committed the page being loaded; until then WebKit still holds the last page's trust.
-    @Published private(set) var committed = false { didSet { syncNavigationMarker() } }
+    @Published private(set) var committed = false {
+        didSet {
+            syncNavigationMarker()
+            if !committed { cancelScreenshot() }
+        }
+    }
     /// Whether Xenon has let WebKit show the main frame's response for the page being loaded. WebKit commits it next.
     @Published private(set) var allowedResponse = false { didSet { syncNavigationMarker() } }
     /// WebKit asked Xenon to allow the main frame's navigation to the address last loaded. On a loaded machine its
@@ -1870,7 +1881,10 @@ extension BrowserTab: WKNavigationDelegate {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        if loadedWebView === webView { cancelPanel() }
+        if loadedWebView === webView {
+            cancelScreenshot()
+            cancelPanel()
+        }
         DiagnosticLog.record("tab[\(shortID)] webContentTerminated url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate))")
         guard loadedWebView === webView else { return }
         if failedNavigation != nil { return }

@@ -46,6 +46,7 @@ struct BrowserWebView: UIViewRepresentable {
 
     static func dismantleUIView(_ host: PageHost, coordinator: Coordinator) {
         coordinator.stopBandAnimation()
+        coordinator.tab.cancelScreenshot()
         DiagnosticLog.record("tab[\(coordinator.tab.shortID)] BrowserWebView.dismantleUIView")
         guard let webView = coordinator.tab.loadedWebView else { return }
         coordinator.tab.capturePagePreview()

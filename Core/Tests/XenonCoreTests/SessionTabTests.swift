@@ -124,6 +124,124 @@ extension BrowserSessionTests {
         XCTAssertEqual(try fixture.read([HistoryEntry].self, key: "browser.history.v1").map(\.url), [other])
     }
 
+    func testFullPageScreenshotKeepsOneCopyOfEachBandInTheSplitTab() async throws {
+        try await withScreenshotPage { browser, tab, view, root in
+            let offset = view.scrollView.contentOffset
+            let zoom = view.scrollView.zoomScale
+            XCTAssertGreaterThan(offset.y, view.bounds.height)
+            await tab.shareScreenshot(haptics: browser.haptics)
+            let file = try XCTUnwrap(tab.presentedDocument?.file)
+            await waitForPageOutput(in: root)
+            let sheet = try XCTUnwrap(root.presentedViewController as? UIActivityViewController)
+            XCTAssertTrue(sheet.presentingViewController === root)
+            // A compact presentation adapts to a sheet and need not retain a popover anchor.
+            if root.traitCollection.horizontalSizeClass == .regular && root.traitCollection.verticalSizeClass == .regular {
+                XCTAssertTrue(sheet.popoverPresentationController?.sourceView === view)
+            }
+            XCTAssertNil(browser.selectedTab?.presentedDocument)
+            XCTAssertEqual(view.scrollView.contentOffset, offset)
+            XCTAssertEqual(view.scrollView.zoomScale, zoom)
+            let data = try Data(contentsOf: file)
+            XCTAssertTrue(data.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]))
+            let image = try XCTUnwrap(UIImage(data: data)?.cgImage)
+            XCTAssertEqual(image.width, Int(view.bounds.width.rounded()))
+            XCTAssertEqual(image.height, 15_000)
+            // Decode the middle column top to bottom, merging adjacent rows of the same colour.
+            let strip = try XCTUnwrap(CGContext(data: nil, width: 1, height: image.height, bitsPerComponent: 8,
+                                                bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            strip.draw(image, in: CGRect(x: -image.width / 2, y: 0, width: image.width, height: image.height))
+            let pixels = try XCTUnwrap(strip.data).assumingMemoryBound(to: UInt8.self)
+            var bands: [Int] = []
+            for row in 0..<image.height {
+                let rgb = (0..<3).reduce(0) { ($0 << 1) | (pixels[row * 4 + $1] > 128 ? 1 : 0) }
+                if bands.last != rgb { bands.append(rgb) }
+            }
+            // Black sticky header, red top, green middle and blue footer across WebKit's PDF page break.
+            XCTAssertEqual(bands, [0, 4, 2, 1])
+            sheet.completionWithItemsHandler?(nil, false, nil, nil)
+            XCTAssertNil(tab.presentedDocument)
+        }
+    }
+
+    func testPrivateLockCancelsPendingScreenshotEvenAfterUnlock() async throws {
+        try await withScreenshotPage { browser, tab, _, root in
+            // Start synchronously through WebKit's first suspension. Lock before it can reply.
+            guard #available(iOS 26, *) else { throw XCTSkip("Requires Task.immediate") }
+            let capture = Task.immediate { await tab.shareScreenshot(haptics: browser.haptics) }
+            XCTAssertNotNil(tab.screenshotID)
+            browser.noteBackgrounding()
+            XCTAssertTrue(browser.isLocked(tab))
+            browser.returnToForeground()
+            await browser.unlockPrivate()
+            XCTAssertFalse(browser.isLocked(tab))
+            await capture.value
+            XCTAssertNil(root.presentedViewController)
+            XCTAssertNil(tab.presentedDocument)
+        }
+    }
+
+    func testOversizedPageRefusesScreenshotWithoutSharingAPartialImage() async throws {
+        try await withScreenshotPage(height: 100_000) { browser, tab, _, root in
+            await tab.shareScreenshot(haptics: browser.haptics)
+            let error = try XCTUnwrap(root.presentedViewController as? UIAlertController)
+            XCTAssertEqual(error.message, "This page is too large for a full page screenshot.")
+            XCTAssertNil(tab.presentedDocument)
+        }
+    }
+
+    private func withScreenshotPage(height: Int = 15_000,
+                                    check: (BrowserStore, BrowserTab, WKWebView, UIViewController) async throws -> Void) async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser(authenticateOwner: { _ in true })
+        await browser.prepareContentRules()
+        await browser.setPrivateLock(true)
+        let tab = browser.newTab(isPrivate: true, select: false)
+        browser.openInSplitView(tab)
+        let local = try LocalPageFixture { _ in ("text/html", Data("""
+            <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+            <style>body{margin:0;height:\(height)px;background:blue}
+            header{position:sticky;top:0;height:50px;background:black}
+            main{height:4950px;background:red}section{height:5000px;background:lime}</style>
+            <header></header><main></main><section></section>
+            """.utf8)) }
+        let page = try local.url()
+        let view = tab.displayWebView()
+        let window = try showing(view)
+        let root = try XCTUnwrap(window.rootViewController)
+        defer {
+            tab.dismissPageOutput()
+            root.dismiss(animated: false)
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        // Give the web view its own pane, independent of the host window's orientation.
+        root.view = UIView(frame: window.bounds)
+        view.frame = CGRect(x: 0, y: 0, width: min(500, window.bounds.width), height: window.bounds.height)
+        view.autoresizingMask = []
+        root.view.addSubview(view)
+        let laidOut = expectation(description: "WebKit reported the complete document extent")
+        let size = view.scrollView.publisher(for: \.contentSize)
+            .first { $0.height == CGFloat(height) }
+            .sink { _ in laidOut.fulfill() }
+        defer { size.cancel() }
+        await completedNavigation(of: tab) { tab.load(page) }
+        await fulfillment(of: [laidOut], timeout: 15)
+        view.scrollView.setContentOffset(CGPoint(x: 0, y: 6000), animated: false)
+        try await check(browser, tab, view, root)
+    }
+
+    private func waitForPageOutput(in root: UIViewController) async {
+        let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated {
+                guard let output = root.presentedViewController else { return false }
+                return output.viewIfLoaded?.window != nil && !output.isBeingPresented
+            }
+        }, object: nil)
+        await fulfillment(of: [visible], timeout: 15)
+    }
+
     func testPrivateLockDismissesMarkup() async throws {
         try await checkLockedOutput(markup: true)
     }
@@ -155,13 +273,7 @@ extension BrowserSessionTests {
         XCTAssertTrue(tab.loadedWebView?.window === window)
         XCTAssertNil(tab.pageError)
         tab.present(document, markup: markup)
-        let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            MainActor.assumeIsolated {
-                guard let output = root.presentedViewController else { return false }
-                return output.viewIfLoaded?.window != nil && !output.isBeingPresented
-            }
-        }, object: nil)
-        await fulfillment(of: [visible], timeout: 15)
+        await waitForPageOutput(in: root)
         let output = try XCTUnwrap(root.presentedViewController)
         // Two in-flight PDF generations can finish after the first viewer is already visible.
         let second = try PageDocument(data: data)

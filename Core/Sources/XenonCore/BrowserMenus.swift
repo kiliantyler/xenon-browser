@@ -3,7 +3,7 @@ import Foundation
 /// What the page menu can offer. Settings always shows; the rest can be turned off. The stored setting is the
 /// hidden items' names, so a name never changes.
 public enum PageMenuItem: String, CaseIterable, Identifiable, Sendable {
-    case reader, listen, printPage, exportPDF, markup, share, favorite, bookmark, readingList, bookmarks, find, zoom, translate, kagiTranslate,
+    case reader, listen, printPage, exportPDF, fullPageScreenshot, markup, share, favorite, bookmark, readingList, bookmarks, find, zoom, translate, kagiTranslate,
          kagiSummary, darkPage,
          contentBlockers, connection, shields, report, tabActions, desktopSite, hideToolbar, favorites, history,
          readingListOpen, downloads, moveAside
@@ -43,7 +43,7 @@ public enum PageMenuItem: String, CaseIterable, Identifiable, Sendable {
     public static let sections: [Section] = [
         Section(title: "Page Tools", moreTitle: "More Page Tools", items: [.reader, .find, .zoom, .translate, .share],
                 more: [.darkPage, .desktopSite, .contentBlockers, .connection, .shields, .kagiTranslate,
-                       .kagiSummary, .listen, .printPage, .exportPDF, .markup, .report]),
+                       .kagiSummary, .listen, .printPage, .exportPDF, .fullPageScreenshot, .markup, .report]),
         Section(title: "Library", moreTitle: "Library", items: [.bookmark],
                 more: [.favorite, .readingList, .bookmarks, .favorites, .history, .readingListOpen, .downloads]),
         Section(title: "Tabs", moreTitle: nil, items: [.tabActions], more: []),

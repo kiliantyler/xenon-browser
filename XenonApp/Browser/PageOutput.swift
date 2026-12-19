@@ -1,5 +1,7 @@
+import ImageIO
 import QuickLook
 import UIKit
+import UniformTypeIdentifiers
 import WebKit
 
 extension BrowserTab {
@@ -12,10 +14,14 @@ extension BrowserTab {
     func shareWebPage() {
         guard let view = outputView, continuationURL != nil, let url = shareableURL,
               let root = view.window?.rootViewController else { return }
-        let sheet = UIActivityViewController(activityItems: [url, view], applicationActivities: nil)
+        root.present(shareSheet(for: [url, view], in: view), animated: true)
+    }
+
+    private func shareSheet(for items: [Any], in view: WKWebView) -> UIActivityViewController {
+        let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
         sheet.popoverPresentationController?.sourceView = view
         sheet.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
-        root.present(sheet, animated: true)
+        return sheet
     }
 
     func printPage() {
@@ -33,6 +39,7 @@ extension BrowserTab {
     }
 
     func dismissPageOutput() {
+        screenshotID = nil
         presentedDocument?.cancel()
         presentedDocument = nil
         if let formatter = activePrintFormatter, UIPrintInteractionController.shared.printFormatter === formatter {
@@ -40,6 +47,66 @@ extension BrowserTab {
             UIPrintInteractionController.shared.printFormatter = nil
         }
         activePrintFormatter = nil
+    }
+
+    var canCaptureScreenshot: Bool {
+        committed && url != nil && pageError == nil && canKeepPage && !isPrivateLocked()
+    }
+
+    func cancelScreenshot() {
+        screenshotID = nil
+        if presentedDocument?.file.pathExtension == "png" {
+            presentedDocument?.cancel()
+            presentedDocument = nil
+        }
+    }
+
+    func shareScreenshot(haptics: BrowserHaptics) async {
+        guard screenshotID == nil, presentedDocument == nil, canCaptureScreenshot,
+              let view = outputView, let root = view.window?.rootViewController else { return }
+        let request = UUID()
+        screenshotID = request
+        defer { if screenshotID == request { screenshotID = nil } }
+        func current() -> Bool {
+            screenshotID == request && !Task.isCancelled && !isSceneBackgrounded() &&
+                outputView === view && view.window?.rootViewController === root &&
+                presentedDocument == nil && root.presentedViewController == nil
+        }
+        func fail(_ message: String) {
+            guard current() else { return }
+            let alert = UIAlertController(title: "Couldn’t take screenshot", message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            root.present(alert, animated: true)
+        }
+
+        // WebKit draws in document coordinates. Freeze the loaded extent without scrolling or resizing the page.
+        let scroll = view.scrollView
+        let size = CGSize(width: ceil(scroll.contentSize.width / scroll.zoomScale),
+                          height: ceil(scroll.contentSize.height / scroll.zoomScale))
+        // At most 64 MiB of RGBA pixels, before the PDF and encoder's working space.
+        guard size.width > 0, size.height > 0, size.width <= 14_400, size.height <= 32_768,
+              size.width * size.height <= 16 * 1024 * 1024 else {
+            return fail("This page is too large for a full page screenshot.")
+        }
+        let config = WKPDFConfiguration()
+        config.rect = CGRect(origin: .zero, size: size)
+        do {
+            let pdf = try await view.pdf(configuration: config)
+            guard current() else { return }
+            let document = try await PageDocument.screenshot(pdf: pdf, size: size)
+            guard current() else { return }
+            let sheet = shareSheet(for: [document.file], in: view)
+            presentedDocument = document
+            sheet.completionWithItemsHandler = { [weak self, weak document] _, _, _, _ in
+                guard let document, self?.presentedDocument === document else { return }
+                self?.presentedDocument = nil
+                document.finishSharing()
+            }
+            document.show(sheet, from: root)
+            haptics.play(.tap)
+        } catch {
+            fail("The whole page couldn’t be captured. Try again or export a PDF.")
+        }
     }
 
     func present(_ document: PageDocument, markup: Bool) {
@@ -77,7 +144,7 @@ extension BrowserTab {
     }
 }
 
-/// Quick Look needs an editable file URL. Only an explicit Files export survives dismissal.
+/// Only an explicit save or share survives dismissal.
 final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QLPreviewControllerDelegate,
                                   UIDocumentPickerDelegate, @unchecked Sendable {
     let file: URL
@@ -86,11 +153,49 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
     @MainActor private var edited = false
     @MainActor private weak var controller: UIViewController?
 
-    nonisolated init(data: Data) throws {
+    nonisolated init(data: Data, type: UTType = .pdf) throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        file = directory.appending(path: "Page.pdf")
+        file = directory.appending(path: "Page").appendingPathExtension(for: type)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-        try data.write(to: file, options: [.atomic, .completeFileProtection])
+        do {
+            try data.write(to: file, options: [.atomic, .completeFileProtection])
+        } catch {
+            try? FileManager.default.removeItem(at: directory)
+            throw error
+        }
+    }
+
+    @concurrent static func screenshot(pdf: Data, size: CGSize) async throws -> PageDocument {
+        let invalid = CocoaError(.fileReadCorruptFile)
+        guard let provider = CGDataProvider(data: pdf as CFData), let pages = CGPDFDocument(provider),
+              pages.numberOfPages > 0,
+              let bitmap = CGContext(data: nil, width: Int(size.width), height: Int(size.height),
+                                     bitsPerComponent: 8, bytesPerRow: Int(size.width) * 4,
+                                     space: CGColorSpaceCreateDeviceRGB(),
+                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw invalid }
+        // WebKit splits tall pages at the PDF page limit. Draw from the top of the single bitmap.
+        var remaining = size.height
+        for index in 1...pages.numberOfPages {
+            guard let page = pages.page(at: index) else { throw invalid }
+            let box = page.getBoxRect(.mediaBox)
+            guard box.width == size.width, box.height > 0, box.height <= remaining else { throw invalid }
+            remaining -= box.height
+            bitmap.saveGState()
+            bitmap.translateBy(x: -box.minX, y: remaining - box.minY)
+            bitmap.clip(to: box)
+            bitmap.drawPDFPage(page)
+            bitmap.restoreGState()
+        }
+        // Reject truncated output and single-colour renders, including an empty transparent surface.
+        guard remaining == 0, let bytes = bitmap.data,
+              memcmp(bytes, bytes.advanced(by: 4), bitmap.bytesPerRow * bitmap.height - 4) != 0,
+              let image = bitmap.makeImage() else { throw invalid }
+        let png = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(png, UTType.png.identifier as CFString, 1, nil)
+        else { throw invalid }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { throw invalid }
+        return try PageDocument(data: png as Data, type: .png)
     }
 
     deinit {
@@ -113,6 +218,8 @@ final class PageDocument: NSObject, QLPreviewControllerDataSource, @MainActor QL
         controller?.presentingViewController?.dismiss(animated: false)
         retained = nil
     }
+
+    @MainActor func finishSharing() { retained = nil }
 
     @MainActor func export(from root: UIViewController) {
         let picker = UIDocumentPickerViewController(forExporting: [file], asCopy: true)
