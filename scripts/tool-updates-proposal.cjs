@@ -78,12 +78,12 @@ function propose(row, publish, ticket, reviewedPatch) {
       throw Error("start from a clean checkout at origin/main");
     }
   }
-  const files = new Set(row.files);
-  if (row.bundled?.length || id === "XcodeGen") files.add(project);
-  if (git("diff", "--name-only", "--", ...files) || git("diff", "--cached", "--name-only", "--", ...files)) {
+  const allowed = new Set(row.files);
+  if (row.bundled?.length || id === "XcodeGen") allowed.add(project);
+  if (git("diff", "--name-only", "--", ...allowed) || git("diff", "--cached", "--name-only", "--", ...allowed)) {
     throw Error("save existing edits to proposal files first");
   }
-  const original = new Map([...files].map(file => [file, read(file)]));
+  const original = new Map([...allowed].map(file => [file, read(file)]));
   const checks = [];
   const run = (cmd, ...args) => {
     checks.push([cmd, ...args].join(" "));
@@ -100,22 +100,22 @@ function propose(row, publish, ticket, reviewedPatch) {
       // The mandatory iOS pre-push hook builds AdblockFFI too. Stop before
       // either build unless a reviewer accepted this exact manifest and lock.
       const hash = createHash("sha256");
-      for (const file of files) hash.update(file).update("\0").update(read(file)).update("\0");
+      for (const file of allowed) hash.update(file).update("\0").update(read(file)).update("\0");
       const digest = hash.digest("hex");
       if (!publish) console.log("Review crate sources and the full diff before publication. Patch SHA-256:", digest);
       else {
         if (reviewedPatch !== digest) throw Error("run --write and review this Cargo patch before --pr --reviewed-patch SHA256");
-        run("cargo", "test", "--locked", "--manifest-path", files[0]);
+        run("cargo", "test", "--locked", "--manifest-path", row.files[0]);
         run("scripts/third-party.sh", "--build");
       }
     }
     run("node", "--test", "scripts/ci-routing.test.cjs");
-    git("diff", "--check", "--", ...files);
+    git("diff", "--check", "--", ...allowed);
   } catch (error) {
     for (const [file, data] of original) writeFileSync(file, data);
     throw Error("Update failed, restored pins. Check integration and local patches. " + error.message);
   }
-  const diff = git("diff", "--stat", "--", ...files);
+  const diff = git("diff", "--stat", "--", ...allowed);
   const body = [
     "## Change", id + " " + current + " → " + candidate, row.link ?? row.source,
     "## Diff", "```", diff, "```", "## Validation", ...checks.map(c => "- " + c),
@@ -126,12 +126,12 @@ function propose(row, publish, ticket, reviewedPatch) {
   console.log(body);
   if (!publish) return;
   const changed = git("diff", "--name-only", "HEAD").split("\n");
-  if (changed.some(file => !files.has(file)) || git("ls-files", "--others", "--exclude-standard")) {
+  if (changed.some(file => !allowed.has(file)) || git("ls-files", "--others", "--exclude-standard")) {
     throw Error("unexpected files changed during regeneration");
   }
   git("switch", "-c", branch);
-  git("add", "--", ...files);
-  git("commit", "-m", title, "--", ...files);
+  git("add", "--", ...allowed);
+  git("commit", "-m", title, "--", ...allowed);
   git("push", "origin", "HEAD:refs/heads/" + branch);
   console.log(gh("create", "--draft", "--base", "main", "--head", branch, "--title", title, "--body", body));
 }
