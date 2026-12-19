@@ -29,8 +29,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     @Published var title: String
     @Published var url: URL? {
-        // The Connection panel describes one page, so it closes once the tab moves on.
-        didSet { if url != oldValue { showsConnection = false } }
+        didSet {
+            if url != oldValue {
+                showsConnection = false
+                blockedPopUp = nil
+            }
+        }
     }
     /// Whether the Connection panel is up, opened from the lock or the page menu.
     @Published var showsConnection = false
@@ -155,6 +159,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var onAppFound: ((URL) -> Void)?
     /// The question shown over the page: whether a link opens in another app.
     @Published var linkPrompt: LinkPrompt?
+    /// Only the originating page can offer this destination. Never put it in saved tab state.
+    @Published private(set) var blockedPopUp: (id: UUID, url: URL)?
     /// The unlock persists across windows. Only the page that earned it offers to switch.
     @Published var offeredTheme: XenonTheme.Collection?
 
@@ -349,6 +355,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func activate(_ configuration: WKWebViewConfiguration) -> WKWebView {
+        // WebKit checks the actual user gesture before either policy or UI delegate callbacks.
+        // This also covers script opens from frames and leaves tapped POST windows intact.
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        configuration.userContentController.add(PopUpObserver(), name: "xenonBlockedPopUp")
         darkPages = DarkPages(configuration: configuration, network: stylesheetConfiguration, authorize: stylesheetPolicy)
         let webView = TabWebView(frame: .zero, configuration: configuration)
         darkPages?.onThemed = { [weak self, weak webView] pictured in
@@ -1574,6 +1584,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             return
         }
         controller.removeAllUserScripts()
+        controller.addUserScript(PopUpObserver.script)
         if let privacyScript { controller.addUserScript(privacyScript) }
         darkPages?.install(on: controller, enabled: dark)
         if let readerEngine { controller.addUserScript(readerEngine) }
@@ -2192,6 +2203,7 @@ extension BrowserTab: WKUIDelegate {
     }
 
     func cancelPanel() {
+        if blockedPopUp != nil { blockedPopUp = nil }
         panel?.dismiss(animated: false)
         finishPanel(nil)
     }
@@ -2246,6 +2258,67 @@ extension BrowserTab: WKUIDelegate {
     func webViewDidClose(_ webView: WKWebView) {
         guard webView === loadedWebView, let openerID else { return }
         onCloseWindow?(self, openerID)
+    }
+
+    /// The controller retains its handler. Resolve the tab through the reporting view's weak delegate.
+    @MainActor private final class PopUpObserver: NSObject, WKScriptMessageHandler {
+        // A blocked open never reaches createWebViewWith. Observe WebKit's result, leaving its
+        // WindowProxy, target resolution and user activation alone. A tapped noopener also returns null.
+        static let script = WKUserScript(source: #"""
+            (() => {
+              const open = window.open;
+              window.open = function(...args) {
+                const active = navigator.userActivation.isActive;
+                const result = Reflect.apply(open, this, args);
+                if (result === null && !active && args[0]) {
+                  try {
+                    const target = String(args[1] ?? '').toLowerCase();
+                    if (!['_self', '_parent', '_top'].includes(target)) {
+                      const url = new URL(args[0], document.baseURI);
+                      window.webkit.messageHandlers.xenonBlockedPopUp.postMessage(url.href);
+                    }
+                  } catch {}
+                }
+                return result;
+              };
+            })();
+            """#, injectionTime: .atDocumentStart, forMainFrameOnly: false)
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            // Page messages are untrusted. They can offer a web URL, never initiate a handoff.
+            guard let view = message.webView, let tab = view.uiDelegate as? BrowserTab,
+                  view === tab.loadedWebView, tab.committed, !tab.isPrivateLocked(),
+                  tab.blockedPopUp == nil, let address = message.body as? String,
+                  let url = URL(string: address), BrowserEntry.web(url) else { return }
+            tab.blockedPopUp = (UUID(), url)
+        }
+    }
+
+    @discardableResult
+    func dismissPopUp(_ id: UUID) -> Bool {
+        guard blockedPopUp?.id == id else { return false }
+        blockedPopUp = nil
+        return true
+    }
+
+    func openPopUp(_ id: UUID) async -> Bool {
+        guard let view = loadedWebView, let pending = blockedPopUp, isDisplayedInWindow(),
+              !isPrivateLocked(), !isSceneBackgrounded(), dismissPopUp(id) else { return false }
+        let destination = cleanLink(pending.url)
+        let document = documents
+        let source = view.url
+        var prompt: LinkPrompt?
+        if destination.host != source?.host {
+            let result = await route(destination)
+            if result.handed { return true }
+            prompt = result.prompt
+        }
+        guard documents == document, committed, view === loadedWebView, view.url == source,
+              isDisplayedInWindow(), !isPrivateLocked(), !isSceneBackgrounded(),
+              let child = onOpenWindow?(view.configuration, destination, prompt) else { return false }
+        // Unlike a live WebKit window, this request was cancelled before a child existed.
+        child.load(URLRequest(url: destination))
+        return true
     }
 
     func webView(

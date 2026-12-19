@@ -8,6 +8,7 @@ struct BrowserNotices: View {
     @Environment(\.showSheet) private var showSheet
     @ObservedObject var tab: BrowserTab
     @ObservedObject var downloads: DownloadStore
+    @GestureState(resetTransaction: Transaction(animation: .spring(.browser))) private var swipe: CGFloat = 0
 
     var body: some View {
         let primary = browser.selectedTabID == tab.id
@@ -27,6 +28,7 @@ struct BrowserNotices: View {
         .padding(12)
         .animation(noticeMotion, value: browser.notice?.id)
         .animation(noticeMotion, value: tab.readerUnavailable)
+        .animation(noticeMotion, value: tab.blockedPopUp?.id)
         .animation(noticeMotion, value: tab.translation)
         .animation(noticeMotion, value: downloads.completed)
         .animation(noticeMotion, value: downloads.transfers.last?.id)
@@ -36,7 +38,32 @@ struct BrowserNotices: View {
     }
 
     @ViewBuilder private var pageNotice: some View {
-        if tab.readerUnavailable {
+        if let popUp = tab.blockedPopUp {
+            NoticePill(symbol: "rectangle.on.rectangle", trigger: popUp.id) {
+                Text("Pop-up blocked")
+                BrowserControl(title: "Open", symbol: "arrow.up.forward.square", feedback: .actionOwned) {
+                    Task {
+                        if await tab.openPopUp(popUp.id) { browser.haptics.play(.open) }
+                    }
+                }
+                BrowserControl(dismissing: "Dismiss pop-up") { tab.dismissPopUp(popUp.id) }
+            }
+            .offset(x: noticeMotion == nil ? 0 : swipe)
+            .gesture(DragGesture(minimumDistance: 12)
+                .updating($swipe) { value, offset, _ in offset = value.translation.width }
+                .onEnded { value in
+                    let drag = value.translation
+                    guard abs(drag.width) > abs(drag.height),
+                          abs(value.predictedEndTranslation.width) > 80,
+                          tab.dismissPopUp(popUp.id) else { return }
+                    browser.haptics.play(.swipeOrBulkClose)
+                })
+            .transition(noticeMotion == nil ? .identity : .asymmetric(
+                insertion: XenonTheme.rise,
+                removal: swipe == 0 ? XenonTheme.rise : .move(edge: swipe < 0 ? .leading : .trailing).combined(with: .opacity)
+            ))
+            .id(popUp.id)
+        } else if tab.readerUnavailable {
             NoticePill(symbol: "doc.plaintext") {
                 Text("Reader isn’t available for this page.")
                 BrowserControl(dismissing: "Dismiss Reader notice") { tab.readerUnavailable = false }

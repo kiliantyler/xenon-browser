@@ -10,6 +10,15 @@
   "filePattern": "((?:Tests|Fixture)[.]swift|[.]test[.][cm]js)$",
   "baseline": ".github/test-rules-baseline.json",
   "rules": {
+    "host-private-tab-cards": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": [
+        "let (\\w+) = app\\.buttons\\.matching\\([^\\n]*Close private tab,[^\\n]*\\)\\s*\\n(?:(?!\\n    \\})[\\s\\S])*?\\b\\1\\.element\\(boundBy: [1-9]",
+        "func test\\w+\\([^\\n]*\\{(?:(?!\\n    \\}|\"Tiles\")[\\s\\S])*?app\\.buttons\\[\"Private tab, ([^\"]+)\"\\][^\\n]*\\.appears\\(\\)\\)\\s*XCTAssertTrue\\(app\\.buttons\\[\"Private tab, (?!\\1\")"
+      ],
+      "message": "test-audit host: Stack exposes only the front card. Choose Tiles before checking private tab cards by their distinct titles."
+    },
     "clock-band-after-scroll": {
       "paths": ["Core/Tests"],
       "multiline": true,
