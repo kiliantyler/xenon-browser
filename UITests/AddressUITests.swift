@@ -38,7 +38,7 @@ final class AddressUITests: BrowserUITests {
         picture.lifetime = .keepAlways
         add(picture)
         XCTAssertEqual(local.count("/invoice"), 0)
-        awaitFixtureResponse(for: "/invoice") { invoice.tap() }
+        awaitFixtureResponse(for: "/invoice", createsPage: true) { invoice.tap() }
         XCTAssertTrue(app.webViews.staticTexts["Selected invoice"].appears())
         XCTAssertEqual(local.count("/receipt"), 0)
     }
@@ -207,11 +207,11 @@ final class AddressUITests: BrowserUITests {
     /// The page keeps focus after its address opens, so the tab shortcuts must not depend on Xenon's controls having it.
     func testKeyboardCommandsSwitchCloseAndReopenTabsWhileThePageHasFocus() throws {
         let url = try readingFixture(title: "Keyboard article")
-        attachHardwareKeyboard()
         openTab(named: "New Tab")
         openAddress(url.absoluteString + "saved")
         let saved = app.webViews.firstMatch.staticTexts["Saved destination"]
         XCTAssertTrue(saved.appears())
+        attachHardwareKeyboard()
         // Next and Previous Tab go round the group; Reopen Closed Tab brings back the one just closed.
         let tabs = app.buttons["Tabs"].firstMatch
         let count = try XCTUnwrap(tabs.value as? String)
