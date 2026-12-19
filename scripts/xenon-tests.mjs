@@ -97,6 +97,7 @@ const viewport = journey("Viewport", "testScrollingDownTucksTheToolbarsAndScroll
 const listen = journey("PageTools", "testListeningMakesRoomOnTheSideToolbar");
 const screenshot = journey("PageTools", "testFullPageScreenshotOpensShareSheet");
 const readingVoice = journey("Settings", "testListenVoiceCanFollowSystemSpeech");
+const replayHighlights = journey("Settings", "testUpgradeHighlightsOfferIsolatedToolbarPracticeAndReplayFromAbout");
 const toolbarHighlight = journey("Settings", "testToolbarHighlightKeepsChosenActionInMore");
 const screenshotHighlight = journey("Settings", "testScreenshotHighlightShowsThePageMenuRoute");
 const unrecordedHighlight = journey("Settings", "testUnrecordedSitesHighlightPracticesWithoutChangingTheList");
@@ -154,8 +155,7 @@ const owners = {
   // TabPan also serves the walkthrough practice and the toolbar tray in the What’s New sheet.
   "UI/TabOverview": [held, tabs, journey("TabOverview", "testTabActionsCanSelectAndCloseAStackCard"),
     journey("TabOverview", "testStackBrowsesSidewaysAndClosesTheCenteredTabUpward"), ...address,
-    ...["testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage", "testUpgradeHighlightsOfferIsolatedToolbarPracticeAndReplayFromAbout"]
-      .map(name => journey("Settings", name))],
+    journey("Settings", "testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage"), replayHighlights],
   "UI/LibraryView": [library, journey("Library", "testLibraryFilterClosesWithoutDiscardingTheQuery"), journey("PageTools", "testReadingOfflineAfterOriginStops")],
   "UI/ToolbarEditor": [rail, search, editingInReader, journey("EdgeToolbar", "testKeepAnExtraButtonInMoreFromTheHandle"),
     journey("EdgeToolbar", "testToolbarTrayScrollsFromAButtonWithoutAddingIt")],
@@ -182,7 +182,7 @@ const core = {
   AppLinks: owners["Browser/AppLinks"], FilterLists: filters, Privacy: [signals, privateTabs, website],
   BrowserLayout: chrome, BrowserMenus: [settings, search, rail], AddressResolution: suggestions,
   PublicSuffixList: [signals, navigation], LibraryModels: shared, TabSets: [session + "/testRestoresAllRegularTabsAndKeepsTheFrontTab", tabs],
-  ReleaseHighlights: [session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption", toolbarHighlight, contextualHighlight, unrecordedHighlight, screenshotHighlight,
+  ReleaseHighlights: [replayHighlights, session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption", toolbarHighlight, contextualHighlight, unrecordedHighlight, screenshotHighlight,
     journey("Settings", "testHighlightsPageBySwipeAndSideTap")],
   SiteIcons: [hosted + "/SiteIconLifecycleTests"],
 };

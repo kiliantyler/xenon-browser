@@ -162,7 +162,7 @@ struct SettingsView: View {
 
     /// The controls a search names, each a way to the page that holds it.
     @ViewBuilder private var results: some View {
-        let matches = SettingsPage.search(query)
+        let matches = SettingsPage.search(query, hasHighlights: !browser.profile.replayHighlights.isEmpty)
         if matches.isEmpty && !showsDefaultBrowser {
             ContentUnavailableView {
                 EmptyScene(symbol: "magnifyingglass")
@@ -1874,7 +1874,7 @@ private struct AboutSettings: View {
                 LabeledContent("Version", value: BrowserStore.version)
                 if !browser.profile.replayHighlights.isEmpty {
                     Button { replaysHighlights = true } label: {
-                        Label("What’s New", systemImage: "sparkles")
+                        Label(SettingsPage.whatsNew, systemImage: "sparkles")
                     }
                     .fullScreenCover(isPresented: $replaysHighlights) {
                         BrowserWalkthrough(highlights: browser.profile.replayHighlights)

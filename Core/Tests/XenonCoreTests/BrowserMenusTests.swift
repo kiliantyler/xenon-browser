@@ -45,6 +45,14 @@ struct BrowserMenusTests {
         }
     }
 
+    @Test func aboutSearchOnlyOffersReplayWhenTheReleaseHasHighlights() {
+        let replay = SettingsPage.Match(page: .about, control: "What’s New")
+        #expect(SettingsPage.search("highlights", hasHighlights: true).contains(replay))
+        let results = SettingsPage.search("about", hasHighlights: false)
+        #expect(!results.contains(replay))
+        #expect(results.contains(SettingsPage.Match(page: .about, control: "Release Notes")))
+    }
+
     @Test func settingsSearchIgnoresEmptyInputAndWordOrder() {
         #expect(SettingsPage.search("  ").isEmpty)
         #expect(SettingsPage.search("Zoom page").contains(SettingsPage.Match(page: .websiteSettings, control: "Page Zoom")))

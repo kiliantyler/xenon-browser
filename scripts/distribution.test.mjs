@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { decodeReceipt, encodeReceipt, packageNotes, prepareNotes, restoreNotes, verifyPackage } from "./archive-notes.mjs";
+import { decodeReceipt, encodeReceipt, packageNotes, prepareNotes, previousRelease, restoreNotes, verifyPackage } from "./archive-notes.mjs";
 import { deployIfChanged, reconcile, storeBase, publish } from "./distribution.mjs";
 import { history, publication } from "../site/distribution.mjs";
 import { build } from "../site/build.mjs";
@@ -45,6 +45,14 @@ test("installed copies keep version notes for TestFlight and cumulative notes fo
   writeFileSync(join(one, "1.5.0.html"), page(two));
   assert.throws(() => verifyPackage(one, receipt, first), /1\.5\.0\.html/u);
   assert.throws(() => packageNotes(two, { current: { ...second, notes: "" }, releases }), /Missing current/u);
+});
+
+test("highlight replay uses the preceding stable release even on a same-version rebuild", () => {
+  const releases = ["v1.10.0", "v1.9.0", "v1.10.1-rc.1", "v1.11.0", "v2.0.0"].map(tag_name => ({ tag_name }));
+  const previous = version => previousRelease({ releases, current: { version } });
+  assert.equal(previous("1.11.0"), "1.10.0");
+  assert.equal(previous("1.11.1"), "1.11.0");
+  assert.equal(previous("1.9.0"), "");
 });
 
 function appleFixture() {

@@ -4,42 +4,53 @@ extension ReleaseNotes {
     /// Ordered, compiled into the app. The previous shipping tag is known even before the
     /// release containing a feature has a number. A rebuild of that tag is not an upgrade.
     public static let highlights: [Highlight] = [
-        Highlight(id: "side-toolbar-editor", after: firstBatch, title: "Make the toolbar yours",
+        Highlight(id: "side-toolbar-editor", after: "1.5.0", title: "Make the toolbar yours",
                   detail: "Hold the handle to try a new button layout.",
                   preview: .toolbarEditor),
-        Highlight(id: "hidden-toolbars", after: firstBatch, title: "Choose what stays visible",
+        Highlight(id: "hidden-toolbars", after: "1.5.0", title: "Choose what stays visible",
                   detail: "Keep the address or a small edge tab in reach.",
                   preview: .hiddenToolbars, control: .hiddenToolbars),
-        Highlight(id: "clean-tracking-links", after: firstBatch, title: "Cleaner links",
+        Highlight(id: "clean-tracking-links", after: "1.5.0", title: "Cleaner links",
                   detail: "Xenon strips tracking codes from links you open or share.",
                   preview: .trackingLinks, control: .trackingLinks),
-        Highlight(id: "reader-appearance", after: boundary("1.6.0"), title: "Read articles your way",
+        Highlight(id: "reader-appearance", after: "1.6.0", title: "Read articles your way",
                   detail: "Choose a page color, font and text size for Reader.",
                   preview: .readerAppearance),
-        Highlight(id: "toolbar-overflow", after: boundary("1.6.0"), title: "Keep shortcuts in More",
+        Highlight(id: "toolbar-overflow", after: "1.6.0", title: "Keep shortcuts in More",
                   detail: "Keep favorite actions handy without crowding the toolbar.",
                   preview: .toolbarOverflow),
-        Highlight(id: "contextual-buttons", after: boundary("1.6.0"), title: "A toolbar that adapts",
+        Highlight(id: "contextual-buttons", after: "1.6.0", title: "A toolbar that adapts",
                   detail: "Extra buttons appear when you need them, then tuck away.",
                   preview: .contextualButtons),
-        Highlight(id: "unrecorded-sites", after: boundary("1.6.0"), title: "Choose what stays out of History",
+        Highlight(id: "unrecorded-sites", after: "1.6.0", title: "Choose what stays out of History",
                   detail: "Turn on Don’t Record in Website Settings. You can lock your Unrecorded Sites list.",
                   preview: .unrecordedSites),
-        Highlight(id: "full-page-screenshot", after: boundary("1.6.0"), title: "Capture the whole page",
+        Highlight(id: "full-page-screenshot", after: "1.6.0", title: "Capture the whole page",
                   detail: "Save or share a webpage as one image, even when you’re halfway down.",
                   preview: .fullPageScreenshot)
     ]
 
-    private static let firstBatch = boundary("1.5.0")
-
-    // Xcode's simulator scheme uses a placeholder marketing version, before any shipping tag.
-    private static func boundary(_ shipped: String) -> String {
+    private static func isPreview(_ running: String) -> Bool {
         #if DEBUG && targetEnvironment(simulator)
-        if Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == "0.1.0" {
-            return "0.0.0"
+        running == "0.1.0"
+        #else
+        false
+        #endif
+    }
+
+    /// Settings follows the installed release, independent of the last version this profile opened.
+    public static func replayHighlights(running: String) -> [Highlight] {
+        var previous = Bundle.main.object(forInfoDictionaryKey: "XenonPreviousRelease") as? String ?? ""
+        #if XENON_DEV
+        // Side-by-side builds use next-version, the patch after the latest tag.
+        if previous.isEmpty, var components = Highlight.version(running), components[2] > 0 {
+            components[2] -= 1
+            previous = components.map(String.init).joined(separator: ".")
         }
         #endif
-        return shipped
+        // The simulator's placeholder version previews the newest batch.
+        if isPreview(running) { previous = highlights.last?.after ?? "" }
+        return Highlight.validated(highlights, running: running, replayAfter: previous)
     }
 
     public struct Highlight: Hashable, Identifiable, Sendable {
@@ -65,14 +76,16 @@ extension ReleaseNotes {
             return values
         }
 
-        public static func validated(_ entries: [Self], running: String) -> [Self] {
+        public static func validated(_ entries: [Self], running: String, replayAfter: String? = nil) -> [Self] {
             guard let current = version(running) else { return [] }
+            let preview = ReleaseNotes.isPreview(running)
             var ids = Set<String>()
             return entries.filter { entry in
-                guard let boundary = version(entry.after), boundary.lexicographicallyPrecedes(current),
+                guard let boundary = version(entry.after), preview || boundary.lexicographicallyPrecedes(current),
                       [entry.id, entry.title, entry.detail].allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
                 else { return false }
-                return ids.insert(entry.id).inserted
+                guard ids.insert(entry.id).inserted else { return false }
+                return replayAfter == nil || entry.after == replayAfter
             }
         }
     }

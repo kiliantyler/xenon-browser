@@ -40,6 +40,15 @@ struct ReleaseNotesTests {
             .init(id: "buttons", after: "1.1.1", title: "Buttons", detail: "Move", preview: .toolbarEditor),
             .init(id: "more", after: "1.1.1", title: "Style", detail: "Change", preview: .hiddenToolbars, control: .hiddenToolbars)
         ]
+        // Settings uses the release before this build, even if this installation skipped it.
+        func replay(_ running: String, after previous: String) -> [String] {
+            ReleaseNotes.Highlight.validated(catalog, running: running, replayAfter: previous).map(\.id)
+        }
+        #expect(replay("1.1.0", after: "1.0.0") == ["size"])
+        #expect(replay("1.2.0", after: "1.1.1") == ["buttons", "more"])
+        #expect(replay("1.2.1", after: "1.2.0").isEmpty)
+        #expect(replay("1.2.0", after: "").isEmpty)
+
         var history = ReleaseNotes.HighlightHistory()
         func launch(_ running: String, from last: String?) -> [String] {
             history.update(catalog, running: running, last: last, usedBefore: false).map(\.id)

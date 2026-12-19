@@ -59,7 +59,8 @@ jobs:
       # revisions predate the binary target and have no Rust crate.
       - if: ${{ !inputs.verify-project && hashFiles('Core/AdblockFFI/Cargo.toml') != '' }}
         run: scripts/third-party.sh --build
-      - name: Restore the reserved pages before signing
+      - id: restore
+        name: Restore the reserved pages before signing
         env:
           ARCHIVE_RECEIPT: ${{ secrets.ARCHIVE_RECEIPT }}
           RESERVED_ATTEMPT: ${{ inputs.attempt }}
@@ -87,6 +88,7 @@ jobs:
       # error the only one in the run.
       - name: Archive Xenon
         env:
+          PREVIOUS_RELEASE: ${{ steps.restore.outputs.previous }}
           TEAM: ${{ steps.signing.outputs.team-id }}
           APP_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles || '{}')[env.BUNDLE_ID] }}
           OpenLink_PROFILE: ${{ fromJSON(steps.signing.outputs.profiles || '{}')[format('{0}.OpenLink', env.BUNDLE_ID)] }}
@@ -102,6 +104,7 @@ jobs:
             SaveBookmark_PROFILE_SPECIFIER="$SaveBookmark_PROFILE" \
             SaveReading_PROFILE_SPECIFIER="$SaveReading_PROFILE" \
             Widgets_PROFILE_SPECIFIER="$Widgets_PROFILE" \
+            XENON_PREVIOUS_RELEASE="$PREVIOUS_RELEASE" \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD"
       - id: verify
         name: Verify the signed archive against the reserved receipt
