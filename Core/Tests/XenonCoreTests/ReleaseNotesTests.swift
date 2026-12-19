@@ -22,11 +22,13 @@ struct ReleaseNotesTests {
         #expect(!pages.contains { $0.id == "reader-appearance" })
         #expect(!pages.contains { $0.id == "toolbar-overflow" })
         #expect(!pages.contains { $0.id == "contextual-buttons" })
+        #expect(!pages.contains { $0.id == "unrecorded-sites" })
         history.dismiss()
         let next = history.update(ReleaseNotes.highlights, running: "1.6.1", last: "1.6.0", usedBefore: true)
         #expect(next.contains { $0.id == "reader-appearance" })
         #expect(next.contains { $0.id == "toolbar-overflow" })
         #expect(next.contains { $0.id == "contextual-buttons" })
+        #expect(next.contains { $0.id == "unrecorded-sites" })
     }
     #endif
 

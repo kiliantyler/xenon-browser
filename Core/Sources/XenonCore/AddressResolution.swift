@@ -172,10 +172,12 @@ public enum AddressSuggestions {
     /// Shared by the address field and its suggestion page for the lifetime of one edit.
     public final class LocalResults: Sendable {
         public static func rank(_ typed: String, visited: [HistoryEntry], bookmarks: [Bookmark],
-                                favorites: [QuickLink]) -> Task<LocalResults, Never> {
+                                favorites: [QuickLink], excluding: @escaping @Sendable (URL) -> Bool = { _ in false })
+            -> Task<LocalResults, Never> {
             Task.detached(priority: .userInitiated) {
                 LocalResults(typed, visited: visited, bookmarks: bookmarks,
-                             favorites: favorites.compactMap { AddressResolver.resolve($0.address) })
+                             favorites: favorites.compactMap { AddressResolver.resolve($0.address) },
+                             excluding: excluding)
             }
         }
 
@@ -183,10 +185,11 @@ public enum AddressSuggestions {
         public let sites: [SiteSuggestion]
         private let pages: [(title: String, url: URL, symbol: String)]
 
-        public init(_ typed: String, visited: [HistoryEntry], bookmarks: [Bookmark], favorites: [URL], now: Date = Date()) {
+        public init(_ typed: String, visited: [HistoryEntry], bookmarks: [Bookmark], favorites: [URL],
+                    now: Date = Date(), excluding: (URL) -> Bool = { _ in false }) {
             self.typed = typed
             sites = AddressSuggestions.sites(typed, visited: visited, saved: bookmarks.map(\.url) + favorites,
-                                              limit: 6, now: now)
+                                              limit: 6, now: now, excluding: excluding)
             guard !Task.isCancelled else { pages = []; return }
             var seen = Set<URL>()
             let saved = bookmarks.filter { seen.insert($0.url).inserted }
@@ -196,7 +199,7 @@ public enum AddressSuggestions {
             pages = AddressSuggestions.matches(typed, in: saved + history, limit: .max,
                                                 orderedBy: { $0.weight > $1.weight }) {
                 [$0.title, $0.url.host ?? "", $0.url.absoluteString]
-            }.map { ($0.title, $0.url, $0.symbol) }
+            }.filter { !excluding($0.url) }.map { ($0.title, $0.url, $0.symbol) }
         }
 
         public func pages(besides listed: Set<URL>) -> [(title: String, url: URL, symbol: String)] {
@@ -334,7 +337,7 @@ public enum AddressSuggestions {
     /// `saved`, lead by how often and how lately they were visited; well-known sites follow once two
     /// characters are typed.
     public static func sites(_ typed: String, visited: [HistoryEntry], saved: [URL], limit: Int,
-                             now: Date = Date()) -> [SiteSuggestion] {
+                             now: Date = Date(), excluding: (URL) -> Bool = { _ in false }) -> [SiteSuggestion] {
         let start = typed.lowercased().trimmingCharacters(in: .whitespaces)
         guard !start.isEmpty else { return [] }
         let (weights, fronts) = own(visited: visited, saved: saved, now: now)
@@ -348,7 +351,7 @@ public enum AddressSuggestions {
         var found: [(rank: Int, weight: Double, site: SiteSuggestion)] = []
         for (host, weight) in weights {
             if Task.isCancelled { return [] }
-            guard let rank = rank(host: host, name: names[host]), let front = fronts[host] else { continue }
+            guard let rank = rank(host: host, name: names[host]), let front = fronts[host], !excluding(front) else { continue }
             found.append((rank, weight, SiteSuggestion(name: names[host] ?? host, url: front, isOwn: true)))
         }
         if start.count >= 2 {
@@ -357,7 +360,7 @@ public enum AddressSuggestions {
                 // "open" and "store" are not what anyone calls it.
                 let host = known.host.split(separator: ".").count > 2 ? "" : known.host
                 guard let rank = rank(host: host, name: known.name),
-                      let front = URL(string: "https://" + known.host + "/") else { continue }
+                      let front = URL(string: "https://" + known.host + "/"), !excluding(front) else { continue }
                 // Below every site of the user's own, in the list's order.
                 found.append((rank, -Double(place) - 1, SiteSuggestion(name: known.name, url: front, isOwn: false)))
             }

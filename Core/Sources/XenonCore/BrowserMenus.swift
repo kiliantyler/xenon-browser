@@ -127,6 +127,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
                         ("Clean Tracking Links", ["utm", "tracking parameters"]),
                         ("Global Privacy Control", []), ("Answer Cookie Popups", ["cookies"]),
                         ("Filter Lists", ["protection", "fingerprint", "https", "scripts", "do not track"]),
+                        ("Unrecorded Sites", ["don’t record", "history", "recently closed"]),
                         ("Website Data", ["cookies", "storage"]), ("Clear History and Website Data", [])]
         case .privateBrowsing: [("Private Theme", ["appearance", "private colors"]),
                                 ("Block Ads and Trackers", ["private"]), ("Dark Pages", ["private"]),
