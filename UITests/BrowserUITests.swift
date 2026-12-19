@@ -329,14 +329,21 @@ class BrowserUITests: XCTestCase {
     /// Taps `control` and waits for the menu it opens. A lost tap then fails here, naming the menu, with what was on
     /// screen instead, and not later as some missing item.
     @discardableResult
-    private func tapOpeningMenu(_ control: XCUIElement, named name: String, submenu: Bool = false,
+    private func tapOpeningMenu(_ control: XCUIElement, named name: String, replacing row: XCUIElement? = nil,
                                 file: StaticString = #filePath, line: UInt = #line) -> Bool {
         let tapped = control.frame
         // The page menu is a list of its own, and any one row may be clipped off a short screen and absent. A submenu
-        // takes its parent's place in that list, so the row that opened it leaves.
-        let menu = submenu ? nil : app.collectionViews.element(boundBy: app.collectionViews.count)
+        // takes its parent's place in that list: the `row` that opened it leaves, or stays only as the submenu's
+        // header (iPhone), outside any cell.
+        let presented: () -> Bool
+        if let row {
+            presented = { row.waitForNonExistence(timeout: uiTimeout) }
+        } else {
+            let menu = app.collectionViews.element(boundBy: app.collectionViews.count)
+            presented = { menu.appears() }
+        }
         control.tap()
-        guard !(menu?.appears() ?? control.waitForNonExistence(timeout: uiTimeout)) else { return true }
+        guard !presented() else { return true }
         // Frames and counts only: URLs and page content stay out of diagnostics.
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let state = XCTAttachment(string: """
@@ -379,8 +386,10 @@ class BrowserUITests: XCTestCase {
             // An item can report tappable before its menu takes touches. Prove a submenu opened before looking for
             // the next item, so a lost tap fails as itself.
             guard index < path.count - 1 else { return item.tap() }
-            let named = "The \(name) submenu"
-            guard tapOpeningMenu(item, named: named, submenu: true, file: file, line: line) else { return }
+            let row = menu.cells.containing(.button, identifier: name).firstMatch
+            guard tapOpeningMenu(item, named: "The \(name) submenu", replacing: row, file: file, line: line) else {
+                return
+            }
         }
     }
 
