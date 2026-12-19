@@ -15,6 +15,19 @@ struct BrowserNotices: View {
         VStack(spacing: 0) {
             if primary, browser.notice != nil {
                 LibraryNotice()
+            } else if primary, let id = browser.interruptedSession {
+                NoticePill(symbol: "exclamationmark.triangle") {
+                    Text("Xenon closed unexpectedly. Send report?")
+                        .fixedSize(horizontal: false, vertical: true)
+                    BrowserControl(title: "Send Report", symbol: "doc.text.magnifyingglass") {
+                        guard browser.interruptedSession == id else { return }
+                        browser.interruptedSession = nil
+                        showSheet(.crashReport, tab)
+                    }
+                    BrowserControl(dismissing: "Dismiss crash report") {
+                        if browser.interruptedSession == id { browser.interruptedSession = nil }
+                    }
+                }
             } else {
                 pageNotice
                 if primary {
@@ -26,6 +39,7 @@ struct BrowserNotices: View {
         .frame(maxWidth: 420)
         .padding(.horizontal, 8)
         .animation(noticeMotion, value: browser.notice?.id)
+        .animation(noticeMotion, value: browser.interruptedSession)
         .animation(noticeMotion, value: tab.readerUnavailable)
         .animation(noticeMotion, value: tab.blockedPopUps.count)
         .animation(noticeMotion, value: tab.blockedPopUps.noticeID)

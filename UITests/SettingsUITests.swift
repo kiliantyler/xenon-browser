@@ -876,15 +876,57 @@ final class SettingsUITests: BrowserUITests {
         assertArrivesInPlace(row, on: "Settings", before: before)
     }
 
+    func testUnexpectedCloseOpensCrashReportForReview() {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.feedback.activeSession": UUID().uuidString])
+        let review = app.buttons["Send Report"]
+        guard review.appears() else { return XCTFail("An interrupted foreground session should offer Send Report") }
+        captureHighlight("Unexpected close notice")
+        review.tap()
+        let message = app.descendants(matching: .any).matching(identifier: "feedback.message").firstMatch
+        XCTAssertTrue(settles { message.exists && message.value as? String == "Xenon closed unexpectedly." })
+        XCTAssertTrue(app.buttons["feedback.sendButton"].appears())
+        captureHighlight("Review crash report")
+        let barTop = app.navigationBars["Send Feedback"].frame.minY
+        let area = app.staticTexts["Area"]
+        revealSettingsControl(area)
+        area.tap()
+        let category = app.buttons["Crash or freeze"]
+        XCTAssertTrue(category.appears())
+        category.waitForRest()
+        captureHighlight("Crash report area")
+        let bar = app.navigationBars["Area"]
+        XCTAssertEqual(bar.frame.minY, barTop, accuracy: 2, "Pushing Area must not move the status rail above the sheet")
+        // Back lives in the side rail on Duo and in the navigation bar elsewhere.
+        let leading = bar.buttons.firstMatch
+        if leading.exists {
+            leading.tap()
+        } else {
+            let rail = app.buttons.matching(identifier: "Back")
+            guard let back = rail.allElementsBoundByIndex.first(where: { $0.isHittable }) else {
+                return XCTFail("Area needs a reachable rail Back action")
+            }
+            back.tap()
+        }
+        XCTAssertTrue(message.appears())
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(message.waitForNonExistence(timeout: controlTimeout))
+        XCTAssertFalse(review.exists)
+    }
+
     func testSettingsAboutOffersBothTopicsAndLetsYouOptOutOfTriage() {
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
         openSettings()
         openSettingsPage("About")
-        XCTAssertTrue(app.buttons["Send Feedback"].appears(within: controlTimeout))
-        app.buttons["Send Feedback"].tap()
-        guard app.buttons["This Page"].appears() else { return XCTFail("About should open the feedback topic sheet") }
-        app.buttons["Xenon in General"].tap()
-        XCTAssertTrue(app.navigationBars["Send Feedback"].appears())
-        XCTAssertTrue(app.staticTexts["Area"].appears(within: controlTimeout))
+        func openGeneralFeedback(from button: XCUIElement) {
+            XCTAssertTrue(button.appears(within: controlTimeout))
+            button.tap()
+            guard app.buttons["This Page"].appears() else { return XCTFail("Send Feedback should open the topic sheet") }
+            app.buttons["Xenon in General"].tap()
+            XCTAssertTrue(app.navigationBars["Send Feedback"].appears())
+            XCTAssertTrue(app.staticTexts["Area"].appears(within: controlTimeout))
+        }
+        openGeneralFeedback(from: app.collectionViews.buttons["Send Feedback"].firstMatch)
         // Complete the app's own saved draft through the sheet, so each edit below passes its revision check.
         // A launch argument for the draft key would hide the app's writes and refuse every edit after the first.
         // The draft outlives the launch, so set each switch from whatever an earlier run left.
@@ -895,10 +937,17 @@ final class SettingsUITests: BrowserUITests {
         // The iPad keyboard covers the switches below, and a drag that starts on it types.
         // iPadOS can also remember a minimized keyboard offscreen, leaving Hide keyboard non-hittable.
         let hide = app.keyboards.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@", "Hide keyboard")).firstMatch
+        let keyboard = app.keyboards.firstMatch
         if hide.exists && hide.isHittable {
             hide.tap()
-            waitForKeyboardDismissal()
+        } else if keyboard.exists, !keyboard.frame.intersection(windowFrame).isEmpty {
+            // With no Hide key, a downward drag can dismiss the whole sheet. Resume the draft from the TestFlight toolbar.
+            app.buttons["Close"].firstMatch.tap()
+            XCTAssertTrue(message.waitForNonExistence(timeout: uiTimeout))
+            openGeneralFeedback(from: app.buttons["Send Feedback"].firstMatch)
+            XCTAssertTrue(settles { message.exists && (message.value as? String)?.contains("General feedback") == true })
         }
+        waitForKeyboardDismissal()
         let diagnostics = app.switches["Include Browser Diagnostics"]
         revealSettingsControl(diagnostics)
         diagnostics.setSwitch(on: false)
@@ -907,7 +956,7 @@ final class SettingsUITests: BrowserUITests {
         triage.setSwitch(on: true)
         let send = app.buttons["feedback.sendButton"]
         XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: controlTimeout))
-        let email = app.links["Email Support"]
+        let email = app.descendants(matching: .any).matching(identifier: "Email Support").firstMatch
         XCTAssertFalse(email.exists)
         triage.flipSwitch()
         XCTAssertTrue(email.appears())
@@ -918,6 +967,14 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertFalse(send.isEnabled)
         let changedElsewhere = NSPredicate(format: "label BEGINSWITH %@", "This report changed in another window")
         XCTAssertFalse(app.staticTexts.matching(changedElsewhere).firstMatch.exists)
+        // Simulators have no configured Mail account. The fallback must still offer the diagnostics file.
+        revealSettingsControl(email)
+        let row = app.cells.containing(.button, identifier: "Email Support").firstMatch
+        XCTAssertTrue(row.appears())
+        captureHighlight("Email Support row")
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["Share Diagnostics"].appears(), "The trailing end of Email Support must open the draft")
+        captureHighlight("Email Support with diagnostics")
     }
 
     func testAcknowledgementsCreditAComponentWithItsLicence() {

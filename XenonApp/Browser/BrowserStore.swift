@@ -70,6 +70,41 @@ final class BrowserStore: ObservableObject {
         @Published var isTestFlight = false
         @Published private(set) var feedbackTipSeen: Bool
 
+        // The marker belongs to the process, even on iPad. Replace it before offering
+        // review, so dismissal, submission and another crash all consume the old ID.
+        private let activeWindows = NSHashTable<BrowserStore>.weakObjects()
+        private var checkedForInterruption = false
+
+        func becameActive(_ window: BrowserStore) {
+            guard !activeWindows.contains(window) else { return }
+            let previous = defaults.string(forKey: Keys.activeSession)
+            guard previous != "disabled" else { return }
+            if activeWindows.allObjects.isEmpty {
+                defaults.set(UUID().uuidString, forKey: Keys.activeSession)
+            }
+            activeWindows.add(window)
+            guard !checkedForInterruption else { return }
+            checkedForInterruption = true
+            window.interruptedSession = previous.flatMap(UUID.init(uuidString:))
+            #if XENON_DEV && XENON_PREVIEW_CRASH
+            if let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+               defaults.string(forKey: "xenon.feedback.crashPreviewBuild") != build {
+                defaults.set(build, forKey: "xenon.feedback.crashPreviewBuild")
+                window.interruptedSession = UUID()
+            }
+            #endif
+        }
+
+        func resignedActive(_ window: BrowserStore) {
+            guard activeWindows.contains(window) else { return }
+            activeWindows.remove(window)
+            if activeWindows.allObjects.isEmpty { endForegroundSession() }
+        }
+
+        func endForegroundSession() {
+            defaults.removeObject(forKey: Keys.activeSession)
+        }
+
         func acknowledgeFeedbackTip() {
             guard isTestFlight, !feedbackTipSeen else { return }
             feedbackTipSeen = true
@@ -1121,6 +1156,7 @@ final class BrowserStore: ObservableObject {
     }
 
     @Published var notice: Notice?
+    @Published var interruptedSession: UUID?
     private var undo: (key: String, id: UUID)?
 
     private func invalidateUndo(for key: String) {
@@ -1665,6 +1701,7 @@ final class BrowserStore: ObservableObject {
     }
 
     func noteBackgrounding() {
+        profile.resignedActive(self)
         isBackgrounded = true
         deferredHighlights = false
         if leftAt == nil { leftAt = .now }
@@ -1673,6 +1710,7 @@ final class BrowserStore: ObservableObject {
     }
 
     func returnToForeground(at now: Date = .now) {
+        profile.becameActive(self)
         let wasBackgrounded = isBackgrounded
         isBackgrounded = false
         if let leftAt {
@@ -1920,6 +1958,7 @@ final class BrowserStore: ObservableObject {
     @discardableResult
     func noteLeaving() -> Task<Void, Never> {
         guard !retired else { return Task {} }
+        profile.resignedActive(self)
         persistSession()
         launchPictureRequest = UUID()
         profile.forgetPicture(for: session)
@@ -2337,6 +2376,7 @@ final class BrowserStore: ObservableObject {
         static let sites = "browser.sites.v1"
         static let links = "browser.links.v1"
         static let version = "xenon.version"
+        static let activeSession = "xenon.feedback.activeSession"
         static let feedbackTipSeen = "xenon.feedback.tipSeen"
         static let walkthroughSeen = "xenon.walkthrough.seen"
         static let seenHighlights = "xenon.highlights.seen"

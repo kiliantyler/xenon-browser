@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import { changedPaths, gitIn, select } from "@maudecode/ci/lib/suites.js";
 import durations from "../.github/test-durations.json" with { type: "json" };
 import routes from "../.github/ci-suites.json" with { type: "json" };
+import { install } from "./pinned-releases.cjs";
 
 const hosted = "XenonTests";
 const ui = "XenonUITests";
@@ -74,6 +75,7 @@ export function regressionShards(files, total) {
 const session = hosted + "/BrowserSessionTests";
 const privacy = hosted + "/BrowserPrivacyTests";
 const journey = (suite, method) => ui + "/" + suite + "UITests" + (method ? "/" + method : "");
+const crashReview = journey("Settings", "testUnexpectedCloseOpensCrashReportForReview");
 const settings = journey("Settings", "testSettingsSurface");
 const search = journey("Settings", "testSettingsSearchOpensToolbarsOnTheActiveLayout");
 const website = journey("Settings", "testWebsiteSettingsPanel");
@@ -137,7 +139,7 @@ const owners = {
   "Browser/BrowserWebView": [...shared, viewport],
   "UI/BrowserRootView": chrome,
   "UI/BrowserChrome": chrome,
-  "UI/BrowserNotices": [held, journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
+  "UI/BrowserNotices": [held, crashReview, journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
   "UI/SettingsView": [journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
     journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab"),
     journey("Settings", "testBackgroundChoicesOpenWhileReorderingStartSections"),
@@ -169,13 +171,13 @@ const owners = {
   // A page tapped as the address covers fade out (XenonTheme.fade) proves the covers stop taking touches.
   "UI/XenonTheme": [session + "/testSkySheetColorsThePresentationBelowItsContent", settings, journey("Settings", "testSwipingBackFromSupportReturnsToLockedTheme"),
     journey("Xenon", "testRevealedPasswordInRegularTab")],
-  "UI/FeedbackSheet": [website, journey("EdgeToolbar", "testPrivatePageReportOffersTheAddressAndCanOmitIt"),
+  "UI/FeedbackSheet": [website, crashReview, journey("EdgeToolbar", "testPrivatePageReportOffersTheAddressAndCanOmitIt"),
     journey("EdgeToolbar", "testPrivatePageCanResumeAnOlderReportWithoutAddingTheCurrentAddress"),
     journey("Settings", "testSettingsAboutOffersBothTopicsAndLetsYouOptOutOfTriage")],
   SupportStore: [hosted + "/SupportStoreTests", journey("Settings", "testLockedBrowserThemeOpensSupportWithoutSelectingIt")],
 };
 const core = {
-  Acknowledgements: [], AppIcons: [], CertificateSummary: [], DefaultBrowser: [], Feedback: [],
+  Acknowledgements: [], AppIcons: [], CertificateSummary: [], DefaultBrowser: [], Feedback: [crashReview],
   NavigationFailure: [], PageColour: [], PageTools: reader, ReleaseNotes: [], WellKnownSites: [],
   AppLinks: owners["Browser/AppLinks"], FilterLists: filters, Privacy: [signals, privateTabs, website],
   BrowserLayout: chrome, BrowserMenus: [settings, search, rail], AddressResolution: suggestions,
@@ -285,7 +287,7 @@ export function plan(paths, methods = new Map()) {
       onPhone(phoneSmoke);
     }
   }
-  onPhone([resizeHighlight, screenshot, screenshotHighlight].filter(id => chosen.has(id)));
+  onPhone([resizeHighlight, screenshot, screenshotHighlight, crashReview].filter(id => chosen.has(id)));
   const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
   if (paths.some(packageInput)) result.swift = true;
   if (fallback) result.fallback = fallback;
@@ -677,9 +679,10 @@ async function recoverIdleStall(path, selection, build, recovery) {
   return simulate(pending, destination, build, 0, undefined, { device, skip });
 }
 
-// After a hosted boot, WebKit can take seconds to commit its first documents (XEN-284), which
-// costs the first tests their 5 s commit stage. Boot the shard's simulator and load loopback
-// pages in Safari until one commits within a second. A failed warm-up leaves xcodebuild to boot.
+// A stock first boot starts about 280 simulator processes, and on a 3-core hosted Mac their threads keep every core
+// busy for the whole shard, so WebKit waits seconds for a CPU and misses the 5 s commit stage (XEN-320). Turn off the
+// services the tests don't use (scripts/simslim.json) while the simulator is still shut down, boot it, then load
+// loopback pages in Safari until one commits within a second. A failed warm-up leaves xcodebuild to boot.
 async function warmSimulator(destination) {
   const started = Date.now();
   const server = createServer((request, response) => {
@@ -687,8 +690,8 @@ async function warmSimulator(destination) {
     response.setHeader("Content-Type", "text/html");
     response.end("<!doctype html><title>Warm-up</title><script>fetch('/committed' + location.search)</script>");
   });
+  let id = destination.match(/^id=(.+)$/)?.[1];
   try {
-    let id = destination.match(/^id=(.+)$/)?.[1];
     const name = destination.match(/^name=([^,]+),OS=latest$/)?.[1];
     if (!id && name) {
       const { devices } = JSON.parse(execFileSync("xcrun", ["simctl", "list", "devices", "available", "-j"], { encoding: "utf8" }));
@@ -698,6 +701,8 @@ async function warmSimulator(destination) {
       id = runtime && devices[runtime].find(device => device.name === name).udid;
     }
     if (!id) throw new Error("no simulator matches " + destination);
+    // simslim leaves the simulator booted slim; its stderr names the cause if it cannot.
+    execFileSync(install("simslim"), ["on", id, "--profile", "scripts/simslim.json"], { timeout: 600_000 });
     execFileSync("xcrun", ["simctl", "bootstatus", id, "-b"], { stdio: "ignore", timeout: 600_000 });
     const booted = Date.now();
     server.listen(0, "127.0.0.1");
@@ -711,12 +716,13 @@ async function warmSimulator(destination) {
       pages.push((Date.now() - opened) / 1000);
       if (pages.at(-1) < 1) break;
     }
-    spawnSync("xcrun", ["simctl", "terminate", id, "com.apple.mobilesafari"], { stdio: "ignore" });
     console.log("Warmed", destination, id, "booted in", (booted - started) / 1000 + "s, pages in", pages.join("s, ") + "s");
     return id;
   } catch (error) {
     console.warn("::warning::Simulator warm-up for " + destination + " failed: " + error.message);
   } finally {
+    // An abandoned page would keep Safari's WebKit busy through the tests.
+    if (id) spawnSync("xcrun", ["simctl", "terminate", id, "com.apple.mobilesafari"], { stdio: "ignore" });
     server.close();
     server.closeAllConnections();
   }
