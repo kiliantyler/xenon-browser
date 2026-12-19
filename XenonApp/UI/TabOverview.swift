@@ -432,6 +432,7 @@ private extension XenonTheme {
                     }
                 }
             }
+            .overlay { if collection == .christmas { Snowfall() } }
             .ignoresSafeArea()
             .allowsHitTesting(false)
             .accessibilityHidden(true)

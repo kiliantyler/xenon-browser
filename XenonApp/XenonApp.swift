@@ -178,7 +178,7 @@ private struct BrowserSceneRoot: View {
     @AppStorage(XenonTheme.Collection.groundKey) private var background: XenonTheme.Collection?
     @AppStorage(XenonTheme.Collection.holidaysKey) private var automaticHolidays = true
     @AppStorage(XenonTheme.Collection.christmasKey) private var christmas = true
-    @State private var snow = Snowpack()
+    @State private var snow = SnowMotion()
     @State private var date = Date.now
     @State private var previousAppearance: UIView?
 

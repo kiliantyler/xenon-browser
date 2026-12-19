@@ -236,6 +236,11 @@ struct BrowserRootView: View {
         return id
     }
 
+    private var snowOrientation: UIInterfaceOrientation {
+        if #available(iOS 26, *) { return windowScene?.effectiveGeometry.interfaceOrientation ?? .portrait }
+        return windowScene?.interfaceOrientation ?? .portrait
+    }
+
     private var workspace: some View {
         GeometryReader { proxy in
             let splitTab = browser.splitTab
@@ -320,6 +325,7 @@ struct BrowserRootView: View {
                     .allowsHitTesting(!showsTabOverview)
                     .accessibilityHidden(showsTabOverview)
             }
+            .winterWeather(panes: snowRegions(primaryFrame, companion: layout.companion), orientation: snowOrientation)
             // The overview that came up for want of a tab leaves like one that was asked for.
             .onChange(of: browser.selectedTabID == nil) { _, none in
                 guard none, !showsTabOverview else { return }
@@ -386,6 +392,14 @@ struct BrowserRootView: View {
         }
         .background(XenonTheme.window.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private func snowRegions(_ primary: CGRect, companion: CGRect?) -> [UUID: CGRect] {
+        guard regularTheme.collection == .christmas, !showsTabOverview else { return [:] }
+        var regions: [UUID: CGRect] = [:]
+        if let tab = browser.selectedTab, !tab.isPrivate { regions[tab.id] = primary }
+        if let tab = browser.splitTab, !tab.isPrivate, let companion { regions[tab.id] = companion }
+        return regions
     }
 
     private func division(in proxy: GeometryProxy) -> CGRect? {
@@ -552,6 +566,7 @@ struct BrowserRootView: View {
         }
         // While focus is inside a pane, as when its address is being edited, the keyboard's commands act on it.
         .browserPalette(tab.isPrivate ? privateTheme : regularTheme)
+        .environment(\.snowPane, tab.isPrivate ? nil : tab.id)
         .focusedValue(\.browserTab, tab)
         .simultaneousGesture(TapGesture().onEnded { activePane = tab.id })
         .frame(width: page.width, height: page.height, alignment: .topLeading)

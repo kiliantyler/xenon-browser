@@ -68,18 +68,50 @@ final class SupportStoreTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: XenonTheme.Collection.themeKey), "Default")
     }
 
-    func testSnowAccumulatesAndOnlyAStrongMovementShedsIt() async {
-        let start = Date(timeIntervalSinceReferenceDate: 0)
-        let snow = Snowpack(now: start)
-        let settled = start + 20
-        XCTAssertGreaterThan(snow.depth(at: settled), snow.depth(at: start))
-        await snow.moved(x: 0.05, y: -0.05, z: 0.1, at: settled)
-        XCTAssertEqual(snow.depth(at: settled), 1)
-        await snow.moved(x: -0.6, y: 0.6, z: 0, at: settled)
-        XCTAssertEqual(snow.depth(at: settled), 0)
-        await snow.moved(x: 0, y: 0, z: 1, at: settled + 0.2)
-        XCTAssertGreaterThan(snow.depth(at: settled + 0.2), 0)
-        XCTAssertEqual(snow.depth(at: settled + 20), 1)
+    private let snowBounds = CGSize(width: 320, height: 600)
+    private let gravity = CGVector(dx: 0, dy: 1)
+
+    func testSnowOnlyPilesWhereFlakesActuallyLandOnTheRoundRail() {
+        let rail = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 100, y: 100, width: 48, height: 220), radius: 24)
+        var snow = Snowpack()
+        for x in [124.0, 124, 112, 98] { snow.drop(.init(x: x, y: 80)) }
+        for _ in 0..<18 { snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [rail], force: gravity) }
+        let pile = snow.flakes.filter { $0.support == rail.id }
+        guard pile.count == 3 else { return XCTFail("Expected three landings, got \(pile.count)") }
+        XCTAssertLessThan(pile[1].y, pile[0].y)
+        // Halfway to the side, a 24 pt semicircle drops just over three points below its crown.
+        XCTAssertEqual(pile[2].y - pile[0].y, 3.22, accuracy: 0.1)
+        XCTAssertTrue(snow.flakes.contains { $0.support == nil && $0.y > rail.frame.minY })
+    }
+
+    func testMovingTheRailLeavesSnowToFallOntoAnotherControl() {
+        var rail = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 100, y: 100, width: 48, height: 220), radius: 24)
+        let bar = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 10, y: 420, width: 300, height: 44), radius: 22)
+        var snow = Snowpack()
+        snow.drop(.init(x: 124, y: 90))
+        for _ in 0..<9 { snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [rail, bar], force: gravity) }
+        XCTAssertEqual(snow.flakes.first?.support, rail.id)
+        rail = Snowpack.Ledge(id: rail.id, frame: rail.frame.offsetBy(dx: 60, dy: -15), radius: 24)
+        snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [rail, bar], force: gravity)
+        XCTAssertNil(snow.flakes.first?.support)
+        for _ in 0..<60 { snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [rail, bar], force: gravity) }
+        XCTAssertEqual(snow.flakes.count, 1)
+        XCTAssertEqual(snow.flakes.first?.support, bar.id)
+    }
+
+    func testSustainedTiltSlidesSnowOffWithoutAShake() {
+        let tile = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 100, y: 100, width: 60, height: 60), radius: 14)
+        var snow = Snowpack()
+        snow.drop(.init(x: 130, y: 90))
+        for _ in 0..<10 { snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [tile], force: gravity) }
+        XCTAssertEqual(snow.flakes.first?.support, tile.id)
+        for _ in 0..<32 {
+            snow.step(seconds: 1.0 / 30, size: snowBounds, ledges: [tile], force: CGVector(dx: -0.55, dy: 0.84))
+        }
+        guard let sliding = snow.flakes.first else { return XCTFail("Snow disappeared instead of sliding") }
+        XCTAssertNil(sliding.support)
+        XCTAssertLessThan(sliding.x, tile.frame.minX)
+        XCTAssertGreaterThan(sliding.y, tile.frame.minY)
     }
 
     func testGoldArtworkKeepsCircularRingsCenteredOnTheMark() {

@@ -25,7 +25,7 @@ struct StartPageMark: View {
 
     var body: some View {
         Button {
-            if theme.collection == .christmas { snow?.shed() }
+            if theme.collection == .christmas { snow?.nudge() }
             startAngle = angle.remainder(dividingBy: 360)
             progress = 0
             browser.haptics.play(.tap)
@@ -191,8 +191,7 @@ struct NewTabView: View {
                 .frame(maxWidth: .infinity)
                 .background(alignment: .top) {
                     if glow {
-                        backgroundTheme.horizon(markSize: StartPageMark.side, centerY: markCenter,
-                                                live: ready && !isPreview && overview?.wrappedValue == false)
+                        backgroundTheme.horizon(markSize: StartPageMark.side, centerY: markCenter)
                             .padding(.horizontal, -sideInset)
                             .frame(height: 212 + contentTop).offset(y: -contentTop)
                     }
@@ -240,7 +239,10 @@ struct NewTabView: View {
         .background {
             if glow {
                 Group {
-                    if ready { backgroundTheme.startCanvas(sparse: sparse) } else { backgroundTheme.canvas }
+                    if ready {
+                        backgroundTheme.startCanvas(sparse: sparse)
+                            .overlay { SnowCap() }
+                    } else { backgroundTheme.canvas }
                 }
                 .ignoresSafeArea(edges: isPreview ? [] : .all)
                 .allowsHitTesting(false)
@@ -342,7 +344,7 @@ struct NewTabView: View {
                         .foregroundStyle(theme.tint)
                         .frame(width: 60, height: 60)
                         .background(theme.panel, in: RoundedRectangle(cornerRadius: 14))
-                        .overlay(alignment: .top) { SnowCap() }
+                        .background { SnowCap(radius: 14) }
                         .frame(maxHeight: .infinity, alignment: .top)
                 }
             }
@@ -394,7 +396,7 @@ struct NewTabView: View {
             }
         }
         .environment(\.groupedStartCards, true)
-        .overlay(alignment: .top) { SnowCap() }
+        .background { SnowCap(radius: 22) }
         .background {
             RoundedRectangle(cornerRadius: 22).fill(theme.panel)
                 .shadow(color: theme.secondary.opacity(0.055), radius: 8, y: 4)
@@ -821,7 +823,7 @@ struct StartTile<Icon: View>: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            icon().overlay(alignment: .top) { SnowCap() }
+            icon().background { SnowCap(radius: 14) }
             Text(title).font(.caption).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).multilineTextAlignment(.center)
         }
     }
