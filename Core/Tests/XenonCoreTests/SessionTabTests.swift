@@ -19,7 +19,11 @@ extension BrowserSessionTests {
             let file = try XCTUnwrap(tab.presentedDocument?.file)
             await waitForPageOutput(in: root)
             let sheet = try XCTUnwrap(root.presentedViewController as? UIActivityViewController)
-            XCTAssertTrue(sheet.popoverPresentationController?.sourceView === view || sheet.popoverPresentationController == nil)
+            XCTAssertTrue(sheet.presentingViewController === root)
+            // A compact presentation adapts to a sheet and need not retain a popover anchor.
+            if root.traitCollection.horizontalSizeClass == .regular && root.traitCollection.verticalSizeClass == .regular {
+                XCTAssertTrue(sheet.popoverPresentationController?.sourceView === view)
+            }
             XCTAssertNil(browser.selectedTab?.presentedDocument)
             XCTAssertEqual(view.scrollView.contentOffset, offset)
             XCTAssertEqual(view.scrollView.zoomScale, zoom)

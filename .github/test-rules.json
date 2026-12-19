@@ -10,6 +10,11 @@
   "filePattern": "((?:Tests|Fixture)[.]swift|[.]test[.][cm]js)$",
   "baseline": ".github/test-rules-baseline.json",
   "rules": {
+    "host-adaptive-popover-anchor": {
+      "paths": ["Core/Tests"],
+      "patterns": ["\\.popoverPresentationController\\?\\.sourceView\\s*===\\s*\\w+\\s*\\|\\|\\s*\\w+\\.popoverPresentationController\\s*==\\s*nil"],
+      "message": "test-audit host: verify the presenter on every layout and the source view on popover layouts. A compact sheet can have a popover controller without an anchor."
+    },
     "clock-band-after-scroll": {
       "paths": ["Core/Tests"],
       "multiline": true,
