@@ -150,6 +150,9 @@ struct NewTabView: View {
     private var contentTop: CGFloat { topInset + (controlsEdge == .top ? controlsHeight : 0) }
     private var fetchesIcons: Bool { previewInsets == nil && !tab.isPrivate }
     private var backgroundTheme: XenonTheme { theme.background(ground) }
+    @ViewBuilder private var airborneSnow: some View {
+        if previewInsets == nil, backgroundTheme.collection == .christmas { SnowSky() }
+    }
     @Environment(\.tabOverviewPresented) private var overview
     @AppStorage(StartSection.key) private var sections = StartSection.standard
     /// The favorite being changed, or a new one being made.
@@ -192,7 +195,7 @@ struct NewTabView: View {
                 .background(alignment: .top) {
                     if glow {
                         backgroundTheme.horizon(markSize: StartPageMark.side, centerY: markCenter)
-                            .overlay { if backgroundTheme.collection == .christmas && !isPreview { SnowSky() } }
+                            .overlay { airborneSnow }
                             .padding(.horizontal, -sideInset)
                             .frame(height: 212 + contentTop).offset(y: -contentTop)
                     }
@@ -242,7 +245,7 @@ struct NewTabView: View {
                 Group {
                     if ready {
                         backgroundTheme.startCanvas(sparse: sparse)
-                            .overlay { if backgroundTheme.collection == .christmas && !isPreview { SnowSky() } }
+                            .overlay { airborneSnow }
                     } else { backgroundTheme.canvas }
                 }
                 .ignoresSafeArea(edges: isPreview ? [] : .all)

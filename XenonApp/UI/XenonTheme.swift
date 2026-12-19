@@ -684,6 +684,8 @@ private struct SnowField: UIViewRepresentable {
 
 /// The sheet and tab-picker backgrounds have no landing surfaces.
 struct Snowfall: View {
+    nonisolated init() {}
+
     enum Amount: String, CaseIterable {
         case off = "Off", light = "Light", medium = "Medium", heavy = "Heavy"
         static let key = "xenon.appearance.snowfall"
