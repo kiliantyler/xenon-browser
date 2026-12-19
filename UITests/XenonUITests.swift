@@ -140,7 +140,9 @@ final class XenonUITests: BrowserUITests {
         }
         origin = local
         openPrivateTab()
-        openAddress(try local.url().absoluteString)
+        // The page's synchronous request holds its renderer as soon as it commits, and XCTest cannot read a web view
+        // whose renderer is held, so the request for /wait, not the web view, shows that the page committed.
+        openAddress(try local.url().absoluteString, commits: false)
         wait(for: [requested], timeout: 15)
         app.buttons["Tabs"].firstMatch.tap()
         let close = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Close private tab,'")).firstMatch

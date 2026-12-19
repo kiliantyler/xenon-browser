@@ -535,6 +535,9 @@ private struct PrivacySettings: View {
                 }
             }
             Section {
+                NavigationLink("Unrecorded Sites") {
+                    UnrecordedSitesSettings().settingsPage("Unrecorded Sites")
+                }
                 NavigationLink("Website Data") { WebsiteDataSettings().settingsPage("Website Data") }
                 Button("Clear History and Website Data", role: .destructive) { confirmsClear = true }
                     .disabled(isClearing)
@@ -586,12 +589,75 @@ private struct FilterListSections: View {
 
 struct PrivateLockToggle: View {
     @EnvironmentObject private var browser: BrowserStore
-    @AppStorage(BrowserStore.privateLockKey) private var locks = false
+    @AppStorage private var locks: Bool
+    private let sites: Bool
+
+    init(sites: Bool = false) {
+        self.sites = sites
+        _locks = AppStorage(wrappedValue: false, sites ? BrowserStore.unrecordedSitesLockKey : BrowserStore.privateLockKey)
+    }
 
     var body: some View {
-        Toggle("Lock Private Tabs with " + PrivateLock.method.name, isOn: Binding { locks } set: { on in
-            Task { await browser.setPrivateLock(on) }
+        let title = sites ? "Lock with " : "Lock Private Tabs with "
+        Toggle(title + PrivateLock.method.name, isOn: Binding { locks } set: { on in
+            Task {
+                if sites { await browser.setUnrecordedSitesLock(on) } else { await browser.setPrivateLock(on) }
+            }
         })
+    }
+}
+
+private struct UnrecordedSitesSettings: View {
+    @EnvironmentObject private var browser: BrowserStore
+    @State private var address = ""
+
+    private var candidate: String? {
+        guard let result = BrowserAddressResolver(savedLink: true).resolveDetailed(address), result.kind == .direct,
+              let host = result.url.host, !host.isEmpty, !browser.isUnrecorded(result.url) else { return nil }
+        return host
+    }
+
+    private func add() {
+        guard let candidate else { return }
+        browser.addUnrecordedSite(candidate)
+        address = ""
+    }
+
+    var body: some View {
+        if browser.unrecordedSitesLocked {
+            PrivateLock(title: "Unrecorded Sites Are Locked", unlock: browser.unlockUnrecordedSites)
+                .onAppear { address = "" }
+        } else {
+            Form {
+                Section {
+                    HStack {
+                        TextField("Website address", text: $address)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.done)
+                            .onSubmit(add)
+                        BrowserControl(title: "Add website", symbol: "plus", feedback: .actionOwned, action: add)
+                            .frame(width: 44, height: 44)
+                            .disabled(candidate == nil)
+                    }
+                    let sites = browser.unrecordedSites.sorted()
+                    ForEach(sites, id: \.self) { host in
+                        Text(host).privacySensitive()
+                    }
+                    .onDelete { indices in
+                        for index in indices { Task { await browser.removeUnrecordedSite(sites[index]) } }
+                    }
+                } footer: {
+                    Text("These sites and their subdomains never appear in History or Recently Closed. Adding a site removes earlier visits, too.")
+                }
+                Section {
+                    PrivateLockToggle(sites: true)
+                } footer: {
+                    Text("When locked, the list stays hidden until you unlock it each time Xenon comes back to the screen.")
+                }
+            }
+        }
     }
 }
 

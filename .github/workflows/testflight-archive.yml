@@ -55,6 +55,10 @@ jobs:
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90
         with:
           xcode-version: '27.2'
+      # Internal builds skip setup-ios (and therefore XcodeGen). Older selected
+      # revisions predate the binary target and have no Rust crate.
+      - if: ${{ !inputs.verify-project && hashFiles('Core/AdblockFFI/Cargo.toml') != '' }}
+        run: scripts/third-party.sh --build
       - name: Restore the reserved pages before signing
         env:
           ARCHIVE_RECEIPT: ${{ secrets.ARCHIVE_RECEIPT }}

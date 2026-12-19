@@ -311,8 +311,8 @@ public final class BrowserSnapshots {
         }
     }
 
-    public func finish() async {
-        await picture?.value
+    public func finish(includingPictures: Bool = true) async {
+        if includingPictures { await picture?.value }
         await writer?.value
     }
 }

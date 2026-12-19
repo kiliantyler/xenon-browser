@@ -16,6 +16,7 @@ struct BrowserWalkthrough: View {
     @Environment(\.layoutDirection) private var direction
     private var recall = HiddenToolbarPreferences()
     private var contextual = ContextualButtonPreferences()
+    @State private var sampleUnrecorded = true
     @State private var swipeStart: Step?
     @State private var paging = false
     @ScaledMetric(relativeTo: .body) private var highlightLimit: CGFloat = 740
@@ -365,6 +366,61 @@ struct BrowserWalkthrough: View {
 
     @ViewBuilder private func preview(_ kind: ReleaseNotes.Highlight.Preview, active: Bool) -> some View {
         switch kind {
+        case .fullPageScreenshot:
+            let action = PageMenuItem.fullPageScreenshot
+            if let section = PageMenuItem.sections.first(where: { $0.more.contains(action) }),
+               let submenu = section.moreTitle {
+                HStack(spacing: 18) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Label(ToolbarButton.pageMenu.title, systemImage: ToolbarButton.pageMenu.symbol)
+                        Label(submenu, systemImage: section.moreSymbol)
+                        Label(action.title, systemImage: action.symbol)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(theme.tint)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .accessibilityElement(children: .combine)
+                    // A miniature article, independent of the current tab and its privacy mode.
+                    VStack(alignment: .leading, spacing: 5) {
+                        Capsule().fill(theme.tint).frame(width: 36, height: 5)
+                        Image(systemName: "mountain.2.fill")
+                            .foregroundStyle(theme.tint)
+                            .frame(maxWidth: .infinity, minHeight: 32)
+                            .background(theme.tint.opacity(0.14), in: .rect(cornerRadius: 5))
+                        ForEach(0..<2) { _ in
+                            VStack(alignment: .leading, spacing: 4) {
+                                ForEach(0..<3) { _ in Capsule().frame(height: 3) }
+                                Capsule().frame(width: 28, height: 3)
+                            }
+                            .foregroundStyle(theme.ink.opacity(0.3))
+                        }
+                    }
+                    .frame(width: 52)
+                    .padding(8)
+                    .background(theme.paper, in: .rect(cornerRadius: 10))
+                    .shadow(color: theme.tint.opacity(0.18), radius: 6, y: 3)
+                    .accessibilityHidden(true)
+                }
+                .padding(16)
+                .frame(maxWidth: 350)
+                .background(theme.panel, in: .rect(cornerRadius: 22))
+                .allowsHitTesting(false)
+            }
+        case .unrecordedSites:
+            VStack(alignment: .leading, spacing: 12) {
+                Text("example.org").font(.headline)
+                SiteSettingsPanel.recordingToggle($sampleUnrecorded)
+                Divider()
+                Label(sampleUnrecorded ? "Hidden from History and Recently Closed" : "Saved to History",
+                      systemImage: sampleUnrecorded ? "eye.slash" : "clock")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.leading)
+            .padding(18)
+            .frame(maxWidth: 350)
+            .background(theme.panel, in: .rect(cornerRadius: 22))
+            .animation(motion, value: sampleUnrecorded)
         case .contextualButtons:
             VStack(spacing: 12) {
                 HStack(spacing: 24) {

@@ -21,7 +21,13 @@ extension ReleaseNotes {
                   preview: .toolbarOverflow),
         Highlight(id: "contextual-buttons", after: boundary("1.6.0"), title: "A toolbar that adapts",
                   detail: "Extra buttons appear when you need them, then tuck away.",
-                  preview: .contextualButtons)
+                  preview: .contextualButtons),
+        Highlight(id: "unrecorded-sites", after: boundary("1.6.0"), title: "Choose what stays out of History",
+                  detail: "Turn on Don’t Record in Website Settings. You can lock your Unrecorded Sites list.",
+                  preview: .unrecordedSites),
+        Highlight(id: "full-page-screenshot", after: boundary("1.6.0"), title: "Capture the whole page",
+                  detail: "Save or share a webpage as one image, even when you’re halfway down.",
+                  preview: .fullPageScreenshot)
     ]
 
     private static let firstBatch = boundary("1.5.0")
@@ -38,7 +44,8 @@ extension ReleaseNotes {
 
     public struct Highlight: Hashable, Identifiable, Sendable {
         public enum Preview: Sendable {
-            case toolbarEditor, hiddenToolbars, trackingLinks, readerAppearance, toolbarOverflow, contextualButtons
+            case toolbarEditor, hiddenToolbars, trackingLinks, readerAppearance, toolbarOverflow, contextualButtons, unrecordedSites
+            case fullPageScreenshot
         }
         public enum Control: Sendable { case hiddenToolbars, trackingLinks }
 

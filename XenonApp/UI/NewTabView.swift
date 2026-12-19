@@ -327,27 +327,9 @@ struct NewTabView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: tile, maximum: tile * 1.4))], alignment: .leading,
                       spacing: rowSpacing) {
                 ForEach(browser.shortcuts.prefix(shown)) { favorite in
-                    let label = StartTile(title: favorite.title) {
-                        FavoriteIcon(favorite: favorite, fetches: fetchesIcons)
-                            .shadow(color: theme.secondary.opacity(0.15), radius: 5, y: 3)
-                    }
-                    // A preview takes no touches, so its tiles carry no menu, editor or drag of their own.
-                    if previewInsets != nil {
-                        label
-                    } else {
-                        Button { browser.navigate(favorite.address, in: tab, savedLink: true) } label: { label }
-                        .help(favorite.title)
-                        .favoriteActions(favorite, tab: tab, startTile: true)
-                        .draggable(favorite.id.uuidString) {
-                            FavoriteIcon(favorite: favorite, fetches: false)
-                        }
-                        .dropDestination(for: String.self) { items, _ in
-                            guard let source = items.first.flatMap(UUID.init(uuidString:)),
-                                  let index = browser.shortcuts.firstIndex(where: { $0.id == favorite.id }) else { return false }
-                            browser.moveFavorite(source, to: index)
-                            return true
-                        }
-                    }
+                    FavoriteTile(favorite: favorite, tab: tab, browser: browser, fetches: fetchesIcons,
+                                 interactive: previewInsets == nil)
+                        .equatable()
                 }
                 if !addInHeading {
                     addFavorite
@@ -643,6 +625,8 @@ extension XenonTheme {
                     .frame(height: sparse ? 442 : 267).clipped().opacity(sparse ? 0.78 : 0.53)
                     .mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom))
             }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -776,6 +760,47 @@ struct StartCard: View {
                     .foregroundStyle(.secondary)
                     .padding(.trailing, 4)
             }
+        }
+    }
+}
+
+/// A favorite on the start page. The page is drawn again for every change to its tab and to the store, many times
+/// while a new tab opens, and a full page holds every favorite. A tile is only built again when its favorite changes.
+private struct FavoriteTile: View, @MainActor Equatable {
+    let favorite: QuickLink
+    let tab: BrowserTab
+    /// Read when a tile is used, so it is no reason to draw the tile again.
+    let browser: BrowserStore
+    let fetches: Bool
+    /// A preview takes no touches, so its tiles carry no menu, editor or drag of their own.
+    let interactive: Bool
+    @Environment(\.browserTheme) private var theme
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.favorite == rhs.favorite && lhs.tab === rhs.tab && lhs.fetches == rhs.fetches
+            && lhs.interactive == rhs.interactive
+    }
+
+    var body: some View {
+        let label = StartTile(title: favorite.title) {
+            FavoriteIcon(favorite: favorite, fetches: fetches)
+                .shadow(color: theme.secondary.opacity(0.15), radius: 5, y: 3)
+        }
+        if interactive {
+            Button { browser.navigate(favorite.address, in: tab, savedLink: true) } label: { label }
+                .help(favorite.title)
+                .favoriteActions(favorite, tab: tab, startTile: true)
+                .draggable(favorite.id.uuidString) {
+                    FavoriteIcon(favorite: favorite, fetches: false)
+                }
+                .dropDestination(for: String.self) { items, _ in
+                    guard let source = items.first.flatMap(UUID.init(uuidString:)),
+                          let index = browser.shortcuts.firstIndex(where: { $0.id == favorite.id }) else { return false }
+                    browser.moveFavorite(source, to: index)
+                    return true
+                }
+        } else {
+            label
         }
     }
 }

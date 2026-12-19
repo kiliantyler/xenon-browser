@@ -9,6 +9,15 @@
     "licenseFile": "LICENSE"
   },
   {
+    "id": "adblock-rust",
+    "name": "adblock-rust",
+    "use": "Converting filter lists into WebKit rules",
+    "copyright": "© Brave Software and contributors",
+    "url": "https://github.com/brave/adblock-rust/tree/v0.13.7",
+    "license": "Mozilla Public License 2.0 (MPL 2.0)",
+    "licenseFile": "Licenses/MPL-2.0.json"
+  },
+  {
     "id": "easylist",
     "name": "EasyList and EasyPrivacy",
     "use": "Ad and tracker blocking",

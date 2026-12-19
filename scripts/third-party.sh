@@ -1,8 +1,29 @@
 #!/bin/sh
 # Use the same manifest for Xcode and CI. A build from the Xcode GUI has no Node on PATH.
 set -eu
+# SwiftPM and Xcode both resolve binary targets before any target build phase runs.
+if [ "$#" = 1 ] && [ "$1" = --build ]; then
+    crate=Core/AdblockFFI
+    output=.build/AdblockFFI.xcframework
+    mkdir -p .build
+    work=$(mktemp -d .build/adblock.XXXXXX)
+    trap 'rm -rf "$work"' EXIT
+    set --
+    for target in aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin; do
+        cargo build --locked --release --manifest-path "$crate/Cargo.toml" \
+            --target-dir .build/adblock --target "$target"
+        set -- "$@" -library "$PWD/.build/adblock/$target/release/libadblock_ffi.a" -headers "$PWD/$crate/include"
+    done
+    xcodebuild -create-xcframework "$@" -output "$work/AdblockFFI.xcframework"
+    if ! diff -qr "$work/AdblockFFI.xcframework" "$output" >/dev/null 2>&1; then
+        rm -rf "$output"
+        mv "$work/AdblockFFI.xcframework" "$output"
+    fi
+    exit 0
+fi
+
 if [ "$#" != 2 ] || { [ "$1" != --check ] && [ "$1" != --copy ]; }; then
-    echo "usage: scripts/third-party.sh --copy|--check <Xenon.app>" >&2
+    echo "usage: scripts/third-party.sh --build | --copy|--check <Xenon.app>" >&2
     exit 2
 fi
 

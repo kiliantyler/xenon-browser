@@ -31,6 +31,11 @@
       ],
       "message": "test-audit host: Stack exposes only the front card. Choose Tiles before checking private tab cards by their distinct titles."
     },
+    "host-adaptive-popover-anchor": {
+      "paths": ["Core/Tests"],
+      "patterns": ["\\.popoverPresentationController\\?\\.sourceView\\s*===\\s*\\w+\\s*\\|\\|\\s*\\w+\\.popoverPresentationController\\s*==\\s*nil"],
+      "message": "test-audit host: verify the presenter on every layout and the source view on popover layouts. A compact sheet can have a popover controller without an anchor."
+    },
     "clock-band-after-scroll": {
       "paths": ["Core/Tests"],
       "multiline": true,
@@ -43,10 +48,22 @@
       "patterns": ["let (\\w+) = app\\.staticTexts\\[[^\\n]+\\](?:(?!\\n    \\})[\\s\\S])*?\"toolbar\\.slot\\.\\w+\"(?:(?!\\n    \\}|\\.tap\\(\\)|dismiss\\()[\\s\\S])*?\\b\\1\\.(?:exists|appears\\()"],
       "message": "test-audit ready: close the modal toolbar editor before checking the lesson behind it."
     },
-    "ready-website-settings-menu": {
-      "paths": ["UITests/EdgeToolbarUITests.swift"],
+    "ready-swipe-delete": {
+      "paths": ["UITests/SettingsUITests.swift"],
       "multiline": true,
-      "patterns": ["func test\\w+\\([^\\n]*\\{(?:(?!\\n    \\}|orientation\\s*=\\s*\\.portrait)[\\s\\S])*?openTabBarFixture\\((?:(?!\\n    \\}|orientation\\s*=\\s*\\.portrait)[\\s\\S])*?openSettings\\(\\)"],
+      "patterns": ["\\.dragPageLeft\\(\\)\\s*app\\.buttons\\[\"Delete\"\\]\\.firstMatch\\.tap\\(\\)"],
+      "message": "test-audit ready: a full swipe can already delete a narrow row. Tap Delete only when exposed and check the row disappears."
+    },
+    "ready-privacy-settings-row": {
+      "paths": ["UITests/SettingsUITests.swift"],
+      "multiline": true,
+      "patterns": ["openSettingsPage\\(\"Privacy & Security\"\\)(?:(?!\\n    \\}|revealSettingsControl\\()[\\s\\S])*?app\\.buttons\\[\"(?:Unrecorded Sites|Website Data)\"\\]"],
+      "message": "test-audit ready: open lower Privacy destinations with openSettingsPage so a short phone sheet scrolls to the row."
+    },
+    "ready-website-settings-menu": {
+      "paths": ["UITests/EdgeToolbarUITests.swift", "UITests/SettingsUITests.swift"],
+      "multiline": true,
+      "patterns": ["func test\\w+\\([^\\n]*\\{(?:(?!\\n    \\}|orientation\\s*=\\s*\\.portrait)[\\s\\S])*?(?:openTabBarFixture|readingFixture)\\((?:(?!\\n    \\}|orientation\\s*=\\s*\\.portrait)[\\s\\S])*?openSettings\\(\\)"],
       "message": "test-audit ready: expose the website menu's Settings row in portrait on phones before using openSettings."
     },
     "ready-filter-chip-rest": {

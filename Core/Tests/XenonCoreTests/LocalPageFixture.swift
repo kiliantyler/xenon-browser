@@ -73,7 +73,7 @@ final class LocalPageFixture: @unchecked Sendable {
     private var awaitingResponse: [String: XCTestExpectation] = [:]
     private let started = ProcessInfo.processInfo.systemUptime
     private var connections = 0
-    private var events: [String] = []
+    private var events: [(at: TimeInterval, event: String)] = []
 
     init(timeout: TimeInterval = 15, truncateFirst: String? = nil, allowsCrossOrigin: Bool = false,
          resumeHTML: (@Sendable () -> Void)? = nil,
@@ -137,17 +137,27 @@ final class LocalPageFixture: @unchecked Sendable {
     @discardableResult
     func mark(_ step: String) -> Int { note(step) }
 
-    /// The timeline from `index` on: seconds since the fixture started listening, then the event. Routes and
-    /// connection numbers only, never bodies or headers.
+    /// Adds what the app reports it did at `uptime`, on the host clock the fixture keeps, to the timeline.
+    func note(_ event: String, atUptime uptime: TimeInterval) {
+        lock.withLock { events.append((uptime - started, event)) }
+    }
+
+    /// The timeline from `index` on, in time order: seconds since the fixture started listening, then the event.
+    /// Routes and connection numbers only, never bodies or headers.
     func trace(from index: Int = 0) -> String {
-        lock.withLock { events.dropFirst(index).joined(separator: "; ") }
+        lock.withLock {
+            guard events.indices.contains(index) else { return "" }
+            let from = events[index].at
+            return events.filter { $0.at >= from }.sorted { $0.at < $1.at }
+                .map { String(format: "%.2fs ", $0.at) + $0.event }.joined(separator: "; ")
+        }
     }
 
     @discardableResult
     private func note(_ event: String) -> Int {
         let elapsed = ProcessInfo.processInfo.systemUptime - started
         return lock.withLock {
-            events.append(String(format: "%.2fs ", elapsed) + event)
+            events.append((elapsed, event))
             return events.count - 1
         }
     }

@@ -49,8 +49,8 @@ final class FilterLists: ObservableObject {
     private static let choicesKey = "xenon.filters.choices"
     private static let checkedKey = "xenon.filters.checked"
     private static let shieldsKey = "xenon.filters.shields"
-    // Recheck older caches that could include editions without any supported rules.
-    private nonisolated static let identifierPrefix = "dev.kil.xenon.filters.v3."
+    // Recompile cached editions converted before adblock-rust, even when their text is unchanged.
+    private nonisolated static let identifierPrefix = "dev.kil.xenon.filters.v4."
     private static let snapshotKey = "xenon.filters.snapshot"
     private let defaults: UserDefaults
     private let directory: URL

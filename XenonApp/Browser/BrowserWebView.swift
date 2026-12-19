@@ -46,6 +46,7 @@ struct BrowserWebView: UIViewRepresentable {
 
     static func dismantleUIView(_ host: PageHost, coordinator: Coordinator) {
         coordinator.stopBandAnimation()
+        coordinator.tab.cancelScreenshot()
         DiagnosticLog.record("tab[\(coordinator.tab.shortID)] BrowserWebView.dismantleUIView")
         guard let webView = coordinator.tab.loadedWebView else { return }
         coordinator.tab.capturePagePreview()
@@ -60,10 +61,7 @@ struct BrowserWebView: UIViewRepresentable {
         if webView.overrideUserInterfaceStyle != style { webView.overrideUserInterfaceStyle = style }
         if tab.defaultZoom != defaultZoom { tab.defaultZoom = defaultZoom }
         if webView.allowsLinkPreview != linkPreviews { webView.allowsLinkPreview = linkPreviews }
-        // UI tests time each stage of a navigation from here: WebKit starting the page's process, Xenon allowing
-        // the navigation, Xenon allowing the page's response, then WebKit committing the document.
-        let marker = tab.committed ? "Page.committed" : tab.allowedResponse ? "Page.allowed"
-            : tab.allowedNavigation ? "Page.requested" : tab.pageProcessReady ? "Page.ready" : nil
+        let marker = tab.navigationMarker
         if webView.accessibilityIdentifier != marker { webView.accessibilityIdentifier = marker }
         let scroll = webView.scrollView
         if scroll.bounces != bounces { scroll.bounces = bounces }

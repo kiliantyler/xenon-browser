@@ -29,9 +29,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     @Published var title: String
     @Published var url: URL? {
+        // The Connection panel describes one page, so it closes once the tab moves on.
         didSet {
             if url != oldValue {
                 showsConnection = false
+                cancelScreenshot()
                 clearPopUps()
             }
         }
@@ -137,6 +139,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private(set) var previewGeneration = 0
     /// How many documents the tab has shown, so that an answer about one that has gone is let go.
     private var documents = 0
+    var screenshotID: UUID?
     weak var presentedDocument: PageDocument?
     weak var activePrintFormatter: UIPrintFormatter?
     private weak var panel: UIAlertController?
@@ -270,19 +273,44 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// so it opens when the rules arrive.
     private var heldForRules = false
     /// Whether the main frame has committed the page being loaded; until then WebKit still holds the last page's trust.
-    @Published private(set) var committed = false
+    @Published private(set) var committed = false {
+        didSet {
+            syncNavigationMarker()
+            if !committed { cancelScreenshot() }
+        }
+    }
     /// Whether Xenon has let WebKit show the main frame's response for the page being loaded. WebKit commits it next.
-    @Published private(set) var allowedResponse = false
+    @Published private(set) var allowedResponse = false { didSet { syncNavigationMarker() } }
+    /// WebKit asked Xenon to allow the main frame's navigation to the address last loaded. On a loaded machine its
+    /// page process asks seconds after the load while Xenon is idle, so UI tests time Xenon's allowance from here.
+    private(set) var askedNavigation = false { didSet { syncNavigationMarker() } }
     /// Xenon allowed the main frame's navigation to the address last loaded, so WebKit can send its request.
-    @Published private(set) var allowedNavigation = false
+    @Published private(set) var allowedNavigation = false { didSet { syncNavigationMarker() } }
+    /// WebKit started the main frame's load of that address, so its request is on its way. On a page process
+    /// launched for the load, this comes seconds after Xenon allowed it on a loaded machine.
+    @Published private(set) var startedNavigation = false { didSet { syncNavigationMarker() } }
     /// Whether the tab's page process has answered, to a new tab's no-op script or by starting a load.
     /// A slow machine can take seconds to launch one.
-    @Published private(set) var pageProcessReady = false
+    @Published private(set) var pageProcessReady = false { didSet { syncNavigationMarker() } }
     /// Whether the tab's page scripts are read, so Xenon can allow its next navigation at once.
     @Published private(set) var pageScriptsReady = false
     /// Whether an address submitted now is requested at once: the page process has answered, the page's scripts
     /// are read and the blocking rules have arrived. UI tests time a first request from here.
     var readyToLoad: Bool { committed || pageProcessReady && pageScriptsReady && privacySettings != nil }
+    /// UI tests time each stage of a navigation from here: WebKit starting the page's process, WebKit asking for
+    /// the navigation, Xenon allowing it, WebKit starting its load, Xenon allowing the page's response, then WebKit
+    /// committing the document.
+    var navigationMarker: String? {
+        committed ? "Page.committed" : allowedResponse ? "Page.allowed" : startedNavigation ? "Page.started"
+            : allowedNavigation ? "Page.requested" : askedNavigation ? "Page.asked"
+            : pageProcessReady ? "Page.ready" : nil
+    }
+
+    private func syncNavigationMarker() {
+        guard let webView = loadedWebView else { return }
+        let marker = navigationMarker
+        if webView.accessibilityIdentifier != marker { webView.accessibilityIdentifier = marker }
+    }
     private var finished = false
     private var hasRenderedDocument = false
     private var loadedFromForm = false
@@ -353,18 +381,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         return activate(configuration)
     }
 
-    /// Starts a new tab's page process alongside the keyboard, installs its page scripts, and records when it answers.
+    /// Starts a new tab's page process alongside the keyboard and records when it answers.
     func prewarm() {
         let webView = displayWebView()
         Task { [weak self] in
-            do { _ = try await webView.evaluateJavaScript("0") } catch { return }
-            await self?.scriptPreparation?.value
-            // Drain WebContent's FIFO queue after installing the page scripts so the first navigation
-            // does not wait behind the user-script IPC batch.
-            if self?.url == nil, self?.loadedWebView === webView {
-                do { _ = try await webView.evaluateJavaScript("0") } catch { return }
+            _ = try? await webView.evaluateJavaScript("0")
+            if self?.loadedWebView === webView {
+                self?.pageProcessReady = true
+                self?.traceNavigation("process ready", in: webView)
             }
-            if self?.loadedWebView === webView { self?.pageProcessReady = true }
         }
     }
 
@@ -430,6 +455,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             webView.underPageBackgroundColor = colour
         }
         loadedWebView = webView
+        syncNavigationMarker()
+        traceNavigation("view created", in: webView)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
@@ -464,16 +491,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             await self.preparePageScripts(for: nil, in: webView)
         }
         // A restored tab waits for privacy rules before starting its load; launch the page process in parallel
-        // so it is already running and drained of user-script IPC when the rules arrive.
+        // so it is already running when the rules arrive.
         webProcessWarmup?.cancel()
         webProcessWarmup = nil
         if let pendingLoad, privacySettings == nil, !shouldDeferPendingLoad(pendingLoad) {
             webProcessWarmup = Task { [weak self, weak webView] in
                 guard let webView else { return }
                 _ = try? await webView.evaluateJavaScript("0")
-                await self?.scriptPreparation?.value
-                if let self, self.loadedWebView === webView, self.currentNavigation == nil {
-                    _ = try? await webView.evaluateJavaScript("0")
+                if let self, self.loadedWebView === webView, !self.pageProcessReady {
+                    self.pageProcessReady = true
                 }
             }
         }
@@ -591,7 +617,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if restoring { reconstruction = navigation }
         committed = false
         allowedResponse = false
-        if !started { allowedNavigation = false }
+        if !started {
+            askedNavigation = false
+            allowedNavigation = false
+        }
+        startedNavigation = started
         startCoverDeadline()
     }
 
@@ -785,6 +815,17 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     var shortID: String { String(id.uuidString.prefix(6)) }
 
+    /// UI tests launch with `-xenon.navigationTrace YES` to read when each stage of a navigation happened, on the
+    /// host's uptime clock that their loopback fixture also keeps, so a stalled navigation names its wait.
+    private static let tracesNavigation = UserDefaults.standard.bool(forKey: "xenon.navigationTrace")
+
+    private func traceNavigation(_ event: String, in view: WKWebView? = nil) {
+        guard Self.tracesNavigation, let view = view ?? loadedWebView else { return }
+        let entry = String(format: "%.3f ", ProcessInfo.processInfo.systemUptime) + event
+        let kept = view.accessibilityValue.map { $0.split(separator: ";").suffix(23).map(String.init) } ?? []
+        view.accessibilityValue = (kept + [entry]).joined(separator: ";")
+    }
+
     func load(_ url: URL, prefersBundled: Bool = false, addressInput: String? = nil, searchQuery: String? = nil) {
         attemptedProcessRecovery = false
         attemptedBackgroundRecovery = false
@@ -804,7 +845,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         retireNavigation()
         committed = false
         allowedResponse = false
+        askedNavigation = false
         allowedNavigation = false
+        startedNavigation = false
         attemptedBundledRecovery = false
         recovering = false
         heldForRules = false
@@ -850,6 +893,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         self.pendingLoad = nil
         webProcessWarmup?.cancel()
         webProcessWarmup = nil
+        traceNavigation("load", in: webView)
         let navigation = webView.load(URLRequest(url: url))
         track(navigation, restoring: !pendingLoad.countsAsVisit)
     }
@@ -1308,6 +1352,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private func preparePageScripts(for page: URL?, in view: WKWebView) async {
         guard darkPages != nil, view === loadedWebView else { return }
         let (engine, source) = await readPageScripts()
+        traceNavigation("scripts read", in: view)
         guard view === loadedWebView else { return }
         // A prewarm call must not overwrite theme or script state for a navigation that already started.
         if page == nil, currentNavigation != nil || committed { return }
@@ -1627,6 +1672,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             controller.addUserScript(privacyScript)
             return
         }
+        traceNavigation("scripts reinstalled", in: webView)
         controller.removeAllUserScripts()
         controller.addUserScript(PopUpObserver.script)
         if let privacyScript { controller.addUserScript(privacyScript) }
@@ -1745,9 +1791,11 @@ extension BrowserTab: WKNavigationDelegate {
         guard loadedWebView === webView, let navigation, !retired.contains(navigation) else { return }
         cancelPanel()
         track(navigation, started: true)
+        startedNavigation = true
         holdPage(of: webView)
         // Only the page process reports a load it started.
         if !pageProcessReady { pageProcessReady = true }
+        traceNavigation("started", in: webView)
         DiagnosticLog.record("tab[\(shortID)] didStartProvisional url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate))")
     }
 
@@ -1783,6 +1831,7 @@ extension BrowserTab: WKNavigationDelegate {
         guard !committed, accepts(webView, navigation) else { return }
         committed = true
         hasRenderedDocument = true
+        traceNavigation("committed", in: webView)
         DiagnosticLog.record("tab[\(shortID)] didCommit url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate)) hasDrawn=\(hasDrawn)")
         clearPagePreview()
         failedNavigation = nil
@@ -1884,7 +1933,10 @@ extension BrowserTab: WKNavigationDelegate {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        if loadedWebView === webView { cancelPanel() }
+        if loadedWebView === webView {
+            cancelScreenshot()
+            cancelPanel()
+        }
         DiagnosticLog.record("tab[\(shortID)] webContentTerminated url=\(DiagnosticLog.redacted(webView.url, isPrivate: isPrivate))")
         guard loadedWebView === webView else { return }
         if failedNavigation != nil { return }
@@ -2055,6 +2107,11 @@ extension BrowserTab: WKNavigationDelegate {
         decidePolicyFor navigationAction: WKNavigationAction,
         preferences: WKWebpagePreferences
     ) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
+        // Marks when WebKit's ask reaches Xenon, so a late "policy asked" names WebKit or Xenon's own awaits below.
+        if navigationAction.targetFrame?.isMainFrame == true {
+            if loadedWebView === webView { askedNavigation = true }
+            traceNavigation("policy entered", in: webView)
+        }
         DiagnosticLog.record("tab[\(shortID)] decidePolicyAction url=\(DiagnosticLog.redacted(navigationAction.request.url, isPrivate: isPrivate)) type=\(navigationAction.navigationType.rawValue) main=\(navigationAction.targetFrame?.isMainFrame == true)")
         let page = (navigationAction.targetFrame?.isMainFrame == false ? webView.url : navigationAction.request.url)
             .map(Self.publicURL)
@@ -2148,8 +2205,10 @@ extension BrowserTab: WKNavigationDelegate {
             }
         }
         if navigationAction.targetFrame?.isMainFrame == true, !navigationAction.shouldPerformDownload {
+            traceNavigation("policy asked", in: webView)
             await preparePageScripts(for: url, in: webView)
             if loadedWebView === webView { allowedNavigation = true }
+            traceNavigation("policy allowed", in: webView)
         }
         return (navigationAction.shouldPerformDownload ? .download : .allow, preferences)
     }
@@ -2203,8 +2262,10 @@ extension BrowserTab {
             return .download
         }
         if navigationResponse.isForMainFrame, let final = navigationResponse.response.url {
+            traceNavigation("response asked", in: webView)
             await preparePageScripts(for: final, in: webView)
             if loadedWebView === webView { allowedResponse = true }
+            traceNavigation("response allowed", in: webView)
         }
         return .allow
     }

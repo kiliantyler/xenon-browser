@@ -59,6 +59,7 @@ final class BrowserStore: ObservableObject {
         var loadToken: Task<Void, Never>?
         var pendingLibraryWrites = Set<String>()
         var clearedHistory = false
+        var removedHosts = Set<String>()
         var removedDates: [Range<Date>] = []
         var libraryRevision = 0
         let defaults: UserDefaults
@@ -91,6 +92,7 @@ final class BrowserStore: ObservableObject {
         @Published var shortcuts: [QuickLink] { didSet { invalidateSuggestions() } }
         @Published var history: [HistoryEntry] { didSet { invalidateSuggestions() } }
         @Published var readingList: [Bookmark]
+        @Published var unrecordedSites: Set<String> { didSet { invalidateSuggestions() } }
         @Published var shieldExceptions: Set<String>
         @Published var pastSearches: [String]
         @Published var siteSettings: [String: SiteSettings]
@@ -189,6 +191,9 @@ final class BrowserStore: ObservableObject {
             readingList = []
             shortcuts = []
             history = []
+            let exclusions = Set(BrowserStore.read(defaults, [String].self, key: Keys.unrecordedSites) ?? [])
+            unrecordedSites = exclusions
+            removedHosts = exclusions
             shieldExceptions = Set(BrowserStore.read(defaults, [String].self, key: Keys.shieldExceptions) ?? [])
             pastSearches = BrowserStore.read(defaults, [String].self, key: Keys.searches) ?? []
             siteSettings = BrowserStore.read(defaults, [String: SiteSettings].self, key: Keys.sites) ?? [:]
@@ -247,7 +252,7 @@ final class BrowserStore: ObservableObject {
             if !supportsMultipleScenes { defaults.set(sceneID, forKey: Keys.singleScene) }
             if let current = windows.allObjects.first(where: { $0.session.tabs == session.tabs }),
                sameScene || current.needsLiveHandoff {
-                if !sameScene { current.relockPrivate() }
+                if !sameScene { current.relock() }
                 return current
             }
             if sceneIDs.insert(id).inserted { defaults.set(Array(sceneIDs), forKey: Keys.scenes) }
@@ -276,6 +281,31 @@ final class BrowserStore: ObservableObject {
             if sceneIDs.remove(id) != nil { defaults.set(Array(sceneIDs), forKey: Keys.scenes) }
             for key in [session.tabs, session.groups, session.closed] { snapshots.remove(key) }
             forgetPicture(for: session)
+        }
+
+        // A rule can reach disk before a window's cleanup. Enforce it at restore too.
+        func closedTabs(for key: String) -> [ClosedTab] {
+            let saved: [ClosedTab] = snapshots.pendingValue(forKey: key)
+                ?? BrowserStore.read(defaults, [ClosedTab].self, key: key) ?? []
+            guard !unrecordedSites.isEmpty else { return saved }
+            let kept = saved.filter { !BrowserStore.matches($0.url?.host, in: unrecordedSites) }
+            if kept.count != saved.count { snapshots.save(kept, key: key) }
+            return kept
+        }
+
+        // Include scenes UIKit hasn't reconnected yet, even if a rule is about to be removed.
+        func purgeClosedTabs() {
+            var keys = Set(sceneIDs.map { session(for: $0).closed })
+            for window in windows.allObjects {
+                let key = window.session.closed
+                keys.remove(key)
+                let kept = window.recentlyClosed.filter { !window.isUnrecorded($0.url) }
+                if kept.count != window.recentlyClosed.count {
+                    window.recentlyClosed = kept
+                    snapshots.save(kept, key: key)
+                }
+            }
+            for key in keys { _ = closedTabs(for: key) }
         }
 
         func invalidateHistory() {
@@ -448,7 +478,8 @@ final class BrowserStore: ObservableObject {
             }
         }
     }
-    private var privateLockGeneration = 0
+    @Published private(set) var unrecordedSitesUnlocked = false
+    private var lockGeneration = 0
     /// The login token of the saved Kagi Session Link. Private tabs sign in to Kagi with it.
     private var kagiSession: KagiSession { profile.kagiSession }
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
@@ -476,6 +507,7 @@ final class BrowserStore: ObservableObject {
     private var handLink: @MainActor (URL, LinkApp?) async -> Bool { profile.handLink }
     private var authenticateOwner: @MainActor (String) async -> Bool { profile.authenticateOwner }
 
+    static let unrecordedSitesLockKey = "xenon.unrecordedSites.lock"
     static let privateLockKey = "xenon.private.lock"
     static let privateBlockingKey = "xenon.private.block"
 
@@ -503,8 +535,7 @@ final class BrowserStore: ObservableObject {
         let defaults = profile.defaults
         self.defaults = defaults
         haptics = BrowserHaptics(defaults: defaults)
-        recentlyClosed = profile.snapshots.pendingValue(forKey: session.closed)
-            ?? Self.read(defaults, [ClosedTab].self, key: session.closed) ?? []
+        recentlyClosed = profile.closedTabs(for: session.closed)
         groups = profile.snapshots.pendingValue(forKey: session.groups)
             ?? Self.read(defaults, [TabGroup].self, key: session.groups) ?? []
         profile.windows.add(self)
@@ -630,6 +661,10 @@ final class BrowserStore: ObservableObject {
         }
         if !profile.clearedHistory {
             var previous = saved.history
+            if !profile.removedHosts.isEmpty {
+                previous.removeAll { Self.matches($0.url.host, in: profile.removedHosts) }
+                if previous.count != saved.history.count { profile.pendingLibraryWrites.insert(Keys.history) }
+            }
             for range in profile.removedDates { previous = previous.compactMap { $0.excluding(range) } }
             if !profile.removedDates.isEmpty { previous.sort { $0.lastVisitedAt > $1.lastVisitedAt } }
             if !history.isEmpty {
@@ -646,6 +681,7 @@ final class BrowserStore: ObservableObject {
         profile.hydrateLibrary = nil
         profile.refreshSystemLibrary()
         profile.removedDates.removeAll()
+        profile.removedHosts.removeAll()
         for key in profile.pendingLibraryWrites {
             switch key {
             case Keys.bookmarks: persist(bookmarks, key: key)
@@ -1009,7 +1045,7 @@ final class BrowserStore: ObservableObject {
                              group: tab.group, position: position, pinned: tab.isPinned,
                              selected: tab.id == selectedTabID)
         }
-        let recents = undoTabs.reversed().filter { $0.url != nil }
+        let recents = undoTabs.reversed().filter { $0.url != nil && !isUnrecorded($0.url) }
         if !recents.isEmpty {
             recentlyClosed = Array((recents + recentlyClosed).prefix(10))
             persist(recentlyClosed, key: session.closed)
@@ -1320,8 +1356,11 @@ final class BrowserStore: ObservableObject {
     func suggestions(for typed: String, in tab: BrowserTab) -> Task<AddressSuggestions.LocalResults, Never> {
         if let cached = localResults[tab.id], cached.typed == typed { return cached.work }
         endSuggestions(in: tab)
+        let sites = unrecordedSites
         let work = AddressSuggestions.LocalResults.rank(typed, visited: suggestedActivity(in: tab).visits,
-                                                        bookmarks: bookmarks, favorites: shortcuts)
+                                                        bookmarks: bookmarks, favorites: shortcuts) {
+            Self.matches($0.host, in: sites)
+        }
         localResults[tab.id] = (typed, work)
         return work
     }
@@ -1334,7 +1373,9 @@ final class BrowserStore: ObservableObject {
     }
 
     func suggestedTabs(in tab: BrowserTab) -> [BrowserTab] {
-        tabs.filter { $0.id != tab.id && $0.isPrivate == tab.isPrivate && $0.url != nil && !isLocked($0) }
+        tabs.filter {
+            $0.id != tab.id && $0.isPrivate == tab.isPrivate && $0.url != nil && !isLocked($0) && !isUnrecorded($0.url)
+        }
     }
 
     func navigate(_ input: String, in tab: BrowserTab, savedLink: Bool = false) {
@@ -1627,7 +1668,7 @@ final class BrowserStore: ObservableObject {
         isBackgrounded = true
         deferredHighlights = false
         if leftAt == nil { leftAt = .now }
-        relockPrivate()
+        relock()
         for tab in tabs { tab.noteBackgrounding() }
     }
 
@@ -1656,8 +1697,13 @@ final class BrowserStore: ObservableObject {
         }
     }
 
+    private func relock() {
+        lockGeneration += 1
+        unrecordedSitesUnlocked = false
+        relockPrivate()
+    }
+
     private func relockPrivate() {
-        privateLockGeneration += 1
         privateUnlocked = false
         if privateIsLocked {
             for tab in tabs where tab.isPrivate {
@@ -1668,17 +1714,84 @@ final class BrowserStore: ObservableObject {
     }
 
     func setPrivateLock(_ enabled: Bool) async {
-        if !enabled {
-            guard await confirmOwner("Turn off the private browsing lock") else { return }
+        await setLock(enabled, key: Self.privateLockKey, reason: "Turn off the private browsing lock") { window in
+            if window === self { window.privateUnlocked = true } else { window.relockPrivate() }
         }
-        defaults.set(enabled, forKey: Self.privateLockKey)
-        for window in profile.windows.allObjects where window !== self { window.relockPrivate() }
-        privateUnlocked = true
+    }
+
+    func setUnrecordedSitesLock(_ enabled: Bool) async {
+        await setLock(enabled, key: Self.unrecordedSitesLockKey, reason: "Turn off the Unrecorded Sites lock") { window in
+            window.unrecordedSitesUnlocked = window === self
+        }
+    }
+
+    private func setLock(_ enabled: Bool, key: String, reason: String, update: (BrowserStore) -> Void) async {
+        if !enabled {
+            guard await confirmOwner(reason) else { return }
+        }
+        defaults.set(enabled, forKey: key)
+        for window in profile.windows.allObjects {
+            window.lockGeneration += 1
+            update(window)
+        }
     }
 
     private func confirmOwner(_ reason: String) async -> Bool {
-        let generation = privateLockGeneration
-        return await authenticateOwner(reason) && generation == privateLockGeneration
+        let generation = lockGeneration
+        return await authenticateOwner(reason) && generation == lockGeneration
+    }
+
+    var unrecordedSitesLocked: Bool {
+        !unrecordedSitesUnlocked && defaults.bool(forKey: Self.unrecordedSitesLockKey)
+    }
+
+    func unlockUnrecordedSites() async {
+        if await confirmOwner("Show your Unrecorded Sites") { unrecordedSitesUnlocked = true }
+    }
+
+    var unrecordedSites: Set<String> { profile.unrecordedSites }
+
+    func isUnrecorded(_ url: URL?) -> Bool {
+        Self.matches(url?.host, in: unrecordedSites)
+    }
+
+    func addUnrecordedSite(_ host: String) {
+        guard !Self.matches(host, in: unrecordedSites), let host = normalizedHost(host) else { return }
+        profile.unrecordedSites.insert(host)
+        persist(Array(unrecordedSites).sorted(), key: Keys.unrecordedSites)
+        // A launch read may finish even after the user removes the new rule.
+        if profile.hydrateLibrary != nil { profile.removedHosts.insert(host) }
+        history.removeAll { Self.matches($0.url.host, in: [host]) }
+        persist(history, key: Keys.history)
+        for window in profile.windows.allObjects { window.invalidateUndo(for: Keys.history) }
+        profile.purgeClosedTabs()
+        haptics.play(.libraryChange)
+    }
+
+    func resumeRecording(for host: String) async {
+        guard let host = normalizedHost(host) else { return }
+        await removeUnrecordedSites(unrecordedSites.filter { host.isHost(within: $0) })
+    }
+
+    func removeUnrecordedSite(_ host: String) async {
+        await removeUnrecordedSites([host])
+    }
+
+    private func removeUnrecordedSites(_ sites: Set<String>) async {
+        guard !sites.isEmpty else { return }
+        if unrecordedSitesLocked {
+            guard await confirmOwner("Remove a website from Unrecorded Sites") else { return }
+        }
+        // Keep the persisted rule until both activity stores are clean. A restart
+        // before then replays the purge, even for a removal during launch.
+        let generation = lockGeneration
+        profile.purgeClosedTabs()
+        await profile.hydrateLibrary?.value
+        await snapshots.finish(includingPictures: false)
+        guard generation == lockGeneration, !sites.isDisjoint(with: unrecordedSites) else { return }
+        profile.unrecordedSites.subtract(sites)
+        persist(Array(unrecordedSites).sorted(), key: Keys.unrecordedSites)
+        haptics.play(.libraryChange)
     }
 
     /// A device with no way to ask answers yes.
@@ -1751,7 +1864,7 @@ final class BrowserStore: ObservableObject {
 
     func shieldsAreEnabled(for url: URL?) -> Bool {
         guard preferences.privacy.shieldLevel != .off else { return false }
-        guard let host = normalizedHost(url?.host) else { return true }
+        guard let host = url?.host else { return true }
         return !isExcepted(host)
     }
 
@@ -2006,7 +2119,7 @@ final class BrowserStore: ObservableObject {
             return isLocked(tab)
         }
         tab.isExcepted = { [weak self] url in
-            guard let self, let host = normalizedHost(url.host) else { return false }
+            guard let self, let host = url.host else { return false }
             return isExcepted(host)
         }
         if rulesReady { configure(tab) }
@@ -2022,6 +2135,7 @@ final class BrowserStore: ObservableObject {
             tab.offeredTheme = .t3
         }
 
+        guard !isUnrecorded(url) else { return }
         let key = historyKey(url)
         if let index = history.firstIndex(where: { historyKey($0.url) == key }) {
             history[index].recordVisit(title: title)
@@ -2137,15 +2251,26 @@ final class BrowserStore: ObservableObject {
 
     /// The name a site's settings are kept under.
     nonisolated static func siteHost(_ host: String?) -> String? {
-        guard var host = host?.lowercased(), !host.isEmpty else { return nil }
+        guard var host = host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")),
+              !host.isEmpty else { return nil }
         if host.hasPrefix("www.") { host.removeFirst(4) }
         return host
     }
 
     private func isExcepted(_ host: String) -> Bool {
-        shieldExceptions.contains { exception in
-            host == exception || host.hasSuffix(".\(exception)")
+        Self.matches(host, in: shieldExceptions)
+    }
+
+    nonisolated private static func matches(_ host: String?, in sites: Set<String>) -> Bool {
+        guard !sites.isEmpty, let host = siteHost(host) else { return false }
+        // Look up only this host and its parents, even for a large list.
+        var domain = host[...]
+        while !domain.isEmpty {
+            if sites.contains(String(domain)) { return true }
+            guard let dot = domain.firstIndex(of: ".") else { break }
+            domain = domain[domain.index(after: dot)...]
         }
+        return false
     }
 
     private func persist<T: Encodable & Sendable>(_ value: T, key: String) {
@@ -2200,6 +2325,7 @@ final class BrowserStore: ObservableObject {
         static let folders = "browser.bookmarkFolders.v1"
         static let bookmarks = "browser.bookmarks.v1"
         static let history = "browser.history.v1"
+        static let unrecordedSites = "browser.unrecordedSites.v1"
         static let shieldExceptions = "browser.shieldExceptions.v1"
         static let shortcuts = "browser.shortcuts.v1"
         static let session = "browser.session.v1"

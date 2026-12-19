@@ -2,6 +2,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
+import { createServer } from "node:http";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { changedPaths, gitIn, select } from "@maudecode/ci/lib/suites.js";
@@ -92,8 +93,11 @@ const phoneSmoke = [held, ...address, shortRail];
 const shared = [...hostedSmoke, ...address, tabs, website];
 const viewport = journey("Viewport", "testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem");
 const listen = journey("PageTools", "testListeningMakesRoomOnTheSideToolbar");
+const screenshot = journey("PageTools", "testFullPageScreenshotOpensShareSheet");
 const readingVoice = journey("Settings", "testListenVoiceCanFollowSystemSpeech");
 const toolbarHighlight = journey("Settings", "testToolbarHighlightKeepsChosenActionInMore");
+const screenshotHighlight = journey("Settings", "testScreenshotHighlightShowsThePageMenuRoute");
+const unrecordedHighlight = journey("Settings", "testUnrecordedSitesHighlightPracticesWithoutChangingTheList");
 const contextualHighlight = journey("Settings", "testContextualHighlightOffersTheSharedSetting");
 const buttonChoices = journey("Settings", "testContextualButtonsKeepChoicesForEachContext");
 const readerToolbar = journey("PageTools", "testReaderAndListeningShareTheSideToolbar");
@@ -105,7 +109,8 @@ const cookies = [session + "/testOneTrustSavesOnlyRequiredCookies", session + "/
   session + "/testDisablingCookieAnswersRemovesTheScriptOnNextNavigation"];
 const darkPages = [session + "/testLiveSchemeObservationInEitherScriptOrder",
   session + "/testPrivateDarkPageReevaluatesLateStylesAndAppearance", privacy + "/testTurningOffDarkPagesRemovesAnOutstandingPreload"];
-const filters = [privacy + "/testLocalRulesReachFirstAndLazyPagesAndFollowSiteAndPrivateSettings",
+const filters = [privacy + "/testFreshInstallCompilesBundledFiltersOffline",
+  privacy + "/testLocalRulesReachFirstAndLazyPagesAndFollowSiteAndPrivateSettings",
   privacy + "/testAdOptOutKeepsTrackersBlockedWithoutWaitingForCompilation"];
 const library = journey("Library", "testHistoryFromEmptyOverviewSettingsShowsTheChosenPage");
 const typing = journey("Address", "testTypingReplacesOnlyTheCompletedAddressSuffix");
@@ -114,6 +119,9 @@ const link = hosted + "/LinkConsentTests/testTappedLinkIsCleanedBeforeTheFirstRe
 const reader = ["testReaderExplainsWhenThePageHasNoArticle", "testLeavingReaderRestoresTheOriginalPageScrollPosition",
   "testWebsiteReaderOpensArticlesOnTheNextVisit"].map(name => journey("PageTools", name));
 const owners = {
+  "Browser/PageOutput": [screenshot, ...["FullPageScreenshotKeepsOneCopyOfEachBandInTheSplitTab",
+    "PrivateLockCancelsPendingScreenshotEvenAfterUnlock", "OversizedPageRefusesScreenshotWithoutSharingAPartialImage",
+    "PrivateLockDismissesMarkup", "PrivateLockDismissesExport"].map(name => session + "/test" + name)],
   "UI/ReaderAppearance": reader,
   "Browser/SpokenArticle": [listen, readingVoice, session + "/testListenToPagePrefersInstalledHighQualityVoicesInTheSpeechLanguage",
     session + "/testOnlyTheFirstListenWithoutAnInstalledVoiceOffersSettings"],
@@ -124,12 +132,13 @@ const owners = {
   "Browser/Downloads": [hosted + "/DownloadStoreTests", journey("PageTools", "testInterruptedDownloadOffersRetryAndReplacesTheFailure")],
   "Browser/BrowserHaptics": [journey("Settings", "testHapticStrengthPersistsWhenOpenedFromSearch")],
   "Browser/BrowserStore": shared,
-  "Browser/BrowserTab": shared,
+  // A History row with no tab open creates the web view, so WebKit launches its page process at the load.
+  "Browser/BrowserTab": [...shared, library],
   "Browser/BrowserWebView": [...shared, viewport],
   "UI/BrowserRootView": chrome,
   "UI/BrowserChrome": chrome,
   "UI/BrowserNotices": [held, journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
-  "UI/SettingsView": [launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
+  "UI/SettingsView": [journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
     journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab"),
     journey("Settings", "testBackgroundChoicesOpenWhileReorderingStartSections"),
     journey("StartPage", "testTheStartPageShowsTheSectionsChosenForIt")],
@@ -150,11 +159,13 @@ const owners = {
     journey("EdgeToolbar", "testToolbarTrayScrollsFromAButtonWithoutAddingIt")],
   "UI/BrowserWalkthrough": ["EssentialsKeepPracticeGesturesOnTheirPage", "PowerFeaturesPageOnFromYoureSet",
     "TabLayoutCarriesIntoSettings", "ReplaysFromAboutAndEditsLiveSettings"].map(name => journey("Settings", "testWalkthrough" + name))
-    .concat(resizeHighlight, toolbarHighlight, contextualHighlight)
+    .concat(resizeHighlight, toolbarHighlight, contextualHighlight, unrecordedHighlight, screenshotHighlight)
     .concat(["testSkippedWalkthroughStaysClosedAfterRelaunch", "testWelcomeCookieChoiceCarriesIntoPrivacySettings",
       "testHighlightsPageBySwipeAndSideTap"].map(name => journey("Settings", name))),
-  "UI/ShieldsPanel": [...filters, website],
-  "UI/PrivateLock": [...shared, session + "/testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs"],
+  "UI/ShieldsPanel": [...filters, website, journey("Settings", "testWebsiteSettingsExcludesTheCurrentSite")],
+  "UI/PrivateLock": [...shared, journey("Settings", "testUnrecordedSitesLockHidesTheEditor"),
+    session + "/testUnrecordedSitesLockRejectsLateRepliesAndGuardsRemoval",
+    session + "/testAnOwnerAnswerFromBeforeBackgroundingCannotUnlockPrivateTabs"],
   // A page tapped as the address covers fade out (XenonTheme.fade) proves the covers stop taking touches.
   "UI/XenonTheme": [session + "/testSkySheetColorsThePresentationBelowItsContent", settings, journey("Settings", "testSwipingBackFromSupportReturnsToLockedTheme"),
     journey("Xenon", "testRevealedPasswordInRegularTab")],
@@ -169,7 +180,7 @@ const core = {
   AppLinks: owners["Browser/AppLinks"], FilterLists: filters, Privacy: [signals, privateTabs, website],
   BrowserLayout: chrome, BrowserMenus: [settings, search, rail], AddressResolution: suggestions,
   PublicSuffixList: [signals, navigation], LibraryModels: shared, TabSets: [session + "/testRestoresAllRegularTabsAndKeepsTheFrontTab", tabs],
-  ReleaseHighlights: [session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption", toolbarHighlight, contextualHighlight,
+  ReleaseHighlights: [session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption", toolbarHighlight, contextualHighlight, unrecordedHighlight, screenshotHighlight,
     journey("Settings", "testHighlightsPageBySwipeAndSideTap")],
   SiteIcons: [hosted + "/SiteIconLifecycleTests"],
 };
@@ -214,7 +225,8 @@ function testOwner(name) {
   return hostedTests.has(name) ? hosted + "/" + hostedTests.get(name) : ui + "/" + name;
 }
 
-const packageInput = path => path.startsWith("Core/") || path === "Package.swift" || path === "Package.resolved";
+const converterInput = path => path.startsWith("Core/AdblockFFI/") || path === "rust-toolchain.toml";
+const packageInput = path => converterInput(path) || path.startsWith("Core/") || path === "Package.swift" || path === "Package.resolved";
 
 export function plan(paths, methods = new Map()) {
   const chosen = new Set();
@@ -236,7 +248,11 @@ export function plan(paths, methods = new Map()) {
     const model = /^Core\/Sources\/XenonCore\/(\w+)\.swift$/.exec(path)?.[1];
     const suite = /^Core\/Tests\/XenonCoreTests\/(\w+)\.swift$/.exec(path)?.[1];
     const feature = app ?? model;
-    if (feature && Object.hasOwn(app ? owners : core, feature)) {
+    if (converterInput(path)) {
+      add(filters);
+    } else if (path === "XenonApp/Resources/Acknowledgements.json") {
+      add([hosted + "/AcknowledgementsTests", journey("Settings", "testAcknowledgementsCreditAComponentWithItsLicence")]);
+    } else if (feature && Object.hasOwn(app ? owners : core, feature)) {
       add((app ? owners : core)[feature]);
       if (phoneOwners.has(feature)) onPhone(phoneSmoke);
     } else if (path.startsWith("UITests/")) {
@@ -269,7 +285,7 @@ export function plan(paths, methods = new Map()) {
       onPhone(phoneSmoke);
     }
   }
-  if (chosen.has(resizeHighlight)) onPhone([resizeHighlight]);
+  onPhone([resizeHighlight, screenshot, screenshotHighlight].filter(id => chosen.has(id)));
   const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
   if (paths.some(packageInput)) result.swift = true;
   if (fallback) result.fallback = fallback;
@@ -467,6 +483,11 @@ function describe({ devices, tests }) {
   }
 }
 
+// XCTest's own launch of the app failed before any app or test code ran. On hosted iPads testmanagerd has
+// relayed a launched app's process ID over a minute late, while its background-priority RunningBoard queue
+// waited for one of the runner's three CPUs (XEN-319). Report these apart from app and test stages.
+const xctestLaunch = /^(?:Application '[\w.]+' does not have a process ID|Failed to terminate [\w.]+:\d+)/;
+
 // Preserve call order rather than sorting randomly named result directories. Do not
 // export raw failure messages, URLs or device identifiers in the triage artifact.
 function testHistories(reports) {
@@ -474,10 +495,11 @@ function testHistories(reports) {
   for (const { devices, tests } of reports) {
     if (devices.length !== 1) throw new Error("Compare single-device bundles only");
     const [{ modelName, osVersion }] = devices;
-    for (const { id, result, seconds } of tests) {
+    for (const { id, result, seconds, failures = [] } of tests) {
       const key = JSON.stringify([modelName, osVersion, id]);
       const row = rows.get(key) ?? { modelName, osVersion, id, attempts: [] };
-      row.attempts.push({ result, seconds });
+      const launch = result === "Failed" && failures.length && failures.every(message => xctestLaunch.test(message));
+      row.attempts.push({ result, seconds, ...launch && { stage: "XCTest launch" } });
       rows.set(key, row);
     }
   }
@@ -508,7 +530,8 @@ function reportHealth({ commit, shard }, reports) {
   if (!findings.length) lines.push("No slow or failed cases recorded.");
   for (const row of findings) {
     const label = [row.id, row.modelName, row.osVersion].join(" ").replace(/[^a-zA-Z0-9_./():, -]/g, "_");
-    const outcomes = row.attempts.map(a => a.result + (a.seconds == null ? "" : " " + a.seconds.toFixed(1) + "s"));
+    const outcomes = row.attempts.map(a => a.result + (a.seconds == null ? "" : " " + a.seconds.toFixed(1) + "s")
+      + (a.stage ? " in " + a.stage : ""));
     lines.push("- `" + label + "` " + outcomes.join(" → ") + (row.flaky ? " **Recovered on retry**" : ""));
   }
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
@@ -520,7 +543,16 @@ function run(command, args, env = process.env) {
   if (child.status !== 0) throw new Error(command + " exited with " + (child.signal || child.status));
 }
 
+// A local run can build both SwiftPM and Xcode products, or just one of them.
+let builtDependencies = false;
+function buildDependencies() {
+  if (builtDependencies) return;
+  run("scripts/third-party.sh", ["--build"]);
+  builtDependencies = true;
+}
+
 function fast(swift = true) {
+  buildDependencies();
   run("node", ["scripts/check-responsiveness.mjs"]);
   if (swift) run("xcrun", ["swift", "test", "--jobs", "3"]);
 }
@@ -558,6 +590,7 @@ async function full(pad, handset, parallel) {
 // Compile without reserving a device. Once this process exits, the pool can
 // build another checkout while Simlock leases a simulator for XCTest.
 function buildLocalTests(source = checkout()) {
+  buildDependencies();
   const derivedData = resolve("DerivedData");
   run("xcodebuild", ["build-for-testing", "-project", "Xenon.xcodeproj", "-scheme", "Xenon",
     "-derivedDataPath", derivedData, "-destination", "generic/platform=iOS Simulator",
@@ -642,6 +675,51 @@ async function recoverIdleStall(path, selection, build, recovery) {
   const skip = [...completed].filter(id => pending.some(parent => id.startsWith(parent + "/")));
   console.warn("Continuing unrun tests on a fresh lease", pending, "excluding", skip);
   return simulate(pending, destination, build, 0, undefined, { device, skip });
+}
+
+// After a hosted boot, WebKit can take seconds to commit its first documents (XEN-284), which
+// costs the first tests their 5 s commit stage. Boot the shard's simulator and load loopback
+// pages in Safari until one commits within a second. A failed warm-up leaves xcodebuild to boot.
+async function warmSimulator(destination) {
+  const started = Date.now();
+  const server = createServer((request, response) => {
+    server.emit(request.url);
+    response.setHeader("Content-Type", "text/html");
+    response.end("<!doctype html><title>Warm-up</title><script>fetch('/committed' + location.search)</script>");
+  });
+  try {
+    let id = destination.match(/^id=(.+)$/)?.[1];
+    const name = destination.match(/^name=([^,]+),OS=latest$/)?.[1];
+    if (!id && name) {
+      const { devices } = JSON.parse(execFileSync("xcrun", ["simctl", "list", "devices", "available", "-j"], { encoding: "utf8" }));
+      const runtime = Object.keys(devices).filter(key => /\.iOS-[\d-]+$/.test(key))
+        .sort((a, b) => b.localeCompare(a, "en", { numeric: true }))
+        .find(key => devices[key].some(device => device.name === name));
+      id = runtime && devices[runtime].find(device => device.name === name).udid;
+    }
+    if (!id) throw new Error("no simulator matches " + destination);
+    execFileSync("xcrun", ["simctl", "bootstatus", id, "-b"], { stdio: "ignore", timeout: 600_000 });
+    const booted = Date.now();
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const pages = [];
+    for (let page = 1; Date.now() - booted < 180_000; page++) {
+      const opened = Date.now();
+      // The synchronous launch blocks the event loop, so the page cannot report before the wait starts.
+      execFileSync("xcrun", ["simctl", "openurl", id, `http://127.0.0.1:${server.address().port}/?page=${page}`]);
+      await once(server, "/committed?page=" + page, { signal: AbortSignal.timeout(60_000) });
+      pages.push((Date.now() - opened) / 1000);
+      if (pages.at(-1) < 1) break;
+    }
+    spawnSync("xcrun", ["simctl", "terminate", id, "com.apple.mobilesafari"], { stdio: "ignore" });
+    console.log("Warmed", destination, id, "booted in", (booted - started) / 1000 + "s, pages in", pages.join("s, ") + "s");
+    return id;
+  } catch (error) {
+    console.warn("::warning::Simulator warm-up for " + destination + " failed: " + error.message);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
 }
 
 async function simulate(selection, device, build = buildLocalTests(), retries = 0, reports, recovery, retried = false) {
@@ -838,10 +916,15 @@ async function main([mode, ...args]) {
     const errors = [], reports = [];
     for (const [selection, device] of [[shard.pad, pad], [shard.handset, handset]]) {
       if (!selection.length) continue;
+      const warmed = await warmSimulator(device), first = reports.length;
       try {
         await simulate(selection, device, build, 2, reports);
       } catch (error) {
         errors.push(error);
+      }
+      const ran = reports[first]?.devices[0]?.deviceId;
+      if (warmed && ran && ran.toUpperCase() !== warmed.toUpperCase()) {
+        console.warn("::warning::Warmed simulator " + warmed + " but " + device + " ran on " + ran);
       }
     }
     if (reports.length) reportHealth(build, reports);

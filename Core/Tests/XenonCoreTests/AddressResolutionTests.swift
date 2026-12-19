@@ -326,6 +326,14 @@ struct AddressResolutionTests {
         #expect(saved.map(\.host) == ["wikis.test", "wiki.example"])
         #expect(AddressSuggestions.sites("hacker n", visited: [], saved: [], limit: 3, now: now).map(\.host)
                 == ["news.ycombinator.com"])
+        // Hidden favorites must not fill the six slots ahead of a permitted completion.
+        let hidden = (1...6).map { URL(string: "https://wiki\($0).example/")! }
+        let allowed = URL(string: "https://wiki7.test/")!
+        let local = AddressSuggestions.LocalResults("wiki", visited: [], bookmarks: [],
+                                                    favorites: hidden + [allowed], now: now) {
+            $0.host?.isHost(within: "example") == true
+        }
+        #expect(local.completion?.url == allowed)
         // Two ports on a host are two sites, each opened at its own port.
         let ported = AddressSuggestions.sites("local", visited: [visit("http://localhost:8080/admin", count: 2, daysAgo: 0),
                                                                  visit("http://localhost:3000/", count: 1, daysAgo: 0)],

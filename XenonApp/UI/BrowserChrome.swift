@@ -270,6 +270,7 @@ extension PageMenuItem {
         case .listen: "Listen to Page"
         case .printPage: "Print"
         case .exportPDF: "Export PDF"
+        case .fullPageScreenshot: "Full Page Screenshot"
         case .markup: "Markup"
         case .share: "Share"
         case .favorite: "Add to Favorites"
@@ -303,6 +304,7 @@ extension PageMenuItem {
         case .listen: "speaker.wave.2"
         case .printPage: "printer"
         case .exportPDF: "doc"
+        case .fullPageScreenshot: "camera.viewfinder"
         case .markup: "pencil.tip"
         case .share: "square.and.arrow.up"
         case .favorite: "star"
@@ -981,6 +983,7 @@ struct BrowserChrome: View {
         switch item {
         case .bookmarks, .history, .readingListOpen, .favorites, .downloads, .hideToolbar, .tabActions, .moveAside:
             true
+        case .fullPageScreenshot: tab.canCaptureScreenshot
         case .kagiTranslate, .kagiSummary: tab.url != nil && browser.preferences.searchEngine == .kagi
         default: tab.url != nil
         }
@@ -1053,6 +1056,10 @@ struct BrowserChrome: View {
         case (.printPage, .some):
             if UIPrintInteractionController.isPrintingAvailable {
                 Button(item.title, systemImage: item.symbol, action: tab.printPage)
+            }
+        case (.fullPageScreenshot, .some):
+            if offers(item) {
+                Button(item.title, systemImage: item.symbol) { Task { await tab.shareScreenshot(haptics: browser.haptics) } }
             }
         case (.exportPDF, .some), (.markup, .some):
             Button(item.title, systemImage: item.symbol) { Task { await tab.exportPDF(markup: item == .markup) } }

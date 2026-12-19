@@ -1,6 +1,33 @@
 import XCTest
 
 final class PageToolsUITests: BrowserUITests {
+    func testFullPageScreenshotOpensShareSheet() throws {
+        _ = try openReadingFixture(path: "reader-scroll")
+        openPageMenu()
+        chooseMenuItem("More Page Tools")
+        let menu = app.collectionViews.buttons
+        // A landscape phone exposes only the first few rows until the submenu scrolls.
+        let pageTools = app.collectionViews.containing(.button, identifier: "Website Settings").firstMatch
+        guard pageTools.appears() else { return XCTFail("More Page Tools did not open") }
+        if !menu["Full Page Screenshot"].firstMatch.exists { pageTools.swipeUp(velocity: .fast) }
+        guard menu["Export PDF"].firstMatch.appears() else { return XCTFail("Missing page tools") }
+        guard menu["Full Page Screenshot"].firstMatch.exists else {
+            return XCTFail("Full Page Screenshot is missing beside Export PDF")
+        }
+        let tools = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        tools.name = "More Page Tools"
+        tools.lifetime = .keepAlways
+        add(tools)
+        chooseMenuItem("Full Page Screenshot")
+        let sheet = app.otherElements["ShareSheet.RemoteContainerView"].firstMatch
+        XCTAssertTrue(sheet.appears(), "Full Page Screenshot must open the system share sheet")
+        sheet.waitForRest()
+        let share = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        share.name = "Share full page"
+        share.lifetime = .keepAlways
+        add(share)
+    }
+
     func testReaderAndListeningShareTheSideToolbar() throws {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.pill.bottom": "NO", "-xenon.pill.buttons": "tabs,handle,share",

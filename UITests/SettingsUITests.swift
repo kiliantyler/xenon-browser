@@ -1,6 +1,60 @@
 import XCTest
 
 final class SettingsUITests: BrowserUITests {
+    func testWebsiteSettingsExcludesTheCurrentSite() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let url = try readingFixture()
+        openTab(named: "New Tab")
+        openAddress(url.absoluteString)
+        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Long article"].appears())
+        openPageMenu()
+        chooseMenuItem("More Page Tools", "Website Settings")
+        XCTAssertTrue(app.switches["Content Blockers"].appears())
+        captureHighlight("Website Settings")
+        let toggle = app.switches["Don’t Record"].firstMatch
+        guard toggle.appears() else { return XCTFail("Regular sites need a recording switch") }
+        toggle.setSwitch(on: true)
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Website Settings"].waitForNonExistence(timeout: uiTimeout))
+        openSettings()
+        openSettingsPage("Privacy & Security")
+        openSettingsPage("Unrecorded Sites")
+        XCTAssertTrue(app.staticTexts[try XCTUnwrap(url.host)].appears())
+    }
+
+    func testUnrecordedSitesLockHidesTheEditor() throws {
+        configure(["-xenon.unrecordedSites.lock": "YES"])
+        seedLibrary("-browser.unrecordedSites.v1", try JSONEncoder().encode(["example.org"]))
+        openSettings()
+        openSettingsPage("Privacy & Security")
+        openSettingsPage("Unrecorded Sites")
+        XCTAssertTrue(app.staticTexts["Unrecorded Sites Are Locked"].appears())
+        XCTAssertFalse(app.staticTexts["example.org"].exists)
+        XCTAssertFalse(app.textFields["Website address"].exists)
+        captureHighlight("Locked sites")
+    }
+
+    func testUnrecordedSitesEditor() {
+        XCUIDevice.shared.orientation = .portrait
+        openSettings()
+        openSettingsPage("Privacy & Security")
+        captureHighlight("Privacy settings")
+        openSettingsPage("Unrecorded Sites")
+        let field = app.textFields["Website address"]
+        XCTAssertTrue(field.appears())
+        field.tap()
+        field.typeText("https://www.www.example.org/news")
+        app.buttons["Add website"].tap()
+        let host = app.staticTexts["www.example.org"]
+        XCTAssertTrue(host.appears())
+        captureHighlight("Unrecorded Sites")
+        host.dragPageLeft()
+        // A narrow row commits the full swipe. Wider rows expose the action.
+        let delete = app.buttons["Delete"].firstMatch
+        if delete.exists { delete.tap() }
+        XCTAssertTrue(host.waitForNonExistence(timeout: uiTimeout))
+    }
+
     func testContextualButtonsKeepChoicesForEachContext() {
         XCUIDevice.shared.orientation = .portrait
         openSettings()
@@ -29,6 +83,38 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.switches["Pause and Resume"].firstMatch.appears())
         XCTAssertEqual(app.switches["Stop Listening"].firstMatch.value as? String, "1")
         captureHighlight("Listening buttons")
+    }
+
+    func testScreenshotHighlightShowsThePageMenuRoute() {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.highlights.pending": "(\"full-page-screenshot\")", "-xenon.highlights.seen": "()"])
+        let route = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label LIKE %@", "*Page Menu*More Page Tools*Full Page Screenshot*")
+        ).firstMatch
+        XCTAssertTrue(route.appears(), "The screenshot highlight should announce the menu path in order")
+        let finish = app.buttons["Finish What’s New"]
+        XCTAssertTrue(finish.appears())
+        XCTAssertLessThanOrEqual(route.frame.maxY, finish.frame.minY)
+        captureHighlight("Full Page Screenshot in What’s New")
+        finish.tap()
+        XCTAssertTrue(route.waitForNonExistence(timeout: uiTimeout))
+    }
+
+    func testUnrecordedSitesHighlightPracticesWithoutChangingTheList() {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.highlights.pending": "(\"unrecorded-sites\")", "-xenon.highlights.seen": "()"])
+        let toggle = app.switches["Don’t Record"].firstMatch
+        guard toggle.appears() else { return XCTFail("Missing Unrecorded Sites preview") }
+        captureHighlight("Unrecorded Sites in What’s New")
+        toggle.setSwitch(on: false)
+        XCTAssertTrue(app.staticTexts["Saved to History"].appears())
+        toggle.setSwitch(on: true)
+        app.buttons["Finish What’s New"].tap()
+        openSettings()
+        openSettingsPage("Privacy & Security")
+        openSettingsPage("Unrecorded Sites")
+        XCTAssertTrue(app.textFields["Website address"].appears())
+        XCTAssertFalse(app.staticTexts["example.org"].exists)
     }
 
     func testContextualHighlightOffersTheSharedSetting() {
@@ -587,6 +673,7 @@ final class SettingsUITests: BrowserUITests {
 
         // The site's own switches, and the way into the filter lists.
         XCTAssertTrue(app.switches["Content Blockers"].appears(within: controlTimeout))
+        XCTAssertFalse(app.switches["Don’t Record"].exists, "Private tabs never record visits")
         XCTAssertTrue(app.switches["Request Desktop Website"].exists)
         let details = app.buttons["Show protection details"]
         revealSettingsControl(details)
