@@ -898,9 +898,16 @@ final class SettingsUITests: BrowserUITests {
         let bar = app.navigationBars["Area"]
         XCTAssertEqual(bar.frame.minY, barTop, accuracy: 2, "Pushing Area must not move the status rail above the sheet")
         // Back lives in the side rail on Duo and in the navigation bar elsewhere.
-        let back = app.buttons.matching(identifier: "Back").allElementsBoundByIndex.first { $0.isHittable }
-        guard let back else { return XCTFail("Area needs a reachable Back action") }
-        back.tap()
+        let leading = bar.buttons.firstMatch
+        if leading.exists {
+            leading.tap()
+        } else {
+            let rail = app.buttons.matching(identifier: "Back")
+            guard let back = rail.allElementsBoundByIndex.first(where: { $0.isHittable }) else {
+                return XCTFail("Area needs a reachable rail Back action")
+            }
+            back.tap()
+        }
         XCTAssertTrue(message.appears())
         app.buttons["Close"].firstMatch.tap()
         XCTAssertTrue(message.waitForNonExistence(timeout: controlTimeout))

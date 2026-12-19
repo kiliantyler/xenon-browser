@@ -252,6 +252,12 @@
       "patterns": ["\\b(\\w+)\\.typeText\\([^\\n]+\\n\\s*XCTAssertTrue\\(app\\.buttons\\[[^\\n]+\\.(?:waitForExistence|appears)[^\\n]*\\n\\s*XCTAssertEqual\\(\\1\\.value"],
       "message": "test-audit ready: wait for the field to publish the completed address before Return. A suggestion alone does not prove completion."
     },
+    "host-feedback-back": {
+      "paths": ["UITests/SettingsUITests.swift"],
+      "multiline": true,
+      "patterns": ["navigationBars\\[\"Area\"\\](?:(?!\\n    \\}|\\.buttons\\.firstMatch)[\\s\\S])*?app\\.buttons\\.matching\\(identifier: \"Back\"\\)"],
+      "message": "test-audit host: use Area's own navigation bar button before looking for Back on the Duo rail."
+    },
     "host-site-data": {
       "paths": ["Core/Tests"],
       "multiline": true,
