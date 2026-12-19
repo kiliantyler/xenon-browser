@@ -915,14 +915,18 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testSettingsAboutOffersBothTopicsAndLetsYouOptOutOfTriage() {
+        configure(["-xenon.testFlight": "YES", "-xenon.feedback.tipSeen": "YES", "-xenon.pill.bottom": "NO"])
         openSettings()
         openSettingsPage("About")
-        XCTAssertTrue(app.buttons["Send Feedback"].appears(within: controlTimeout))
-        app.buttons["Send Feedback"].tap()
-        guard app.buttons["This Page"].appears() else { return XCTFail("About should open the feedback topic sheet") }
-        app.buttons["Xenon in General"].tap()
-        XCTAssertTrue(app.navigationBars["Send Feedback"].appears())
-        XCTAssertTrue(app.staticTexts["Area"].appears(within: controlTimeout))
+        func openGeneralFeedback(from button: XCUIElement) {
+            XCTAssertTrue(button.appears(within: controlTimeout))
+            button.tap()
+            guard app.buttons["This Page"].appears() else { return XCTFail("Send Feedback should open the topic sheet") }
+            app.buttons["Xenon in General"].tap()
+            XCTAssertTrue(app.navigationBars["Send Feedback"].appears())
+            XCTAssertTrue(app.staticTexts["Area"].appears(within: controlTimeout))
+        }
+        openGeneralFeedback(from: app.collectionViews.buttons["Send Feedback"].firstMatch)
         // Complete the app's own saved draft through the sheet, so each edit below passes its revision check.
         // A launch argument for the draft key would hide the app's writes and refuse every edit after the first.
         // The draft outlives the launch, so set each switch from whatever an earlier run left.
@@ -933,10 +937,17 @@ final class SettingsUITests: BrowserUITests {
         // The iPad keyboard covers the switches below, and a drag that starts on it types.
         // iPadOS can also remember a minimized keyboard offscreen, leaving Hide keyboard non-hittable.
         let hide = app.keyboards.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@", "Hide keyboard")).firstMatch
+        let keyboard = app.keyboards.firstMatch
         if hide.exists && hide.isHittable {
             hide.tap()
-            waitForKeyboardDismissal()
+        } else if keyboard.exists, !keyboard.frame.intersection(windowFrame).isEmpty {
+            // With no Hide key, a downward drag can dismiss the whole sheet. Resume the draft from the TestFlight toolbar.
+            app.buttons["Close"].firstMatch.tap()
+            XCTAssertTrue(message.waitForNonExistence(timeout: uiTimeout))
+            openGeneralFeedback(from: app.buttons["Send Feedback"].firstMatch)
+            XCTAssertTrue(settles { message.exists && (message.value as? String)?.contains("General feedback") == true })
         }
+        waitForKeyboardDismissal()
         let diagnostics = app.switches["Include Browser Diagnostics"]
         revealSettingsControl(diagnostics)
         diagnostics.setSwitch(on: false)

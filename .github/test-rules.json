@@ -382,6 +382,16 @@
       ],
       "message": "test-audit ready: check exists && isHittable before tapping Hide keyboard, since iPadOS can remember a minimized keyboard offscreen."
     },
+    "ready-feedback-keyboard": {
+      "paths": [
+        "UITests/SettingsUITests.swift"
+      ],
+      "multiline": true,
+      "patterns": [
+        "if hide\\.exists && hide\\.isHittable \\{\\s*hide\\.tap\\(\\)\\s*waitForKeyboardDismissal\\(\\)\\s*\\}\\s*let diagnostics"
+      ],
+      "message": "test-audit ready: dismiss the keyboard on phones without a Hide key too, then wait before scrolling to the feedback switches."
+    },
     "ready-half-sheet-switch": {
       "paths": ["UITests"],
       "multiline": true,
