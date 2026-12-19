@@ -1,4 +1,5 @@
 import SwiftUI
+import XenonCore
 
 /// Transient feedback belongs to the pane that owns its controls and palette.
 /// Page actions stay local to their tab. Window actions appear only once in a split.
@@ -11,12 +12,12 @@ struct BrowserNotices: View {
 
     var body: some View {
         let primary = browser.selectedTabID == tab.id
-        let undo = primary ? browser.undoTabs.first?.id : nil
         VStack(spacing: 0) {
             if primary, browser.notice != nil {
                 LibraryNotice()
             } else if primary, let id = browser.interruptedSession {
-                NoticePill(symbol: "exclamationmark.triangle") {
+                let dismiss: @MainActor () -> Void = { if browser.interruptedSession == id { browser.interruptedSession = nil } }
+                NoticePill(symbol: "exclamationmark.triangle", dismiss: dismiss) {
                     Text("Xenon closed unexpectedly. Send report?")
                         .fixedSize(horizontal: false, vertical: true)
                     BrowserControl(title: "Send Report", symbol: "doc.text.magnifyingglass") {
@@ -24,10 +25,9 @@ struct BrowserNotices: View {
                         browser.interruptedSession = nil
                         showSheet(.crashReport, tab)
                     }
-                    BrowserControl(dismissing: "Dismiss crash report") {
-                        if browser.interruptedSession == id { browser.interruptedSession = nil }
-                    }
+                    BrowserControl(dismissing: "Dismiss crash report", action: dismiss)
                 }
+                .noticeLifetime(.unexpectedClose, id: id, dismiss: dismiss)
             } else {
                 pageNotice
                 if primary {
@@ -46,15 +46,12 @@ struct BrowserNotices: View {
         .animation(noticeMotion, value: tab.translation)
         .animation(noticeMotion, value: downloads.completed)
         .animation(noticeMotion, value: downloads.transfers.last?.id)
-        .noticeExpiry(undo) {
-            if browser.undoTabs.first?.id == undo { browser.dismissUndo() }
-        }
     }
 
     @ViewBuilder private var pageNotice: some View {
         if let id = tab.blockedPopUps.noticeID {
             let count = tab.blockedPopUps.count
-            let dismiss: () -> Void = { tab.dismissPopUp(id) }
+            let dismiss: @MainActor () -> Void = { tab.dismissPopUp(id) }
             NoticePill(symbol: "rectangle.on.rectangle", trigger: id, dismiss: dismiss) {
                 Text(count == 1 ? "Pop-up blocked" : "\(count.formatted()) pop-ups blocked")
                     .contentTransition(.numericText())
@@ -66,33 +63,36 @@ struct BrowserNotices: View {
                 }
                 BrowserControl(dismissing: "Dismiss pop-up", action: dismiss)
             }
-            .id(id)
-            .noticeExpiry(id, dismiss: dismiss)
+            .noticeLifetime(.popUps, id: id, dismiss: dismiss)
         } else if tab.readerUnavailable {
-            let dismiss = { tab.readerUnavailable = false }
+            let dismiss: @MainActor () -> Void = { tab.readerUnavailable = false }
             NoticePill(symbol: "doc.plaintext", dismiss: dismiss) {
                 Text("Reader isn’t available for this page.")
                 BrowserControl(dismissing: "Dismiss Reader notice", action: dismiss)
             }
+            .noticeLifetime(.reader, id: tab.id, dismiss: dismiss)
         } else {
             switch tab.translation {
-            case .translating:
+            case .translating(let request):
                 NoticePill(symbol: nil) {
                     Text("Translating page")
                     BrowserControl(dismissing: "Cancel Translation", action: tab.toggleTranslation)
                 }
-            case .translated(_, showsNotice: true):
+                .noticeLifetime(.translating, id: request)
+            case .translated(let request, showsNotice: true):
                 NoticePill(symbol: "checkmark", dismiss: tab.dismissTranslationNotice) {
                     Text("Page translated")
                     BrowserControl(title: "Show Original", symbol: "arrow.uturn.backward", action: tab.toggleTranslation)
                     BrowserControl(dismissing: "Dismiss Translation notice", action: tab.dismissTranslationNotice)
                 }
+                .noticeLifetime(.translated, id: request, dismiss: tab.dismissTranslationNotice)
             case .failed:
                 NoticePill(symbol: "exclamationmark", dismiss: tab.dismissTranslationNotice) {
                     Text("Couldn’t translate page")
                     BrowserControl(title: "Retry Translation", symbol: "arrow.clockwise", feedback: .silent, action: tab.toggleTranslation)
                     BrowserControl(dismissing: "Dismiss Translation notice", action: tab.dismissTranslationNotice)
                 }
+                .noticeLifetime(.translationFailed, id: tab.id, dismiss: tab.dismissTranslationNotice)
             default:
                 EmptyView()
             }
@@ -101,7 +101,7 @@ struct BrowserNotices: View {
 
     @ViewBuilder private var downloadNotice: some View {
         if let completed = downloads.completed {
-            let dismiss = { if downloads.completed == completed { downloads.completed = nil } }
+            let dismiss: @MainActor () -> Void = { if downloads.completed == completed { downloads.completed = nil } }
             NoticePill(symbol: "checkmark", badgeAction: ("Show Downloads", {
                 guard downloads.completed == completed else { return }
                 downloads.completed = nil
@@ -110,11 +110,12 @@ struct BrowserNotices: View {
                 Text(completed.lastPathComponent).lineLimit(1).truncationMode(.middle)
                 BrowserControl(dismissing: "Dismiss", action: dismiss)
             }
-            .noticeExpiry(completed, dismiss: dismiss)
+            .noticeLifetime(.downloadComplete, id: completed, dismiss: dismiss)
         } else if let item = downloads.transfers.last {
             NoticePill(symbol: "arrow.down", badgeAction: ("Show Downloads", { showSheet(.downloads, tab) })) {
                 TransferRow(downloads: downloads, item: item)
             }
+            .noticeLifetime(item.failure == nil ? .downloading : .downloadFailed, id: item.id)
         }
     }
 }
@@ -127,9 +128,9 @@ struct LibraryNotice: View {
     var body: some View {
         ZStack {
             if let notice = browser.notice {
-                let dismiss = { if browser.notice?.id == notice.id { browser.notice = nil } }
+                let dismiss: @MainActor () -> Void = { if browser.notice?.id == notice.id { browser.notice = nil } }
                 NoticePill(symbol: notice.section.symbol, trigger: notice.id, dismiss: dismiss) {
-                    Text(notice.message)
+                    Text(notice.kind.title)
                     BrowserControl(title: notice.action, symbol: "arrow.uturn.backward", feedback: .actionOwned) {
                         guard browser.notice?.id == notice.id else { return }
                         browser.notice = nil
@@ -137,21 +138,54 @@ struct LibraryNotice: View {
                     }
                     BrowserControl(dismissing: "Dismiss", action: dismiss)
                 }
-                .id(notice.id)
-                .noticeExpiry(notice.id, dismiss: dismiss)
+                .noticeLifetime(notice.kind, id: notice.id, dismiss: dismiss)
             }
         }
         .animation(noticeMotion, value: browser.notice?.id)
     }
 }
 
-private extension View {
-    func noticeExpiry<ID: Equatable>(_ id: ID?, dismiss: @escaping @MainActor () -> Void) -> some View {
-        task(id: id) {
-            guard id != nil else { return }
-            do { try await Task.sleep(for: .seconds(5)) } catch { return }
-            guard !Task.isCancelled else { return }
-            dismiss()
+extension View {
+    func noticeLifetime<ID: Hashable>(_ kind: NoticeKind?, id: ID,
+                                      dismiss: (@MainActor () -> Void)? = nil) -> some View {
+        modifier(NoticeLifetime(kind: kind, dismiss: dismiss)).id(kind).id(id)
+    }
+}
+
+/// Keep a timer attached to one event across layout changes. Progress can disappear without cancelling its work.
+private struct NoticeLifetime: ViewModifier {
+    let kind: NoticeKind?
+    let dismiss: (@MainActor () -> Void)?
+    @AppStorage(NoticeKind.durationKey) private var standard = NoticeKind.defaultSeconds
+    @AppStorage private var enabled: Bool
+    @AppStorage private var seconds: Int
+    @State private var expired = false
+
+    init(kind: NoticeKind?, dismiss: (@MainActor () -> Void)?) {
+        self.kind = kind
+        self.dismiss = dismiss
+        let setting = kind ?? .undoClose
+        _enabled = AppStorage(wrappedValue: true, setting.key)
+        _seconds = AppStorage(wrappedValue: setting.initialDuration, setting.durationKey)
+    }
+
+    func body(content: Content) -> some View {
+        if let kind {
+            // BrowserTab has already applied any per-site override to the global pop-up switch.
+            let visible = kind == .popUps || enabled
+            let duration = seconds == 0 ? standard : seconds
+            if visible && !expired {
+                content.task(id: duration) {
+                    guard NoticeKind.durations.contains(duration) else { return }
+                    do { try await Task.sleep(for: .seconds(duration)) } catch { return }
+                    guard !Task.isCancelled else { return }
+                    if let dismiss { dismiss() } else { expired = true }
+                }
+            } else if !visible, kind != .undoClose, let dismiss {
+                Color.clear.frame(width: 0, height: 0).task { dismiss() }
+            }
+        } else {
+            content
         }
     }
 }
@@ -290,6 +324,9 @@ struct UndoCloseButton: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(title)
                 .help(title)
+                .noticeLifetime(last == nil ? .undoClose : nil, id: trigger) {
+                    if browser.undoTabs.first?.id == trigger { browser.dismissUndo() }
+                }
                 .transition(motion == nil ? .identity : .notice(from: edge))
             }
         }

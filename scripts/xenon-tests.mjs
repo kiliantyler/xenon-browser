@@ -99,6 +99,8 @@ const screenshot = journey("PageTools", "testFullPageScreenshotOpensShareSheet")
 const readingVoice = journey("Settings", "testListenVoiceCanFollowSystemSpeech");
 const toolbarHighlight = journey("Settings", "testToolbarHighlightKeepsChosenActionInMore");
 const screenshotHighlight = journey("Settings", "testScreenshotHighlightShowsThePageMenuRoute");
+const notificationsHighlight = journey("Settings", "testNotificationsHighlightEditsTheSettingsDuration");
+const blockedPopUps = journey("Address", "testBlockedPopUpsShareOneNoticeAndRemainInConnectionAfterDismissal");
 const unrecordedHighlight = journey("Settings", "testUnrecordedSitesHighlightPracticesWithoutChangingTheList");
 const contextualHighlight = journey("Settings", "testContextualHighlightOffersTheSharedSetting");
 const buttonChoices = journey("Settings", "testContextualButtonsKeepChoicesForEachContext");
@@ -139,8 +141,9 @@ const owners = {
   "Browser/BrowserWebView": [...shared, viewport],
   "UI/BrowserRootView": chrome,
   "UI/BrowserChrome": chrome,
-  "UI/BrowserNotices": [held, crashReview, journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
-  "UI/SettingsView": [journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
+  "UI/BrowserNotices": [held, crashReview, blockedPopUps, notificationsHighlight, journey("PageTools", "testReaderExplainsWhenThePageHasNoArticle"),
+    journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
+  "UI/SettingsView": [notificationsHighlight, journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
     journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab"),
     journey("Settings", "testBackgroundChoicesOpenWhileReorderingStartSections"),
     journey("StartPage", "testTheStartPageShowsTheSectionsChosenForIt")],
@@ -149,7 +152,7 @@ const owners = {
   "UI/NewTabView": [launch, ...["testTheStartPageShowsTheSectionsChosenForIt", "testReturningFromTheNextTabKeepsTheStartPagePosition"]
     .map(name => journey("StartPage", name)), typing],
   "UI/PageErrorView": [journey("Address", "testErrorMessageStaysClearOfTheSideToolbar"), journey("Address", "testEditingAFailedDestinationKeepsTheAttemptedAddress")],
-  "UI/ConnectionPanel": [session + "/testConnectionPanelReadsAndClearsTheTabsOwnSiteDataAndClosesOnNavigation", journey("Address", "testLockAndPageMenuOpenTheConnectionPanelForAnInsecurePage")],
+  "UI/ConnectionPanel": [blockedPopUps, session + "/testConnectionPanelReadsAndClearsTheTabsOwnSiteDataAndClosesOnNavigation", journey("Address", "testLockAndPageMenuOpenTheConnectionPanelForAnInsecurePage")],
   "UI/AddressSuggestionsPage": [...suggestions, typing, journey("Address", "testPrivateAddressSuggestionsOmitRegularVisits")],
   // TabPan also serves the walkthrough practice and the toolbar tray in the What’s New sheet.
   "UI/TabOverview": [held, tabs, journey("TabOverview", "testTabActionsCanSelectAndCloseAStackCard"),
@@ -161,7 +164,7 @@ const owners = {
     journey("EdgeToolbar", "testToolbarTrayScrollsFromAButtonWithoutAddingIt")],
   "UI/BrowserWalkthrough": ["EssentialsKeepPracticeGesturesOnTheirPage", "PowerFeaturesPageOnFromYoureSet",
     "TabLayoutCarriesIntoSettings", "ReplaysFromAboutAndEditsLiveSettings"].map(name => journey("Settings", "testWalkthrough" + name))
-    .concat(resizeHighlight, toolbarHighlight, contextualHighlight, unrecordedHighlight, screenshotHighlight)
+    .concat(resizeHighlight, toolbarHighlight, contextualHighlight, unrecordedHighlight, screenshotHighlight, notificationsHighlight)
     .concat(["testSkippedWalkthroughStaysClosedAfterRelaunch", "testWelcomeCookieChoiceCarriesIntoPrivacySettings",
       "testHighlightsPageBySwipeAndSideTap"].map(name => journey("Settings", name))),
   "UI/ShieldsPanel": [...filters, website, journey("Settings", "testWebsiteSettingsExcludesTheCurrentSite")],
@@ -182,7 +185,7 @@ const core = {
   AppLinks: owners["Browser/AppLinks"], FilterLists: filters, Privacy: [signals, privateTabs, website],
   BrowserLayout: chrome, BrowserMenus: [settings, search, rail], AddressResolution: suggestions,
   PublicSuffixList: [signals, navigation], LibraryModels: shared, TabSets: [session + "/testRestoresAllRegularTabsAndKeepsTheFrontTab", tabs],
-  ReleaseHighlights: [session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption", toolbarHighlight, contextualHighlight, unrecordedHighlight, screenshotHighlight,
+  ReleaseHighlights: [session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption", toolbarHighlight, contextualHighlight, unrecordedHighlight, screenshotHighlight, notificationsHighlight,
     journey("Settings", "testHighlightsPageBySwipeAndSideTap")],
   SiteIcons: [hosted + "/SiteIconLifecycleTests"],
 };
@@ -287,7 +290,7 @@ export function plan(paths, methods = new Map()) {
       onPhone(phoneSmoke);
     }
   }
-  onPhone([resizeHighlight, screenshot, screenshotHighlight, crashReview].filter(id => chosen.has(id)));
+  onPhone([resizeHighlight, screenshot, screenshotHighlight, notificationsHighlight, blockedPopUps, crashReview].filter(id => chosen.has(id)));
   const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
   if (paths.some(packageInput)) result.swift = true;
   if (fallback) result.fallback = fallback;

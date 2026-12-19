@@ -10,6 +10,12 @@
   "filePattern": "((?:Tests|Fixture)[.]swift|[.]test[.][cm]js)$",
   "baseline": ".github/test-rules-baseline.json",
   "rules": {
+    "ready-notification-duration": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["let (\\w+) = app\\.buttons\\[\"Banner Duration\"\\](?:(?!\\n    \\}|\\b\\1\\.waitForRest\\()[\\s\\S])*?\\b\\1\\.tap\\("],
+      "message": "test-audit ready: wait for the Banner Duration picker to come to rest before tapping it on the resizing highlight."
+    },
     "ready-short-label-swipe": {
       "paths": ["UITests"],
       "patterns": ["\\.staticTexts\\[[^\\n]+\\](?:\\.firstMatch)?\\.swipeDown\\("],

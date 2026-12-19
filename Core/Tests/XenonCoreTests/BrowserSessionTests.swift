@@ -142,6 +142,22 @@ final class BrowserSessionTests: XCTestCase {
         XCTAssertNil(cold.splitTab)
     }
 
+    func testMutingBookmarkSavesStillSavesAndOffersRemovalUndo() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        fixture.defaults.set(false, forKey: "xenon.notifications.bookmarkSaved")
+        let browser = await fixture.browser()
+        let page = try XCTUnwrap(URL(string: "https://journal.test/entry"))
+        browser.toggleBookmark("Entry", page)
+        XCTAssertEqual(browser.bookmarks.map(\.url), [page])
+        XCTAssertNil(browser.notice, "A muted bookmark save must not publish a banner")
+        browser.toggleBookmark("Entry", page)
+        let removal = try XCTUnwrap(browser.notice)
+        XCTAssertTrue(browser.bookmarks.isEmpty)
+        removal.perform(browser)
+        XCTAssertEqual(browser.bookmarks.map(\.url), [page])
+    }
+
     func testUndoKeepsTheNewerBookmarkForTheSameDestination() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

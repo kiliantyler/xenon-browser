@@ -187,14 +187,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if !connectionPath.isEmpty { connectionPath = [] }
     }
 
-    nonisolated static let popUpBannersKey = "xenon.website.popUpBanners"
+    nonisolated static let popUpBannersKey = NoticeKind.popUps.key
     var popUpBannerOverride: Bool? {
         guard let host = BrowserStore.siteHost(url?.host) else { return nil }
         return isPrivate ? privatePopUpBanners[host] : siteSettings(url).popUpBanners
     }
 
     var allowsPopUpBanners: Bool {
-        popUpBannerOverride ?? (defaults.object(forKey: Self.popUpBannersKey) as? Bool ?? true)
+        popUpBannerOverride ?? NoticeKind.popUps.enabled(in: defaults)
     }
 
     func setPrivatePopUpBanners(_ value: Bool?) {

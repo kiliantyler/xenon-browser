@@ -91,6 +91,9 @@ struct PagePromptCard: View {
                     .accessibilityHint("Keeps these links in Xenon from now on")
                 }
             }
+            .noticeLifetime(failed ? .appLinkFailure : nil, id: prompt.id) {
+                if tab.linkPrompt == prompt { tab.linkPrompt = nil }
+            }
         } else if let theme = tab.offeredTheme {
             card(close: { tab.offeredTheme = nil }) {
                 Image("XeIconPreview").resizable().frame(width: 48, height: 48).accessibilityHidden(true)
@@ -143,11 +146,9 @@ struct PagePromptCard: View {
     private func open(_ prompt: LinkPrompt, in app: LinkApp?, always: Bool) {
         Task {
             guard tab.linkPrompt == prompt, browser.linkRules.canAnswer(prompt) else { return }
-            if await !browser.open(prompt, in: app, always: always) {
-                failed = true
-                try? await Task.sleep(for: .seconds(4))
-            }
-            if tab.linkPrompt == prompt { tab.linkPrompt = nil }
+            let opened = await browser.open(prompt, in: app, always: always)
+            guard tab.linkPrompt == prompt else { return }
+            if opened { tab.linkPrompt = nil } else { failed = true }
         }
     }
 }

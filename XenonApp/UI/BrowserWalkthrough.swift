@@ -366,6 +366,21 @@ struct BrowserWalkthrough: View {
 
     @ViewBuilder private func preview(_ kind: ReleaseNotes.Highlight.Preview, active: Bool) -> some View {
         switch kind {
+        case .notifications:
+            VStack(spacing: 16) {
+                Label(SettingsPage.notifications.title, systemImage: SettingsPage.notifications.symbol)
+                    .font(.headline).foregroundStyle(theme.tint)
+                HStack {
+                    Text(NoticeKind.durationTitle)
+                    Spacer()
+                    BannerDurationPicker().pickerStyle(.menu).labelsHidden()
+                }
+                Divider()
+                NotificationRow(kind: .undoClose)
+            }
+            .padding(18)
+            .frame(maxWidth: 350)
+            .background(theme.panel, in: .rect(cornerRadius: 22))
         case .fullPageScreenshot:
             let action = PageMenuItem.fullPageScreenshot
             if let section = PageMenuItem.sections.first(where: { $0.more.contains(action) }),

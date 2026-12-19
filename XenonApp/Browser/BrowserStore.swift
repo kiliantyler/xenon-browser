@@ -85,6 +85,7 @@ final class BrowserStore: ObservableObject {
             activeWindows.add(window)
             guard !checkedForInterruption else { return }
             checkedForInterruption = true
+            guard NoticeKind.unexpectedClose.enabled(in: defaults) else { return }
             window.interruptedSession = previous.flatMap(UUID.init(uuidString:))
             #if XENON_DEV && XENON_PREVIEW_CRASH
             if let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
@@ -1150,7 +1151,7 @@ final class BrowserStore: ObservableObject {
     struct Notice: Identifiable {
         let id: UUID
         let section: StartSection
-        let message: String
+        let kind: NoticeKind
         let action: String
         let perform: (BrowserStore) -> Void
     }
@@ -1166,8 +1167,13 @@ final class BrowserStore: ObservableObject {
     }
 
     /// Dismissing the visible notice alone cannot revoke an already captured action.
-    private func offerUndo(for key: String, message: String, action: String,
+    private func offerUndo(for key: String, kind: NoticeKind, action: String,
                            perform: @escaping (BrowserStore) -> Void) {
+        guard kind.enabled(in: defaults) else {
+            undo = nil
+            notice = nil
+            return
+        }
         let id = UUID()
         undo = (key, id)
         let section: StartSection = switch key {
@@ -1176,7 +1182,7 @@ final class BrowserStore: ObservableObject {
         case Keys.history: .recent
         default: .bookmarks
         }
-        notice = Notice(id: id, section: section, message: message, action: action) { store in
+        notice = Notice(id: id, section: section, kind: kind, action: action) { store in
             guard store.undo?.id == id else { return }
             store.undo = nil
             perform(store)
@@ -1186,7 +1192,7 @@ final class BrowserStore: ObservableObject {
     /// Keep just the changed item. Undo must not roll back an unrelated visit or reorder.
     private func keep<Item: Identifiable & Equatable & Encodable & Sendable>(
         _ item: Item, in list: ReferenceWritableKeyPath<BrowserStore, [Item]>, key: String,
-        first: Bool = true, message: String, action: String, imported: Bool = false
+        first: Bool = true, kind: NoticeKind, action: String, imported: Bool = false
     ) {
         let old = self[keyPath: list].first { $0.id == item.id }
         if let index = self[keyPath: list].firstIndex(where: { $0.id == item.id }) {
@@ -1196,7 +1202,7 @@ final class BrowserStore: ObservableObject {
         }
         persist(self[keyPath: list], key: key)
         if !imported, old != item { haptics.play(.libraryChange) }
-        offerUndo(for: key, message: old == nil ? message : "Changes saved", action: action) { store in
+        offerUndo(for: key, kind: old == nil ? kind : .changesSaved, action: action) { store in
             guard let index = store[keyPath: list].firstIndex(of: item) else { return }
             if let old {
                 guard !store.hasNewerCopy(of: old, in: store[keyPath: list]) else { return }
@@ -1208,13 +1214,13 @@ final class BrowserStore: ObservableObject {
     }
 
     private func remove<Item: Identifiable & Encodable & Sendable>(
-        _ id: Item.ID, from list: ReferenceWritableKeyPath<BrowserStore, [Item]>, key: String, message: String
+        _ id: Item.ID, from list: ReferenceWritableKeyPath<BrowserStore, [Item]>, key: String, kind: NoticeKind
     ) {
         guard let index = self[keyPath: list].firstIndex(where: { $0.id == id }) else { return }
         let item = self[keyPath: list].remove(at: index)
         persist(self[keyPath: list], key: key)
         haptics.play(.libraryChange)
-        offerUndo(for: key, message: message, action: "Undo removal") { store in
+        offerUndo(for: key, kind: kind, action: "Undo removal") { store in
             guard !store[keyPath: list].contains(where: { $0.id == id }),
                   !store.hasNewerCopy(of: item, in: store[keyPath: list]) else { return }
             store[keyPath: list].insert(item, at: min(index, store[keyPath: list].count))
@@ -1259,7 +1265,7 @@ final class BrowserStore: ObservableObject {
     /// Keeps a favorite: where it stands, or last when it is new.
     func keepShortcut(_ shortcut: QuickLink) {
         keep(shortcut, in: \.shortcuts, key: Keys.shortcuts, first: false,
-             message: "Added to Favorites", action: "Undo favorite")
+             kind: .favoriteAdded, action: "Undo favorite")
     }
 
     /// Pages a new favorite can be filled in from, under the heading each comes from: what is open, the sites
@@ -1278,7 +1284,7 @@ final class BrowserStore: ObservableObject {
     }
 
     func removeShortcut(_ shortcut: QuickLink) {
-        remove(shortcut.id, from: \.shortcuts, key: Keys.shortcuts, message: "Favorite removed")
+        remove(shortcut.id, from: \.shortcuts, key: Keys.shortcuts, kind: .favoriteRemoved)
     }
 
     func isInReadingList(_ url: URL) -> Bool {
@@ -1300,12 +1306,12 @@ final class BrowserStore: ObservableObject {
 
     private func keepReading(_ page: Bookmark, imported: Bool = false) {
         keep(page, in: \.readingList, key: Keys.readingList,
-             message: "Added to Reading List", action: "Undo reading list save", imported: imported)
+             kind: .readingAdded, action: "Undo reading list save", imported: imported)
     }
 
     func removeReading(_ page: Bookmark) {
         removeCopy(page)
-        remove(page.id, from: \.readingList, key: Keys.readingList, message: "Removed from Reading List")
+        remove(page.id, from: \.readingList, key: Keys.readingList, kind: .readingRemoved)
     }
 
     func applyReadingChanges(_ changes: [BrowserEntry.ReadingChange]) {
@@ -1946,11 +1952,11 @@ final class BrowserStore: ObservableObject {
 
     func keepBookmark(_ page: Bookmark, imported: Bool = false) {
         guard page.path.isEmpty || folders.contains(page.path) else { return }
-        keep(page, in: \.bookmarks, key: Keys.bookmarks, message: "Bookmark saved", action: "Undo bookmark", imported: imported)
+        keep(page, in: \.bookmarks, key: Keys.bookmarks, kind: .bookmarkSaved, action: "Undo bookmark", imported: imported)
     }
 
     func removeBookmark(_ page: Bookmark) {
-        remove(page.id, from: \.bookmarks, key: Keys.bookmarks, message: "Bookmark removed")
+        remove(page.id, from: \.bookmarks, key: Keys.bookmarks, kind: .bookmarkRemoved)
     }
 
     /// Keep, for the next cold start, which tab is in front and a picture of its page to show until that page
@@ -2028,7 +2034,7 @@ final class BrowserStore: ObservableObject {
         notice = nil
         if let old {
             let remaining = old.excluding(range)
-            offerUndo(for: Keys.history, message: "Visit removed", action: "Undo removal") { store in
+            offerUndo(for: Keys.history, kind: .visitRemoved, action: "Undo removal") { store in
                 guard store.history.first(where: { $0.id == old.id }) == remaining,
                       !store.history.contains(where: { $0.id != old.id && store.historyKey($0.url) == store.historyKey(old.url) })
                 else { return }
