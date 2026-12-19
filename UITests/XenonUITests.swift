@@ -49,7 +49,11 @@ final class XenonUITests: BrowserUITests {
         awaitFixtureResponse(for: "/account") { account.tap() }
         let signIn = app.webViews.buttons["Sign in"]
         XCTAssertTrue(signIn.appears())
-        awaitFixtureResponse(for: "/authorize") { signIn.tap() }
+        // XCTest can return (-1, -1) for a visible web button in a new window.
+        signIn.waitForRest()
+        awaitFixtureResponse(for: "/authorize") {
+            signIn.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
         XCTAssertTrue(app.webViews.staticTexts["Authorize access"].appears())
     }
 

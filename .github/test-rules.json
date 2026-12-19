@@ -10,6 +10,12 @@
   "filePattern": "((?:Tests|Fixture)[.]swift|[.]test[.][cm]js)$",
   "baseline": ".github/test-rules-baseline.json",
   "rules": {
+    "ready-child-window-sign-in": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["let (\\w+) = app\\.webViews\\.buttons\\[\"Sign in\"\\](?:(?!\\n    \\})[\\s\\S])*?awaitFixtureResponse\\(for: \"/authorize\"\\)\\s*\\{\\s*\\1\\.tap\\("],
+      "message": "test-audit ready: XCTest can report an invalid hit point for the child window's Sign in button. Wait for its frame to settle and tap its center."
+    },
     "host-private-tab-cards": {
       "paths": ["UITests"],
       "multiline": true,
