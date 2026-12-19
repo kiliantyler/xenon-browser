@@ -270,9 +270,11 @@ class BrowserUITests: XCTestCase {
         openTab(named: "New Private Tab")
     }
 
-    /// XCTest attaches the simulator's hardware keyboard at the first key it sends. After the on-screen keyboard has
-    /// typed, that first key can be lost or lose its Shift. A keyboard user's iPad already has its keyboard, so a test
-    /// of keyboard commands presses Command-Y, which Xenon leaves alone, before anything else.
+    /// XCTest attaches the simulator's hardware keyboard at the first key it sends, and on-screen typing hands input
+    /// back to the on-screen keyboard. The first key after it can be lost or lose its Shift, even when a key attached
+    /// the keyboard at launch (hosted iPads, XEN-274's fix). A keyboard user's iPad already has its keyboard, so a test
+    /// of keyboard commands presses Command-Y, which Xenon leaves alone, after its last on-screen typing and before the
+    /// first shortcut it checks.
     func attachHardwareKeyboard() {
         app.typeKey("y", modifierFlags: .command)
     }
@@ -440,11 +442,12 @@ class BrowserUITests: XCTestCase {
     /// the rendered document only after this, so each stage of a navigation (the request reaching the fixture, Xenon
     /// allowing the response, WebKit committing the document, then the page drawing) has its own ceiling and a
     /// failure says which stage stalled. Pass `createsPage` when the action creates the tab's web view (Undo of a
-    /// closed tab, Reopen Closed Tab, a History row with no tab open), or `relaunches` when `action` launches or
-    /// restarts the app to restore one: WebKit then launches the page's process at the action, so WebKit starting
-    /// the page's load is a stage of its own, under the cold-launch ceiling, before the request is timed. Xenon
-    /// allows such a navigation before the process can start it: on hosted iPads 3.6–5 s before (XEN-284), so only
-    /// WebKit's start ends the stage. Pass `submitsAddress` when `action` submits an
+    /// closed tab, Reopen Closed Tab, a History row with no tab open, a blocked pop-up reopened beside its opener), or
+    /// `relaunches` when `action` launches or restarts the app to restore one: WebKit then launches the page's process
+    /// at the action, so WebKit starting the page's load is a stage of its own, under the cold-launch ceiling, before
+    /// the request is timed. Xenon allows such a navigation before the process can start it: on hosted iPads 3.6–5 s
+    /// before (XEN-284), so only WebKit's start ends the stage. The stage ends at a start Xenon reports after the
+    /// action, so a page already open beside the new one cannot end it. Pass `submitsAddress` when `action` submits an
     /// address: WebKit's page process asks Xenon to allow it, on hosted iPads 2.5–5.8 s after the load while Xenon is
     /// idle (XEN-321), then Xenon readies the page's scripts before it allows the request, so WebKit's ask and Xenon's
     /// allowance are stages of their own, the ask under the page-process ceiling. Pass `commits: false` for a
@@ -453,20 +456,17 @@ class BrowserUITests: XCTestCase {
                               submitsAddress: Bool = false, commits: Bool = true, after action: () throws -> Void,
                               file: StaticString = #filePath, line: UInt = #line) rethrows {
         guard let origin else { return XCTFail("Missing local origin", file: file, line: line) }
-        // Resolved on use, so an action that first launches the app starts the timing.
-        var marked: XCUIElement {
-            app.webViews.matching(NSPredicate(format: "identifier BEGINSWITH 'Page.'")).firstMatch
-        }
-        if createsPage, !relaunches, marked.exists {
-            return XCTFail("A page on screen had already started loading before the action", file: file, line: line)
-        }
         let before = origin.traffic(route)
         let sent = origin.nextResponse(for: route)
         let mark = origin.mark("action for \(route)")
+        let acted = ProcessInfo.processInfo.systemUptime
         try action()
         origin.mark("action returned")
-        if (createsPage || relaunches), !page(reaching: "Page.started").appears(within: pageStartTimeout) {
-            return XCTFail("WebKit did not start the page's load", file: file, line: line)
+        if createsPage || relaunches,
+           !settles(within: pageStartTimeout, { navigationEvents().contains { $0.event == "started" && $0.at >= acted } }) {
+            origin.mark("gave up")
+            return XCTFail("WebKit did not start the page's load. Fixture saw \(trace(origin, from: mark))",
+                           file: file, line: line)
         }
         if submitsAddress {
             // A failed load can leave the page before a query sees it, so the request arriving also counts.
@@ -514,15 +514,19 @@ class BrowserUITests: XCTestCase {
     /// The fixture's timeline from `mark` with the stages Xenon reports on its web views on the same uptime clock,
     /// so a stalled navigation shows whether WebKit or Xenon held it between the fixture's own events.
     func trace(_ origin: LocalPageFixture, from mark: Int) -> String {
-        for view in app.webViews.allElementsBoundByIndex {
-            for entry in (view.value as? String)?.split(separator: ";") ?? [] {
+        for (uptime, event) in navigationEvents() { origin.note("Xenon " + event, atUptime: uptime) }
+        return origin.trace(from: mark)
+    }
+
+    /// The navigation stages each web view on screen reports, at the host uptime Xenon saw each one.
+    private func navigationEvents() -> [(at: TimeInterval, event: String)] {
+        app.webViews.allElementsBoundByIndex.flatMap { view in
+            ((view.value as? String)?.split(separator: ";") ?? []).compactMap { entry in
                 let parts = entry.split(separator: " ", maxSplits: 1)
-                if parts.count == 2, let uptime = TimeInterval(parts[0]) {
-                    origin.note("Xenon " + parts[1], atUptime: uptime)
-                }
+                guard parts.count == 2, let uptime = TimeInterval(parts[0]) else { return nil }
+                return (uptime, String(parts[1]))
             }
         }
-        return origin.trace(from: mark)
     }
 
     /// On hosted iPads a page the fixture had answered stayed at 10% progress with no document, so its text never
