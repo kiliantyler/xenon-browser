@@ -561,6 +561,36 @@ extension BrowserSessionTests {
         await browser.noteLeaving().value
     }
 
+    func testOnlyTheMainPageCanOfferABlockedPopUp() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let source = try XCTUnwrap(browser.selectedTab)
+        let local = try LocalPageFixture { path in
+            let html = switch path {
+            case "/": """
+                <iframe sandbox="allow-scripts" src="/frame"></iframe>
+                <script>window.onload = () => window.open('/page-window')</script>
+                """
+            case "/frame": "<script>window.open('/frame-window')</script>"
+            default: "<p>Next page</p>"
+            }
+            return ("text/html", Data(html.utf8))
+        }
+        let page = try local.url()
+        let offered = expectation(description: "The first offered window belongs to the page")
+        let observer = source.$blockedPopUp.compactMap { $0 }.first().sink { _ in offered.fulfill() }
+        defer { observer.cancel() }
+        await completedNavigation(of: source) { source.load(page); _ = source.displayWebView() }
+        await fulfillment(of: [offered], timeout: 15)
+        XCTAssertEqual(local.count("/frame"), 1)
+        XCTAssertEqual(source.blockedPopUp?.url, try local.url("/page-window"))
+        let next = try local.url("/next")
+        await completedNavigation(of: source) { source.load(next) }
+        XCTAssertNil(source.blockedPopUp)
+    }
+
     func testNewWindowSubmitsTheOriginalFormOnce() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

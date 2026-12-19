@@ -2282,11 +2282,13 @@ extension BrowserTab: WKUIDelegate {
                 return result;
               };
             })();
-            """#, injectionTime: .atDocumentStart, forMainFrameOnly: false)
+            """#, injectionTime: .atDocumentStart, forMainFrameOnly: true)
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-            // Page messages are untrusted. They can offer a web URL, never initiate a handoff.
-            guard let view = message.webView, let tab = view.uiDelegate as? BrowserTab,
+            // A frame may have been denied by its sandbox. Even a direct message from it
+            // must not offer to reopen the destination outside that sandbox.
+            guard message.frameInfo.isMainFrame, let view = message.webView,
+                  let tab = view.uiDelegate as? BrowserTab,
                   view === tab.loadedWebView, tab.committed, !tab.isPrivateLocked(),
                   tab.blockedPopUp == nil, let address = message.body as? String,
                   let url = URL(string: address), BrowserEntry.web(url) else { return }
