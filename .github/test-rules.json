@@ -10,6 +10,14 @@
   "filePattern": "((?:Tests|Fixture)[.]swift|[.]test[.][cm]js)$",
   "baseline": ".github/test-rules-baseline.json",
   "rules": {
+    "heavy-filter-publication": {
+      "paths": ["Core/Tests"],
+      "multiline": true,
+      "patterns": [
+        "AsyncStream<(?:(?!\\n    \\})[\\s\\S])*?\\bcompiler:\\s*\\{(?:(?!\\n    \\})[\\s\\S])*?\\b(?:completedNavigation|checkBlockedImage)\\("
+      ],
+      "message": "test-audit heavy: check the active compiled lists at the held filter operation. Keep page and image loads in the WebKit integration case."
+    },
     "ready-notification-duration": {
       "paths": ["UITests"],
       "multiline": true,
