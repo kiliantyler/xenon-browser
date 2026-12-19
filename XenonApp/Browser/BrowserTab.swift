@@ -225,6 +225,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published private(set) var committed = false { didSet { syncNavigationMarker() } }
     /// Whether Xenon has let WebKit show the main frame's response for the page being loaded. WebKit commits it next.
     @Published private(set) var allowedResponse = false { didSet { syncNavigationMarker() } }
+    /// WebKit asked Xenon to allow the main frame's navigation to the address last loaded. On a loaded machine its
+    /// page process asks seconds after the load while Xenon is idle, so UI tests time Xenon's allowance from here.
+    private(set) var askedNavigation = false { didSet { syncNavigationMarker() } }
     /// Xenon allowed the main frame's navigation to the address last loaded, so WebKit can send its request.
     @Published private(set) var allowedNavigation = false { didSet { syncNavigationMarker() } }
     /// WebKit started the main frame's load of that address, so its request is on its way. On a page process
@@ -238,12 +241,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Whether an address submitted now is requested at once: the page process has answered, the page's scripts
     /// are read and the blocking rules have arrived. UI tests time a first request from here.
     var readyToLoad: Bool { committed || pageProcessReady && pageScriptsReady && privacySettings != nil }
-    /// UI tests time each stage of a navigation from here: WebKit starting the page's process, Xenon allowing
-    /// the navigation, WebKit starting its load, Xenon allowing the page's response, then WebKit committing the
-    /// document.
+    /// UI tests time each stage of a navigation from here: WebKit starting the page's process, WebKit asking for
+    /// the navigation, Xenon allowing it, WebKit starting its load, Xenon allowing the page's response, then WebKit
+    /// committing the document.
     var navigationMarker: String? {
         committed ? "Page.committed" : allowedResponse ? "Page.allowed" : startedNavigation ? "Page.started"
-            : allowedNavigation ? "Page.requested" : pageProcessReady ? "Page.ready" : nil
+            : allowedNavigation ? "Page.requested" : askedNavigation ? "Page.asked"
+            : pageProcessReady ? "Page.ready" : nil
     }
 
     private func syncNavigationMarker() {
@@ -552,7 +556,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if restoring { reconstruction = navigation }
         committed = false
         allowedResponse = false
-        if !started { allowedNavigation = false }
+        if !started {
+            askedNavigation = false
+            allowedNavigation = false
+        }
         startedNavigation = started
         startCoverDeadline()
     }
@@ -777,6 +784,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         retireNavigation()
         committed = false
         allowedResponse = false
+        askedNavigation = false
         allowedNavigation = false
         startedNavigation = false
         attemptedBundledRecovery = false
@@ -2034,7 +2042,10 @@ extension BrowserTab: WKNavigationDelegate {
         preferences: WKWebpagePreferences
     ) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
         // Marks when WebKit's ask reaches Xenon, so a late "policy asked" names WebKit or Xenon's own awaits below.
-        if navigationAction.targetFrame?.isMainFrame == true { traceNavigation("policy entered", in: webView) }
+        if navigationAction.targetFrame?.isMainFrame == true {
+            if loadedWebView === webView { askedNavigation = true }
+            traceNavigation("policy entered", in: webView)
+        }
         DiagnosticLog.record("tab[\(shortID)] decidePolicyAction url=\(DiagnosticLog.redacted(navigationAction.request.url, isPrivate: isPrivate)) type=\(navigationAction.navigationType.rawValue) main=\(navigationAction.targetFrame?.isMainFrame == true)")
         let page = (navigationAction.targetFrame?.isMainFrame == false ? webView.url : navigationAction.request.url)
             .map(Self.publicURL)
