@@ -222,8 +222,8 @@ final class BrowserPrivacyTests: XCTestCase {
         let page = try LocalPageFixture { _ in ("text/html", Data("<link rel=stylesheet href='\(sheet)'>".utf8)) }
         let pending = expectation(description: "The exempt destination is awaiting a response")
         let release = DispatchSemaphore(value: 0)
-        defer { release.signal() }
-        let file = try LocalPageFixture { _ in
+        let file = try LocalPageFixture { path in
+            guard path == "/file.bin" else { return nil }
             pending.fulfill()
             if release.wait(timeout: .now() + 15) != .success { XCTFail("Download was not released") }
             return ("application/octet-stream", Data([1, 2, 3]))
@@ -232,24 +232,21 @@ final class BrowserPrivacyTests: XCTestCase {
         let (_, tab) = try await filteredPage(fixture, styles: styles)
         tab.isExcepted = { $0.port == destination.port }
         let downloads = DownloadStore(directory: fixture.directory.appending(path: "Downloads"))
-        tab.downloads = downloads
         let view = tab.displayWebView()
         let window = try showing(view)
         defer { window.isHidden = true; window.rootViewController = nil }
         let url = try page.url()
         await completedNavigation(of: tab) { tab.load(url) }
-        let done = expectation(description: "The download completed and WebKit restored the page")
-        let observer = observeDownload(downloads, in: view, returningTo: url, fulfilling: done)
-        defer { observer.cancel() }
-        _ = try await view.callAsyncJavaScript("location.href = target", arguments: ["target": destination.absoluteString],
-                                               contentWorld: .page)
-        await fulfillment(of: [pending], timeout: 15)
-        let during = try await view.callAsyncJavaScript(readStylesheet, contentWorld: .defaultClient)
-        release.signal()
-        await fulfillment(of: [done], timeout: 15)
+        try await observeDownload(downloads, in: tab, returningTo: url, from: file, path: destination.path) {
+            defer { release.signal() }
+            _ = try await view.callAsyncJavaScript("location.href = target", arguments: ["target": destination.absoluteString],
+                                                   contentWorld: .page)
+            await fulfillment(of: [pending], timeout: 15)
+            let during = try await view.callAsyncJavaScript(readStylesheet, contentWorld: .defaultClient)
+            XCTAssertEqual(during as? Bool, false)
+            XCTAssertEqual(file.traffic(destination.path).responses, 0)
+        }
         let after = try await view.callAsyncJavaScript(readStylesheet, contentWorld: .defaultClient)
-        XCTAssertEqual(view.url, url)
-        XCTAssertEqual(during as? Bool, false)
         XCTAssertEqual(after as? Bool, false)
         XCTAssertEqual(styles.count("/blocked.css"), 0)
     }

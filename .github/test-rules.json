@@ -395,6 +395,12 @@
       "patterns": ["func testDarkPage\\w*Download\\w*\\([^\\n]*(?:(?!\\n    (?:private )?func |showing\\()[\\s\\S])*?observeDownload\\("],
       "message": "test-audit host: mount the Dark Pages web view with showing before observing download restoration."
     },
+    "leak-download-observer": {
+      "paths": ["Core/Tests"],
+      "multiline": true,
+      "patterns": ["func observeDownload\\((?:(?!\\n    \\}|downloads\\.cancel\\()[\\s\\S])*?\\n    \\}"],
+      "message": "test-audit leak: cancel unfinished transfers in observeDownload before tearing down the server. Cancelling only the observer leaves background requests retrying."
+    },
     "snapshot-download-return": {
       "paths": ["Core/Tests"],
       "patterns": ["downloads\\.\\$completed\\.compactMap\\s*\\{\\s*\\$0\\s*\\}\\.first\\(\\)\\.sink\\s*\\{[^\\n]*\\.fulfill\\("],
