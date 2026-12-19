@@ -38,6 +38,26 @@ extension BrowserSessionTests {
         await restored.noteLeaving().value
     }
 
+    func testUnrecordedSiteRemovalWaitsForInterruptedCleanup() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        // The rule made it to disk before either the window or the library finished saving.
+        let hidden = try XCTUnwrap(URL(string: "https://news.example.org/"))
+        let other = try XCTUnwrap(URL(string: "https://other.test/"))
+        let closed = [hidden, other].map { BrowserStore.ClosedTab(id: UUID(), title: "Closed", url: $0) }
+        try fixture.write(["example.org"], key: "browser.unrecordedSites.v1")
+        try fixture.write(closed, key: "browser.recentlyClosed.v1")
+        try fixture.write([HistoryEntry(title: "Saved", url: hidden)], key: "browser.history.v1")
+        let browser = fixture.launch()
+        XCTAssertEqual(browser.recentlyClosed.map(\.url), [other])
+        await browser.removeUnrecordedSite("example.org")
+        // If interrupted now, even a saved removal must not reveal either old record.
+        XCTAssertTrue(try fixture.read([HistoryEntry].self, key: "browser.history.v1").isEmpty)
+        XCTAssertEqual(try fixture.read([BrowserStore.ClosedTab].self, key: "browser.recentlyClosed.v1").map(\.url), [other])
+        await browser.noteLeaving().value
+        XCTAssertTrue(try fixture.read([String].self, key: "browser.unrecordedSites.v1").isEmpty)
+    }
+
     func testUnrecordedSitesLockRejectsLateRepliesAndGuardsRemoval() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -76,7 +96,6 @@ extension BrowserSessionTests {
         browser.noteBackgrounding()
         XCTAssertFalse(browser.unrecordedSitesLocked)
     }
-
 
     func testUnrecordedVisitsStayOutOfActivityButSupportUndo() async throws {
         let fixture = try BrowserFixture()

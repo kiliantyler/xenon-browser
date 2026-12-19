@@ -42,7 +42,7 @@ struct SiteSettingsPanel: View {
                         Label("Content Blockers", systemImage: "shield.lefthalf.filled")
                     }
                     .disabled(browser.preferences.privacy.shieldLevel == .off)
-                    if !tab.isPrivate, let host = BrowserStore.siteHost(tab.url?.host) {
+                    if !tab.isPrivate, let host = tab.url?.host, !host.isEmpty {
                         Self.recordingToggle(Binding { browser.isUnrecorded(tab.url) } set: { on in
                             if on {
                                 browser.addUnrecordedSite(host)

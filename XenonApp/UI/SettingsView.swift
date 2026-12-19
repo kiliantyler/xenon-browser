@@ -613,7 +613,7 @@ private struct UnrecordedSitesSettings: View {
 
     private var candidate: String? {
         guard let result = BrowserAddressResolver(savedLink: true).resolveDetailed(address), result.kind == .direct,
-              let host = BrowserStore.siteHost(result.url.host), !browser.isUnrecorded(result.url) else { return nil }
+              let host = result.url.host, !host.isEmpty, !browser.isUnrecorded(result.url) else { return nil }
         return host
     }
 

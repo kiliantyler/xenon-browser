@@ -43,9 +43,9 @@ final class SettingsUITests: BrowserUITests {
         let field = app.textFields["Website address"]
         XCTAssertTrue(field.appears())
         field.tap()
-        field.typeText("https://www.example.org/news")
+        field.typeText("https://www.www.example.org/news")
         app.buttons["Add website"].tap()
-        let host = app.staticTexts["example.org"]
+        let host = app.staticTexts["www.example.org"]
         XCTAssertTrue(host.appears())
         captureHighlight("Unrecorded Sites")
         host.dragPageLeft()

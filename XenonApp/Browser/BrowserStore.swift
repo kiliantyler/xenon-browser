@@ -283,22 +283,29 @@ final class BrowserStore: ObservableObject {
             forgetPicture(for: session)
         }
 
-        // Closed tabs belong to scenes, including ones UIKit hasn't reconnected yet.
-        func purgeClosedTabs(for host: String) {
+        // A rule can reach disk before a window's cleanup. Enforce it at restore too.
+        func closedTabs(for key: String) -> [ClosedTab] {
+            let saved: [ClosedTab] = snapshots.pendingValue(forKey: key)
+                ?? BrowserStore.read(defaults, [ClosedTab].self, key: key) ?? []
+            guard !unrecordedSites.isEmpty else { return saved }
+            let kept = saved.filter { !BrowserStore.matches($0.url?.host, in: unrecordedSites) }
+            if kept.count != saved.count { snapshots.save(kept, key: key) }
+            return kept
+        }
+
+        // Include scenes UIKit hasn't reconnected yet, even if a rule is about to be removed.
+        func purgeClosedTabs() {
             var keys = Set(sceneIDs.map { session(for: $0).closed })
             for window in windows.allObjects {
                 let key = window.session.closed
                 keys.remove(key)
-                window.invalidateUndo(for: Keys.history)
-                window.recentlyClosed.removeAll { BrowserStore.matches($0.url?.host, in: [host]) }
-                snapshots.save(window.recentlyClosed, key: key)
+                let kept = window.recentlyClosed.filter { !window.isUnrecorded($0.url) }
+                if kept.count != window.recentlyClosed.count {
+                    window.recentlyClosed = kept
+                    snapshots.save(kept, key: key)
+                }
             }
-            for key in keys {
-                let closed: [ClosedTab] = snapshots.pendingValue(forKey: key)
-                    ?? BrowserStore.read(defaults, [ClosedTab].self, key: key) ?? []
-                let kept = closed.filter { !BrowserStore.matches($0.url?.host, in: [host]) }
-                if kept.count != closed.count { snapshots.save(kept, key: key) }
-            }
+            for key in keys { _ = closedTabs(for: key) }
         }
 
         func invalidateHistory() {
@@ -528,8 +535,7 @@ final class BrowserStore: ObservableObject {
         let defaults = profile.defaults
         self.defaults = defaults
         haptics = BrowserHaptics(defaults: defaults)
-        recentlyClosed = profile.snapshots.pendingValue(forKey: session.closed)
-            ?? Self.read(defaults, [ClosedTab].self, key: session.closed) ?? []
+        recentlyClosed = profile.closedTabs(for: session.closed)
         groups = profile.snapshots.pendingValue(forKey: session.groups)
             ?? Self.read(defaults, [TabGroup].self, key: session.groups) ?? []
         profile.windows.add(self)
@@ -1750,18 +1756,20 @@ final class BrowserStore: ObservableObject {
     }
 
     func addUnrecordedSite(_ host: String) {
-        guard let host = normalizedHost(host), !Self.matches(host, in: unrecordedSites) else { return }
+        guard !Self.matches(host, in: unrecordedSites), let host = normalizedHost(host) else { return }
         profile.unrecordedSites.insert(host)
         persist(Array(unrecordedSites).sorted(), key: Keys.unrecordedSites)
         // A launch read may finish even after the user removes the new rule.
         if profile.hydrateLibrary != nil { profile.removedHosts.insert(host) }
         history.removeAll { Self.matches($0.url.host, in: [host]) }
         persist(history, key: Keys.history)
-        profile.purgeClosedTabs(for: host)
+        for window in profile.windows.allObjects { window.invalidateUndo(for: Keys.history) }
+        profile.purgeClosedTabs()
         haptics.play(.libraryChange)
     }
 
     func resumeRecording(for host: String) async {
+        guard let host = normalizedHost(host) else { return }
         await removeUnrecordedSites(unrecordedSites.filter { host.isHost(within: $0) })
     }
 
@@ -1774,7 +1782,13 @@ final class BrowserStore: ObservableObject {
         if unrecordedSitesLocked {
             guard await confirmOwner("Remove a website from Unrecorded Sites") else { return }
         }
-        guard !sites.isDisjoint(with: unrecordedSites) else { return }
+        // Keep the persisted rule until both activity stores are clean. A restart
+        // before then replays the purge, even for a removal during launch.
+        let generation = lockGeneration
+        profile.purgeClosedTabs()
+        await profile.hydrateLibrary?.value
+        await snapshots.finish(includingPictures: false)
+        guard generation == lockGeneration, !sites.isDisjoint(with: unrecordedSites) else { return }
         profile.unrecordedSites.subtract(sites)
         persist(Array(unrecordedSites).sorted(), key: Keys.unrecordedSites)
         haptics.play(.libraryChange)
@@ -1838,7 +1852,7 @@ final class BrowserStore: ObservableObject {
 
     func shieldsAreEnabled(for url: URL?) -> Bool {
         guard preferences.privacy.shieldLevel != .off else { return false }
-        guard let host = normalizedHost(url?.host) else { return true }
+        guard let host = url?.host else { return true }
         return !isExcepted(host)
     }
 
@@ -2093,7 +2107,7 @@ final class BrowserStore: ObservableObject {
             return isLocked(tab)
         }
         tab.isExcepted = { [weak self] url in
-            guard let self, let host = normalizedHost(url.host) else { return false }
+            guard let self, let host = url.host else { return false }
             return isExcepted(host)
         }
         if rulesReady { configure(tab) }
