@@ -323,25 +323,41 @@ class BrowserUITests: XCTestCase {
         ready(app.buttons[name]).tap()
     }
 
-    /// Taps a page menu button, the pane's own by default, and waits for the menu itself. A lost tap then fails
-    /// here, with what was on screen instead, and not later as some missing item.
+    /// Taps a page menu button, the pane's own by default, and waits for the menu itself.
     func openPageMenu(_ button: XCUIElement? = nil, file: StaticString = #filePath, line: UInt = #line) {
-        let button = ready(button ?? app.buttons["Xenon menu"], file: file, line: line)
-        let tapped = button.frame
-        // The menu is a list of its own. Any one row may be clipped off a short screen and absent.
-        let menu = app.collectionViews.element(boundBy: app.collectionViews.count)
-        button.tap()
-        guard !menu.appears() else { return }
+        tapOpeningMenu(ready(button ?? app.buttons["Xenon menu"], file: file, line: line), named: "The page menu",
+                       file: file, line: line)
+    }
+
+    /// Taps `control` and waits for the menu it opens. A lost tap then fails here, naming the menu, with what was on
+    /// screen instead, and not later as some missing item.
+    @discardableResult
+    private func tapOpeningMenu(_ control: XCUIElement, named name: String, replacing row: XCUIElement? = nil,
+                                file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        let tapped = control.frame
+        // The page menu is a list of its own, and any one row may be clipped off a short screen and absent. A submenu
+        // takes its parent's place in that list: the `row` that opened it leaves, or stays only as the submenu's
+        // header (iPhone), outside any cell.
+        let presented: () -> Bool
+        if let row {
+            presented = { row.waitForNonExistence(timeout: uiTimeout) }
+        } else {
+            let menu = app.collectionViews.element(boundBy: app.collectionViews.count)
+            presented = { menu.appears() }
+        }
+        control.tap()
+        guard !presented() else { return true }
         // Frames and counts only: URLs and page content stay out of diagnostics.
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let state = XCTAttachment(string: """
-            Menu button tapped at \(tapped), now \(button.exists ? "\(button.frame), hittable \(button.isHittable)" : "gone")
+            Tapped at \(tapped), now \(control.exists ? "\(control.frame), hittable \(control.isHittable)" : "gone")
             Collection views \(app.collectionViews.count), sheets \(app.sheets.count), alerts \(app.alerts.count), \
             keyboards \(app.keyboards.count), SpringBoard alerts \(springboard.alerts.count)
             """)
-        state.name = "Page menu after one tap"
+        state.name = "\(name) after one tap"
         add(state)
-        XCTFail("The page menu never presented after one tap", file: file, line: line)
+        XCTFail("\(name) never presented after one tap", file: file, line: line)
+        return false
     }
 
     func openSettings() {
@@ -351,11 +367,11 @@ class BrowserUITests: XCTestCase {
     }
 
     /// Taps a page menu item, opening the submenus named before it on the way.
-    func chooseMenuItem(_ path: String...) {
-        for name in path {
+    func chooseMenuItem(_ path: String..., file: StaticString = #filePath, line: UInt = #line) {
+        for (index, name) in path.enumerated() {
             // A toolbar button behind the menu can have the same label.
             let menu = app.collectionViews.containing(.button, identifier: name).firstMatch
-            let item = ready(menu.buttons[name])
+            let item = ready(menu.buttons[name], file: file, line: line)
             // A menu item can exist before the presentation finishes. Only scroll a clipped row, and stop at the first
             // check that finds it tappable: each check reads the app's whole tree, seconds apiece on a loaded runner.
             var hittable = item.isHittable
@@ -368,9 +384,15 @@ class BrowserUITests: XCTestCase {
                 hittable = item.isHittable
             }
             guard hittable || item.wait(for: \.isHittable, toEqual: true, timeout: uiTimeout) else {
-                return XCTFail("Menu item never became tappable: \(name)")
+                return XCTFail("Menu item never became tappable: \(name)", file: file, line: line)
             }
-            item.tap()
+            // An item can report tappable before its menu takes touches. Prove a submenu opened before looking for
+            // the next item, so a lost tap fails as itself.
+            guard index < path.count - 1 else { return item.tap() }
+            let row = menu.cells.containing(.button, identifier: name).firstMatch
+            guard tapOpeningMenu(item, named: "The \(name) submenu", replacing: row, file: file, line: line) else {
+                return
+            }
         }
     }
 
