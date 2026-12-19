@@ -151,7 +151,7 @@ private extension View {
     func noticeExpiry<ID: Equatable>(_ id: ID?, dismiss: @escaping @MainActor () -> Void) -> some View {
         task(id: id) {
             guard id != nil else { return }
-            do { try await Task.sleep(for: .seconds(8)) } catch { return }
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
             guard !Task.isCancelled else { return }
             dismiss()
         }

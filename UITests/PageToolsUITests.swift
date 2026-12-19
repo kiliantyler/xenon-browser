@@ -80,12 +80,23 @@ final class PageToolsUITests: BrowserUITests {
     }
 
     func testReaderExplainsWhenThePageHasNoArticle() throws {
+        configure(["-xenon.address.open": "Bottom", "-xenon.address.folded": "Bottom"])
         let page = try openReadingFixture()
         openPageMenu()
         app.buttons["Show Reader"].tap()
 
         XCTAssertTrue(app.staticTexts["Reader isn’t available for this page."].appears())
         XCTAssertTrue(page.staticTexts["Long article"].exists)
+        // This page notice stays until dismissed, so the check doesn't race a timed banner.
+        let dismiss = app.buttons["Dismiss Reader notice"].firstMatch
+        dismiss.waitForRest()
+        let shown = dismiss.frame
+        page.swipeUp()
+        XCTAssertTrue(app.buttons["Show toolbars"].appears())
+        dismiss.waitForRest()
+        XCTAssertGreaterThan(dismiss.frame.midY, shown.midY, "The notice must follow the address down")
+        app.buttons["Show toolbars"].firstMatch.tap()
+        dismiss.waitForFrame { $0.matches(shown) }
     }
 
     func testWebsiteReaderOpensArticlesOnTheNextVisit() throws {
