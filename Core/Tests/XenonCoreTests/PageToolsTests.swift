@@ -79,6 +79,35 @@ struct PageToolsTests {
         #expect(try await run(structure, in: view) as? [Int] == [4, 8, 2, 2])
     }
 
+    @Test func readerKeepsResponsiveImagesPassiveAndRestoresTheArticle() async throws {
+        let view = await page("""
+        <meta http-equiv="Content-Security-Policy" content="img-src 'none'">
+        <base href="https://example.test/trail/">
+        <article><h1>Crossing the pass</h1>
+        <p>The route turns towards the river, then climbs past the village to the foot of the mountain.</p>
+        <img loading="lazy" srcset="river.jpg 640w" alt="River" onload="void 0">
+        <picture><source media="not all" srcset="winter.jpg">
+          <source srcset="/pass.jpg 1x"><img alt="Pass" onerror="void 0"></picture>
+        <img srcset="data:image/png,invalid 1x" src="village.jpg" alt="Village">
+        <img src="bridge.jpg" alt="Bridge">
+        <img srcset="file:///private.png 1x" alt="Blocked">
+        </article>
+        """)
+        try await installReader(in: view)
+        let original = try #require(try await run("document.body.innerHTML", in: view) as? String)
+        #expect(try await run(PageTools.reader, in: view) as? Bool == true)
+        let images = try await run("[...document.images].map(img => [img.alt, img.src])", in: view) as? [[String]]
+        #expect(images == [
+            ["River", "https://example.test/trail/river.jpg"], ["Pass", "https://example.test/pass.jpg"],
+            ["Village", "https://example.test/trail/village.jpg"], ["Bridge", "https://example.test/trail/bridge.jpg"],
+            ["Blocked", ""]
+        ])
+        let active = "!!document.body.querySelector('picture, source, [srcset], [onload], [onerror]')"
+        #expect(try await run(active, in: view) as? Bool == false)
+        #expect(try await run(PageTools.reader, in: view) as? Bool == false)
+        #expect(try await run("document.body.innerHTML", in: view) as? String == original)
+    }
+
     private func installReader(in view: WKWebView) async throws {
         let source = try PageTools.readerSource(in: resources(for: "@mozilla/readability"))
         _ = try await view.evaluateJavaScript(source, contentWorld: .defaultClient)
