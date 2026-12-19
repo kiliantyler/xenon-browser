@@ -34,6 +34,12 @@
       "patterns": ["let (\\w+) = app\\.buttons\\[\"Remove filter[^\"\\n]*\"\\](?:(?!\\n    \\}|\\b\\1\\.waitForRest\\()[\\s\\S])*?\\b\\1\\.tap\\(\\)"],
       "message": "test-audit ready: wait for the keyboard to leave and the filter chip to rest before tapping it."
     },
+    "ready-address-cancel": {
+      "paths": ["UITests"],
+      "multiline": true,
+      "patterns": ["\\bapp\\.buttons\\[\"Cancel\"\\](?:\\.firstMatch)?\\.tap\\(\\)", "let (\\w+) = app\\.buttons\\[\"Cancel\"\\][^\\n]*(?:(?!\\n    \\}|\\b\\1\\.waitForRest\\()[\\s\\S])*?\\b\\1\\.tap\\(\\)"],
+      "message": "test-audit ready: end address editing with endAddressEditing(). Cancel rides the rising keyboard, so tap it at rest and check that editing ended before waiting for the keyboard."
+    },
     "ready-half-sheet-swipe": {
       "paths": ["UITests"],
       "patterns": ["\\bcollectionViews\\.firstMatch\\.swipeUp\\(", "\\bsheetList\\.swipeUp\\("],

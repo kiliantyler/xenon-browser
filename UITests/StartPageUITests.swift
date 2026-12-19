@@ -17,10 +17,9 @@ final class StartPageUITests: BrowserUITests {
                    "-xenon.defaultBrowser.offerDone": "YES", "-xenon.support.theme": "Default"])
         // A reconnected window can restore a website independently of the profile session.
         openTab(named: "New Tab")
-        app.buttons["Cancel"].firstMatch.tap()
         // The address rides the keyboard down. A drag that starts on it while it is still raised pulls it toward
         // the middle, which spreads the tabs out instead of scrolling the page.
-        waitForKeyboardDismissal()
+        endAddressEditing()
         XCTAssertTrue(app.buttons["Add favorite"].appears())
     }
 
@@ -88,8 +87,7 @@ final class StartPageUITests: BrowserUITests {
         app.textFields["Address"].firstMatch.tap()
         waitForAddressKeyboard()
         XCTAssertEqual(add.frame, before, "Editing the address must preserve the space for the side toolbar")
-        app.buttons["Cancel"].firstMatch.tap()
-        waitForKeyboardDismissal()
+        endAddressEditing()
         XCTAssertEqual(add.frame, before, "Dismissing the keyboard must leave Favorites in place")
 
         scrollStartPage(past: before.midY)
@@ -116,7 +114,7 @@ final class StartPageUITests: BrowserUITests {
         tabs.tap()
         app.buttons["New tab"].firstMatch.tap()
         waitForAddressKeyboard()
-        app.buttons["Cancel"].firstMatch.tap()
+        endAddressEditing()
         XCTAssertEqual(add.frame.midY, top, accuracy: 1, "A new tab starts at the top")
         tabs.tap()
         app.buttons["Close Start Page"].firstMatch.tap()

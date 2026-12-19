@@ -492,6 +492,18 @@ class BrowserUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.appears())
     }
 
+    /// Ends address editing with the field's Cancel. Cancel arrives with the rising keyboard, and on a loaded runner
+    /// XCTest resolved it while it still slid in, then tapped beside where it settled (XEN-290). Tap it at rest, and
+    /// check that editing ended before the keyboard, so a missed tap and a keyboard that stays each say which it was.
+    func endAddressEditing(file: StaticString = #filePath, line: UInt = #line) {
+        let cancel = app.buttons["Cancel"].firstMatch
+        cancel.waitForRest(file: file, line: line)
+        cancel.tap()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: uiTimeout), "Cancel did not end address editing",
+                      file: file, line: line)
+        waitForKeyboardDismissal(file: file, line: line)
+    }
+
     /// On iPadOS 27, hiding the keyboard can minimize it offscreen while leaving a zero-height Keyboard element
     /// in the accessibility tree, so accept a keyboard that is gone, empty, or outside the window.
     func waitForKeyboardDismissal(file: StaticString = #filePath, line: UInt = #line) {

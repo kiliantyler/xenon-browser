@@ -58,9 +58,7 @@ final class AddressUITests: BrowserUITests {
                                                      title, "127.0.0.1")).firstMatch
         XCTAssertTrue(visit.appears(), "The regular visit is offered in a regular tab")
 
-        let cancel = app.buttons["Cancel"]
-        cancel.tap()
-        XCTAssertTrue(cancel.waitForNonExistence(timeout: uiTimeout))
+        endAddressEditing()
         openPrivateTab()
         app.textFields.firstMatch.typeText(title)
         XCTAssertTrue(app.buttons[title + ", Search"].appears())
