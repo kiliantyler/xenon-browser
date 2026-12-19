@@ -592,11 +592,21 @@ struct BrowserChrome: View {
         }
         .overlay {
             if showsNotices, !isEditing, tab.linkPrompt == nil, tab.offeredTheme == nil {
-                let rail = hidden ? nil : pageControls.rail?.offsetBy(dx: 0, dy: band)
-                PagePromptLayout(atBottom: true, toolbar: rail, bar: false, centersNotice: true) {
+                // Clip the slide at the inner edge of the address, including when it sits in the status band.
+                // Keep the same notice and expiry task while the toolbar animation moves it.
+                // The hidden page already reserves space for the optional recall pill.
+                let above = atTop && !hidden
+                let topInset = above ? address.maxY + band : 0
+                let bottomInset = hidden ? max(0, bottom.obscured - safeBottom) : atTop ? 0 : size.height - address.minY
+                let rail = hidden ? nil : pageControls.rail?.offsetBy(dx: 0, dy: band - topInset)
+                PagePromptLayout(atBottom: !above, toolbar: rail, bar: false,
+                                 noticeCenter: hidden ? size.width / 2 : address.midX) {
                     BrowserNotices(tab: tab, downloads: browser.downloads)
+                        .environment(\.noticeEdge, above ? .top : .bottom)
                 }
-                .padding(.bottom, pageControls.insets.bottom)
+                .clipped()
+                .padding(.top, topInset)
+                .padding(.bottom, bottomInset)
             }
         }
         .accessibilityHidden(customizing)

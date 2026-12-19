@@ -61,10 +61,65 @@ public enum PageMenuItem: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// A notification's delivery choice is independent of the operation it describes.
+public enum NoticeKind: String, CaseIterable, Identifiable, Sendable {
+    case undoClose, popUps, reader, appLinkFailure, unexpectedClose
+    case bookmarkSaved, bookmarkRemoved, favoriteAdded, favoriteRemoved, readingAdded, readingRemoved, changesSaved, visitRemoved
+    case translating, translated, translationFailed
+    case downloading, downloadComplete, downloadFailed, systemDownload
+
+    public var id: Self { self }
+    public var key: String { self == .popUps ? "xenon.website.popUpBanners" : "xenon.notifications." + rawValue }
+    public var durationKey: String { key + ".seconds" }
+    public static let durationKey = "xenon.notifications.seconds"
+    public static let defaultSeconds = 5
+    public static let durations = [3, 5, 8, 10, 15, 30]
+    public static let durationTitle = "Banner Duration"
+
+    public var title: String {
+        switch self {
+        case .undoClose: "Undo Close"
+        case .popUps: SettingsPage.popUpBannerTitle
+        case .reader: "Reader Unavailable"
+        case .appLinkFailure: "App Link Failed"
+        case .unexpectedClose: "Unexpected Close"
+        case .bookmarkSaved: "Bookmark saved"
+        case .bookmarkRemoved: "Bookmark removed"
+        case .favoriteAdded: "Added to Favorites"
+        case .favoriteRemoved: "Favorite removed"
+        case .readingAdded: "Added to Reading List"
+        case .readingRemoved: "Removed from Reading List"
+        case .changesSaved: "Changes saved"
+        case .visitRemoved: "Visit removed"
+        case .translating: "Translating Page"
+        case .translated: "Page Translated"
+        case .translationFailed: "Translation Failed"
+        case .downloading: "Download Progress"
+        case .downloadComplete: "Download Complete"
+        case .downloadFailed: "Download Failed"
+        case .systemDownload: "Download Complete on iOS"
+        }
+    }
+
+    /// Zero inherits the common duration. A negative value keeps the notice until its event ends.
+    public var initialDuration: Int {
+        switch self {
+        case .undoClose, .popUps, .downloadComplete, .appLinkFailure, .bookmarkSaved, .bookmarkRemoved,
+             .favoriteAdded, .favoriteRemoved, .readingAdded, .readingRemoved, .changesSaved, .visitRemoved: 0
+        default: -1
+        }
+    }
+
+    public func enabled(in defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: key) as? Bool ?? true
+    }
+}
+
 /// A page of Settings, and the controls on it, as Settings lists them and as its search finds them.
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
+    public static let popUpBannerTitle = "Pop-up Blocked Banner"
     case search, privacy, privateBrowsing, bookmarks, readingList, history, downloads, tabGroups, importExport,
-         browserTheme, appIcon, startPage, toolbars, haptics, websiteSettings, openLinks, features, support, about
+         browserTheme, appIcon, startPage, toolbars, haptics, notifications, websiteSettings, openLinks, features, support, about
 
     public var id: Self { self }
 
@@ -84,6 +139,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .startPage: "Start Page"
         case .toolbars: "Toolbars"
         case .haptics: "Haptics"
+        case .notifications: "Notifications"
         case .websiteSettings: "Website Settings"
         case .openLinks: "Open Links in Apps"
         case .features: "Features"
@@ -108,6 +164,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .startPage: "house"
         case .toolbars: "dock.rectangle"
         case .haptics: "waveform"
+        case .notifications: "bell"
         case .websiteSettings: "globe"
         case .openLinks: "arrow.up.forward.app"
         case .features: "sparkles"
@@ -153,7 +210,10 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
                          ("Move Buttons Clear of Camera", ["toolbar"]),
                          ("Show Tabs Opens", ["toolbar"]), ("Tab Layout", ["stack", "tiles", "overview"])]
         case .haptics: [("Haptic Strength", ["vibration"]), ("Try Haptics", [])]
+        case .notifications: [(NoticeKind.durationTitle, ["timeout", "seconds", "alerts"])]
+            + NoticeKind.allCases.map { ($0.title, $0 == .popUps ? ["popups", "pop ups"] : []) }
         case .websiteSettings: [("Dark Pages", []), ("Page Zoom", ["zoom", "text size"]), ("Scroll Bounce", []),
+                                (Self.popUpBannerTitle, ["popups", "pop ups", "blocked pop-ups", "notifications"]),
                                 ("Websites", ["site"])]
         case .openLinks: [("Open Links in Apps", ["app links"])]
         case .features: [("Link Previews", []), ("Tab Previews", []), ("Open Start Page After", []),

@@ -24,6 +24,7 @@ struct ReleaseNotesTests {
         #expect(!pages.contains { $0.id == "contextual-buttons" })
         #expect(!pages.contains { $0.id == "unrecorded-sites" })
         #expect(!pages.contains { $0.id == "full-page-screenshot" })
+        #expect(!pages.contains { $0.id == "notifications" })
         history.dismiss()
         let next = history.update(ReleaseNotes.highlights, running: "1.6.1", last: "1.6.0", usedBefore: true)
         #expect(next.contains { $0.id == "reader-appearance" })
@@ -31,6 +32,7 @@ struct ReleaseNotesTests {
         #expect(next.contains { $0.id == "contextual-buttons" })
         #expect(next.contains { $0.id == "unrecorded-sites" })
         #expect(next.contains { $0.id == "full-page-screenshot" })
+        #expect(next.contains { $0.id == "notifications" })
     }
     #endif
 

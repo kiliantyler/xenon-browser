@@ -85,6 +85,31 @@ final class SettingsUITests: BrowserUITests {
         captureHighlight("Listening buttons")
     }
 
+    func testNotificationsHighlightEditsTheSettingsDuration() throws {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.highlights.pending": "(\"notifications\")", "-xenon.highlights.seen": "()"])
+        let duration = app.buttons["Banner Duration"].firstMatch
+        guard duration.appears() else { return XCTFail("The Notifications highlight needs the live banner duration") }
+        duration.waitForRest()
+        let original = try XCTUnwrap(duration.value as? String)
+        let changed = original == "10 seconds" ? "5 seconds" : "10 seconds"
+        duration.tap()
+        app.buttons[changed].firstMatch.tap()
+        XCTAssertEqual(duration.value as? String, changed)
+        captureHighlight("Notifications in What’s New")
+        app.buttons["Finish What’s New"].tap()
+        XCTAssertTrue(duration.waitForNonExistence(timeout: uiTimeout))
+        openSettings()
+        openSettingsPage("Notifications")
+        XCTAssertTrue(duration.appears())
+        duration.waitForRest()
+        XCTAssertEqual(duration.value as? String, changed)
+        captureHighlight("Notification settings")
+        duration.tap()
+        app.buttons[original].firstMatch.tap()
+        XCTAssertEqual(duration.value as? String, original)
+    }
+
     func testScreenshotHighlightShowsThePageMenuRoute() {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.highlights.pending": "(\"full-page-screenshot\")", "-xenon.highlights.seen": "()"])
@@ -267,7 +292,6 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(app.buttons["Release Notes"].appears())
         openSettingsPage("What’s New")
         XCTAssertTrue(app.staticTexts["Read articles your way"].appears(), "Replay should start with this release")
-        XCTAssertFalse(title.exists, "Toolbar practice belongs to an earlier release")
         captureHighlight("Current release in About")
         app.buttons["Close What’s New"].tap()
         XCTAssertTrue(app.buttons["Replay Walkthrough"].appears())

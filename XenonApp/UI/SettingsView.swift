@@ -3,6 +3,7 @@ import StoreKit
 import SwiftUI
 import Translation
 import UniformTypeIdentifiers
+import UserNotifications
 import WebKit
 import XenonCore
 
@@ -48,7 +49,7 @@ struct SettingsView: View {
                     Section("Personalization") {
                         pages(.browserTheme)
                         appearancePicker
-                        pages(.appIcon, .startPage, .toolbars, .haptics)
+                        pages(.appIcon, .startPage, .toolbars, .haptics, .notifications)
                     }
                     Section("Browsing") {
                         pages(.search, .privacy, .privateBrowsing, .websiteSettings, .openLinks)
@@ -246,6 +247,7 @@ struct SettingsView: View {
                         .disabled(strength == .off)
                 }
             }
+        case .notifications: NotificationSettings()
         case .websiteSettings: WebsiteSettings()
         case .openLinks: OpenLinksSettings()
         case .features: FeatureSettings()
@@ -1595,7 +1597,131 @@ private struct PageMenuSettings: View {
     }
 }
 
+/// Settings and What’s New edit the same duration.
+struct BannerDurationPicker: View {
+    @AppStorage(NoticeKind.durationKey) private var seconds = NoticeKind.defaultSeconds
+
+    var body: some View {
+        Picker(NoticeKind.durationTitle, selection: $seconds) {
+            Self.options
+        }
+        .accessibilityIdentifier(NoticeKind.durationTitle)
+        .accessibilityValue("\(seconds) seconds")
+    }
+
+    static var options: some View {
+        ForEach(NoticeKind.durations, id: \.self) { Text("\($0) seconds").tag($0) }
+    }
+}
+
+private struct NotificationSettings: View {
+    var body: some View {
+        Form {
+            Section {
+                BannerDurationPicker()
+            } footer: {
+                Text("Default uses this duration. Keep leaves a notice visible until you dismiss it or the task finishes.")
+            }
+            Section("Browsing") {
+                rows(.undoClose, .popUps, .reader, .appLinkFailure, .unexpectedClose)
+            }
+            Section("Library") {
+                rows(.bookmarkSaved, .bookmarkRemoved, .favoriteAdded, .favoriteRemoved,
+                     .readingAdded, .readingRemoved, .changesSaved, .visitRemoved)
+            }
+            Section("Translation") {
+                rows(.translating, .translated, .translationFailed)
+            }
+            Section {
+                rows(.downloading, .downloadComplete, .downloadFailed)
+            } header: {
+                Text("Downloads")
+            } footer: {
+                Text("Hiding a banner leaves the download running. You can still check it in Downloads.")
+            }
+            Section {
+                DownloadAlertToggle()
+            } header: {
+                Text("System Notifications")
+            } footer: {
+                Text("iOS controls where system notifications appear and how long they stay.")
+            }
+        }
+    }
+
+    private func rows(_ kinds: NoticeKind...) -> some View {
+        ForEach(kinds) { NotificationRow(kind: $0) }
+    }
+}
+
+struct NotificationRow: View {
+    let kind: NoticeKind
+    @AppStorage private var enabled: Bool
+    @AppStorage private var seconds: Int
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    init(kind: NoticeKind) {
+        self.kind = kind
+        _enabled = AppStorage(wrappedValue: true, kind.key)
+        _seconds = AppStorage(wrappedValue: kind.initialDuration, kind.durationKey)
+    }
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
+                                                  : AnyLayout(HStackLayout())
+        layout {
+            Text(kind.title).accessibilityHidden(true)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            HStack {
+                if enabled {
+                    Picker("\(kind.title) duration", selection: $seconds) {
+                        Text("Default").tag(0)
+                        BannerDurationPicker.options
+                        Text("Keep").tag(-1)
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                Toggle(kind.title, isOn: $enabled)
+                    .labelsHidden()
+                    .accessibilityIdentifier(kind.title)
+            }
+        }
+    }
+}
+
+private struct DownloadAlertToggle: View {
+    @AppStorage(NoticeKind.systemDownload.key) private var enabled = true
+    @Environment(\.scenePhase) private var scene
+    @Environment(\.openURL) private var openURL
+    @State private var status: UNAuthorizationStatus?
+
+    var body: some View {
+        Toggle(NoticeKind.systemDownload.title, isOn: Binding {
+            enabled && status == .authorized
+        } set: { on in
+            enabled = on
+            guard on else { return }
+            if status == .notDetermined {
+                Task {
+                    let center = UNUserNotificationCenter.current()
+                    _ = try? await center.requestAuthorization(options: [.alert])
+                    status = await center.notificationSettings().authorizationStatus
+                }
+            } else if status != .authorized, let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                openURL(url)
+            }
+        })
+        .disabled(status == nil)
+        .task(id: scene) {
+            if scene == .active { status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
+        }
+    }
+}
+
 private struct WebsiteSettings: View {
+    @AppStorage(BrowserTab.popUpBannersKey) private var popUpBanners = true
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserWindow) private var window
     @AppStorage(BrowserTab.darkPagesKey) private var darkPages = BrowserTab.darkPagesDefault
@@ -1621,6 +1747,11 @@ private struct WebsiteSettings: View {
             Section {
                 Toggle("Scroll Bounce", isOn: $bounces)
             }
+            Section {
+                Toggle(SettingsPage.popUpBannerTitle, isOn: $popUpBanners)
+            } footer: {
+                Text("Even with the banner off, Xenon blocks automatic pop-ups. Tap the connection icon in the address bar to see them.")
+            }
             if !browser.siteSettings.isEmpty {
                 Section {
                     ForEach(browser.siteSettings.keys.sorted(), id: \.self) { host in
@@ -1640,6 +1771,7 @@ private struct WebsiteSettings: View {
 
     private static func summary(of site: SiteSettings?) -> String {
         [site?.zoom.map { $0.formatted(.percent) }, site?.darkPage.map { $0 ? "Dark" : "Not dark" },
+         site?.popUpBanners.map { $0 ? "Pop-up banner on" : "Pop-up banner off" },
          site?.reader == true ? "Automatic Reader" : nil, site?.desktop == true ? "Desktop" : nil].compactMap { $0 }.joined(separator: ", ")
     }
 

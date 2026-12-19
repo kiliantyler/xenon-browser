@@ -123,7 +123,7 @@ struct BrowserWalkthrough: View {
         case .tabLayout:
             "Choose Stack to flip through tabs one at a time or Tiles to see them in a grid."
         case .website:
-            "In the page menu, set blocking, dark pages, zoom and desktop view for one site. Settings → Privacy & Security offers stricter blocking, script blocking and fingerprint protection."
+            "In the page menu, choose blocking, pop-up banners, dark pages, zoom and desktop view for one site. Tap the connection icon to see blocked pop-ups. Find stricter protections in Settings → Privacy & Security."
         case .lock:
             "Keep private tabs hidden until you unlock them each time you return to Xenon."
         case .links:
@@ -366,6 +366,21 @@ struct BrowserWalkthrough: View {
 
     @ViewBuilder private func preview(_ kind: ReleaseNotes.Highlight.Preview, active: Bool) -> some View {
         switch kind {
+        case .notifications:
+            VStack(spacing: 16) {
+                Label(SettingsPage.notifications.title, systemImage: SettingsPage.notifications.symbol)
+                    .font(.headline).foregroundStyle(theme.tint)
+                HStack {
+                    Text(NoticeKind.durationTitle)
+                    Spacer()
+                    BannerDurationPicker().pickerStyle(.menu).labelsHidden()
+                }
+                Divider()
+                NotificationRow(kind: .undoClose)
+            }
+            .padding(18)
+            .frame(maxWidth: 350)
+            .background(theme.panel, in: .rect(cornerRadius: 22))
         case .fullPageScreenshot:
             let action = PageMenuItem.fullPageScreenshot
             if let section = PageMenuItem.sections.first(where: { $0.more.contains(action) }),

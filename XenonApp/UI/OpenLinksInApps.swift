@@ -6,7 +6,7 @@ struct PagePromptLayout: Layout {
     let atBottom: Bool
     let toolbar: CGRect?
     let bar: Bool
-    var centersNotice = false
+    var noticeCenter: CGFloat?
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
@@ -15,12 +15,19 @@ struct PagePromptLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let card = subviews.first else { return }
         var area = bounds
+        // A bottom toolbar can share the row with the address, shifting its center.
+        if let noticeCenter {
+            let center = bounds.minX + noticeCenter
+            let radius = min(center - bounds.minX, bounds.maxX - center)
+            area = CGRect(x: center - radius, y: bounds.minY, width: 2 * radius, height: bounds.height)
+        }
         if let toolbar {
             let obstacle = toolbar.offsetBy(dx: bounds.minX, dy: bounds.minY)
-            let size = card.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
-            let frame = CGRect(x: bounds.midX - size.width / 2, y: atBottom ? bounds.maxY - size.height : bounds.minY,
+            let size = card.sizeThatFits(ProposedViewSize(width: area.width, height: nil))
+            let frame = CGRect(x: area.midX - size.width / 2, y: atBottom ? area.maxY - size.height : area.minY,
                                width: size.width, height: size.height)
             if frame.intersects(obstacle) {
+                area = bounds
                 if bar {
                     area.size.height = max(0, obstacle.minY - bounds.minY)
                 } else if obstacle.midX < bounds.midX {
@@ -31,7 +38,7 @@ struct PagePromptLayout: Layout {
                 }
                 // A notice can be much smaller than its container. Offer it equal margins
                 // before giving it the wider, off-center space beside the rail.
-                if centersNotice, !bar {
+                if noticeCenter != nil, !bar {
                     let margin = bounds.width - area.width
                     let centered = bounds.insetBy(dx: margin, dy: 0)
                     let fit = card.sizeThatFits(ProposedViewSize(width: centered.width, height: nil))
@@ -83,6 +90,9 @@ struct PagePromptCard: View {
                     }
                     .accessibilityHint("Keeps these links in Xenon from now on")
                 }
+            }
+            .noticeLifetime(failed ? .appLinkFailure : nil, id: prompt.id) {
+                if tab.linkPrompt == prompt { tab.linkPrompt = nil }
             }
         } else if let theme = tab.offeredTheme {
             card(close: { tab.offeredTheme = nil }) {
@@ -136,11 +146,9 @@ struct PagePromptCard: View {
     private func open(_ prompt: LinkPrompt, in app: LinkApp?, always: Bool) {
         Task {
             guard tab.linkPrompt == prompt, browser.linkRules.canAnswer(prompt) else { return }
-            if await !browser.open(prompt, in: app, always: always) {
-                failed = true
-                try? await Task.sleep(for: .seconds(4))
-            }
-            if tab.linkPrompt == prompt { tab.linkPrompt = nil }
+            let opened = await browser.open(prompt, in: app, always: always)
+            guard tab.linkPrompt == prompt else { return }
+            if opened { tab.linkPrompt = nil } else { failed = true }
         }
     }
 }
