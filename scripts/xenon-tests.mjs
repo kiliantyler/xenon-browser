@@ -2,6 +2,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
+import { createServer } from "node:http";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { changedPaths, gitIn, select } from "@maudecode/ci/lib/suites.js";
@@ -644,6 +645,51 @@ async function recoverIdleStall(path, selection, build, recovery) {
   return simulate(pending, destination, build, 0, undefined, { device, skip });
 }
 
+// After a hosted boot, WebKit can take seconds to commit its first documents (XEN-284), which
+// costs the first tests their 5 s commit stage. Boot the shard's simulator and load loopback
+// pages in Safari until one commits within a second. A failed warm-up leaves xcodebuild to boot.
+async function warmSimulator(destination) {
+  const started = Date.now();
+  const server = createServer((request, response) => {
+    server.emit(request.url);
+    response.setHeader("Content-Type", "text/html");
+    response.end("<!doctype html><title>Warm-up</title><script>fetch('/committed' + location.search)</script>");
+  });
+  try {
+    let id = destination.match(/^id=(.+)$/)?.[1];
+    const name = destination.match(/^name=([^,]+),OS=latest$/)?.[1];
+    if (!id && name) {
+      const { devices } = JSON.parse(execFileSync("xcrun", ["simctl", "list", "devices", "available", "-j"], { encoding: "utf8" }));
+      const runtime = Object.keys(devices).filter(key => /\.iOS-[\d-]+$/.test(key))
+        .sort((a, b) => b.localeCompare(a, "en", { numeric: true }))
+        .find(key => devices[key].some(device => device.name === name));
+      id = runtime && devices[runtime].find(device => device.name === name).udid;
+    }
+    if (!id) throw new Error("no simulator matches " + destination);
+    execFileSync("xcrun", ["simctl", "bootstatus", id, "-b"], { stdio: "ignore", timeout: 600_000 });
+    const booted = Date.now();
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const pages = [];
+    for (let page = 1; Date.now() - booted < 180_000; page++) {
+      const opened = Date.now();
+      // The synchronous launch blocks the event loop, so the page cannot report before the wait starts.
+      execFileSync("xcrun", ["simctl", "openurl", id, `http://127.0.0.1:${server.address().port}/?page=${page}`]);
+      await once(server, "/committed?page=" + page, { signal: AbortSignal.timeout(60_000) });
+      pages.push((Date.now() - opened) / 1000);
+      if (pages.at(-1) < 1) break;
+    }
+    spawnSync("xcrun", ["simctl", "terminate", id, "com.apple.mobilesafari"], { stdio: "ignore" });
+    console.log("Warmed", destination, id, "booted in", (booted - started) / 1000 + "s, pages in", pages.join("s, ") + "s");
+    return id;
+  } catch (error) {
+    console.warn("::warning::Simulator warm-up for " + destination + " failed: " + error.message);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+}
+
 async function simulate(selection, device, build = buildLocalTests(), retries = 0, reports, recovery, retried = false) {
   const root = ".build/xenon-results";
   mkdirSync(root, { recursive: true });
@@ -838,10 +884,15 @@ async function main([mode, ...args]) {
     const errors = [], reports = [];
     for (const [selection, device] of [[shard.pad, pad], [shard.handset, handset]]) {
       if (!selection.length) continue;
+      const warmed = await warmSimulator(device), first = reports.length;
       try {
         await simulate(selection, device, build, 2, reports);
       } catch (error) {
         errors.push(error);
+      }
+      const ran = reports[first]?.devices[0]?.deviceId;
+      if (warmed && ran && ran.toUpperCase() !== warmed.toUpperCase()) {
+        console.warn("::warning::Warmed simulator " + warmed + " but " + device + " ran on " + ran);
       }
     }
     if (reports.length) reportHealth(build, reports);
