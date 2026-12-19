@@ -12,6 +12,16 @@ import XenonCore
 
 @MainActor
 final class BrowserSessionTests: XCTestCase {
+    func testHighlightSheetKeepsItsLayoutAcrossMeasuredPageHeights() {
+        let tour = BrowserWalkthrough(highlights: ReleaseNotes.highlights)
+        let window = BrowserWindow(size: CGSize(width: 580, height: 800), folds: false, usesBottomSheet: true)
+        // Hidden Toolbars measured 465 pt stacked and 507 pt side by side, crossing the 470 pt breakpoint.
+        for height: CGFloat in [465, 507] {
+            XCTAssertEqual(tour.lessonAxis(in: CGSize(width: 560, height: height), window: window), .vertical,
+                           "The sheet must stay stacked at a measured height of \(height)")
+        }
+    }
+
     func testSkySheetColorsThePresentationBelowItsContent() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
