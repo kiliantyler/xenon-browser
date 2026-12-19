@@ -10,6 +10,120 @@ import os
 import XenonCore
 
 extension BrowserSessionTests {
+    func testAddingUnrecordedSitePurgesExistingAndRestoringWindows() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let hidden = try XCTUnwrap(URL(string: "https://news.example.org/"))
+        let other = try XCTUnwrap(URL(string: "https://other.example/"))
+        try fixture.write([hidden, other].map { HistoryEntry(title: "Saved", url: $0) }, key: "browser.history.v1")
+        let first = fixture.launch()
+        let second = fixture.launch(sceneID: "second", sharing: first)
+        second.close(second.newTab(url: other))
+        second.close(second.newTab(url: hidden))
+        // No suspension before the change. The saved history is still on its way.
+        first.addUnrecordedSite("example.org")
+        XCTAssertEqual(second.recentlyClosed.map(\.url), [other])
+        await first.noteLeaving().value
+        XCTAssertEqual(first.history.map(\.url), [other])
+        let restored = fixture.launch(sceneID: "second")
+        await restored.finishRestoration()
+        XCTAssertEqual(restored.unrecordedSites, ["example.org"])
+        XCTAssertEqual(restored.recentlyClosed.map(\.url), [other])
+        await restored.removeUnrecordedSite("example.org")
+        XCTAssertEqual(restored.history.map(\.url), [other])
+        let tab = try XCTUnwrap(restored.selectedTab)
+        tab.onNavigation?(tab, hidden, "New visit", true)
+        XCTAssertEqual(restored.history.map(\.url), [hidden, other])
+        XCTAssertEqual(restored.history.first?.visitCount, 1)
+        await restored.noteLeaving().value
+    }
+
+    func testUnrecordedSiteRemovalWaitsForInterruptedCleanup() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        // The rule made it to disk before either the window or the library finished saving.
+        let hidden = try XCTUnwrap(URL(string: "https://news.example.org/"))
+        let other = try XCTUnwrap(URL(string: "https://other.test/"))
+        let closed = [hidden, other].map { BrowserStore.ClosedTab(id: UUID(), title: "Closed", url: $0) }
+        try fixture.write(["example.org"], key: "browser.unrecordedSites.v1")
+        try fixture.write(closed, key: "browser.recentlyClosed.v1")
+        try fixture.write([HistoryEntry(title: "Saved", url: hidden)], key: "browser.history.v1")
+        let browser = fixture.launch()
+        XCTAssertEqual(browser.recentlyClosed.map(\.url), [other])
+        await browser.removeUnrecordedSite("example.org")
+        // If interrupted now, even a saved removal must not reveal either old record.
+        XCTAssertTrue(try fixture.read([HistoryEntry].self, key: "browser.history.v1").isEmpty)
+        XCTAssertEqual(try fixture.read([BrowserStore.ClosedTab].self, key: "browser.recentlyClosed.v1").map(\.url), [other])
+        await browser.noteLeaving().value
+        XCTAssertTrue(try fixture.read([String].self, key: "browser.unrecordedSites.v1").isEmpty)
+    }
+
+    func testUnrecordedSitesLockRejectsLateRepliesAndGuardsRemoval() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        var approvals = [false, true, true, false, true, true]
+        var background: (() -> Void)?
+        var prompts = 0
+        let browser = await fixture.browser { _ in
+            prompts += 1
+            background?()
+            return approvals.removeFirst()
+        }
+        await browser.setUnrecordedSitesLock(true)
+        browser.noteBackgrounding()
+        browser.returnToForeground()
+        browser.addUnrecordedSite("example.org")
+        XCTAssertEqual(prompts, 0)
+        XCTAssertTrue(browser.unrecordedSitesLocked)
+        await browser.resumeRecording(for: "news.example.org")
+        XCTAssertEqual(prompts, 1)
+        XCTAssertEqual(browser.unrecordedSites, ["example.org"])
+        background = { browser.noteBackgrounding() }
+        await browser.unlockUnrecordedSites()
+        background = nil
+        browser.returnToForeground()
+        XCTAssertTrue(browser.unrecordedSitesLocked)
+        await browser.unlockUnrecordedSites()
+        XCTAssertFalse(browser.unrecordedSitesLocked)
+        await browser.setUnrecordedSitesLock(false)
+        browser.noteBackgrounding()
+        browser.returnToForeground()
+        XCTAssertTrue(browser.unrecordedSitesLocked)
+        await browser.resumeRecording(for: "news.example.org")
+        XCTAssertTrue(browser.unrecordedSites.isEmpty)
+        XCTAssertTrue(browser.unrecordedSitesLocked)
+        await browser.setUnrecordedSitesLock(false)
+        browser.noteBackgrounding()
+        XCTAssertFalse(browser.unrecordedSitesLocked)
+    }
+
+    func testUnrecordedVisitsStayOutOfActivityButSupportUndo() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        try fixture.write(["example.org"], key: "browser.unrecordedSites.v1")
+        let browser = await fixture.browser()
+        let start = try XCTUnwrap(browser.selectedTab)
+        let other = try XCTUnwrap(URL(string: "https://notexample.org/"))
+        start.onNavigation?(start, other, "Other", true)
+        let hidden = try XCTUnwrap(URL(string: "https://news.example.org/article"))
+        let page = browser.newTab(url: hidden)
+        page.onNavigation?(page, hidden, "News", true)
+        browser.toggleBookmark("News", hidden)
+        let ranked = await browser.suggestions(for: "news.example", in: start).value
+        XCTAssertTrue(ranked.pages(besides: []).isEmpty)
+        XCTAssertTrue(ranked.sites.isEmpty)
+        XCTAssertTrue(browser.suggestedTabs(in: start).isEmpty)
+        XCTAssertEqual(browser.history.map(\.url), [other])
+        browser.close(page)
+        XCTAssertTrue(browser.recentlyClosed.isEmpty)
+        await browser.noteLeaving().value
+        XCTAssertNil(fixture.defaults.data(forKey: "browser.recentlyClosed.v1"))
+        browser.undoClose()
+        XCTAssertEqual(browser.selectedTab?.url, hidden)
+        await browser.noteLeaving().value
+        XCTAssertEqual(try fixture.read([HistoryEntry].self, key: "browser.history.v1").map(\.url), [other])
+    }
+
     func testFullPageScreenshotKeepsOneCopyOfEachBandInTheSplitTab() async throws {
         try await withScreenshotPage { browser, tab, view, root in
             let offset = view.scrollView.contentOffset

@@ -6,9 +6,10 @@ let controlTimeout: TimeInterval = 3
 /// An action that creates a tab's web view (Undo of a closed tab, Reopen Closed Tab, a History row with no tab open)
 /// launches the page's WebKit process cold. On GitHub-hosted iPad shards (runs 50264160497 and 50313299816) the page
 /// had not started its load 6.7–9.1 s after the tap began in any failed attempt, one History pass started at 8.2 s,
-/// and earlier hosted runs measured 8–11 s for that launch. The regression job sets `TEST_RUNNER_XENON_HOSTED`, which
-/// xcodebuild passes on as `XENON_HOSTED`, to give this one stage a finite cold-launch ceiling. Local runs keep the
-/// interaction deadline.
+/// and earlier hosted runs measured 8–11 s for that launch. A submitted address waits for that process to ask Xenon to
+/// allow it: on hosted iPads 2.5–5.8 s after Xenon's load while Xenon was idle (XEN-318, run 50451844598). The
+/// regression job sets `TEST_RUNNER_XENON_HOSTED`, which xcodebuild passes on as `XENON_HOSTED`, to give these WebKit
+/// stages a finite ceiling of their own. Local runs keep the interaction deadline.
 let pageStartTimeout: TimeInterval = ProcessInfo.processInfo.environment["XENON_HOSTED"] == nil ? uiTimeout : 15
 
 /// XCTest's existence and predicate waits look again only after a whole second, so a page or switch that settles a
@@ -103,12 +104,14 @@ extension CGRect {
 class BrowserUITests: XCTestCase {
     static let fixtureScroll = 320
     static let fixtureBarHeight = 56
+    private static var tracedCommits = 0
     var origin: LocalPageFixture?
     private var running: XCUIApplication?
     private var arguments = [
         // NSArgumentDomain reads <5b5d> and <7b7d> as Data containing an empty JSON array and object.
         "-browser.session.v1": "<5b5d>", "-browser.history.v1": "<5b5d>",
         "-browser.bookmarks.v1": "<5b5d>", "-browser.readingList.v1": "<5b5d>",
+        "-browser.unrecordedSites.v1": "<5b5d>", "-xenon.unrecordedSites.lock": "NO",
         "-browser.sites.v1": "<7b7d>", "-browser.shieldExceptions.v1": "<5b5d>",
         "-xenon.toolbars.hide": "When scrolling down", "-xenon.toolbars.hide.open": "When scrolling down",
         "-xenon.toolbars.hidden": "Edge Tab", "-xenon.toolbars.width": "22", "-xenon.toolbars.height": "52",
@@ -119,15 +122,26 @@ class BrowserUITests: XCTestCase {
         // neither an upgrade nor a deferred sheet left by an interrupted preview.
         "-xenon.version": Bundle(for: BrowserUITests.self).object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0",
         "-xenon.highlights.pending": "()",
-        "-xenon.walkthrough.seen": "YES", "-xenon.notes.owed": "NO"
+        "-xenon.walkthrough.seen": "YES", "-xenon.notes.owed": "NO",
+        // Each web view reports when Xenon reached each stage of its navigation, for `trace(_:from:)`.
+        "-xenon.navigationTrace": "YES"
     ]
 
-    override func setUp() async throws {
+    // Keep setUp and tearDown synchronous. With an async override XCTest cannot stop a failed test in place, so it
+    // exits the runner and relaunches it, and on hosted iPads the next test's launch then waited over a minute for
+    // testmanagerd to report the app's process ID (XEN-319). XCTest calls both on the main thread.
+    nonisolated override func setUpWithError() throws {
         continueAfterFailure = false
-        XCUIDevice.shared.orientation = .landscapeLeft
+        MainActor.assumeIsolated { XCUIDevice.shared.orientation = .landscapeLeft }
     }
 
-    override func tearDown() async throws {
+    nonisolated override func tearDownWithError() throws {
+        // assumeIsolated traps off the main thread, so the test is only used on the main actor.
+        nonisolated(unsafe) let test = self
+        MainActor.assumeIsolated { test.closeScenario() }
+    }
+
+    private func closeScenario() {
         if let run = testRun, run.failureCount + run.unexpectedExceptionCount > 0 {
             // Keep URLs, content and launch arguments out of supplemental diagnostics.
             let state = running.map { String(describing: $0.state) } ?? "not launched"
@@ -402,7 +416,8 @@ class BrowserUITests: XCTestCase {
         waitForAddressKeyboard()
     }
 
-    /// Pass `commits: false` for an address whose page fails instead of committing.
+    /// Pass `commits: false` for an address whose page fails instead of committing, or whose script holds its renderer
+    /// once it commits: XCTest cannot read that page's web view.
     func openAddress(_ address: String, commits: Bool = true) {
         ready(app.textFields.firstMatch).typeText(address)
         // Use the resolved row for fixture setup. The completion test submits Return itself.
@@ -424,20 +439,23 @@ class BrowserUITests: XCTestCase {
     /// allowing the response, WebKit committing the document, then the page drawing) has its own ceiling and a
     /// failure says which stage stalled. Pass `createsPage` when the action creates the tab's web view (Undo of a
     /// closed tab, Reopen Closed Tab, a History row with no tab open), or `relaunches` when `action` launches or
-    /// restarts the app to restore one: WebKit then launches the page's process at the action, so the page starting
-    /// its load is a stage of its own before the response is timed. Pass `submitsAddress` when `action` submits an
-    /// address: WebKit connects at once, but Xenon puts the keyboard away and readies the page's scripts before it
-    /// allows the request, so Xenon allowing the navigation is a stage of its own. Pass `commits: false` for a
+    /// restarts the app to restore one: WebKit then launches the page's process at the action, so WebKit starting
+    /// the page's load is a stage of its own, under the cold-launch ceiling, before the request is timed. Xenon
+    /// allows such a navigation before the process can start it: on hosted iPads 3.6–5 s before (XEN-284), so only
+    /// WebKit's start ends the stage. Pass `submitsAddress` when `action` submits an
+    /// address: WebKit's page process asks Xenon to allow it, on hosted iPads 2.5–5.8 s after the load while Xenon is
+    /// idle (XEN-321), then Xenon readies the page's scripts before it allows the request, so WebKit's ask and Xenon's
+    /// allowance are stages of their own, the ask under the page-process ceiling. Pass `commits: false` for a
     /// response that does not commit a page (a failed load or a background fetch).
     func awaitFixtureResponse(for route: String, createsPage: Bool = false, relaunches: Bool = false,
                               submitsAddress: Bool = false, commits: Bool = true, after action: () throws -> Void,
                               file: StaticString = #filePath, line: UInt = #line) rethrows {
         guard let origin else { return XCTFail("Missing local origin", file: file, line: line) }
         // Resolved on use, so an action that first launches the app starts the timing.
-        var started: XCUIElement {
+        var marked: XCUIElement {
             app.webViews.matching(NSPredicate(format: "identifier BEGINSWITH 'Page.'")).firstMatch
         }
-        if createsPage, !relaunches, started.exists {
+        if createsPage, !relaunches, marked.exists {
             return XCTFail("A page on screen had already started loading before the action", file: file, line: line)
         }
         let before = origin.traffic(route)
@@ -445,18 +463,21 @@ class BrowserUITests: XCTestCase {
         let mark = origin.mark("action for \(route)")
         try action()
         origin.mark("action returned")
-        if (createsPage || relaunches), !started.appears(within: createsPage ? pageStartTimeout : uiTimeout) {
+        if (createsPage || relaunches), !page(reaching: "Page.started").appears(within: pageStartTimeout) {
             return XCTFail("WebKit did not start the page's load", file: file, line: line)
         }
         if submitsAddress {
             // A failed load can leave the page before a query sees it, so the request arriving also counts.
-            // Check every quarter second under the same ceiling so a request arriving in the final second is seen.
-            let allowed = app.webViews.matching(NSPredicate(format: "identifier IN %@",
-                                                            ["Page.requested", "Page.allowed", "Page.committed"])).firstMatch
-            guard settles({ origin.traffic(route).requests > before.requests || allowed.exists }) else {
-                origin.mark("gave up")
-                return XCTFail("Xenon did not allow the navigation. Fixture saw \(origin.trace(from: mark))",
-                               file: file, line: line)
+            // Check every quarter second under each ceiling so a request arriving in the final second is seen.
+            let requested = { origin.traffic(route).requests > before.requests }
+            for (stage, ceiling, failure) in [("Page.asked", pageStartTimeout, "WebKit did not ask Xenon to allow"),
+                                              ("Page.requested", uiTimeout, "Xenon did not allow")] {
+                let reached = page(reaching: stage)
+                guard settles(within: ceiling, { requested() || reached.exists }) else {
+                    origin.mark("gave up")
+                    return XCTFail("\(failure) the navigation. Fixture saw \(trace(origin, from: mark))",
+                                   file: file, line: line)
+                }
             }
         }
         let result = XCTWaiter.wait(for: [sent], timeout: uiTimeout)
@@ -465,16 +486,41 @@ class BrowserUITests: XCTestCase {
         }
         origin.mark("gave up")
         let after = origin.traffic(route)
-        // Xenon marks the page once it lets WebKit send the request, so a missing request names who held it.
-        let holder = app.webViews.matching(identifier: "Page.requested").firstMatch.exists
-            ? "after Xenon allowed the navigation" : "while Xenon had not allowed the navigation"
+        // Xenon marks the page once it lets WebKit send the request and again once WebKit starts it, so a missing
+        // request names who held it.
+        let holder = app.webViews.matching(identifier: "Page.started").firstMatch.exists
+            ? "after WebKit started the load"
+            : app.webViews.matching(identifier: "Page.requested").firstMatch.exists
+            ? "after Xenon allowed the navigation, before WebKit started it"
+            : "while Xenon had not allowed the navigation"
         let stage = app.state != .runningForeground ? "the app left the foreground, state \(app.state.rawValue)"
             : after.responses > before.responses ? "the response finished late"
             : after.requests > before.requests ? "the request arrived but its response did not finish"
             : after.unfinished > before.unfinished ? "a connection opened without a complete request " + holder
             : "no request reached the fixture " + holder
-        XCTFail("Fixture response \(result.rawValue) for \(route): \(stage). Fixture saw \(origin.trace(from: mark))",
+        XCTFail("Fixture response \(result.rawValue) for \(route): \(stage). Fixture saw \(trace(origin, from: mark))",
                 file: file, line: line)
+    }
+
+    /// A web view whose navigation reached `stage` or a later one, in the order BrowserTab marks them.
+    private func page(reaching stage: String) -> XCUIElement {
+        let stages = ["Page.ready", "Page.asked", "Page.requested", "Page.started", "Page.allowed", "Page.committed"]
+        return app.webViews.matching(NSPredicate(format: "identifier IN %@", Array(stages.drop { $0 != stage })))
+            .firstMatch
+    }
+
+    /// The fixture's timeline from `mark` with the stages Xenon reports on its web views on the same uptime clock,
+    /// so a stalled navigation shows whether WebKit or Xenon held it between the fixture's own events.
+    func trace(_ origin: LocalPageFixture, from mark: Int) -> String {
+        for view in app.webViews.allElementsBoundByIndex {
+            for entry in (view.value as? String)?.split(separator: ";") ?? [] {
+                let parts = entry.split(separator: " ", maxSplits: 1)
+                if parts.count == 2, let uptime = TimeInterval(parts[0]) {
+                    origin.note("Xenon " + parts[1], atUptime: uptime)
+                }
+            }
+        }
+        return origin.trace(from: mark)
     }
 
     /// On hosted iPads a page the fixture had answered stayed at 10% progress with no document, so its text never
@@ -482,12 +528,19 @@ class BrowserUITests: XCTestCase {
     private func awaitCommit(_ origin: LocalPageFixture, from mark: Int, file: StaticString, line: UInt) {
         guard !app.webViews.matching(identifier: "Page.committed").firstMatch.appears() else {
             origin.mark("committed")
+            // The first pages after a simulator boots commit slowest (XEN-315), and a passing test reports no stages,
+            // so the result bundle keeps the timeline of the first ten commits each test process waits for here,
+            // under the commit stage (XEN-317). Navigations that tests follow without this wait are not counted.
+            if Self.tracedCommits < 10 {
+                Self.tracedCommits += 1
+                XCTContext.runActivity(named: "Committed. Fixture saw \(trace(origin, from: mark))") { _ in }
+            }
             return
         }
         origin.mark("gave up")
         XCTFail((app.webViews.matching(identifier: "Page.allowed").firstMatch.exists
                  ? "WebKit did not commit the page Xenon allowed" : "Xenon did not allow the page's response")
-                + ". Fixture saw \(origin.trace(from: mark))", file: file, line: line)
+                + ". Fixture saw \(trace(origin, from: mark))", file: file, line: line)
     }
 
     /// A page that does not scroll, with a target in each corner and one in the middle of its footer. The page

@@ -2,9 +2,13 @@ import LocalAuthentication
 import SwiftUI
 import XenonCore
 
-/// Stands in for private tabs while Private Browsing is locked.
+/// Covers protected content until the device owner unlocks it.
 struct PrivateLock: View {
-    @Environment(\.privateBrowserTheme) private var theme
+    @Environment(\.privateBrowserTheme) private var privateTheme
+    @Environment(\.browserTheme) private var currentTheme
+    var title = "Private Browsing Is Locked"
+    var unlock: (() async -> Void)?
+    private var theme: XenonTheme { unlock == nil ? privateTheme : currentTheme }
     @EnvironmentObject private var browser: BrowserStore
     /// The way out to the other tabs, where the lock covers a page and its controls.
     var showTabs: (() -> Void)?
@@ -23,11 +27,13 @@ struct PrivateLock: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label("Private Browsing Is Locked", systemImage: "lock")
+            Label(title, systemImage: "lock")
         } actions: {
             HStack(spacing: 16) {
                 BrowserControl(title: "Unlock with " + Self.method.name, symbol: Self.method.symbol, feedback: .silent) {
-                    Task { await browser.unlockPrivate() }
+                    Task {
+                        if let unlock { await unlock() } else { await browser.unlockPrivate() }
+                    }
                 }
                 .frame(width: 52, height: 52)
                 .floatingBrowserControl()
