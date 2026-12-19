@@ -386,8 +386,6 @@ final class SettingsUITests: BrowserUITests {
         back.tap()
         XCTAssertTrue(hiding.appears())
         XCTAssertEqual(hiding.value as? String, choice)
-        hiding.tap()
-        app.buttons[original].tap()
         next.tap()
         tabs.waitForFrame { abs($0.midX - center) <= 1 }
         app.buttons["Show Tabs"].tap()

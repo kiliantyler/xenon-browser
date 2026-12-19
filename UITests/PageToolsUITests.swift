@@ -266,8 +266,13 @@ final class PageToolsUITests: BrowserUITests {
     }
 
     func testSecondPaneWebsiteSettingsReportItsPrivatePage() throws {
+        // Toolbar buttons open the private tab and the second pane's Website Settings in one tap each, not a walk
+        // through the page menu and a submenu. The menu item runs the same pane action. The regular tab still comes
+        // from the menu: the toolbar's New Tab keeps the current tab's privacy.
+        configure(["-xenon.pill.buttons": "tabs,newPrivateTab,siteSettings"])
         let url = try readingFixture(title: "Companion fixture")
-        openPrivateTab()
+        app.buttons["New Private Tab"].firstMatch.tap()
+        waitForAddressKeyboard()
         openAddress(url.absoluteString)
         XCTAssertTrue(app.webViews.staticTexts["Long article"].appears())
         openTab(named: "New Tab")
@@ -277,8 +282,9 @@ final class PageToolsUITests: BrowserUITests {
         app.segmentedControls.buttons["Private"].tap()
         app.buttons["Private tab, Companion fixture"].firstMatch.press(forDuration: 1)
         app.buttons["Open in Split View"].tap()
-        openPageMenu(app.buttons.matching(identifier: "Xenon menu").element(boundBy: 1))
-        chooseMenuItem("More Page Tools", "Website Settings")
+        let settings = app.buttons.matching(identifier: "Website Settings").element(boundBy: 1)
+        XCTAssertTrue(settings.appears())
+        settings.tap()
         XCTAssertTrue(app.navigationBars["Website Settings"].appears())
         let report = app.buttons["Report a Problem with This Page"]
         revealSettingsControl(report)
