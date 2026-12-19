@@ -61,7 +61,8 @@ final class LocalPageFixture: @unchecked Sendable {
     private let resumeHTML: (@Sendable () -> Void)?
     private let truncateFirst: String?
     private let allowsCrossOrigin: Bool
-    private var identifyingRequests = Set<String>()
+    private var cookies = Set<String>()
+    private var referrers = Set<String>()
     private let listener: NWListener
     private let queue = DispatchQueue(label: "XenonTests.LocalPage")
     private let lock = NSLock()
@@ -120,7 +121,11 @@ final class LocalPageFixture: @unchecked Sendable {
         return try XCTUnwrap(URL(string: "http://127.0.0.1:\(port.rawValue)\(path)"))
     }
 
-    func sentCookieOrReferrer(_ path: String) -> Bool { lock.withLock { identifyingRequests.contains(path) } }
+    func sentCookieOrReferrer(_ path: String) -> Bool {
+        lock.withLock { cookies.contains(path) || referrers.contains(path) }
+    }
+
+    func sentReferrer(_ path: String) -> Bool { lock.withLock { referrers.contains(path) } }
 
     func count(_ path: String) -> Int { submissions(path).count }
 
@@ -210,9 +215,10 @@ final class LocalPageFixture: @unchecked Sendable {
             let path = String(fields[1])
             note("#\(id) \(fields[0]) \(path)")
             let sent = lock.withLock {
-                if parts[0].lowercased().components(separatedBy: "\r\n").contains(where: {
-                    $0.hasPrefix("cookie:") || $0.hasPrefix("referer:")
-                }) { identifyingRequests.insert(path) }
+                for header in parts[0].lowercased().components(separatedBy: "\r\n") {
+                    if header.hasPrefix("cookie:") { cookies.insert(path) }
+                    if header.hasPrefix("referer:") { referrers.insert(path) }
+                }
                 requests[path, default: []].append("\(fields[0]) \(parts[1])")
                 unfinished = max(0, unfinished - 1)
                 return awaitingResponse.removeValue(forKey: path)
