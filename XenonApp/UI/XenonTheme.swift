@@ -347,6 +347,14 @@ struct XenonTheme {
 
 /// A grain keeps its position and velocity when it leaves a support. No snow exists until it falls.
 struct Snowpack {
+    /// Each small landing column holds up to three overlapping grains.
+    static let spacing: CGFloat = 2
+    static func diameter(_ depth: CGFloat) -> CGFloat { 1.0 + depth * 1.35 }
+
+    private static func landingY(_ surface: CGFloat, depth: Int) -> CGFloat {
+        surface - spacing * (0.3 + CGFloat(depth) * 0.75)
+    }
+
     struct Ledge {
         let id: UUID
         let frame: CGRect
@@ -368,6 +376,7 @@ struct Snowpack {
         var vy: CGFloat = 65
         var support: UUID?
         var loose = false
+        var depth: CGFloat = 0.5
     }
 
     private(set) var flakes: [Flake] = []
@@ -391,13 +400,13 @@ struct Snowpack {
             let u = (Double(sequence) * 0.618033989).truncatingRemainder(dividingBy: 1)
             let v = (Double(sequence) * 0.414213562).truncatingRemainder(dividingBy: 1)
             if sky, sequence.isMultiple(of: 2) {
-                drop(Flake(x: u * size.width, y: -3, vx: sin(Double(sequence)) * 9, vy: 45 + 40 * v))
+                drop(Flake(x: u * size.width, y: -3, vx: sin(Double(sequence)) * 9, vy: 45 + 40 * v, depth: v))
             } else {
                 // Local snowfall also reaches ledges sheltered by other rows and the address bar.
                 var distance = span * u
                 for edge in ledges {
                     if distance < edge.frame.width {
-                        drop(Flake(x: edge.frame.minX + distance, y: edge.frame.minY - 16 - v * (sky ? 76 : 8)))
+                        drop(Flake(x: edge.frame.minX + distance, y: edge.frame.minY - 16 - v * (sky ? 76 : 8), depth: v))
                         break
                     }
                     distance -= edge.frame.width
@@ -408,7 +417,7 @@ struct Snowpack {
 
     mutating func step(seconds dt: Double, size: CGSize, ledges: [Ledge], force: CGVector) {
         guard dt > 0 else { return }
-        var heights = ledges.map { [Int](repeating: 0, count: Int($0.frame.width / 4) + 1) }
+        var heights = ledges.map { [Int](repeating: 0, count: Int($0.frame.width / Self.spacing) + 1) }
         let indices = Dictionary(ledges.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { _, last in last })
         // When lying flat, retain a gentle pull down the page.
         let down = abs(force.dy) < 0.18 ? 0.18 : force.dy
@@ -428,10 +437,10 @@ struct Snowpack {
                     f.vx = (f.vx + slip * 740 * dt) * exp(-4 * dt)
                     f.x += f.vx * dt
                     if let next = edge.surface(at: f.x), abs(next.slope) < 0.94 {
-                        let column = Int((f.x - edge.frame.minX) / 4)
+                        let column = Int((f.x - edge.frame.minX) / Self.spacing)
                         let depth = heights[index][column]
                         if depth < 3 {
-                            f.y = next.y - 1.2 - Double(depth) * 3
+                            f.y = Self.landingY(next.y, depth: depth)
                             heights[index][column] += 1
                             continue
                         }
@@ -452,9 +461,9 @@ struct Snowpack {
             guard f.vy > 0 else { continue }
             for (index, edge) in ledges.enumerated() {
                 guard let contact = edge.surface(at: f.x), abs(contact.slope) < 0.94 else { continue }
-                let column = Int((f.x - edge.frame.minX) / 4)
+                let column = Int((f.x - edge.frame.minX) / Self.spacing)
                 let depth = heights[index][column]
-                let y = contact.y - 1.2 - Double(depth) * 3
+                let y = Self.landingY(contact.y, depth: depth)
                 // The layer can rise during this step if another flake landed in the same column.
                 guard depth < 3, oldY <= contact.y, f.y >= y else { continue }
                 f.y = y
@@ -503,19 +512,18 @@ struct SnowCap: View {
 
 extension View {
     func winterWeather(panes: [UUID: CGRect], orientation: UIInterfaceOrientation) -> some View {
-        coordinateSpace(name: "winter")
-            .overlay {
-                ForEach(Array(panes.keys), id: \.self) { id in
-                    if let pane = panes[id] {
-                        SnowField(id: id, pane: pane, orientation: orientation)
-                            .frame(width: pane.width, height: pane.height)
-                            .clipped()
-                            .position(x: pane.midX, y: pane.midY)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
+        overlay {
+            ForEach(Array(panes.keys), id: \.self) { id in
+                if let pane = panes[id] {
+                    SnowField(id: id, pane: pane, orientation: orientation)
+                        .frame(width: pane.width, height: pane.height)
+                        .clipped()
+                        .position(x: pane.midX, y: pane.midY)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
             }
+        }
     }
 }
 
@@ -604,9 +612,11 @@ private struct SnowField: UIViewRepresentable {
             let piled = CGMutablePath(), flying = CGMutablePath()
             for f in pack.flakes {
                 if f.support != nil {
-                    piled.addEllipse(in: CGRect(x: f.x - 2.8, y: f.y - 2.3, width: 5.6, height: 4.6))
+                    let r = Snowpack.spacing * 0.75
+                    piled.addEllipse(in: CGRect(x: f.x - r, y: f.y - 0.8 * r, width: 2 * r, height: 1.6 * r))
                 } else if sky || f.loose {
-                    flying.addEllipse(in: CGRect(x: f.x - 1.8, y: f.y - 1.8, width: 3.6, height: 3.6))
+                    let d = Snowpack.diameter(f.depth)
+                    flying.addEllipse(in: CGRect(x: f.x - d / 2, y: f.y - d / 2, width: d, height: d))
                 }
             }
             CATransaction.begin()
@@ -635,7 +645,7 @@ struct Snowfall: View {
                         let x = (seed * 0.754877).truncatingRemainder(dividingBy: 1) * size.width
                         let y = (seed * 83 + time * (16 + depth * 30)).truncatingRemainder(dividingBy: height)
                         let drift = 12 * sin(time * 0.8 + seed) + 5 * sin(time * 1.3 + seed * 3)
-                        let side = 1.5 + 3.5 * depth
+                        let side = Snowpack.diameter(depth)
                         let flake = CGRect(x: x + drift, y: y - 6, width: side, height: side)
                         context.fill(Path(ellipseIn: flake), with: .color(.white.opacity(0.45 + 0.5 * depth)))
                     }
@@ -1155,9 +1165,11 @@ extension View {
         }
     }
 
-    func floatingBrowserControl(in shape: some Shape = Capsule()) -> some View {
-        background { BrowserGlass(shape: shape) }
-            .background { SnowCap(radius: .greatestFiniteMagnitude) }
+    func floatingBrowserControl(in shape: some Shape = Capsule(), collectsSnow: Bool = true) -> some View {
+        background {
+            BrowserGlass(shape: shape)
+                .overlay { if collectsSnow { SnowCap(radius: .greatestFiniteMagnitude) } }
+        }
     }
 }
 
@@ -1213,7 +1225,7 @@ struct BrowserPopover<Header: View, Content: View>: View {
             .background {
                 Color.clear
                     .frame(width: width + PopoverOutline.tip)
-                    .floatingBrowserControl(in: PopoverOutline(right: right, y: anchor.y))
+                    .floatingBrowserControl(in: PopoverOutline(right: right, y: anchor.y), collectsSnow: false)
                     .shadow(color: .black.opacity(0.15), radius: 13, y: 5)
                     .offset(x: (right ? 1 : -1) * PopoverOutline.tip / 2)
             }
