@@ -1,0 +1,180 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { execFileSync, spawnSync } = require("node:child_process");
+const { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
+const { join } = require("node:path");
+const { tmpdir } = require("node:os");
+
+const fixtureEnv = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
+  GIT_AUTHOR_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.com",
+  GIT_COMMITTER_NAME: "Fixture", GIT_COMMITTER_EMAIL: "fixture@example.com" };
+for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GH_TOKEN", "GITHUB_TOKEN"]) delete fixtureEnv[key];
+
+const A = "a".repeat(40), B = "b".repeat(40);
+function fixture(t, packages = {}) {
+  const cwd = mkdtempSync(join(tmpdir(), "tool-updates-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const read = file => readFileSync(join(cwd, file), "utf8");
+  const write = (file, data) => writeFileSync(join(cwd, file), data);
+  const bin = (name, data) => {
+    write(name, "#!/usr/bin/env node\n" + data);
+    chmodSync(join(cwd, name), 0o755);
+  };
+  for (const dir of ["scripts", "site", ".github"]) mkdirSync(join(cwd, dir));
+  for (const file of require("node:fs").readdirSync(__dirname).filter(f => /^tool-updates.*\.cjs$/.test(f))) {
+    cpSync(join(__dirname, file), join(cwd, "scripts", file));
+  }
+  write("scripts/pinned-releases.cjs", "exports.releases = {};");
+  write("scripts/third-party.json", '{"packages":[]}');
+  write("scripts/update-policy.json", '{"holds":{},"assets":[]}');
+  write("site/package.json", "{}");
+  write("package.json", JSON.stringify({ dependencies: packages }, null, 2));
+  write("pnpm-lock.yaml", "importers:\n  .:\n    dependencies:\n" +
+    Object.entries(packages).map(([name, pin]) => `      ${name}:\n        specifier: ${pin}\n        version: ${pin}\n`).join("") +
+    "packages:\n" + Object.entries(packages).map(([name, pin]) =>
+      `  ${name}@${pin}:\n    resolution: {integrity: sha512-${Buffer.alloc(64).toString("base64")}}\n`).join(""));
+  execFileSync("git", ["init", "-q"], { cwd, env: fixtureEnv });
+  write("registry.cjs", `global.fetch = async url => {
+    const data = JSON.parse(process.env.RESPONSES);
+    if (!(url in data)) throw Error("unavailable " + url);
+    return Response.json(data[url]);
+  };`);
+  const run = (responses, ...args) => spawnSync(process.execPath, ["--require", "./registry.cjs",
+    "scripts/tool-updates.cjs", ...args], { cwd, encoding: "utf8",
+    env: { ...fixtureEnv, PATH: cwd + ":" + process.env.PATH, RESPONSES: JSON.stringify(responses) } });
+  return { cwd, read, write, bin, run };
+}
+
+test("reports a newly added registry pin alongside Dark Reader", t => {
+  const { run } = fixture(t, { darkreader: "4.9.134", future: "1.0.0" });
+  const result = run({
+    "https://registry.npmjs.org/darkreader/latest": { version: "4.9.135" },
+    "https://registry.npmjs.org/future/latest": { version: "1.0.0" },
+  });
+  assert.match(result.stdout, /update\s+.*darkreader.*4\.9\.134.*4\.9\.135/);
+  assert.match(result.stdout, /current\s+.*future.*1\.0\.0/);
+  assert.equal(result.status, 1, result.stderr);
+});
+
+test("one unavailable source or unsupported spec does not hide prereleases or holds", t => {
+  const f = fixture(t, { missing: "1.0.0", preview: "1.0.0", paused: "1.0.0", range: "^3" });
+  f.write("scripts/update-policy.json", '{"holds":{"paused":"local patch"},"assets":[]}');
+  const result = f.run({
+    "https://registry.npmjs.org/preview/latest": { version: "2.0.0-beta.1" },
+    "https://registry.npmjs.org/paused/latest": { version: "2.0.0" },
+  });
+  assert.equal(result.status, 2);
+  assert.match(result.stdout, /error missing .*unavailable/);
+  assert.match(result.stdout, /hold preview .*prerelease/);
+  assert.match(result.stdout, /hold paused .*local patch/);
+  assert.match(result.stdout, /error range .*unsupported/);
+});
+
+test("missing or ambiguous release assets cannot replace a verified binary", t => {
+  const f = fixture(t);
+  f.write("scripts/pinned-releases.cjs", "exports.releases = " + JSON.stringify({
+    Tool: { repo: "org/tool", tag: "1.0.0", asset: "tool.zip", sha256: "1".repeat(64) },
+  }));
+  const asset = { name: "tool.zip" };
+  for (const [assets, reason] of [[[asset], /missing release asset checksum/], [[asset, asset], /ambiguous asset/]]) {
+    const result = f.run({ "https://api.github.com/repos/org/tool/releases/latest": { tag_name: "1.0.1", assets } }, "--write", "Tool");
+    assert.equal(result.status, 2);
+    assert.match(result.stdout, reason);
+  }
+});
+
+test("a Dark Reader patch requires the exact new lock resolution and restores pins after failure", t => {
+  const f = fixture(t, { darkreader: "4.9.134" });
+  const before = f.read("package.json"), lock = f.read("pnpm-lock.yaml");
+  const bump = () => f.run({ "https://registry.npmjs.org/darkreader/latest": { version: "4.9.135" } }, "--write", "darkreader");
+  f.bin("pnpm", "process.exit(0)");
+  const stale = bump();
+  assert.equal(stale.status, 2);
+  assert.match(stale.stderr, /inconsistent pnpm lockfile/);
+  assert.equal(f.read("package.json"), before);
+  assert.equal(f.read("pnpm-lock.yaml"), lock);
+  f.bin("pnpm", `const fs = require("node:fs");
+    fs.writeFileSync("pnpm-lock.yaml", fs.readFileSync("pnpm-lock.yaml","utf8").replaceAll("4.9.134", require("./package.json").dependencies.darkreader));`);
+  f.write("scripts/ci-routing.test.cjs", "");
+  const result = bump();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(f.read("package.json")).dependencies.darkreader, "4.9.135");
+  assert.match(f.read("pnpm-lock.yaml"), /specifier: 4\.9\.135\s+version: 4\.9\.135/);
+});
+
+const remote = "https://api.github.com/repos/org/library";
+const release = {
+  [remote + "/releases/latest"]: { tag_name: "v2.0.0" },
+  [remote + "/commits/v2.0.0"]: { sha: B },
+  [remote + "/compare/" + A + "..." + B]: { status: "ahead" },
+};
+
+test("Swift updates require matching manifest, lock and generated project revisions", t => {
+  const f = fixture(t);
+  const url = "https://github.com/org/library.git";
+  const pbx = "Xenon.xcodeproj/project.pbxproj";
+  mkdirSync(join(f.cwd, "Xenon.xcodeproj"));
+  f.write("Package.swift", `.package(url: "${url}", revision: "${A}")`);
+  f.write("project.yml", `packages:\n  Library:\n    url: ${url}\n    revision: ${A}\n`);
+  f.write("Package.resolved", JSON.stringify({ pins: [{ location: url, state: { revision: A } }] }));
+  f.write(pbx, `repositoryURL = "${url}";\nrequirement = { kind = revision; revision = ${B}; };`);
+  f.write("scripts/ci-routing.test.cjs", "");
+  const bump = () => f.run(release, "--write", "swift:org/library");
+  assert.match(bump().stdout, /error .*inconsistent Swift revisions/);
+  f.write(pbx, f.read(pbx).replace(B, A));
+  const generate = (input, output) => `const fs = require("node:fs");
+    const revision = fs.readFileSync("${input}", "utf8").match(/[0-9a-f]{40}/)[0];
+    fs.writeFileSync("${output}", fs.readFileSync("${output}", "utf8").replace(/[0-9a-f]{40}/, revision));`;
+  f.bin("pnpm", generate("project.yml", pbx));
+  f.bin("xcrun", generate("Package.swift", "Package.resolved"));
+  const result = bump();
+  assert.equal(result.status, 0, result.stderr);
+  for (const file of ["Package.swift", "Package.resolved", "project.yml", pbx]) assert.ok(f.read(file).includes(B), file);
+});
+
+test("publish one scoped draft even when the same candidate is requested twice", t => {
+  const f = fixture(t);
+  const git = (...args) => execFileSync("git", args, { cwd: f.cwd, env: fixtureEnv, encoding: "utf8" }).trim();
+  f.write(".github/workflow.yml", `- uses: org/library@${A}\n- uses: org/other@${A}\n`);
+  f.write("scripts/ci-routing.test.cjs", "");
+  f.bin("gh", `const fs = require("node:fs");
+    const [, , , op, ...args] = process.argv;
+    const branch = args[args.indexOf("--head")+1];
+    const file = ".git/" + branch.replaceAll("/", "-");
+    if (op === "list") console.log(fs.existsSync(file) ? '[{"url":"existing"}]' : '[]');
+    else if (op === "create") fs.writeFileSync(file, JSON.stringify(args), {flag:"wx"});
+    else process.exit(2);`);
+  git("init", "-q", "--bare", ".git/remote");
+  git("remote", "add", "origin", join(f.cwd, ".git/remote"));
+  git("add", ".");
+  git("commit", "-qm", "fixture");
+  git("push", "-q", "origin", "HEAD:main");
+  const propose = () => f.run(release, "--pr", "action:org/library", "--ticket", "XEN-1");
+  const first = propose();
+  assert.equal(first.status, 0, first.stderr);
+  const branch = git("branch", "--show-current");
+  assert.equal(git("show", "origin/" + branch + ":.github/workflow.yml"), `- uses: org/library@${B}\n- uses: org/other@${A}`);
+  assert.equal(git("diff", "--name-only", "origin/main", "HEAD"), ".github/workflow.yml");
+  const args = JSON.parse(f.read(".git/" + branch.replaceAll("/", "-")));
+  assert.ok(args.includes("--draft"));
+  assert.match(args[args.indexOf("--body") + 1], /org\/library[\s\S]+workflow.yml[\s\S]+ci-routing[\s\S]+revert/);
+  git("switch", "-q", "--detach", "origin/main");
+  assert.match(propose().stdout, /Already proposed: existing/);
+});
+
+test("offline verification catches vendored drift and a mismatched direct Cargo requirement", t => {
+  const f = fixture(t);
+  const assets = "XenonApp/Resources/Assets.xcassets";
+  mkdirSync(join(f.cwd, assets), { recursive: true });
+  mkdirSync(join(f.cwd, "Core/AdblockFFI"), { recursive: true });
+  f.write("scripts/update-policy.json", JSON.stringify({ holds: {}, assets: [
+    { source: "https://example.org", license: "MIT", files: { "mark.svg": "a".repeat(64) } },
+  ] }));
+  f.write(assets + "/mark.svg", "changed art");
+  f.write("Core/AdblockFFI/Cargo.toml", '[dependencies]\nexample = "=1.2.3"\n');
+  f.write("Core/AdblockFFI/Cargo.lock", '[[package]]\nname = "example"\nversion = "1.2.2"\n');
+  const result = f.run({}, "--verify");
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /mark.svg vendored asset checksum drift/);
+  assert.match(result.stderr, /cargo:example inconsistent Cargo lockfile/);
+});
