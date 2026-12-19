@@ -157,7 +157,22 @@ public enum PageTools {
       if (typeof automatic !== 'undefined' && automatic &&
           (location.href !== address || !isProbablyReaderable(document))) return false;
 
+      function webURL(value) {
+        if (value == null || !URL.canParse(value, document.baseURI)) return null;
+        const url = new URL(value, document.baseURI);
+        return /^https?:$/.test(url.protocol) ? url.href : null;
+      }
       const copy = document.cloneNode(true);
+      // Only the live page knows which srcset or picture source WebKit selected.
+      // Pair images before pruning: Readability drops a picture's sourceless img.
+      if (!speaking) {
+        const originals = document.querySelectorAll('img');
+        copy.querySelectorAll('img').forEach((image, index) => {
+          if (!image.hasAttribute('srcset') && image.parentElement?.localName !== 'picture') return;
+          const selected = webURL(originals[index].currentSrc || null);
+          if (selected) image.setAttribute('src', selected);
+        });
+      }
       copy.querySelectorAll('button,nav,aside,form,.comments,#comments,.share-bar,.more,.byline time').forEach(node => node.remove());
       // Readability falls back to the document title for short headlines. On sites whose
       // title is only the masthead, give it the single article heading as the fallback.
@@ -210,9 +225,8 @@ public enum PageTools {
           }
           if (tag === 'a' || tag === 'img') {
             const attr = tag === 'a' ? 'href' : 'src';
-            const url = node.hasAttribute(attr) && URL.canParse(node.getAttribute(attr), document.baseURI)
-              && new URL(node.getAttribute(attr), document.baseURI);
-            if (url && /^https?:$/.test(url.protocol)) target.setAttribute(attr, url.href);
+            const url = webURL(node.getAttribute(attr));
+            if (url) target.setAttribute(attr, url);
             if (tag === 'img') target.alt = node.getAttribute('alt') || '';
           }
           parent.append(target);
