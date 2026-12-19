@@ -7,9 +7,11 @@ let controlTimeout: TimeInterval = 3
 /// launches the page's WebKit process cold. On GitHub-hosted iPad shards (runs 50264160497 and 50313299816) the page
 /// had not started its load 6.7–9.1 s after the tap began in any failed attempt, one History pass started at 8.2 s,
 /// and earlier hosted runs measured 8–11 s for that launch. A submitted address waits for that process to ask Xenon to
-/// allow it: on hosted iPads 2.5–5.8 s after Xenon's load while Xenon was idle (XEN-318, run 50451844598). The
-/// regression job sets `TEST_RUNNER_XENON_HOSTED`, which xcodebuild passes on as `XENON_HOSTED`, to give these WebKit
-/// stages a finite ceiling of their own. Local runs keep the interaction deadline.
+/// allow it: on hosted iPads 2.5–5.8 s after Xenon's load while Xenon was idle (XEN-318, run 50451844598). Saving a
+/// Reading List page offline reads it in a new web view: locally its page process took 1.1 s of a 1.2 s save and
+/// accessibility reported the saved row 0.2 s later, and a hosted iPad spent the whole 5 s (XEN-340, run
+/// 50481641848). The regression job sets `TEST_RUNNER_XENON_HOSTED`, which xcodebuild passes on as `XENON_HOSTED`, to
+/// give these WebKit stages a finite ceiling of their own. Local runs keep the interaction deadline.
 let pageStartTimeout: TimeInterval = ProcessInfo.processInfo.environment["XENON_HOSTED"] == nil ? uiTimeout : 15
 
 /// XCTest's existence and predicate waits look again only after a whole second, so a page or switch that settles a

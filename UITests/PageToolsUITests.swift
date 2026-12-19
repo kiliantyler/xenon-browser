@@ -185,7 +185,8 @@ final class PageToolsUITests: BrowserUITests {
         XCTAssertTrue(save.appears(), "A saved link needs an explicit offline action")
         awaitFixtureResponse(for: "/", commits: false) { save.tap() }
         let saved = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Available offline'")).firstMatch
-        XCTAssertTrue(saved.appears())
+        // The save reads the fetched page in a new web view, whose page process launches cold.
+        XCTAssertTrue(saved.appears(within: pageStartTimeout), "The save did not finish the offline copy")
         origin = nil
         saved.tap()
         XCTAssertTrue(app.staticTexts["Long article"].appears())
