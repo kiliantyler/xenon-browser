@@ -147,11 +147,37 @@ struct NewTabView: View {
     @AppStorage(StartSection.glowKey) private var glow = true
     private var contentTop: CGFloat { topInset + (controlsEdge == .top ? controlsHeight : 0) }
     private var fetchesIcons: Bool { previewInsets == nil && !tab.isPrivate }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
     private var backgroundTheme: XenonTheme { theme.background(ground) }
+
     @Environment(\.tabOverviewPresented) private var overview
     @AppStorage(StartSection.key) private var sections = StartSection.standard
     /// The favorite being changed, or a new one being made.
     @State private var edited: QuickLink?
+
+    /// Only the live header redraws. The sky already has still snow for previews and Reduce Motion.
+    private var snowfall: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { frame in
+            Canvas { context, size in
+                let time = frame.date.timeIntervalSinceReferenceDate
+                let height = size.height + 8
+                for index in 0..<min(160, Int(size.width / 7)) {
+                    let seed = Double(index)
+                    let depth = (seed * 0.382).truncatingRemainder(dividingBy: 1)
+                    let x = (seed * 0.754877).truncatingRemainder(dividingBy: 1) * size.width
+                    let y = (seed * 83 + time * (16 + depth * 30)).truncatingRemainder(dividingBy: height)
+                    let drift = 12 * sin(time * 0.8 + seed) + 5 * sin(time * 1.3 + seed * 3)
+                    let side = 1.5 + 3.5 * depth
+                    let flake = CGRect(x: x + drift, y: y - 6, width: side, height: side)
+                    context.fill(Path(ellipseIn: flake), with: .color(.white.opacity(0.45 + 0.5 * depth)))
+                }
+            }
+        }
+        .mask(LinearGradient(colors: [.black, .black, .clear], startPoint: .top, endPoint: .bottom))
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
 
     var body: some View {
         let activity = browser.suggestedActivity(in: tab)
@@ -190,6 +216,12 @@ struct NewTabView: View {
                 .background(alignment: .top) {
                     if glow {
                         backgroundTheme.horizon(markSize: StartPageMark.side, centerY: markCenter)
+                            .overlay {
+                                if ready, backgroundTheme.collection == .christmas, !isPreview, !reduceMotion,
+                                   phase == .active, overview?.wrappedValue != true {
+                                    snowfall
+                                }
+                            }
                             .padding(.horizontal, -sideInset)
                             .frame(height: 212 + contentTop).offset(y: -contentTop)
                     }

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512">
+  <defs>
+    <linearGradient id="ice" x2="0.2" y2="1">
+      <stop stop-color="#fff"/><stop offset=".6" stop-color="#e2fffb"/><stop offset="1" stop-color="#92e4ee"/>
+    </linearGradient>
+    <linearGradient id="velvet" x2=".85" y2=".2">
+      <stop stop-color="#fe5c54"/><stop offset=".6" stop-color="#dd1235"/><stop offset="1" stop-color="#981134"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#ice)" d="M8 15Q64 56 120 15Q77 72 120 126Q64 83 8 126Q51 72 8 15"/>
+  <path fill="#55babf" d="M8 15L64 71L8 126Q51 72 8 15"/>
+  <path fill="#ffd082" d="M8 126L64 71L120 126Q64 83 8 126"/>
+  <path fill="#fff3c8" d="M64 71L120 15Q77 72 120 126"/>
+  <path fill="url(#velvet)" d="M68 38C72 15 83 0 104 3Q117 4 122 23L108 16L110 46Z"/>
+  <path fill="#ab1431" d="M93 33Q107 7 116 14L108 16L110 46Z"/>
+  <path fill="url(#ice)" d="M63 30Q65 25 74 26Q94 28 112 39C122 44 115 57 106 53Q86 42 68 42Q58 41 63 30"/>
+  <circle fill="url(#ice)" cx="118" cy="24" r="9"/>
+</svg>

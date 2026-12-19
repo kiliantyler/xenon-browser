@@ -176,17 +176,28 @@ private struct BrowserSceneRoot: View {
     @AppStorage(XenonTheme.Collection.themeKey) private var theme = XenonTheme.Collection.standard
     @AppStorage(XenonTheme.Collection.privateKey) private var privateTheme: XenonTheme.Collection?
     @AppStorage(XenonTheme.Collection.groundKey) private var background: XenonTheme.Collection?
+    @AppStorage(XenonTheme.Collection.holidaysKey) private var automaticHolidays = true
+    @AppStorage(XenonTheme.Collection.christmasKey) private var christmas = true
+    @State private var date = Date.now
     @State private var previousAppearance: UIView?
 
     var body: some View {
         if let browser = scene.browser {
+            let holiday = XenonTheme.Collection.holiday(at: date, automatic: automaticHolidays, christmas: christmas)
+            let regular = holiday ?? theme.available
             BrowserRootView(windowScene: scene.windowScene)
                 .environmentObject(browser)
                 .focusedSceneObject(browser)
-                .browserPalette(theme.available.palette)
-                .environment(\.privateBrowserTheme, SupportStore.shared.privatePalette(matching: theme, selection: privateTheme))
-                .onChange(of: [theme, privateTheme, background]) { blendAppearance() }
-                .onChange(of: phase) { if phase != .active { endBlend() } }
+                .browserPalette(regular.palette)
+                .environment(\.regularCollection, regular)
+                .environment(\.privateBrowserTheme, SupportStore.shared.privatePalette(matching: regular, selection: privateTheme))
+                .onChange(of: [regular, privateTheme, background]) { blendAppearance() }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                    date = .now
+                }
+                .onChange(of: phase, initial: true) {
+                    if phase == .active { date = .now } else { endBlend() }
+                }
                 .onReceive(browser.$selectedTabID.combineLatest(browser.$splitTabID, browser.$privateUnlocked)
                     .dropFirst()) { _ in endBlend() }
                 .onDisappear { endBlend() }

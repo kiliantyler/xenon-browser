@@ -4,6 +4,7 @@ import XenonCore
 struct XenonTheme {
     // The same collection is selectable independently in Appearance and Start Page.
     enum Collection: String, CaseIterable {
+        case christmas = "Christmas"
         case standard = "Default", aurora = "Aurora", ember = "Ember"
 
         case rewind = "Rewind", ripple = "Ripple", orbit = "Orbit"
@@ -14,8 +15,24 @@ struct XenonTheme {
         static let privateKey = "xenon.support.privateTheme"
         static let groundKey = "xenon.support.background"
 
+        static let holidaysKey = "xenon.appearance.automaticHolidays"
+        static let christmasKey = "xenon.appearance.christmas"
+
+        /// A seasonal overlay never becomes a saved theme or an independent background.
+        static var permanent: [Self] { allCases.filter { $0 != .christmas } }
+
+        static func holiday(at date: Date, in zone: TimeZone = .current,
+                            automatic: Bool, christmas: Bool) -> Self? {
+            guard automatic, christmas else { return nil }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = zone
+            let local = calendar.dateComponents([.month, .day], from: date)
+            return local.month == 12 && (19...25).contains(local.day ?? 0) ? .christmas : nil
+        }
+
         var palette: XenonTheme {
             switch self {
+            case .christmas: .christmas
             case .standard: .standard
             case .aurora: .aurora
             case .ember: .ember
@@ -37,14 +54,19 @@ struct XenonTheme {
         @MainActor var available: Self { SupportStore.shared.offers(self) ? self : .standard }
 
         /// Only an explicit theme choice replaces a custom background.
-        func apply(in defaults: UserDefaults = .standard) {
+        func apply(in defaults: UserDefaults = .standard, at date: Date = .now) {
+            // A deliberate choice (including a discovery) takes effect even during Christmas week.
+            if Self.holiday(at: date, automatic: defaults.object(forKey: Self.holidaysKey) as? Bool ?? true,
+                            christmas: defaults.object(forKey: Self.christmasKey) as? Bool ?? true) == .christmas {
+                defaults.set(false, forKey: Self.christmasKey)
+            }
             defaults.removeObject(forKey: Self.groundKey)
             defaults.set(rawValue, forKey: Self.themeKey)
         }
 
         var requirement: AppIconCategory.Requirement? {
             switch self {
-            case .standard: nil
+            case .standard, .christmas: nil
             case .t3: .t3Visit
             case .aurora, .ember, .rewind, .ripple, .orbit: .supporter
             case .opal, .alloy, .gold, .diamond: .qualifyingTip
@@ -138,6 +160,9 @@ struct XenonTheme {
                                         paper: (0xf7f0ff, 0x1d0e36), mist: (0xe6d6ff, 0x371f5a), panel: 0x40265f,
                                         accents: (0x975be8, 0x6230ac, 0xba5adb), hue: 48)
 
+    static let christmas = palette(.christmas, tint: (0xaf1839, 0xff92a0), ink: (0x092f33, 0xf0fcf9),
+                                   paper: (0xf2fbfa, 0x071f2a), mist: (0xc5e6e5, 0x123c41), panel: 0x194147,
+                                   accents: (0xd73350, 0x087461, 0xd59629))
     static let t3 = palette(.t3, tint: (0x1b4ed8, 0x7ca6ff), ink: (0x27272a, 0xf5f5f5),
                             paper: (0xfcfcfc, 0x0a0a0a), mist: (0xe9edf5, 0x15171c), panel: 0x191b20,
                             accents: (0x346bf1, 0x1b4ed8, 0x606d86))
@@ -295,7 +320,7 @@ extension SupportStore {
     }
 
     var availableThemes: [XenonTheme.Collection] {
-        XenonTheme.Collection.allCases.filter { offers($0) }
+        XenonTheme.Collection.permanent.filter { offers($0) }
     }
 }
 
@@ -309,6 +334,8 @@ extension EnvironmentValues {
     }
 
     @Entry var browserTheme: XenonTheme = .standard
+    /// Settings may be presented in the private palette while editing the regular appearance.
+    @Entry var regularCollection: XenonTheme.Collection = .standard
     @Entry var privateBrowserTheme: XenonTheme = .privateDefault
 
     var browserAnimation: Animation? {
