@@ -173,10 +173,12 @@ final class ViewportUITests: BrowserUITests {
         let startedOnRight = handle.frame.midX > app.frame.midX
         let target = app.coordinate(withNormalizedOffset: CGVector(dx: startedOnRight ? 0.1 : 0.9, dy: 0.5))
         handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1, thenDragTo: target)
-        let crossed = NSPredicate { _, _ in handle.exists && (handle.frame.midX > self.app.frame.midX) != startedOnRight }
-        let moved = XCTNSPredicateExpectation(predicate: crossed, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: uiTimeout), .completed)
-        XCTAssertTrue(app.buttons["Tabs"].firstMatch.isHittable)
+        XCTAssertTrue(settles { handle.exists && (handle.frame.midX > self.app.frame.midX) != startedOnRight },
+                      "The pill stayed on its edge")
+        // The handle crosses with the finger, and the pill then slides to its place on that edge. Until it rests
+        // there the Tabs button is not hittable, which failed each attempt on hosted iPads.
+        let tabs = app.buttons["Tabs"].firstMatch
+        XCTAssertTrue(settles { tabs.isHittable }, "Tabs never came to rest on the other edge")
     }
 
     func testTappingTheButtonPillsHandleHidesTheToolbars() throws {
