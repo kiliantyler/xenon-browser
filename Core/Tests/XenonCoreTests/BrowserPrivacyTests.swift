@@ -489,10 +489,11 @@ final class BrowserPrivacyTests: XCTestCase {
                       "BrowserTab must sync the navigation stage onto the web view before SwiftUI redraws")
     }
 
-    /// UI tests give a page whose action creates its web view a ceiling of its own for WebKit to launch the page's
-    /// process and start the load, then time the request. Xenon allows the navigation before WebKit starts it, on a
-    /// hosted iPad by up to 5 s while the process launches, so only WebKit starting the load may mark it started.
-    func testAPageReadsStartedOnlyOnceWebKitStartsItsLoad() async throws {
+    /// UI tests time WebKit's stages of a navigation under ceilings of their own and Xenon's under the interaction
+    /// ceiling. On a hosted iPad WebKit asked for a submitted address 2.5–5.8 s after the load while Xenon was idle,
+    /// and allowed a created page's navigation up to 5 s before its launching process started it, so only WebKit
+    /// asking may mark the page asked and only WebKit starting the load may mark it started.
+    func testAPageReadsAskedAndStartedOnlyWhenWebKitReachesThoseStages() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
         let browser = await fixture.browser()
@@ -505,8 +506,14 @@ final class BrowserPrivacyTests: XCTestCase {
         await fulfillment(of: [capture.captured], timeout: 15)
         view.navigationDelegate = tab
         let action = try XCTUnwrap(capture.action)
+        // Read the page's mark as Xenon allows the navigation, after its own work on the ask.
+        var markAtAllowance: String?
+        let allowance = tab.$allowedNavigation.dropFirst().filter { $0 }
+            .sink { _ in markAtAllowance = view.accessibilityIdentifier }
+        defer { allowance.cancel() }
         let (decision, _) = await tab.webView(view, decidePolicyFor: action, preferences: WKWebpagePreferences())
         XCTAssertEqual(decision, .allow)
+        XCTAssertEqual(markAtAllowance, "Page.asked", "WebKit asked for the navigation; Xenon had not allowed it")
         XCTAssertEqual(view.accessibilityIdentifier, "Page.requested",
                        "Xenon allowed the navigation; WebKit has not started it")
         tab.webView(view, didStartProvisionalNavigation: navigation)
