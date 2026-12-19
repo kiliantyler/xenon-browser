@@ -1,9 +1,11 @@
+import CoreMotion
 import SwiftUI
 import XenonCore
 
 struct XenonTheme {
     // The same collection is selectable independently in Appearance and Start Page.
     enum Collection: String, CaseIterable {
+        case christmas = "Christmas"
         case standard = "Default", aurora = "Aurora", ember = "Ember"
 
         case rewind = "Rewind", ripple = "Ripple", orbit = "Orbit"
@@ -14,8 +16,24 @@ struct XenonTheme {
         static let privateKey = "xenon.support.privateTheme"
         static let groundKey = "xenon.support.background"
 
+        static let holidaysKey = "xenon.appearance.automaticHolidays"
+        static let christmasKey = "xenon.appearance.christmas"
+
+        /// A seasonal overlay never becomes a saved theme or an independent background.
+        static var permanent: [Self] { allCases.filter { $0 != .christmas } }
+
+        static func holiday(at date: Date, in zone: TimeZone = .current,
+                            automatic: Bool, christmas: Bool) -> Self? {
+            guard automatic, christmas else { return nil }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = zone
+            let local = calendar.dateComponents([.month, .day], from: date)
+            return local.month == 12 && (19...25).contains(local.day ?? 0) ? .christmas : nil
+        }
+
         var palette: XenonTheme {
             switch self {
+            case .christmas: .christmas
             case .standard: .standard
             case .aurora: .aurora
             case .ember: .ember
@@ -37,14 +55,19 @@ struct XenonTheme {
         @MainActor var available: Self { SupportStore.shared.offers(self) ? self : .standard }
 
         /// Only an explicit theme choice replaces a custom background.
-        func apply(in defaults: UserDefaults = .standard) {
+        func apply(in defaults: UserDefaults = .standard, at date: Date = .now) {
+            // A deliberate choice (including a discovery) takes effect even during Christmas week.
+            if Self.holiday(at: date, automatic: defaults.object(forKey: Self.holidaysKey) as? Bool ?? true,
+                            christmas: defaults.object(forKey: Self.christmasKey) as? Bool ?? true) == .christmas {
+                defaults.set(false, forKey: Self.christmasKey)
+            }
             defaults.removeObject(forKey: Self.groundKey)
             defaults.set(rawValue, forKey: Self.themeKey)
         }
 
         var requirement: AppIconCategory.Requirement? {
             switch self {
-            case .standard: nil
+            case .standard, .christmas: nil
             case .t3: .t3Visit
             case .aurora, .ember, .rewind, .ripple, .orbit: .supporter
             case .opal, .alloy, .gold, .diamond: .qualifyingTip
@@ -138,6 +161,9 @@ struct XenonTheme {
                                         paper: (0xf7f0ff, 0x1d0e36), mist: (0xe6d6ff, 0x371f5a), panel: 0x40265f,
                                         accents: (0x975be8, 0x6230ac, 0xba5adb), hue: 48)
 
+    static let christmas = palette(.christmas, tint: (0x2452a0, 0xa7d9ff), ink: (0x132d55, 0xf4f8ff),
+                                   paper: (0xf4f8ff, 0x0a1530), mist: (0xd4e5ff, 0x182d57), panel: 0x1c3256,
+                                   accents: (0x4080ce, 0x315aa3, 0x6168b6))
     static let t3 = palette(.t3, tint: (0x1b4ed8, 0x7ca6ff), ink: (0x27272a, 0xf5f5f5),
                             paper: (0xfcfcfc, 0x0a0a0a), mist: (0xe9edf5, 0x15171c), panel: 0x191b20,
                             accents: (0x346bf1, 0x1b4ed8, 0x606d86))
@@ -172,6 +198,11 @@ struct XenonTheme {
         LinearGradient(colors: [paper, paper, mist], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
+    /// Keep the winter landscape behind native content. Other collections keep their plain sheet canvas.
+    @ViewBuilder var surfaceCanvas: some View {
+        if collection == .christmas { startCanvas() } else { canvas }
+    }
+
     /// GoldSky's rings share a center at (1150, 335.8) in the 2300 × 860 artwork.
     /// Cover both sides of the mark vertically and keep its tips inside the innermost ring.
     func horizonFrame(in size: CGSize, markSize: CGFloat, centerY: CGFloat) -> CGRect {
@@ -185,7 +216,7 @@ struct XenonTheme {
     }
 
     /// On wide windows only stretch the outer scenery. The middle 60% contains all the rings.
-    func horizon(markSize: CGFloat = 0, centerY: CGFloat? = nil) -> some View {
+    func horizon(markSize: CGFloat = 0, centerY: CGFloat? = nil, live: Bool = false) -> some View {
         Canvas { context, size in
             let sky = context.resolve(Image(decorative: collection.rawValue + "Sky"))
             let frame = horizonFrame(in: size, markSize: markSize, centerY: centerY ?? size.height / 2)
@@ -202,6 +233,9 @@ struct XenonTheme {
             }
         }
         .hueRotation(artworkHue)
+        .overlay {
+            if live, collection == .christmas { Snowfall() }
+        }
         .mask(LinearGradient(stops: [.init(color: .black, location: 0.7), .init(color: .clear, location: 1)],
                              startPoint: .top, endPoint: .bottom))
         .allowsHitTesting(false)
@@ -269,6 +303,432 @@ struct XenonTheme {
     }
 }
 
+/// Gravity and inertial force in screen coordinates. Motion never gets stored or published to SwiftUI.
+@MainActor final class SnowMotion {
+    private var acceleration: CGVector?
+    private var kick = Date.distantPast
+    fileprivate var ledges: [UUID: [UUID: Snowpack.Ledge]] = [:]
+    fileprivate let skies = NSHashTable<SnowSky.Layer>.weakObjects()
+
+    func nudge() { kick = .now }
+    func resetMotion() { acceleration = nil }
+
+    func force(at date: Date, orientation: UIInterfaceOrientation) -> CGVector {
+        var projected = CGVector(dx: 0, dy: 1)
+        if let acceleration {
+            let x = acceleration.dx, y = acceleration.dy
+            switch orientation {
+            case .landscapeLeft: projected = CGVector(dx: -y, dy: x)
+            case .landscapeRight: projected = CGVector(dx: y, dy: -x)
+            case .portraitUpsideDown: projected = CGVector(dx: -x, dy: -y)
+            default: projected = acceleration
+            }
+        }
+        // Tapping the mark gives the same particles a short impulse, including in the simulator.
+        if date.timeIntervalSince(kick) < 0.1 { projected.dy -= 3.6 }
+        return projected
+    }
+
+    @concurrent func observeMovement() async throws {
+        let manager = CMMotionManager()
+        guard manager.isDeviceMotionAvailable else { return }
+        manager.deviceMotionUpdateInterval = 1.0 / 30
+        manager.startDeviceMotionUpdates()
+        defer { manager.stopDeviceMotionUpdates() }
+        while !Task.isCancelled {
+            try await Task.sleep(for: .milliseconds(33))
+            guard let sample = manager.deviceMotion else { continue }
+            let g = sample.gravity, a = sample.userAcceleration
+            await update(CGVector(dx: g.x - a.x, dy: a.y - g.y))
+        }
+    }
+
+    private func update(_ vector: CGVector) { acceleration = vector }
+}
+
+/// A grain keeps its position and velocity when it leaves a support. No snow exists until it falls.
+struct Snowpack {
+    /// Each small landing column holds up to three overlapping grains.
+    static let spacing: CGFloat = 2
+
+    /// One or two physical pixels, including on 3x displays. A fractional origin blurs a flake over extra pixels.
+    static func speck(x: CGFloat, y: CGFloat, depth: CGFloat, scale: CGFloat) -> CGRect {
+        let side: CGFloat = depth < 0.55 ? 1 : 2
+        return CGRect(x: (x * scale).rounded() / scale, y: (y * scale).rounded() / scale,
+                      width: side / scale, height: side / scale)
+    }
+
+    var scale: CGFloat = 2
+    private var layerHeight: CGFloat { 2 / scale }
+
+    private func landingY(_ surface: CGFloat, depth: Int) -> CGFloat {
+        surface - layerHeight * (0.5 + CGFloat(depth))
+    }
+
+    struct Ledge {
+        let id: UUID
+        let frame: CGRect
+        let radius: CGFloat
+
+        /// Height and outward slope of a rounded rectangle, including a fully semicircular rail.
+        func surface(at x: CGFloat) -> (y: CGFloat, slope: CGFloat)? {
+            guard x >= frame.minX, x <= frame.maxX else { return nil }
+            let r = min(radius, frame.width / 2, frame.height / 2)
+            let dx = x - min(frame.maxX - r, max(frame.minX + r, x))
+            guard r > 0, dx != 0 else { return (frame.minY, 0) }
+            return (frame.minY + r - sqrt(max(0, r * r - dx * dx)), dx / r)
+        }
+    }
+
+    struct Flake {
+        var x, y: CGFloat
+        var vx: CGFloat = 0
+        var vy: CGFloat = 65
+        var support: UUID?
+        var loose = false
+        var depth: CGFloat = 0.5
+    }
+
+    private(set) var flakes: [Flake] = []
+    private var previous: [UUID: CGRect] = [:]
+    private var deposits: [[Int]] = []
+    private var supply = 0.0
+    private var sequence = 0
+
+    mutating func drop(_ flake: Flake) { flakes.append(flake) }
+
+    /// Fresh flakes enter at the upper boundary, even when the page has many rows.
+    mutating func precipitate(width: CGFloat, top: CGFloat, amount: Snowfall.Amount, seconds: Double) {
+        guard width > 0 else { return }
+        supply += min(100, width * amount.density) * seconds
+        while supply >= 1 {
+            supply -= 1
+            guard flakes.count < 1400 else { continue }
+            sequence += 1
+            let u = (Double(sequence) * 0.618033989).truncatingRemainder(dividingBy: 1)
+            let v = (Double(sequence) * 0.414213562).truncatingRemainder(dividingBy: 1)
+            drop(Flake(x: u * width, y: top - 1, vx: sin(Double(sequence)) * 9, vy: 45 + 40 * v, depth: v))
+        }
+    }
+
+    mutating func step(seconds dt: Double, size: CGSize, ledges: [Ledge], force: CGVector) {
+        guard dt > 0 else { return }
+        var heights = ledges.map { [Int](repeating: 0, count: Int($0.frame.width / Self.spacing) + 1) }
+        let indices = Dictionary(ledges.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { _, last in last })
+        // When lying flat, retain a gentle pull down the page.
+        let down = abs(force.dy) < 0.18 ? 0.18 : force.dy
+        for i in flakes.indices {
+            var f = flakes[i]
+            defer { flakes[i] = f }
+            if let id = f.support, let index = indices[id], let old = previous[id] {
+                let edge = ledges[index]
+                let dx = edge.frame.midX - old.midX, dy = edge.frame.minY - old.minY
+                let speed = hypot(dx, dy) / dt
+                // Static friction carries a slow-moving support. A faster drag leaves the grains behind.
+                let grip = max(0, 1 - speed / 220)
+                f.x += dx * grip
+                if let contact = edge.surface(at: f.x), speed < 220, down > 0 {
+                    let tangent = force.dx + contact.slope * down * 0.26
+                    let slip = max(0, abs(tangent) - 0.18) * (tangent < 0 ? -1.0 : 1.0)
+                    f.vx = (f.vx + slip * 740 * dt) * exp(-4 * dt)
+                    f.x += f.vx * dt
+                    if let next = edge.surface(at: f.x), abs(next.slope) < 0.94 {
+                        let column = Int((f.x - edge.frame.minX) / Self.spacing)
+                        let depth = heights[index][column]
+                        if depth < 3 {
+                            f.y = landingY(next.y, depth: depth)
+                            heights[index][column] += 1
+                            continue
+                        }
+                    }
+                }
+                // Transfer the moving surface's momentum without teleporting the snow to its new position.
+                f.vx += max(-120, min(120, dx / dt * 0.22))
+                f.vy = min(0, max(-145, dy / dt * 0.35)) + min(0, down * 72)
+                f.loose = true
+            }
+            f.support = nil
+            let oldY = f.y
+            let drag = f.loose ? 1.6 : 4.2
+            f.vx += (force.dx * 530 - drag * f.vx) * dt
+            f.vy += (down * (f.loose ? 630 : 310) - drag * f.vy) * dt
+            f.x += f.vx * dt
+            f.y += f.vy * dt
+            guard f.vy > 0 else { continue }
+            for (index, edge) in ledges.enumerated() {
+                guard let contact = edge.surface(at: f.x), abs(contact.slope) < 0.94 else { continue }
+                let column = Int((f.x - edge.frame.minX) / Self.spacing)
+                let depth = heights[index][column]
+                let y = landingY(contact.y, depth: depth)
+                // The layer can rise during this step if another flake landed in the same column.
+                guard depth < 3, oldY <= contact.y, f.y >= y else { continue }
+                f.y = y
+                f.vx *= 0.25
+                f.vy = 0
+                f.support = edge.id
+                heights[index][column] += 1
+                break
+            }
+        }
+        flakes.removeAll { $0.y > size.height + 8 || $0.y < -120 || $0.x < -8 || $0.x > size.width + 8 }
+        previous = indices.mapValues { ledges[$0].frame }
+        deposits = heights
+    }
+
+    /// Join adjacent deposits into one thin ridge, following the same curve used for collisions.
+    func snowline(on ledges: [Ledge]) -> CGPath {
+        let path = CGMutablePath()
+        for (edge, columns) in zip(ledges, deposits) where columns.contains(where: { $0 > 0 }) {
+            var floor: [CGPoint] = []
+            for i in columns.indices {
+                let left = i == 0 ? 0 : columns[i - 1]
+                let right = i + 1 == columns.count ? 0 : columns[i + 1]
+                let depth = CGFloat(left + 2 * columns[i] + right) / 4
+                let x = min(edge.frame.maxX, edge.frame.minX + (CGFloat(i) + 0.5) * Self.spacing)
+                guard let contact = edge.surface(at: x) else { continue }
+                let top = CGPoint(x: x, y: contact.y - depth * layerHeight)
+                if floor.isEmpty { path.move(to: top) } else { path.addLine(to: top) }
+                floor.append(CGPoint(x: x, y: contact.y))
+            }
+            for point in floor.reversed() { path.addLine(to: point) }
+            path.closeSubpath()
+        }
+        return path
+    }
+}
+
+/// Keep geometry local to the weather layer. Moving the rail never invalidates the browser hierarchy.
+struct SnowCap: View {
+    @Environment(\.snowpack) private var snow
+    @Environment(\.snowPane) private var pane
+    @Environment(\.browserTheme) private var theme
+    @State private var id = UUID()
+    let radius: CGFloat
+
+    var body: some View {
+        if let pane, let snow, theme.collection == .christmas {
+            Color.clear
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("winter")) } action: { rect in
+                    snow.ledges[pane, default: [:]][id] = .init(id: id, frame: rect, radius: radius)
+                }
+                .onDisappear {
+                    snow.ledges[pane]?[id] = nil
+                    if snow.ledges[pane]?.isEmpty == true { snow.ledges[pane] = nil }
+                }
+                .id(pane)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+extension View {
+    func winterWeather(panes: [UUID: CGRect], orientation: UIInterfaceOrientation) -> some View {
+        overlay {
+            ForEach(Array(panes.keys), id: \.self) { id in
+                if let pane = panes[id] {
+                    SnowField(id: id, pane: pane, orientation: orientation)
+                        .frame(width: pane.width, height: pane.height)
+                        .clipped()
+                        .position(x: pane.midX, y: pane.midY)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+    }
+}
+
+/// The two existing artwork layers move independently when scrolling. Each displays the same
+/// airborne particles at its own origin, below the mark, headings, favorites and controls.
+struct SnowSky: UIViewRepresentable {
+    final class Layer: UIView {
+        override class var layerClass: AnyClass { CAShapeLayer.self }
+        var pane: UUID?
+        var flakes: CAShapeLayer { layer as! CAShapeLayer }
+    }
+
+    func makeUIView(context: Context) -> Layer {
+        let sky = Layer()
+        sky.isUserInteractionEnabled = false
+        sky.accessibilityElementsHidden = true
+        sky.clipsToBounds = true
+        sky.flakes.fillColor = UIColor.white.withAlphaComponent(0.9).cgColor
+        return sky
+    }
+
+    func updateUIView(_ sky: Layer, context: Context) {
+        sky.pane = context.environment.snowPane
+        sky.flakes.contentsScale = context.environment.displayScale
+        if let snow = context.environment.snowpack { snow.skies.add(sky) }
+        else { sky.flakes.path = nil }
+    }
+}
+
+/// Advance only the two shape layers. A frame never invalidates a browser control's accessibility tree.
+private struct SnowField: UIViewRepresentable {
+    let id: UUID
+    let pane: CGRect
+    let orientation: UIInterfaceOrientation
+    @Environment(\.snowpack) private var motion
+    @Environment(\.browserTheme) private var theme
+
+    func makeUIView(context: Context) -> Field {
+        let field = Field()
+        field.isUserInteractionEnabled = false
+        field.accessibilityElementsHidden = true
+        field.clipsToBounds = true
+        field.settled.fillColor = UIColor.white.cgColor
+        field.settled.shadowOffset = CGSize(width: 0, height: 1)
+        field.settled.shadowOpacity = 0.42
+        field.settled.shadowRadius = 1
+        field.layer.addSublayer(field.settled)
+        return field
+    }
+
+    func updateUIView(_ field: Field, context: Context) {
+        field.scale = context.environment.displayScale
+        field.amount = context.environment.snowAmount
+        field.collects = context.environment.snowSettles
+        field.pane = pane
+        field.orientation = orientation
+        field.settled.shadowColor = UIColor(theme.secondary).cgColor
+        field.id = id
+        field.motion = motion
+        field.updateClock()
+    }
+
+    static func dismantleUIView(_ field: Field, coordinator: ()) { field.stop() }
+
+    final class Field: UIView {
+        var amount = Snowfall.Amount.medium
+        var collects = true
+        private var skies: [SnowSky.Layer] {
+            motion?.skies.allObjects.filter { $0.pane == id && $0.window === window } ?? []
+        }
+        let settled = CAShapeLayer()
+        var pane = CGRect.zero
+        var orientation = UIInterfaceOrientation.portrait
+        var id = UUID()
+        weak var motion: SnowMotion?
+        private var pack = Snowpack()
+        var scale: CGFloat {
+            get { pack.scale }
+            set {
+                pack.scale = newValue
+                settled.contentsScale = newValue
+            }
+        }
+        private var link: CADisplayLink?
+        private var last: CFTimeInterval?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            updateClock()
+        }
+
+        func stop() {
+            for sky in skies { sky.flakes.path = nil }
+            link?.invalidate()
+            link = nil
+            last = nil
+        }
+
+        func updateClock() {
+            guard window != nil, motion != nil else {
+                stop()
+                pack = Snowpack()
+                pack.scale = settled.contentsScale
+                settled.path = nil
+                return
+            }
+            guard link == nil else { return }
+            let display = CADisplayLink(target: self, selector: #selector(tick))
+            display.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
+            display.add(to: .main, forMode: .common)
+            link = display
+        }
+
+        @objc private func tick(_ display: CADisplayLink) {
+            guard let motion else { return }
+            let backgrounds = skies
+            let dt = min(0.05, display.timestamp - (last ?? display.timestamp))
+            last = display.timestamp
+            guard dt > 0 else { return }
+            let ledges = motion.ledges[id]?.values.compactMap { edge -> Snowpack.Ledge? in
+                guard edge.frame.intersects(pane), edge.frame.width > 4 else { return nil }
+                let local = edge.frame.offsetBy(dx: -pane.minX, dy: -pane.minY)
+                return .init(id: edge.id, frame: local, radius: edge.radius)
+            } ?? []
+            // The status area belongs to a top pane. Scrolling the header must not move the source.
+            let top = pane.minY == 0 ? -(window?.safeAreaInsets.top ?? 0) : 0
+            pack.precipitate(width: bounds.width, top: top, amount: amount, seconds: dt)
+            pack.step(seconds: dt, size: bounds.size, ledges: collects ? ledges : [],
+                      force: motion.force(at: .now, orientation: orientation))
+            let flying = CGMutablePath()
+            for f in pack.flakes where f.support == nil && !backgrounds.isEmpty {
+                flying.addRect(Snowpack.speck(x: f.x, y: f.y, depth: f.depth, scale: scale))
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            settled.path = pack.snowline(on: ledges)
+            for sky in backgrounds {
+                let offset = convert(CGPoint.zero, to: sky)
+                var transform = CGAffineTransform(translationX: offset.x, y: offset.y)
+                sky.flakes.path = flying.copy(using: &transform)
+            }
+            CATransaction.commit()
+        }
+    }
+}
+
+/// The sheet and tab-picker backgrounds have no landing surfaces.
+struct Snowfall: View {
+    nonisolated init() {}
+
+    enum Amount: String, CaseIterable {
+        case off = "Off", light = "Light", medium = "Medium", heavy = "Heavy"
+        static let key = "xenon.appearance.snowfall"
+        static let settlesKey = "xenon.appearance.snowSettles"
+        static let movementKey = "xenon.appearance.snowMovement"
+
+        var density: Double {
+            switch self {
+            case .off: 0
+            case .light: 0.025
+            case .medium: 0.055
+            case .heavy: 0.11
+            }
+        }
+    }
+
+    @Environment(\.displayScale) private var scale
+    @Environment(\.snowpack) private var snow
+    @Environment(\.snowAmount) private var amount
+    @State private var pack = Snowpack()
+
+    var body: some View {
+        if snow != nil {
+            GeometryReader { proxy in
+                TimelineView(.animation(minimumInterval: 1.0 / 30)) { frame in
+                    Canvas { context, _ in
+                        var path = Path()
+                        for f in pack.flakes {
+                            path.addRect(Snowpack.speck(x: f.x, y: f.y, depth: f.depth, scale: scale))
+                        }
+                        context.fill(path, with: .color(.white.opacity(0.9)))
+                    }
+                    .onChange(of: frame.date) { previous, now in
+                        let dt = min(0.05, now.timeIntervalSince(previous))
+                        pack.precipitate(width: proxy.size.width, top: 0, amount: amount, seconds: dt)
+                        pack.step(seconds: dt, size: proxy.size, ledges: [], force: CGVector(dx: 0, dy: 1))
+                    }
+                }
+            }
+        }
+    }
+}
+
 extension SupportStore {
     /// An override needs an active subscription and access to the specific collection.
     /// Keep the saved choice intact across expiry or a refund.
@@ -295,7 +755,7 @@ extension SupportStore {
     }
 
     var availableThemes: [XenonTheme.Collection] {
-        XenonTheme.Collection.allCases.filter { offers($0) }
+        XenonTheme.Collection.permanent.filter { offers($0) }
     }
 }
 
@@ -308,7 +768,13 @@ extension EnvironmentValues {
         return false
     }
 
+    @Entry var snowAmount = Snowfall.Amount.medium
+    @Entry var snowSettles = true
+    @Entry var snowpack: SnowMotion?
+    @Entry var snowPane: UUID?
     @Entry var browserTheme: XenonTheme = .standard
+    /// Settings may be presented in the private palette while editing the regular appearance.
+    @Entry var regularCollection: XenonTheme.Collection = .standard
     @Entry var privateBrowserTheme: XenonTheme = .privateDefault
 
     var browserAnimation: Animation? {
@@ -775,14 +1241,32 @@ extension View {
         }
     }
 
-    func floatingBrowserControl(in shape: some Shape = Capsule()) -> some View {
+    func floatingBrowserControl(in shape: some Shape = Capsule(), collectsSnow: Bool = true) -> some View {
         background {
-            if #available(iOS 26, *) {
-                Color.clear.glassEffect(.regular, in: shape)
-            } else {
-                shape.fill(.regularMaterial)
-                    .shadow(color: .black.opacity(0.13), radius: 5, y: 2)
-            }
+            BrowserGlass(shape: shape)
+                .overlay { if collectsSnow { SnowCap(radius: .greatestFiniteMagnitude) } }
+        }
+    }
+}
+
+/// Read the presenting pane's palette once for bars, address fields, menus and floating actions.
+private struct BrowserGlass<Outline: Shape>: View {
+    @Environment(\.browserTheme) private var theme
+    let shape: Outline
+
+    var body: some View {
+        let festive = theme.collection == .christmas
+        let tint = festive ? theme.primary.opacity(0.09) : nil
+        if #available(iOS 26, *) {
+            Color.clear.glassEffect(.regular.tint(tint), in: shape)
+        } else {
+            shape.fill(.regularMaterial)
+                .overlay { if let tint { shape.fill(tint) } }
+                .shadow(color: .black.opacity(0.13), radius: 5, y: 2)
+        }
+        if festive {
+            shape.stroke(.white.opacity(0.48), lineWidth: 0.75)
+                .allowsHitTesting(false)
         }
     }
 }
@@ -817,7 +1301,7 @@ struct BrowserPopover<Header: View, Content: View>: View {
             .background {
                 Color.clear
                     .frame(width: width + PopoverOutline.tip)
-                    .floatingBrowserControl(in: PopoverOutline(right: right, y: anchor.y))
+                    .floatingBrowserControl(in: PopoverOutline(right: right, y: anchor.y), collectsSnow: false)
                     .shadow(color: .black.opacity(0.15), radius: 13, y: 5)
                     .offset(x: (right ? 1 : -1) * PopoverOutline.tip / 2)
             }

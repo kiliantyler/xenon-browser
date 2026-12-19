@@ -12,6 +12,7 @@ struct SettingsView: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsView.appearanceKey) private var appearance = SettingsView.appearances[0]
+    @Environment(\.regularCollection) private var regular
     @AppStorage(XenonTheme.Collection.themeKey) private var collection = XenonTheme.Collection.standard
     @Environment(\.browserTheme) private var theme
     @AppStorage(BrowserHaptics.Strength.key) private var strength = BrowserHaptics.Strength.standard
@@ -142,7 +143,7 @@ struct SettingsView: View {
 
     @ViewBuilder private func icon(_ page: SettingsPage) -> some View {
         if page == .browserTheme {
-            collection.available.palette.swatch
+            regular.palette.swatch
         } else if page == .appIcon {
             Image(appIcon?.previewAsset ?? "AppIconPreview")
                 .resizable().scaledToFit().frame(width: 31, height: 31).accessibilityHidden(true)
@@ -188,7 +189,7 @@ struct SettingsView: View {
 
     private func currentValue(for page: SettingsPage) -> String? {
         switch page {
-        case .browserTheme: collection.available.rawValue
+        case .browserTheme: regular.rawValue
         case .appIcon: appIcon?.title ?? "Xenon"
         case .search: browser.preferences.searchEngine.displayName
         default: nil
@@ -298,7 +299,7 @@ extension XenonTheme {
     }
 
     var settingsCanvas: some View {
-        canvas
+        surfaceCanvas
             .overlay(alignment: .top) {
                 LinearGradient(colors: [primary.opacity(0.16), .clear], startPoint: .top, endPoint: .bottom)
                     .frame(height: 210)
@@ -360,9 +361,9 @@ extension View {
                     .padding(.top, -6)
                 }
                 .background {
-                    theme.canvas
+                    theme.surfaceCanvas
                         .overlay(alignment: .top) {
-                            theme.horizon().frame(height: skyHeight)
+                            theme.horizon(live: true).frame(height: skyHeight)
                                 .overlay(alignment: .top) {
                                     LinearGradient(colors: [theme.secondary.opacity(0.42), .clear], startPoint: .top, endPoint: .bottom)
                                         .frame(height: skyHeight / 2)
@@ -1376,6 +1377,13 @@ private struct PrivateThemeLink: View {
 }
 
 private struct ThemeSettings: View {
+    @AppStorage(XenonTheme.Collection.holidaysKey) private var automaticHolidays = true
+    @AppStorage(XenonTheme.Collection.christmasKey) private var christmas = true
+    @AppStorage(Snowfall.Amount.key) private var snowfall = Snowfall.Amount.medium
+    @AppStorage(Snowfall.Amount.settlesKey) private var settles = true
+    @AppStorage(Snowfall.Amount.movementKey) private var movement = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.regularCollection) private var regular
     @Binding var selection: XenonTheme.Collection?
     var matching: XenonTheme?
     var privateBrowsing = false
@@ -1399,10 +1407,72 @@ private struct ThemeSettings: View {
         }
     }
 
+    private var snowSettings: some View {
+        Form {
+            Section {
+                Picker("Snowfall", selection: $snowfall) {
+                    ForEach(Snowfall.Amount.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.inline)
+            } footer: {
+                Text("Off keeps the winter colors and constellations.")
+            }
+            Section {
+                Toggle("Let Snow Settle", isOn: $settles)
+                Toggle("Move Snow with Device", isOn: $movement)
+            } footer: {
+                if reduceMotion {
+                    Text("Reduce Motion keeps the scene still.")
+                } else {
+                    Text("Snow can collect on favorites and toolbars. Tilt your device to slide it off.")
+                }
+            }
+            .disabled(snowfall == .off)
+        }
+        .settingsPage("Snowfall")
+    }
+
     private func gallery(_ palette: XenonTheme) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if matching == nil {
+                    VStack(spacing: 10) {
+                        Toggle("Automatic Holiday Themes", isOn: $automaticHolidays)
+                            .frame(minHeight: 44)
+                        Divider()
+                        Toggle(isOn: $christmas) {
+                            HStack {
+                                XenonTheme.christmas.swatch
+                                VStack(alignment: .leading) {
+                                    Text("Christmas")
+                                    Text("December 19–25").font(.subheadline).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("Christmas")
+                        .disabled(!automaticHolidays)
+                        Divider()
+                        NavigationLink {
+                            snowSettings
+                        } label: {
+                            HStack {
+                                XenonTheme.glyph("snowflake", color: palette.primary, styled: true)
+                                Text("Snowfall")
+                                Spacer(minLength: 4)
+                                Text(snowfall.rawValue).foregroundStyle(.secondary)
+                                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.tertiary).accessibilityHidden(true)
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("Snowfall")
+                        .accessibilityValue(snowfall.rawValue)
+                    }
+                    .padding(12)
+                    .background(palette.panel, in: RoundedRectangle(cornerRadius: 17))
                     PrivateThemeLink(showsChevron: true)
                         .buttonStyle(.plain)
                         .padding(12)
@@ -1424,6 +1494,9 @@ private struct ThemeSettings: View {
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selected == nil ? .isSelected : [])
                 }
+                if matching == nil, regular == .christmas {
+                    Text("Usual Theme").font(.headline).accessibilityAddTraits(.isHeader)
+                }
                 choices(tips: false)
                 Text("One-Time Tip").font(.headline).accessibilityAddTraits(.isHeader)
                 choices(tips: true)
@@ -1435,7 +1508,7 @@ private struct ThemeSettings: View {
 
     private func choices(tips: Bool) -> some View {
         let available = store.availableThemes
-        let items = XenonTheme.Collection.allCases.filter {
+        let items = XenonTheme.Collection.permanent.filter {
             store.shows($0.requirement) && ($0.requirement == .qualifyingTip) == tips
         }
         let columns = [GridItem(.adaptive(minimum: textSize.isAccessibilitySize ? 270 : 144), spacing: 12)]

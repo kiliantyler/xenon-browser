@@ -812,6 +812,52 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertEqual(link.value as? String, "Locked")
     }
 
+    func testSnowfallCanStopWithoutDisablingTheChristmasTheme() {
+        openSettings()
+        openSettingsPage("Browser Theme")
+        let christmas = app.switches["Christmas"].firstMatch
+        XCTAssertTrue(christmas.appears())
+        let original = christmas.value as? String
+        openSettingsPage("Snowfall")
+        let settle = app.switches["Let Snow Settle"].firstMatch
+        assertArrivesInPlace(settle, on: "Snowfall")
+        app.buttons["Off"].firstMatch.tap()
+        XCTAssertFalse(settle.isEnabled)
+        XCTAssertFalse(app.switches["Move Snow with Device"].firstMatch.isEnabled)
+        app.buttons["Light"].firstMatch.tap()
+        XCTAssertTrue(settle.isEnabled)
+        settle.flipSwitch()
+        let saved = settle.value as? String
+        XCTAssertNotNil(saved)
+        app.buttons["Back"].firstMatch.tap()
+        let row = app.buttons["Snowfall"]
+        XCTAssertTrue(row.appears())
+        XCTAssertEqual(row.value as? String, "Light")
+        XCTAssertEqual(christmas.value as? String, original)
+        row.tap()
+        XCTAssertTrue(settle.appears())
+        XCTAssertEqual(settle.value as? String, saved)
+        settle.flipSwitch()
+        app.buttons["Medium"].firstMatch.tap()
+    }
+
+    func testAutomaticHolidayThemesRemembersTheChristmasOptOut() {
+        openSettings()
+        openSettingsPage("Browser Theme")
+        let automatic = app.switches["Automatic Holiday Themes"].firstMatch
+        let christmas = app.switches["Christmas"].firstMatch
+        assertArrivesInPlace(automatic, on: "Browser Theme")
+        automatic.setSwitch(on: true)
+        christmas.setSwitch(on: false)
+        XCTAssertEqual(automatic.value as? String, "1")
+        automatic.flipSwitch()
+        XCTAssertFalse(christmas.isEnabled)
+        automatic.flipSwitch()
+        XCTAssertTrue(christmas.isEnabled)
+        XCTAssertEqual(christmas.value as? String, "0")
+        christmas.setSwitch(on: true)
+    }
+
     @MainActor func testLockedBrowserThemeOpensSupportWithoutSelectingIt() {
         openSettings()
         let theme = app.buttons["Browser Theme"]
