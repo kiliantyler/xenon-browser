@@ -78,6 +78,7 @@ const settings = journey("Settings", "testSettingsSurface");
 const search = journey("Settings", "testSettingsSearchOpensToolbarsOnTheActiveLayout");
 const website = journey("Settings", "testWebsiteSettingsPanel");
 const rail = journey("EdgeToolbar", "testCustomizeToolbarFromTheHandle");
+const openByCaption = journey("TabOverview", "testOpenAnEarlierPageByItsStackCaption");
 const tabs = journey("TabOverview", "testTabOverviewSelectsAndClosesAPrivateTab");
 const address = phone.filter(id => id.startsWith(journey("Xenon") + "/"));
 // PR smoke is deliberately independent of the full matrix and test:phone.
@@ -145,7 +146,7 @@ const owners = {
   "UI/ConnectionPanel": [session + "/testConnectionPanelReadsAndClearsTheTabsOwnSiteDataAndClosesOnNavigation", journey("Address", "testLockAndPageMenuOpenTheConnectionPanelForAnInsecurePage")],
   "UI/AddressSuggestionsPage": [...suggestions, typing, journey("Address", "testPrivateAddressSuggestionsOmitRegularVisits")],
   // TabPan also serves the walkthrough practice and the toolbar tray in the What’s New sheet.
-  "UI/TabOverview": [held, tabs, journey("TabOverview", "testTabActionsCanSelectAndCloseAStackCard"),
+  "UI/TabOverview": [held, tabs, openByCaption, journey("TabOverview", "testTabActionsCanSelectAndCloseAStackCard"),
     journey("TabOverview", "testStackBrowsesSidewaysAndClosesTheCenteredTabUpward"), ...address,
     ...["testWalkthroughEssentialsKeepPracticeGesturesOnTheirPage", "testUpgradeHighlightsOfferIsolatedToolbarPracticeAndReplayFromAbout"]
       .map(name => journey("Settings", name))],
@@ -280,7 +281,7 @@ export function plan(paths, methods = new Map()) {
       onPhone(phoneSmoke);
     }
   }
-  if (chosen.has(resizeHighlight)) onPhone([resizeHighlight]);
+  for (const test of [resizeHighlight, openByCaption]) if (chosen.has(test)) onPhone([test]);
   const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
   if (paths.some(packageInput)) result.swift = true;
   if (fallback) result.fallback = fallback;

@@ -1,6 +1,38 @@
 import XCTest
 
 final class TabOverviewUITests: BrowserUITests {
+    func testOpenAnEarlierPageByItsStackCaption() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let root = try readingFixture(title: "Ten")
+        let names = ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"]
+        let session = names.map { name in
+            let path = name == "Nine" ? "saved" : name
+            return #"{"title":"\#(name)","url":"\#(root.absoluteString)\#(path)","selected":\#(name == "Ten")}"#
+        }
+        seedLibrary("-browser.session.v1", Data("[\(session.joined(separator: ","))]".utf8))
+        awaitFixtureResponse(for: "/Ten", relaunches: true) { _ = app }
+        XCTAssertTrue(app.webViews.staticTexts["Long article"].appears())
+        app.buttons["Tabs"].firstMatch.tap()
+        let front = app.buttons["Close Ten"]
+        XCTAssertTrue(front.appears())
+        front.waitForRest()
+        let overview = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        overview.name = "Ten tabs"
+        overview.lifetime = .keepAlways
+        add(overview)
+        let window = windowFrame
+        let count = window.width >= 820 ? 6 : 4
+        let tabs = app.scrollViews["browser.previewGrid"].buttons
+        for name in names.suffix(count) {
+            let text = tabs[name].staticTexts[name].firstMatch
+            text.waitForFrame { window.contains($0) && $0.width > 0 }
+        }
+        awaitFixtureResponse(for: "/saved") {
+            tabs["Nine"].staticTexts["Nine"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        XCTAssertTrue(app.webViews.staticTexts["Saved destination"].appears())
+    }
+
     func testSwipingAcrossTheAddressFieldSelectsThePreviousTab() throws {
         let article = try openReadingFixture().staticTexts["Long article"]
         openPrivateTab()

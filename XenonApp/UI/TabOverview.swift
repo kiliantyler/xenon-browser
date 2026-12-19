@@ -225,8 +225,8 @@ struct TabOverview: View {
                     let canClose = set == page && tools.selection == nil && !tools.sorting
                         && tools.search == nil && !tools.closable(tabs).isEmpty
                     TabStack(tabs: tabs, shape: shape, selected: browser.selectedTabID,
-                             closeAll: canClose ? { tools.pulledToClose = true } : nil) { tab, focused, departing in
-                        card(tab, shape, focused: focused, departing: departing)
+                             closeAll: canClose ? { tools.pulledToClose = true } : nil) { tab, focused, titleRoom, departing in
+                        card(tab, shape, focused: focused, titleRoom: titleRoom, departing: departing)
                     }
                 }
                 .padding(.top, 16)
@@ -312,8 +312,9 @@ struct TabOverview: View {
     }
 
     private func card(_ tab: BrowserTab, _ shape: PageShape, focused: Bool = true,
-                      departing: Binding<UUID?> = .constant(nil)) -> some View {
-        TabCard(tab: tab, shape: shape, stacked: stacked, focused: focused, departing: departing,
+                      titleRoom: CGFloat? = nil, departing: Binding<UUID?> = .constant(nil)) -> some View {
+        TabCard(tab: tab, shape: shape, stacked: stacked, focused: focused,
+                titleRoom: titleRoom, departing: departing,
                 supportsSplit: supportsSplit,
                 sorting: tools.sorting, marked: tools.selection?.contains(tab.id),
                 flying: flying?.id == tab.id, finish: { leave(for: nil, shape) }) { frame in
@@ -446,7 +447,7 @@ private struct TabStack<Card: View>: View {
     let shape: PageShape
     let selected: UUID?
     let closeAll: (() -> Void)?
-    let card: (BrowserTab, Bool, Binding<UUID?>) -> Card
+    let card: (BrowserTab, Bool, CGFloat?, Binding<UUID?>) -> Card
     @State private var departing: UUID?
     @State private var centered: (id: UUID, index: Int)?
     @State private var drag: CGFloat = 0
@@ -470,6 +471,8 @@ private struct TabStack<Card: View>: View {
             let available = max(80, proxy.size.height - caption)
             let width = max(1, min(proxy.size.width * 0.70, available * shape.screen.width / shape.screen.height))
             let step = width * 0.78
+            // Only the previews pack closer. Keep the same swipe, projection and pull distances.
+            let spacing = BrowserLayout.StackSpacing(pane: proxy.size.width, limit: width, caption: caption, count: ids.count)
             let sign: CGFloat = direction == .rightToLeft ? -1 : 1
             let index = focus(in: ids)?.index ?? 0
             let state = BrowserLayout.tabStack(from: index, count: ids.count, step: step, drag: drag)
@@ -479,7 +482,8 @@ private struct TabStack<Card: View>: View {
             let leaving = departing.flatMap { ids.firstIndex(of: $0) }
             let next = leaving == nil ? nil : focus(in: ids.filter { $0 != departing })
             // Only materialize the previews near the finger, even in a restored session of hundreds.
-            let range = max(0, front - 2)..<min(ids.count, front + 3)
+            let radius = max(2, spacing.neighbors)
+            let range = max(0, front - radius)..<min(ids.count, front + radius + 1)
             ZStack {
                 ForEach(Array(zip(range, tabs[range])), id: \.1.id) { slot, tab in
                     let distance: CGFloat = {
@@ -487,14 +491,18 @@ private struct TabStack<Card: View>: View {
                         return CGFloat(slot - (slot > leaving ? 1 : 0) - next.index)
                     }()
                     let depth = min(1, max(0, -distance))
-                    card(tab, slot == front || tab.id == next?.id, $departing)
-                        .frame(width: width)
+                    let x = spacing.offset(distance: distance, position: state.position)
+                    let focused = slot == front || tab.id == next?.id
+                    let room = focused ? spacing.step : spacing.reveal
+                    card(tab, focused, spacing.neighbors > 1 ? room : nil, $departing)
+                        .frame(width: spacing.width)
                         .scaleEffect(1 - depth * 0.04)
-                        .offset(x: sign * max(-width * 0.23, distance * step))
-                        .opacity(min(1, max(0, 2 + distance)))
+                        .offset(x: sign * x)
+                        .opacity(min(1, max(0, CGFloat(spacing.neighbors + 1) + distance)))
                         // Keep a departing card in front of the one it uncovers until it exits.
                         .zIndex(Double(slot == leaving ? ids.count + 1 : slot + 1))
-                        .accessibilityHidden(slot != front)
+                        .accessibilityHidden(slot != front && (spacing.neighbors == 1 ||
+                            abs(x - spacing.width / 2 + 22) > proxy.size.width / 2 - 22))
                         .transition(motion == nil ? .opacity :
                             .asymmetric(insertion: .identity, removal: .offset(y: -shape.screen.height)))
                 }
@@ -1316,6 +1324,7 @@ private struct TabCard: View {
     let shape: PageShape
     let stacked: Bool
     let focused: Bool
+    let titleRoom: CGFloat?
     @Binding var departing: UUID?
     let supportsSplit: Bool
     let sorting: Bool
@@ -1367,8 +1376,8 @@ private struct TabCard: View {
                 if stacked {
                     caption
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.leading, 12)
-                        .padding(.trailing, max(44, size.width * 0.22))
+                        .padding(.leading, titleRoom == nil ? 12 : 3)
+                        .padding(.trailing, titleRoom.map { max(0, size.width - $0 + 3) } ?? max(44, size.width * 0.22))
                         .frame(minHeight: 36)
                 }
                 // Cards keep the shape of the whole display, like the pages they show.
@@ -1424,12 +1433,13 @@ private struct TabCard: View {
 
     private var caption: some View {
         // The symbols take the title's size, so large text grows them beside it instead of over it.
-        HStack(spacing: 8) {
+        HStack(spacing: titleRoom == nil ? 8 : 3) {
             if focused && tab.isPinned { Image(systemName: "pin.fill").foregroundStyle(.tint) }
             favicon.frame(width: iconSize, height: iconSize).accessibilityHidden(true)
-            Text(title).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).opacity(focused ? 1 : 0)
+            Text(title).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                .opacity(focused || titleRoom != nil ? 1 : 0)
         }
-        .font(stacked ? .headline : .footnote.weight(.medium))
+        .font(stacked && focused ? .headline : .footnote.weight(.medium))
         .foregroundStyle(theme.ink)
     }
 

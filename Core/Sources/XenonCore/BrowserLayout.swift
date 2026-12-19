@@ -56,6 +56,50 @@ public struct BrowserLayout {
     public static let startCardRows = 2
     public static let mostStartCards = 3 * startCardRows
 
+    /// Spacing for the overlapping previews. Reserve a short title beside each page,
+    /// including when every neighbor is on one side. Leave small stacks as they are.
+    public struct StackSpacing {
+        public let width: CGFloat
+        public let step: CGFloat
+        public let neighbors: Int
+        public let reveal: CGFloat
+        private let pane: CGFloat
+        private let count: Int
+
+        public init(pane: CGFloat, limit: CGFloat, caption: CGFloat, count: Int) {
+            self.pane = pane
+            self.count = count
+            let title = max(64, pane * 0.09) * max(1, caption / 44)
+            let slots = min(5, count - 1, Int(pane / (2 * title)))
+            guard slots >= 3, limit >= 2 * title else {
+                neighbors = 1
+                width = limit
+                step = limit * 0.78
+                reveal = limit * 0.23
+                return
+            }
+            neighbors = slots
+            reveal = title
+            width = min(limit, pane - 12 - CGFloat(slots) * title)
+            // Moving the first page over to make room can use only part of one
+            // step, so that the next card still moves during the first swipe.
+            let room = (pane + width) / 2 - title - 6
+            step = min(width * 0.78, room / (CGFloat(slots) - 0.55))
+        }
+
+        /// Keep the focus centered until the first or last titles need more room.
+        public func offset(distance: CGFloat, position: CGFloat) -> CGFloat {
+            let x = distance * step
+            guard neighbors > 1 else { return max(-reveal, x) }
+            let before = min(CGFloat(count - 1), max(0, position))
+            let after = CGFloat(count - 1) - before
+            let gutter = (pane - width) / 2
+            let right = max(0, (CGFloat(neighbors) - after) * reveal + 6 - gutter)
+            let left = max(0, gutter + CGFloat(neighbors) * step + reveal + 6 - pane) * max(0, 1 - before)
+            return right - left + max(-reveal * max(1, -distance), x)
+        }
+    }
+
     /// Drag is positive toward earlier tabs. Only the distance actually pulled beyond the first
     /// preview counts toward Close All. A fast flick can change the destination, never arm a close.
     public static func tabStack(from index: Int, count: Int, step: CGFloat, drag: CGFloat, velocity: CGFloat = 0)

@@ -121,7 +121,7 @@ struct BrowserWalkthrough: View {
         case .groups:
             "Tab groups keep sets of tabs on separate pages in the tab overview. In the Tabs menu, Search Tabs finds a tab by title or address."
         case .tabLayout:
-            "Choose Stack to flip through tabs one at a time or Tiles to see them in a grid."
+            "Choose Stack to swipe through overlapping tabs or Tiles to see them in a grid."
         case .website:
             "In the page menu, set blocking, dark pages, zoom and desktop view for one site. Settings → Privacy & Security offers stricter blocking, script blocking and fingerprint protection."
         case .lock:

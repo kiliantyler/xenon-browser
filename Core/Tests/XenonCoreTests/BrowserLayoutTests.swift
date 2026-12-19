@@ -23,6 +23,41 @@ struct BrowserLayoutTests {
         #expect(stages == [.resting, .first, .middle, .last, .last, .last, .armed, .armed])
     }
 
+    @Test func stackFitsTitledPreviewsAtBothEndsAndInTheMiddle() {
+        for (screen, required) in [(CGSize(width: 390, height: 844), 4), (CGSize(width: 820, height: 1180), 6)] {
+            for count in [10, 5000] {
+                let spacing = BrowserLayout.StackSpacing(pane: screen.width, limit: screen.width * 0.7,
+                                                         caption: 44, count: count)
+                #expect(spacing.neighbors <= 5)
+                // An edge adjustment must never cancel the swipe. The incoming page moves
+                // with the finger even while the first page is slipping under it.
+                let incoming = spacing.offset(distance: 1, position: 0)
+                let halfway = spacing.offset(distance: 0.5, position: 0.5)
+                #expect(halfway < incoming - 1)
+                #expect(halfway > spacing.offset(distance: 0, position: 1))
+                for current in [0, count / 2, count - 1] {
+                    let first = max(0, current - spacing.neighbors)
+                    let last = min(count - 1, current + spacing.neighbors)
+                    var edge = screen.width
+                    var choices = 0
+                    for slot in (first...last).reversed() {
+                        let offset = spacing.offset(distance: CGFloat(slot - current), position: CGFloat(current))
+                        let width = spacing.width * (slot < current ? 0.96 : 1)
+                        let start = (screen.width - width) / 2 + offset
+                        let exposed = min(edge - start, width)
+                        if start >= 0 && exposed >= 58 { choices += 1 }
+                        if slot == current {
+                            #expect(exposed >= 88)
+                            if current == count / 2 { #expect(offset == 0) }
+                        }
+                        edge = start
+                    }
+                    #expect(choices >= required, "Each choice needs a visible title and a separate 44 pt target")
+                }
+            }
+        }
+    }
+
     @Test func flicksCarryAcrossTabsButOnlyADeliberatePullCanArmCloseAll() {
         let wide = BrowserLayout.tabStack(from: 1, count: 2, step: 620, drag: 130)
         #expect(wide.target == 0)
