@@ -125,7 +125,8 @@ const owners = {
   "Browser/Downloads": [hosted + "/DownloadStoreTests", journey("PageTools", "testInterruptedDownloadOffersRetryAndReplacesTheFailure")],
   "Browser/BrowserHaptics": [journey("Settings", "testHapticStrengthPersistsWhenOpenedFromSearch")],
   "Browser/BrowserStore": shared,
-  "Browser/BrowserTab": shared,
+  // A History row with no tab open creates the web view, so WebKit launches its page process at the load.
+  "Browser/BrowserTab": [...shared, library],
   "Browser/BrowserWebView": [...shared, viewport],
   "UI/BrowserRootView": chrome,
   "UI/BrowserChrome": chrome,
