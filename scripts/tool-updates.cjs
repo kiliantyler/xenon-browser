@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// `pnpm tool-updates`: compares the XcodeGen pin and every action and package.json commit pin (@maudecode/ci and the
+// `pnpm tool-updates`: compares every pinned release binary (scripts/pinned-releases.cjs) and every action and package.json commit pin (@maudecode/ci and the
 // site's @xenonbrowser/design) with upstream, and exits 1 when one is behind. It only reports: `pnpm design-update`
 // proposes the design package's updates. A repository with releases is compared with its latest release, one without
 // (MaudeCode/.github) with its default branch. Set GITHUB_TOKEN or GH_TOKEN to lift the anonymous API rate limit.
 const { readdirSync, readFileSync } = require("node:fs");
 const { join, relative } = require("node:path");
-const xcodegen = require("./xcodegen.cjs");
+const { releases } = require("./pinned-releases.cjs");
 
 const root = join(__dirname, "..");
 const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
@@ -51,8 +51,10 @@ async function latest(repo) {
 
 async function main() {
   const rows = [];
-  const release = await api(`repos/${xcodegen.repo}/releases/latest`);
-  rows.push({ tool: "XcodeGen", pinned: xcodegen.version, latest: release.tag_name, current: release.tag_name === xcodegen.version, where: "scripts/xcodegen.cjs" });
+  for (const [tool, { repo, tag }] of Object.entries(releases)) {
+    const release = await api(`repos/${repo}/releases/latest`);
+    rows.push({ tool, pinned: tag, latest: release.tag_name, current: release.tag_name === tag, where: "scripts/pinned-releases.cjs" });
+  }
   for (const [repo, pin] of commitPins()) {
     const upstream = await latest(repo);
     const current = pin.sha.size === 1 && pin.sha.has(upstream.sha);
