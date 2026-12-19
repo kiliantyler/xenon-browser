@@ -270,11 +270,9 @@ class BrowserUITests: XCTestCase {
         openTab(named: "New Private Tab")
     }
 
-    /// XCTest attaches the simulator's hardware keyboard at the first key it sends, and on-screen typing hands input
-    /// back to the on-screen keyboard. The first key after it can be lost or lose its Shift, even when a key attached
-    /// the keyboard at launch (hosted iPads, XEN-274's fix). A keyboard user's iPad already has its keyboard, so a test
-    /// of keyboard commands presses Command-Y, which Xenon leaves alone, after its last on-screen typing and before the
-    /// first shortcut it checks.
+    /// XCTest attaches the simulator's hardware keyboard at the first key it sends. After the on-screen keyboard has
+    /// typed, that first key can be lost or lose its Shift. A keyboard user's iPad already has its keyboard, so a test
+    /// of keyboard commands presses Command-Y, which Xenon leaves alone, before anything else.
     func attachHardwareKeyboard() {
         app.typeKey("y", modifierFlags: .command)
     }
@@ -446,24 +444,27 @@ class BrowserUITests: XCTestCase {
     /// `relaunches` when `action` launches or restarts the app to restore one: WebKit then launches the page's process
     /// at the action, so WebKit starting the page's load is a stage of its own, under the cold-launch ceiling, before
     /// the request is timed. Xenon allows such a navigation before the process can start it: on hosted iPads 3.6–5 s
-    /// before (XEN-284), so only WebKit's start ends the stage. The stage ends at a start Xenon reports after the
-    /// action, so a page already open beside the new one cannot end it. Pass `submitsAddress` when `action` submits an
-    /// address: WebKit's page process asks Xenon to allow it, on hosted iPads 2.5–5.8 s after the load while Xenon is
-    /// idle (XEN-321), then Xenon readies the page's scripts before it allows the request, so WebKit's ask and Xenon's
-    /// allowance are stages of their own, the ask under the page-process ceiling. Pass `commits: false` for a
-    /// response that does not commit a page (a failed load or a background fetch).
+    /// before (XEN-284), so only WebKit's start ends the stage: a start Xenon reports after the action, so a page
+    /// already open beside the new one cannot end it, or the request arriving, which follows the start even when no
+    /// web view on screen reports it (a restored page under the tester tip reported none). Pass `submitsAddress` when
+    /// `action` submits an address: WebKit's page process asks Xenon to allow it, on hosted iPads 2.5–5.8 s after the
+    /// load while Xenon is idle (XEN-321), then Xenon readies the page's scripts before it allows the request, so
+    /// WebKit's ask and Xenon's allowance are stages of their own, the ask under the page-process ceiling. Pass
+    /// `commits: false` for a response that does not commit a page (a failed load or a background fetch).
     func awaitFixtureResponse(for route: String, createsPage: Bool = false, relaunches: Bool = false,
                               submitsAddress: Bool = false, commits: Bool = true, after action: () throws -> Void,
                               file: StaticString = #filePath, line: UInt = #line) rethrows {
         guard let origin else { return XCTFail("Missing local origin", file: file, line: line) }
         let before = origin.traffic(route)
+        let requested = { origin.traffic(route).requests > before.requests }
         let sent = origin.nextResponse(for: route)
         let mark = origin.mark("action for \(route)")
         let acted = ProcessInfo.processInfo.systemUptime
         try action()
         origin.mark("action returned")
-        if createsPage || relaunches,
-           !settles(within: pageStartTimeout, { navigationEvents().contains { $0.event == "started" && $0.at >= acted } }) {
+        if createsPage || relaunches, !settles(within: pageStartTimeout, {
+            requested() || navigationEvents().contains { $0.event == "started" && $0.at >= acted }
+        }) {
             origin.mark("gave up")
             return XCTFail("WebKit did not start the page's load. Fixture saw \(trace(origin, from: mark))",
                            file: file, line: line)
@@ -471,7 +472,6 @@ class BrowserUITests: XCTestCase {
         if submitsAddress {
             // A failed load can leave the page before a query sees it, so the request arriving also counts.
             // Check every quarter second under each ceiling so a request arriving in the final second is seen.
-            let requested = { origin.traffic(route).requests > before.requests }
             for (stage, ceiling, failure) in [("Page.asked", pageStartTimeout, "WebKit did not ask Xenon to allow"),
                                               ("Page.requested", uiTimeout, "Xenon did not allow")] {
                 let reached = page(reaching: stage)
@@ -518,9 +518,15 @@ class BrowserUITests: XCTestCase {
         return origin.trace(from: mark)
     }
 
-    /// The navigation stages each web view on screen reports, at the host uptime Xenon saw each one.
+    /// The navigation stages each web view on screen reports, at the host uptime Xenon saw each one. One snapshot
+    /// reads every web view at the same instant: polled while an action swaps a tab's views, an element bound by
+    /// index failed the test when its view left between the count and the read.
     private func navigationEvents() -> [(at: TimeInterval, event: String)] {
-        app.webViews.allElementsBoundByIndex.flatMap { view in
+        func webViews(in node: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
+            (node.elementType == .webView ? [node] : []) + node.children.flatMap(webViews)
+        }
+        guard let screen = try? app.snapshot() else { return [] }
+        return webViews(in: screen).flatMap { view in
             ((view.value as? String)?.split(separator: ";") ?? []).compactMap { entry in
                 let parts = entry.split(separator: " ", maxSplits: 1)
                 guard parts.count == 2, let uptime = TimeInterval(parts[0]) else { return nil }
