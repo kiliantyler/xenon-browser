@@ -89,17 +89,21 @@ extension BrowserSessionTests {
     }
 
     /// How far the site's tab bar ends below the page's visible bottom, where the controls begin, once the
-    /// page has come to rest at its top or away from it.
-    private func overhang(in view: WKWebView, atTop: Bool) async throws -> Int? {
-        try await view.callAsyncJavaScript("""
-            const nav = document.querySelector('nav'), deadline = performance.now() + 5000;
-            const overhang = () => Math.round(nav.getBoundingClientRect().bottom) - innerHeight;
-            const frame = () => new Promise(requestAnimationFrame);
-            while ((scrollY === 0) !== atTop && performance.now() < deadline) await frame();
-            await frame(); await frame();
-            while (overhang() !== 0 && performance.now() < deadline) await frame();
-            return overhang();
-            """, arguments: ["atTop": atTop], contentWorld: .page) as? Int
+    /// page has come to rest at its top or away from it. The page checks its deadline only when it draws a frame,
+    /// so a host that draws none meets the host ceiling instead.
+    private func overhang(in view: WKWebView, atTop: Bool, file: StaticString = #filePath,
+                          line: UInt = #line) async throws -> Int? {
+        try await underHostCeiling("the page drew no frame to measure its tab bar", file: file, line: line) {
+            try await view.callAsyncJavaScript("""
+                const nav = document.querySelector('nav'), deadline = performance.now() + 5000;
+                const overhang = () => Math.round(nav.getBoundingClientRect().bottom) - innerHeight;
+                const frame = () => new Promise(requestAnimationFrame);
+                while ((scrollY === 0) !== atTop && performance.now() < deadline) await frame();
+                await frame(); await frame();
+                while (overhang() !== 0 && performance.now() < deadline) await frame();
+                return overhang();
+                """, arguments: ["atTop": atTop], contentWorld: .page) as? Int
+        } ?? nil
     }
 
     /// Told of the controls over its bottom edge, WebKit no longer counts the scroll view's top inset: unless
@@ -123,16 +127,16 @@ extension BrowserSessionTests {
         for visit in ["first", "next"] {
             let page = try local.url()
             await completedNavigation(of: tab) { tab.load(page) }
-            let top = try await overhang(in: view, atTop: true)
+            let top = try await overhang(in: view, atTop: true, file: file, line: line)
             XCTAssertEqual(scroll.contentOffset.y, -82, "The \(visit) page starts below the band", file: file, line: line)
             XCTAssertEqual(top, 0, "At the top of the \(visit) page", file: file, line: line)
             scroll.contentOffset.y = 300
-            let scrolled = try await overhang(in: view, atTop: false)
+            let scrolled = try await overhang(in: view, atTop: false, file: file, line: line)
             XCTAssertEqual(scrolled, 0, "Scrolled down the \(visit) page", file: file, line: line)
         }
         // A page that sends itself back to its top comes to rest below the band, as one pulled there does.
         try await view.evaluateJavaScript("scrollTo(0, 0)", contentWorld: .page)
-        let returned = try await overhang(in: view, atTop: true)
+        let returned = try await overhang(in: view, atTop: true, file: file, line: line)
         XCTAssertEqual(scroll.contentOffset.y, -82, "A page sent to its top rests below the band", file: file, line: line)
         XCTAssertEqual(returned, 0, "Back at the top of the page", file: file, line: line)
     }
