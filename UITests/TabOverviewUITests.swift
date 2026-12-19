@@ -6,7 +6,7 @@ final class TabOverviewUITests: BrowserUITests {
         openPrivateTab()
         XCTAssertTrue(app.staticTexts["Private Browsing"].appears())
         // A new tab starts with its address being typed; the swipe belongs to the address at rest.
-        app.buttons["Cancel"].tap()
+        endAddressEditing()
         app.textFields.firstMatch.swipeRight()
         XCTAssertTrue(article.appears())
     }
@@ -56,8 +56,7 @@ final class TabOverviewUITests: BrowserUITests {
     @MainActor
     private func openBlankPrivateTab() -> XCUIElement {
         openPrivateTab()
-        app.buttons["Cancel"].firstMatch.tap()
-        waitForKeyboardDismissal()
+        endAddressEditing()
         return app.buttons["Private tab, Start Page"].firstMatch
     }
 
@@ -67,10 +66,7 @@ final class TabOverviewUITests: BrowserUITests {
         app.buttons["Tabs"].firstMatch.tap()
         app.buttons["New private tab"].firstMatch.tap()
         waitForAddressKeyboard()
-        let cancel = app.buttons["Cancel"]
-        cancel.tap()
-        XCTAssertTrue(cancel.waitForNonExistence(timeout: uiTimeout))
-        waitForKeyboardDismissal()
+        endAddressEditing()
         app.buttons["Tabs"].firstMatch.tap()
         let start = app.buttons["Private tab, Start Page"].firstMatch
         let article = app.buttons["Private tab, Reading fixture"].firstMatch
@@ -104,7 +100,7 @@ final class TabOverviewUITests: BrowserUITests {
         XCTAssertTrue(card.appears())
         pullPastFirstCard(card)
         XCTAssertTrue(app.staticTexts["Close Private Tab?"].appears())
-        app.buttons["Cancel"].tap()
+        app.alerts.buttons["Cancel"].tap()
         XCTAssertTrue(card.isHittable)
         XCTAssertEqual(card.frame.midX, windowFrame.midX, accuracy: 2)
     }
@@ -193,8 +189,7 @@ final class TabOverviewUITests: BrowserUITests {
                    "-xenon.address.folded": "Bottom", "-xenon.address.open": "Bottom"])
         app.buttons["New Tab"].firstMatch.tap()
         waitForAddressKeyboard()
-        app.buttons["Cancel"].firstMatch.tap()
-        waitForKeyboardDismissal()
+        endAddressEditing()
         app.buttons["Close Tab"].firstMatch.tap()
         // Undo Close exposes the full shared notification pill as a single accessible button.
         let notice = app.buttons["Undo close tab"]
