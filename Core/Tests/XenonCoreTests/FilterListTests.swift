@@ -17,7 +17,9 @@ struct FilterListTests {
         /banner/*/img.$~script,domain=~own.example
         |https://exact.example/ad.js|
         ||frames.example^$subdocument
+        /banner^slot$script
         @@||ads.example/allowed^$script
+        @@/banner^slot^ok^$script
         ##.ad-slot
         news.example,~sub.news.example##.mixed
         news.example###sponsor
@@ -51,8 +53,13 @@ struct FilterListTests {
             ["trigger": ["url-filter": #"^[a-z-]+://([^/]+\.)?frames\.example[^a-zA-Z0-9_.%-]"#,
                          "resource-type": ["document"], "load-context": ["child-frame"]],
              "action": ["type": "block"]],
-            // The exception comes after every block it undoes.
+            ["trigger": ["url-filter": "/banner[^a-zA-Z0-9_.%-]slot", "resource-type": ["script"]],
+             "action": ["type": "block"]],
+            // Each exception comes after every block it undoes.
             ["trigger": ["url-filter": #"^[a-z-]+://([^/]+\.)?ads\.example/allowed([^a-zA-Z0-9_.%-].*)?$"#,
+                         "resource-type": ["script"]],
+             "action": ["type": "ignore-previous-rules"]],
+            ["trigger": ["url-filter": "/banner[^a-zA-Z0-9_.%-]slot[^a-zA-Z0-9_.%-]ok([^a-zA-Z0-9_.%-].*)?$",
                          "resource-type": ["script"]],
              "action": ["type": "ignore-previous-rules"]],
         ])

@@ -43,17 +43,21 @@ fn webkit_rule(mut rule: CbRule, source: &str, excluded: &[&str]) -> Option<Valu
             }
         }
     } else {
-        // Brave drops a final separator. Keep ads.example^ from also blocking
-        // ads.example.org, and allow the end of a path to satisfy the separator.
+        // Brave escapes internal separators as literal carets and drops the
+        // final one. A path can also end where the last separator would match.
+        const SEPARATOR: &str = "[^a-zA-Z0-9_.%-]";
         let pattern = source.trim_start_matches("@@").split('$').next()?;
         let url = &mut trigger.url_filter;
         *url = url.replacen(r"^[^:]+:(//)?", "^[a-z-]+://", 1);
+        if url.contains(r"\^") {
+            *url = url.replace(r"\^", SEPARATOR);
+        }
         if pattern.ends_with('^') {
-            url.push_str(if pattern.starts_with("||") && !pattern.contains('/') {
-                "[^a-zA-Z0-9_.%-]"
+            if pattern.starts_with("||") && !pattern.contains('/') {
+                url.push_str(SEPARATOR);
             } else {
-                "([^a-zA-Z0-9_.%-].*)?$"
-            });
+                url.push_str(&format!("({SEPARATOR}.*)?$"));
+            }
         }
     }
     let mut value = serde_json::to_value(&rule).ok()?;
