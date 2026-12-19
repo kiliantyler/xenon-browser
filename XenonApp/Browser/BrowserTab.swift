@@ -182,7 +182,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     // A back/forward cache restore can commit without a response. Only remember permission
     // for the lifetime of that history item, never for a URL or across tabs.
     private let recoverablePages = NSHashTable<WKBackForwardListItem>.weakObjects()
-    private var pendingPopUpRecovery: Bool?
+    private var pendingPopUpRecovery: (navigation: WKNavigation, url: URL, allowed: Bool)?
+    private var inheritsPopUpRestrictions = false
     private var allowsPopUpRecovery = false
     enum ConnectionPage: Hashable { case blockedPopUps }
     @Published var connectionPath: [ConnectionPage] = []
@@ -1837,10 +1838,17 @@ extension BrowserTab: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         guard !committed, accepts(webView, navigation) else { return }
         let item = webView.backForwardList.currentItem
-        if let allowed = pendingPopUpRecovery, let item {
-            if allowed { recoverablePages.add(item) } else { recoverablePages.remove(item) }
+        if let response = pendingPopUpRecovery, response.navigation === navigation {
+            // Older WebKit lacks a response navigation ID. Match the final destination too,
+            // ignoring fragments, which aren't sent to the server.
+            let matches = response.url.absoluteString.prefix { $0 != "#" } == webView.url?.absoluteString.prefix { $0 != "#" }
+            allowsPopUpRecovery = matches && response.allowed && !inheritsPopUpRestrictions
+            if let item {
+                if allowsPopUpRecovery { recoverablePages.add(item) } else { recoverablePages.remove(item) }
+            }
+        } else {
+            allowsPopUpRecovery = recoverablePages.contains(item)
         }
-        allowsPopUpRecovery = pendingPopUpRecovery ?? recoverablePages.contains(item)
         pendingPopUpRecovery = nil
         committed = true
         hasRenderedDocument = true
@@ -2277,8 +2285,14 @@ extension BrowserTab {
         if navigationResponse.isForMainFrame, let final = navigationResponse.response.url {
             traceNavigation("response asked", in: webView)
             // Stage before suspending so a replacement navigation can discard this response.
-            if loadedWebView === webView {
-                pendingPopUpRecovery = PopUpObserver.allowsRecovery(from: navigationResponse.response)
+            let navigation: WKNavigation?
+            if #available(iOS 27.0, *) {
+                navigation = navigationResponse.mainFrameNavigation
+            } else {
+                navigation = currentNavigation
+            }
+            if let navigation, accepts(webView, navigation), !committed {
+                pendingPopUpRecovery = (navigation, final, PopUpObserver.allowsRecovery(from: navigationResponse.response))
             }
             await preparePageScripts(for: final, in: webView)
             if loadedWebView === webView { allowedResponse = true }
@@ -2481,7 +2495,13 @@ extension BrowserTab: WKUIDelegate {
         var prompt: LinkPrompt?
         let destination = linkDestination(for: navigationAction, url: url)
         if url.host != webView.url?.host, case .ask(let question) = linkVerdict(destination) { prompt = question }
-        return onOpenWindow?(configuration, url, prompt)
+        // WebKit carries an opener's sandbox into the auxiliary window across navigations.
+        // A subframe can add restrictions we cannot establish from the main response.
+        let mainFrame = (navigationAction.sourceFrame as WKFrameInfo?)?.isMainFrame == true
+        let restricted = webView !== loadedWebView || !committed || !allowsPopUpRecovery || !mainFrame
+        let child = onOpenWindow?(configuration, url, prompt)
+        (child?.uiDelegate as? BrowserTab)?.inheritsPopUpRestrictions = restricted
+        return child
     }
 }
 

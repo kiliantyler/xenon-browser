@@ -636,6 +636,49 @@ extension BrowserSessionTests {
         XCTAssertEqual(tab.blockedPopUps.recent.first?.url, receipt)
     }
 
+    private func observeNewWindow(in browser: BrowserStore, finished: XCTestExpectation,
+                                  onOpen: ((BrowserTab) -> Void)? = nil) -> AnyCancellable {
+        browser.$tabs.dropFirst().first().sink { tabs in
+            guard let child = tabs.last else { return }
+            let record = child.onNavigation
+            child.onNavigation = { tab, url, title, counts in
+                record?(tab, url, title, counts)
+                finished.fulfill()
+            }
+            onOpen?(child)
+        }
+    }
+
+    func testChildWindowKeepsItsOpenersSandboxForPopUpRecovery() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let source = try XCTUnwrap(browser.selectedTab)
+        let local = try LocalPageFixture(contentSecurityPolicies: [
+            "/inherited": "sandbox allow-scripts allow-popups",
+            "/escaped": "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox"
+        ]) { path in
+            let html = path == "/child" ? "<script>window.open('/receipt')</script>" : "<p>Parent</p>"
+            return ("text/html", Data(html.utf8))
+        }
+        let view = source.displayWebView()
+        for path in ["/inherited", "/escaped"] {
+            let page = try local.url(path)
+            await completedNavigation(of: source) { source.load(page) }
+            let opened = expectation(description: "The WebKit child committed its own response")
+            let observer = observeNewWindow(in: browser, finished: opened)
+            defer { observer.cancel() }
+            view.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+            _ = try await view.evaluateJavaScript("void window.open('/child')")
+            await fulfillment(of: [opened], timeout: 15)
+            let child = try XCTUnwrap(browser.selectedTab)
+            XCTAssertEqual(child.url, try local.url("/child"))
+            XCTAssertEqual(child.blockedPopUps.recent.map(\.url.path), path == "/escaped" ? ["/receipt"] : [], path)
+            browser.close(child)
+        }
+    }
+
     func testPopUpOpenDiscardsALateAppReplyAfterNavigation() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
@@ -710,14 +753,8 @@ extension BrowserSessionTests {
         let opened = expectation(description: "The new tab finished loading")
         let titled = expectation(description: "WebKit published the receipt title")
         var titleObserver: AnyCancellable?
-        let observer = browser.$tabs.dropFirst().first().sink { tabs in
-            guard let child = tabs.last else { return }
+        let observer = observeNewWindow(in: browser, finished: opened) { child in
             titleObserver = child.$title.first { $0 == "Receipt" }.sink { _ in titled.fulfill() }
-            let record = child.onNavigation
-            child.onNavigation = { tab, url, title, counts in
-                record?(tab, url, title, counts)
-                opened.fulfill()
-            }
             _ = child.displayWebView()
         }
         defer { observer.cancel(); titleObserver?.cancel() }
