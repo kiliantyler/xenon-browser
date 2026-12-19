@@ -1,0 +1,6 @@
+{"entries": [
+  {"category": "Added", "summary": "Tap the connection icon in the address bar to see and open pop-ups blocked on this page."},
+  {"category": "Added", "summary": "Turn the pop-up banner on or off for one site or all sites in Website Settings."},
+  {"category": "Added", "summary": "Choose which banners appear and how long they stay in Settings › Notifications."},
+  {"category": "Changed", "summary": "Page notices slide out of the address bar and move down when you scroll the bar away."}
+]}

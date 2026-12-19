@@ -25,6 +25,7 @@ struct BrowserMenusTests {
     }
 
     @Test(arguments: [("zoom", SettingsPage.websiteSettings, "Page Zoom", "Website Settings"),
+                      ("popups", .websiteSettings, "Pop-up Blocked Banner", "Website Settings"),
                       ("clean links", .privacy, "Clean Tracking Links", "Privacy & Security"),
                       ("private", .privateBrowsing, "Lock Private Tabs", "Private Browsing"),
                       ("haptics", .haptics, "Haptic Strength", "Haptics"),

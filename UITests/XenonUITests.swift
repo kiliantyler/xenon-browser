@@ -1,6 +1,64 @@
 import XCTest
 
 final class XenonUITests: BrowserUITests {
+    func testAutomaticPopUpWaitsForOpenInPrivateTab() throws {
+        // Stack hides every card but the front one from accessibility.
+        configure(["-xenon.tabs.layout": "Tiles", "-xenon.address.folded": "Top", "-xenon.address.open": "Top"])
+        let local = try LocalPageFixture(timeout: uiTimeout) { path in
+            let html = path == "/" ? """
+                <!doctype html><meta name="viewport" content="width=device-width">
+                <title>Checkout</title><p style="margin:120px">Checkout</p>
+                <script>setTimeout(() => window.open('/receipt'), 0)</script>
+                """ : "<title>Receipt</title><p>Order receipt</p>"
+            return ("text/html", Data(html.utf8))
+        }
+        origin = local
+        openPrivateTab()
+        openAddress(try local.url().absoluteString)
+        let notice = app.staticTexts["Pop-up blocked"].firstMatch
+        guard notice.appears() else { return XCTFail("Automatic window has no Pop-up blocked notice") }
+        XCTAssertEqual(local.submissions("/receipt"), [])
+        notice.waitForRest()
+        let gap = app.buttons["Dismiss pop-up"].frame.minY - app.buttons["Xenon menu"].firstMatch.frame.maxY
+        XCTAssertTrue((0...8).contains(gap), "Notice should sit against the top address bar, gap was \(gap)")
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = "Blocked private pop-up"
+        picture.lifetime = .keepAlways
+        add(picture)
+        awaitFixtureResponse(for: "/receipt") { app.buttons["Open"].firstMatch.tap() }
+        XCTAssertTrue(app.webViews.staticTexts["Order receipt"].appears())
+        XCTAssertFalse(notice.exists)
+        app.buttons["Tabs"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Private tab, Checkout"].firstMatch.appears())
+        XCTAssertTrue(app.buttons["Private tab, Receipt"].firstMatch.appears())
+    }
+
+    func testTappedLinksAndSignInWindowsOpenWithoutAPrompt() throws {
+        let local = try LocalPageFixture(timeout: uiTimeout) { path in
+            let html = switch path {
+            case "/": #"<a href="/account" target="_blank">Account</a>"#
+            case "/account": #"<button onclick="window.open('/authorize')">Sign in</button>"#
+            default: "<p>Authorize access</p>"
+            }
+            let page = #"<meta name="viewport" content="width=device-width"><body style="margin:120px auto;text-align:center">"#
+            return ("text/html", Data((page + html).utf8))
+        }
+        origin = local
+        openTab(named: "New Tab")
+        openAddress(try local.url().absoluteString)
+        let account = app.webViews.links["Account"]
+        XCTAssertTrue(account.appears())
+        awaitFixtureResponse(for: "/account") { account.tap() }
+        let signIn = app.webViews.buttons["Sign in"]
+        XCTAssertTrue(signIn.appears())
+        // XCTest can return (-1, -1) for a visible web button in a new window.
+        signIn.waitForRest()
+        awaitFixtureResponse(for: "/authorize") {
+            signIn.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        XCTAssertTrue(app.webViews.staticTexts["Authorize access"].appears())
+    }
+
     func testRevealedPasswordInRegularTab() throws {
         try signIn(reveal: true, privateTab: false, darkPages: "Off", shields: "standard")
     }

@@ -27,7 +27,10 @@ extension ReleaseNotes {
                   preview: .unrecordedSites),
         Highlight(id: "full-page-screenshot", after: boundary("1.6.0"), title: "Capture the whole page",
                   detail: "Save or share a webpage as one image, even when you’re halfway down.",
-                  preview: .fullPageScreenshot)
+                  preview: .fullPageScreenshot),
+        Highlight(id: "notifications", after: boundary("1.6.0"), title: "Choose which notices appear",
+                  detail: "Turn individual banners on or off in Settings → Notifications. Choose how long they stay on screen.",
+                  preview: .notifications)
     ]
 
     private static let firstBatch = boundary("1.5.0")
@@ -45,7 +48,7 @@ extension ReleaseNotes {
     public struct Highlight: Hashable, Identifiable, Sendable {
         public enum Preview: Sendable {
             case toolbarEditor, hiddenToolbars, trackingLinks, readerAppearance, toolbarOverflow, contextualButtons, unrecordedSites
-            case fullPageScreenshot
+            case fullPageScreenshot, notifications
         }
         public enum Control: Sendable { case hiddenToolbars, trackingLinks }
 

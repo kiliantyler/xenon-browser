@@ -110,10 +110,11 @@ gesture, label, icon, location, default, eligibility rule or behavior changes.
 | Bangs | Search shortcuts and names from BangShortcut defaults, Kagi’s own bangs |
 | Tab groups and Search Tabs | Group pages, finding tabs by title or address in the Tabs menu |
 | Tab layout | Settings → Toolbars → Tab Layout, Stack and Tiles |
-| Website Settings | Per-site page menu controls and Privacy & Security protections |
+| Website Settings | Per-site page menu controls, the pop-up banner setting, blocked pop-ups in Connection and Privacy & Security protections |
 | Lock private tabs | Private Browsing lock, device authentication method and owner confirmation |
 | Open Links in Apps | Per-site permission and the Open Links in Apps settings page |
 | Make it yours | Toolbars, including More Toolbar Buttons and Contextual Buttons (on by default) with Reader and Listen to Page choices, Browser Theme, App Icon, Import & Export and Finish |
+| Notifications highlight | Banner Duration and Undo Close edit the same preferences as Settings → Notifications. Check that the default stays at five seconds and that the per-site pop-up override still wins. |
 | What’s New | Keep Close, Back and Next anchored. Fit bottom sheets to each page and keep floating forms the same size across pages. Hold the sample handle and drag buttons without changing the saved toolbar. Preview Hidden Toolbars, edit the shared style and Edge Tab size, choose a Reader page color and check it in Reader Appearance. Choose shortcuts for More and toggle contextual buttons. Try Don’t Record on the sample website without changing the real list. Check the Full Page Screenshot path through More Page Tools. Check the side toolbar, then replay from Settings → About. |
 | Entry and replay | First window of a new install, upgrades and incoming links, Skip, Back, Next, side taps, swipes, dots, Finish, Settings → About → Replay Walkthrough and Settings search |
 

@@ -185,7 +185,7 @@ final class DownloadStore: NSObject, ObservableObject {
                 transfers.removeAll { $0.id == id }
                 completed = file
                 if inventoryRequested { await refresh() }
-                if journal != nil { await notify() }
+                if let journal, NoticeKind.systemDownload.enabled(in: journal) { await notify() }
             } catch {
                 guard let current = transfers.firstIndex(where: { $0.id == id }) else { return }
                 transfers[current].finishing = false

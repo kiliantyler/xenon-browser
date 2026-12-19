@@ -12,6 +12,7 @@ struct SiteSettingsPanel: View {
     @State private var resumeRecording: String?
     @AppStorage(BrowserTab.darkPagesKey) private var darkPages = BrowserTab.darkPagesDefault
     @AppStorage(BrowserTab.privateDarkPagesKey) private var privateDarkPages = false
+    @AppStorage(BrowserTab.popUpBannersKey) private var popUpBanners = true
     @AppStorage(BrowserTab.zoomFoldedKey) private var foldedZoom = 1.0
     @AppStorage(BrowserTab.zoomOpenKey) private var openZoom = 1.0
     @AppStorage(ToolbarOptions.clearCameraKey) private var clearsCameraFolded = ToolbarOptions.clearCameraFoldedDefault
@@ -32,6 +33,16 @@ struct SiteSettingsPanel: View {
 
     /// The Default choice, naming the value a site without its own setting gets.
     private func inherited(_ value: String) -> Text { Text("Default (\(value))") }
+
+    private func siteChoice(_ title: String, symbol: String, selection: Binding<Bool?>, defaultValue: String) -> some View {
+        Picker(selection: selection) {
+            inherited(defaultValue).tag(Bool?.none)
+            Text("On").tag(Bool?.some(true))
+            Text("Off").tag(Bool?.some(false))
+        } label: {
+            Label(title, systemImage: symbol)
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -66,27 +77,19 @@ struct SiteSettingsPanel: View {
                     }) {
                         Label("Use Reader Automatically", systemImage: PageMenuItem.reader.symbol)
                     }
-                    Picker(selection: binding(\.darkPage)) {
-                        // Private tabs can be dark whatever the choice for every tab, as the page itself resolves it.
-                        inherited(tab.isPrivate && privateDarkPages ? "On" : darkPages).tag(Bool?.none)
-                        Text("On").tag(Bool?.some(true))
-                        Text("Off").tag(Bool?.some(false))
-                    } label: {
-                        Label("Dark Page", systemImage: "moon")
-                    }
+                    siteChoice(SettingsPage.popUpBannerTitle, symbol: "rectangle.on.rectangle",
+                               selection: Binding { tab.popUpBannerOverride } set: { browser.setPopUpBanners($0, for: tab) },
+                               defaultValue: popUpBanners ? "On" : "Off")
+                    siteChoice("Dark Page", symbol: "moon", selection: binding(\.darkPage),
+                               defaultValue: tab.isPrivate && privateDarkPages ? "On" : darkPages)
                     Picker(selection: binding(\.zoom)) {
                         inherited((compact ? foldedZoom : openZoom).formatted(.percent)).tag(Double?.none)
                         ForEach(BrowserTab.zoomSteps, id: \.self) { Text($0.formatted(.percent)).tag(Double?.some($0)) }
                     } label: {
                         Label("Page Zoom", systemImage: "plus.magnifyingglass")
                     }
-                    Picker(selection: binding(\.clearCamera)) {
-                        inherited((compact ? clearsCameraFolded : clearsCameraOpen) ? "On" : "Off").tag(Bool?.none)
-                        Text("On").tag(Bool?.some(true))
-                        Text("Off").tag(Bool?.some(false))
-                    } label: {
-                        Label("Move Buttons Clear of Camera", systemImage: "camera.metering.none")
-                    }
+                    siteChoice("Move Buttons Clear of Camera", symbol: "camera.metering.none", selection: binding(\.clearCamera),
+                               defaultValue: (compact ? clearsCameraFolded : clearsCameraOpen) ? "On" : "Off")
                     Toggle(isOn: Binding { site.desktop == true } set: { on in
                         browser.updateSite(for: tab.url) { $0.desktop = on ? true : nil }
                     }) {
@@ -99,7 +102,7 @@ struct SiteSettingsPanel: View {
                 } header: {
                     Text(tab.displayHost ?? "")
                 } footer: {
-                    if tab.isPrivate { Text("Automatic Reader applies only to this private tab.") }
+                    if tab.isPrivate { Text("Automatic Reader and the pop-up banner choice apply only to this private tab.") }
                     Text("These settings apply to \(tab.displayHost ?? "this website") only. "
                          + "Default uses the choice Settings makes for all websites, named beside it.")
                 }

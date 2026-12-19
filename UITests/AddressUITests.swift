@@ -1,6 +1,48 @@
 import XCTest
 
 final class AddressUITests: BrowserUITests {
+    func testBlockedPopUpsShareOneNoticeAndRemainInConnectionAfterDismissal() throws {
+        let local = try LocalPageFixture(timeout: uiTimeout) { path in
+            let html = switch path {
+            case "/": """
+                <!doctype html><meta name="viewport" content="width=device-width">
+                <title>Orders</title><main style="padding:120px 24px;height:400vh">Orders</main>
+                <script>window.open('/invoice'); window.open('/receipt')</script>
+                """
+            case "/invoice": "<p>Selected invoice</p>"
+            default: "<p>Order receipt</p>"
+            }
+            return ("text/html", Data(html.utf8))
+        }
+        origin = local
+        openPrivateTab()
+        openAddress(try local.url().absoluteString)
+        guard app.staticTexts["2 pop-ups blocked"].appears() else {
+            return XCTFail("The notice did not count both blocked windows")
+        }
+        let dismiss = app.buttons.matching(identifier: "Dismiss pop-up")
+        XCTAssertEqual(dismiss.count, 1)
+        dismiss.firstMatch.tap()
+        XCTAssertTrue(dismiss.firstMatch.waitForNonExistence(timeout: uiTimeout))
+        app.buttons["Connection is not secure"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Connection"].appears())
+        let blocked = app.buttons["Blocked Pop-ups"].firstMatch
+        XCTAssertTrue(blocked.appears())
+        XCTAssertEqual(blocked.value as? String, "2")
+        blocked.tap()
+        XCTAssertTrue(app.navigationBars["Blocked Pop-ups"].appears(), "The list needs its own page inside Connection")
+        let invoice = app.buttons.matching(NSPredicate(format: "label CONTAINS '/invoice'")).firstMatch
+        XCTAssertTrue(invoice.appears())
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = "Blocked pop-ups in Connection"
+        picture.lifetime = .keepAlways
+        add(picture)
+        XCTAssertEqual(local.count("/invoice"), 0)
+        awaitFixtureResponse(for: "/invoice") { invoice.tap() }
+        XCTAssertTrue(app.webViews.staticTexts["Selected invoice"].appears())
+        XCTAssertEqual(local.count("/receipt"), 0)
+    }
+
     func testTypingReplacesOnlyTheCompletedAddressSuffix() {
         openPrivateTab()
         let address = app.textFields.firstMatch
