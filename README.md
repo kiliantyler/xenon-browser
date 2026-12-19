@@ -399,7 +399,7 @@ To correct the latest stable version while Apple still accepts builds for it, ch
 Scheduler or dispatch `release.yml` on `main` with the existing tag, the full current head SHA and `rebuild=true`.
 The commit must be newer than the last published build. The workflow verifies and publishes that commit with the
 next Apple build number. It leaves the version tag at the original commit. Testers get the changes since the
-previous build in TestFlight’s “What to Test”. In Xenon, What’s New shows all changes for the installed
+previous build in TestFlight’s “What to Test”. In Xenon, Release Notes shows all changes for the installed
 version on TestFlight and all changes since the preceding App Store release on the App Store. Each archive
 contains both offline pages and their indexes so the same build can be promoted without re-signing.
 The release job builds these pages from the website source at dispatch, including its stylesheet, assets
@@ -444,9 +444,15 @@ people who skip releases. Written notes still use `changelog.d/` and open separa
 
 Set `after` to the last shipped tag without the feature, without the v. Keep that boundary fixed for each batch.
 Check the tag again before merging if a release shipped during review. The first newer version containing the
-catalog entry introduces it. This works for any release number and needs no workflow change. A same-version
-rebuild cannot introduce a highlight automatically. A later maintenance release crosses no new boundary.
-The profile retains pending IDs until dismissal and remembers acknowledgements across rollbacks.
+catalog entry introduces it. The automatic popup includes missed releases. The profile retains pending IDs
+until dismissal and remembers acknowledgements across rollbacks.
+
+Settings → About → What’s New replays only the installed version’s batch, even after dismissal. During archiving,
+the reserved release history supplies `XenonPreviousRelease`, the highest stable tag below the marketing version.
+Only entries whose `after` matches that version replay. Rebuilding the same version keeps the same batch.
+A version with no highlights omits the row and search result. Release Notes stays available. The simulator’s
+placeholder version previews the last batch in the catalog. When starting a new batch, check the first page
+in `testUpgradeHighlightsOfferIsolatedToolbarPracticeAndReplayFromAbout` against it.
 
 For example, a future improvement to the hidden toolbar choices after 1.6.2 could reuse both views.
 

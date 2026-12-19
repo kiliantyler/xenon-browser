@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import ios from "@maudecode/ci/lib/ios.js";
+import git from "@maudecode/ci/lib/release.js";
 import { uploadReceipt } from "./upload-receipts.mjs";
 import { buildAppBundle, designFile, designRoot, fetchReleases } from "../site/build.mjs";
 import { appleClient, bundleId as xenonBundleId, storeBase } from "./distribution.mjs";
@@ -23,6 +24,13 @@ function files(directory) {
     result[file.slice(directory.length + 1)] = hash("sha256", readFileSync(file));
   }
   return result;
+}
+
+// A rebuild can already have its own tag. Use the frozen release list from the receipt.
+export function previousRelease({ releases, current }) {
+  const tags = releases.map(r => r.tag_name).filter(tag =>
+    git.parseVersion(tag)?.prerelease.length === 0 && ios.compareNumbers(tag.slice(1), current.version) < 0);
+  return git.latestVersion(tags)?.slice(1) ?? "";
 }
 
 export function packageNotes(directory, { releases, current, sources }) {
@@ -213,12 +221,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const archive = decodeReceipt(encoded, input);
     if (operation === "restore") {
       restoreNotes("XenonApp/Resources/Changelog", archive, input);
+      ios.record(output, { previous: previousRelease(archive) });
       if (process.env.RESERVED_ATTEMPT !== attempt) await recheckReservation(archive);
     } else if (operation === "verify") {
       const app = join(temp, "Xenon.xcarchive/Products/Applications/Xenon.app");
       const read = key => execFileSync("plutil", ["-extract", key, "raw", join(app, "Info.plist")], { encoding: "utf8" }).trim();
       if (read("CFBundleIdentifier") !== bundleId || read("CFBundleShortVersionString") !== version ||
           read("CFBundleVersion") !== number) throw new Error("Signed app does not match the selected build");
+      // The selected app revision may predate version-specific replay.
+      if (readFileSync("Config/Info.plist", "utf8").includes("<key>XenonPreviousRelease</key>") &&
+          read("XenonPreviousRelease") !== previousRelease(archive)) throw new Error("Wrong highlight release in signed app");
       verifyPackage(join(app, "Changelog"), archive.proof, input);
       const delimiter = randomUUID();
       appendFileSync(output, `verified=true\nwhats-new<<${delimiter}\n${archive.whatsNew}\n${delimiter}\n`);

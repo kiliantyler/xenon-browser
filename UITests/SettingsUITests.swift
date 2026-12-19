@@ -291,8 +291,8 @@ final class SettingsUITests: BrowserUITests {
         openSettingsPage("About")
         XCTAssertTrue(app.buttons["Release Notes"].appears())
         openSettingsPage("What’s New")
-        XCTAssertTrue(title.appears())
-        XCTAssertTrue(handle.appears())
+        XCTAssertTrue(app.staticTexts["Read articles your way"].appears(), "Replay should start with this release")
+        captureHighlight("Current release in About")
         app.buttons["Close What’s New"].tap()
         XCTAssertTrue(app.buttons["Replay Walkthrough"].appears())
     }

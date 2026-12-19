@@ -251,7 +251,7 @@ final class BrowserStore: ObservableObject {
             )
             let pending = history.update(ReleaseNotes.highlights, running: running, last: last, usedBefore: legacyInstall)
             highlightHistory = history
-            replayHighlights = ReleaseNotes.Highlight.validated(ReleaseNotes.highlights, running: running)
+            replayHighlights = ReleaseNotes.replayHighlights(running: running)
             #if XENON_DEV && XENON_PREVIEW_HIGHLIGHTS
             // Preview the actual sheet on each cold launch without resetting history or user choices.
             needsWalkthrough = false
