@@ -119,7 +119,9 @@ class BrowserUITests: XCTestCase {
         // neither an upgrade nor a deferred sheet left by an interrupted preview.
         "-xenon.version": Bundle(for: BrowserUITests.self).object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0",
         "-xenon.highlights.pending": "()",
-        "-xenon.walkthrough.seen": "YES", "-xenon.notes.owed": "NO"
+        "-xenon.walkthrough.seen": "YES", "-xenon.notes.owed": "NO",
+        // Each web view reports when Xenon reached each stage of its navigation, for `trace(_:from:)`.
+        "-xenon.navigationTrace": "YES"
     ]
 
     override func setUp() async throws {
@@ -455,7 +457,7 @@ class BrowserUITests: XCTestCase {
                                                             ["Page.requested", "Page.allowed", "Page.committed"])).firstMatch
             guard settles({ origin.traffic(route).requests > before.requests || allowed.exists }) else {
                 origin.mark("gave up")
-                return XCTFail("Xenon did not allow the navigation. Fixture saw \(origin.trace(from: mark))",
+                return XCTFail("Xenon did not allow the navigation. Fixture saw \(trace(origin, from: mark))",
                                file: file, line: line)
             }
         }
@@ -473,8 +475,22 @@ class BrowserUITests: XCTestCase {
             : after.requests > before.requests ? "the request arrived but its response did not finish"
             : after.unfinished > before.unfinished ? "a connection opened without a complete request " + holder
             : "no request reached the fixture " + holder
-        XCTFail("Fixture response \(result.rawValue) for \(route): \(stage). Fixture saw \(origin.trace(from: mark))",
+        XCTFail("Fixture response \(result.rawValue) for \(route): \(stage). Fixture saw \(trace(origin, from: mark))",
                 file: file, line: line)
+    }
+
+    /// The fixture's timeline from `mark` with the stages Xenon reports on its web views on the same uptime clock,
+    /// so a stalled navigation shows whether WebKit or Xenon held it between the fixture's own events.
+    func trace(_ origin: LocalPageFixture, from mark: Int) -> String {
+        for view in app.webViews.allElementsBoundByIndex {
+            for entry in (view.value as? String)?.split(separator: ";") ?? [] {
+                let parts = entry.split(separator: " ", maxSplits: 1)
+                if parts.count == 2, let uptime = TimeInterval(parts[0]) {
+                    origin.note("Xenon " + parts[1], atUptime: uptime)
+                }
+            }
+        }
+        return origin.trace(from: mark)
     }
 
     /// On hosted iPads a page the fixture had answered stayed at 10% progress with no document, so its text never
@@ -487,7 +503,7 @@ class BrowserUITests: XCTestCase {
         origin.mark("gave up")
         XCTFail((app.webViews.matching(identifier: "Page.allowed").firstMatch.exists
                  ? "WebKit did not commit the page Xenon allowed" : "Xenon did not allow the page's response")
-                + ". Fixture saw \(origin.trace(from: mark))", file: file, line: line)
+                + ". Fixture saw \(trace(origin, from: mark))", file: file, line: line)
     }
 
     /// A page that does not scroll, with a target in each corner and one in the middle of its footer. The page
