@@ -178,16 +178,26 @@ extension XCTestCase {
     /// the page's process to answer under its own ceiling, so a stalled launch reads as host load, not the browser.
     @discardableResult
     @MainActor func pageProcessAnswers(_ view: WKWebView, file: StaticString = #filePath, line: UInt = #line) async -> Bool {
-        let answered = XCTestExpectation(description: "WebKit launched the page's web content process")
-        Task {
+        (try? await underHostCeiling("WebKit did not launch the page's web content process", file: file, line: line) {
             _ = try? await view.evaluateJavaScript("0")
-            answered.fulfill()
+        }) != nil
+    }
+
+    /// Waits for `work` under the shared 15 s ceiling. A host too loaded to finish it, such as one that runs or draws no
+    /// frame of a page, fails naming the stage that stalled instead of holding the test until the host catches up.
+    @MainActor func underHostCeiling<T: Sendable>(_ stalled: String, file: StaticString = #filePath, line: UInt = #line,
+                                                  _ work: @escaping @MainActor () async throws -> T) async throws -> T? {
+        let task = Task { try await work() }
+        let finished = XCTestExpectation(description: stalled)
+        Task {
+            _ = await task.result
+            finished.fulfill()
         }
-        guard await XCTWaiter().fulfillment(of: [answered], timeout: 15) == .completed else {
-            XCTFail("Host load: WebKit did not launch the page's web content process within 15 s", file: file, line: line)
-            return false
+        guard await XCTWaiter().fulfillment(of: [finished], timeout: 15) == .completed else {
+            XCTFail("Host load: \(stalled) within 15 s", file: file, line: line)
+            return nil
         }
-        return true
+        return try await task.value
     }
 }
 
