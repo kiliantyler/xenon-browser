@@ -6,6 +6,10 @@ final class PageToolsUITests: BrowserUITests {
         openPageMenu()
         chooseMenuItem("More Page Tools")
         let menu = app.collectionViews.buttons
+        // A landscape phone exposes only the first few rows until the submenu scrolls.
+        let pageTools = app.collectionViews.containing(.button, identifier: "Website Settings").firstMatch
+        guard pageTools.appears() else { return XCTFail("More Page Tools did not open") }
+        if !menu["Full Page Screenshot"].firstMatch.exists { pageTools.swipeUp(velocity: .fast) }
         guard menu["Export PDF"].firstMatch.appears() else { return XCTFail("Missing page tools") }
         guard menu["Full Page Screenshot"].firstMatch.exists else {
             return XCTFail("Full Page Screenshot is missing beside Export PDF")
