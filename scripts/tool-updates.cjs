@@ -101,7 +101,8 @@ async function check(pin) {
 
 async function main() {
   const { values } = parseArgs({ options: {
-    write: { type: "string" }, pr: { type: "string" }, ticket: { type: "string" }, verify: { type: "boolean" },
+    write: { type: "string" }, pr: { type: "string" }, ticket: { type: "string" },
+    "reviewed-patch": { type: "string" }, verify: { type: "boolean" },
   } });
   if (values.write && values.pr) throw Error("select either --write or --pr");
   const id = values.write ?? values.pr;
@@ -126,7 +127,7 @@ async function main() {
   if (id !== undefined) {
     const row = results[0];
     if (row.state === "hold") throw Error(row.hold);
-    if (row.state === "update") await require("./tool-updates-proposal.cjs").propose(row, Boolean(values.pr), values.ticket);
+    if (row.state === "update") await require("./tool-updates-proposal.cjs").propose(row, Boolean(values.pr), values.ticket, values["reviewed-patch"]);
     return 0;
   }
   return results.some(r => r.state === "update") ? 1 : 0;

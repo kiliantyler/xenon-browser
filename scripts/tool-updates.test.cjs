@@ -132,11 +132,8 @@ test("Swift updates require matching manifest, lock and generated project revisi
   for (const file of ["Package.swift", "Package.resolved", "project.yml", pbx]) assert.ok(f.read(file).includes(B), file);
 });
 
-test("publish one scoped draft even when the same candidate is requested twice", t => {
-  const f = fixture(t);
+function publicationRemote(f) {
   const git = (...args) => execFileSync("git", args, { cwd: f.cwd, env: fixtureEnv, encoding: "utf8" }).trim();
-  f.write(".github/workflow.yml", `- uses: org/library@${A}\n- uses: org/other@${A}\n`);
-  f.write("scripts/ci-routing.test.cjs", "");
   f.bin("gh", `const fs = require("node:fs");
     const [, , , op, ...args] = process.argv;
     const branch = args[args.indexOf("--head")+1];
@@ -149,6 +146,14 @@ test("publish one scoped draft even when the same candidate is requested twice",
   git("add", ".");
   git("commit", "-qm", "fixture");
   git("push", "-q", "origin", "HEAD:main");
+  return git;
+}
+
+test("publish one scoped draft even when the same candidate is requested twice", t => {
+  const f = fixture(t);
+  f.write(".github/workflow.yml", `- uses: org/library@${A}\n- uses: org/other@${A}\n`);
+  f.write("scripts/ci-routing.test.cjs", "");
+  const git = publicationRemote(f);
   const propose = () => f.run(release, "--pr", "action:org/library", "--ticket", "XEN-1");
   const first = propose();
   assert.equal(first.status, 0, first.stderr);
@@ -177,4 +182,30 @@ test("offline verification catches vendored drift and a mismatched direct Cargo 
   assert.equal(result.status, 2);
   assert.match(result.stderr, /mark.svg vendored asset checksum drift/);
   assert.match(result.stderr, /cargo:example inconsistent Cargo lockfile/);
+});
+
+test("Cargo proposals resolve the patch without compiling unreviewed crates", t => {
+  const f = fixture(t);
+  mkdirSync(join(f.cwd, "Core/AdblockFFI"), { recursive: true });
+  f.write("Core/AdblockFFI/Cargo.toml", '[dependencies]\nexample = "=1.2.3"\n');
+  f.write("Core/AdblockFFI/Cargo.lock", '[[package]]\nname = "example"\nversion = "1.2.3"\nchecksum = "' + A + "a".repeat(24) + '"\n');
+  f.write("scripts/ci-routing.test.cjs", "");
+  f.bin("cargo", `const fs = require("node:fs");
+    if (process.argv[2] !== "update") fs.writeFileSync("compiled", "yes");
+    const lock = "Core/AdblockFFI/Cargo.lock";
+    fs.writeFileSync(lock, fs.readFileSync(lock, "utf8").replace("1.2.3", "1.2.4"));`);
+  f.bin("scripts/third-party.sh", 'require("node:fs").writeFileSync("compiled", "yes")');
+  publicationRemote(f);
+  const metadata = { "https://crates.io/api/v1/crates/example": { crate: { max_stable_version: "1.2.4" } } };
+  const before = ["Cargo.toml", "Cargo.lock"].map(name => "Core/AdblockFFI/" + name).map(path => [path, f.read(path)]);
+  const result = f.run(metadata, "--write", "cargo:example");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(f.read("Core/AdblockFFI/Cargo.lock"), /version = "1\.2\.4"/);
+  assert.equal(require("node:fs").existsSync(join(f.cwd, "compiled")), false, "compiled a candidate during patch generation");
+  for (const [path, data] of before) f.write(path, data);
+  const changed = f.run(metadata, "--pr", "cargo:example", "--ticket", "XEN-1", "--reviewed-patch", "0".repeat(64));
+  assert.equal(changed.status, 2);
+  assert.match(changed.stderr, /review this Cargo patch/);
+  assert.match(f.read("Core/AdblockFFI/Cargo.lock"), /version = "1\.2\.3"/);
+  assert.equal(require("node:fs").existsSync(join(f.cwd, "compiled")), false, "compiled a changed resolution");
 });

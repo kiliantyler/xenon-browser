@@ -363,7 +363,12 @@ There is no repository cron, bot installation or write token.
   package script or licence. Filter subscriptions keep their existing runtime refresh path.
 - Pin Swift revisions in both Package.swift and project.yml. Regenerate the project and resolve SwiftPM.
   The checker cross-checks both outputs. Cargo uses the locked version for each direct crate and
-  preserves its requirement and checksum. The adblock update also moves its two source attributions.
+  checks the new lock checksum. The adblock update also moves its two source attributions.
+  Cargo build scripts execute local code, including in the mandatory push hook. Generate the patch
+  with `--write` first. Inspect the lock diff and the fetched crate sources, including transitive
+  changes, in an isolated environment. Only after review, run the usual `--pr` command on a clean
+  checkout with `--reviewed-patch SHA256` using the digest printed by `--write`. A different resolution
+  stops before any build. The approved patch runs locked Cargo tests and the shared AdblockFFI build.
 - Add binary releases to `scripts/pinned-releases.cjs` with release tag, asset, SHA-256 and binary path.
   Proposals require an unambiguous upstream asset digest and run the verified installer. XcodeGen also
   regenerates the project. Keep project.yml's xcodeVersion at 16.0 pending project settings review.

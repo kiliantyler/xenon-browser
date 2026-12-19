@@ -46,8 +46,6 @@ function regenerate(row, run) {
       edit("NOTICE.md", "adblock-rust v" + current, "adblock-rust v" + candidate);
     }
     run("cargo", "update", "--manifest-path", files[0], "-p", name, "--precise", candidate);
-    run("cargo", "test", "--locked", "--manifest-path", files[0]);
-    run("scripts/third-party.sh", "--build");
   } else if (kind === "action") {
     const pin = row.target + "@" + current;
     for (const file of files) {
@@ -67,7 +65,7 @@ function regenerate(row, run) {
   } else throw Error("no updater for " + id);
 }
 
-function propose(row, publish, ticket) {
+function propose(row, publish, ticket, reviewedPatch) {
   const { id, current, candidate, kind } = row;
   const branch = "build/" + ticket + "-dependency-" + createHash("sha256").update(id + "@" + candidate).digest("hex").slice(0, 16);
   const title = "build(" + (row.bundled?.length || ["swift", "cargo"].includes(kind) ? "app" : "tooling") +
@@ -98,6 +96,19 @@ function propose(row, publish, ticket) {
       .find(p => p.current === candidate && (kind === "action" ? p.target === row.target : p.id === id));
     if (!updated || updated.error) throw Error(updated?.error || "regeneration did not resolve " + candidate);
     if (row.bundled?.length && read(project) !== original.get(project)) throw Error("generated project drift");
+    if (kind === "cargo") {
+      // The mandatory iOS pre-push hook builds AdblockFFI too. Stop before
+      // either build unless a reviewer accepted this exact manifest and lock.
+      const hash = createHash("sha256");
+      for (const file of files) hash.update(file).update("\0").update(read(file)).update("\0");
+      const digest = hash.digest("hex");
+      if (!publish) console.log("Review crate sources and the full diff before publication. Patch SHA-256:", digest);
+      else {
+        if (reviewedPatch !== digest) throw Error("run --write and review this Cargo patch before --pr --reviewed-patch SHA256");
+        run("cargo", "test", "--locked", "--manifest-path", files[0]);
+        run("scripts/third-party.sh", "--build");
+      }
+    }
     run("node", "--test", "scripts/ci-routing.test.cjs");
     git("diff", "--check", "--", ...files);
   } catch (error) {
