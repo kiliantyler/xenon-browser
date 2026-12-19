@@ -139,16 +139,19 @@ extension XCTestCase {
         semaphore.wait(timeout: .now() + 15) == .success
     }
 
+    @discardableResult
     @MainActor func completedNavigation(of tab: BrowserTab, action: @escaping @MainActor () -> Void,
-                                        file: StaticString = #filePath, line: UInt = #line) async {
+                                        file: StaticString = #filePath, line: UInt = #line) async -> Bool {
         await completedNavigation(of: tab, action: action, during: {}, file: file, line: line)
     }
 
     /// `during` runs after the navigation starts and before it finishes. The navigation's ceiling starts once the
-    /// page's web content process answers, and a timeout names the stage that stalled.
+    /// page's web content process answers, and a timeout names the stage that stalled. Returns whether the browser
+    /// finished the navigation: a test that next edits state the tab still has to set up stops when it did not.
+    @discardableResult
     @MainActor func completedNavigation(of tab: BrowserTab, action: @escaping @MainActor () -> Void,
                                         during: @MainActor () async throws -> Void,
-                                        file: StaticString = #filePath, line: UInt = #line) async rethrows {
+                                        file: StaticString = #filePath, line: UInt = #line) async rethrows -> Bool {
         let finished = XCTestExpectation(description: "The browser processed the page's navigation")
         let record = tab.onNavigation
         tab.onNavigation = { tab, url, title, countsAsVisit in
@@ -158,16 +161,17 @@ extension XCTestCase {
         defer { tab.onNavigation = record }
         action()
         if let view = tab.loadedWebView {
-            guard await pageProcessAnswers(view, file: file, line: line) else { return }
+            guard await pageProcessAnswers(view, file: file, line: line) else { return false }
         }
         try await during()
-        guard await XCTWaiter().fulfillment(of: [finished], timeout: 15) != .completed else { return }
+        guard await XCTWaiter().fulfillment(of: [finished], timeout: 15) != .completed else { return true }
         let stage = switch tab.pageError {
         case let error? where error.kind == .crashed: "its web content stopped: \(error.rawMessage)"
         case let error?: "the browser showed an error: \(error.rawMessage)"
         case nil: "its page process answered, but the browser never finished the navigation"
         }
         XCTFail("The browser did not process the page's navigation within 15 s: \(stage)", file: file, line: line)
+        return false
     }
 
     /// A loaded runner can take longer than a navigation's ceiling to launch WebKit's web content process. Wait for
