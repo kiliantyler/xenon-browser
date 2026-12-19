@@ -17,6 +17,12 @@ struct SiteSettingsPanel: View {
     @AppStorage(ToolbarOptions.clearCameraKey) private var clearsCameraFolded = ToolbarOptions.clearCameraFoldedDefault
     @AppStorage(ToolbarOptions.clearCameraOpenKey) private var clearsCameraOpen = ToolbarOptions.clearCameraOpenDefault
 
+    static func recordingToggle(_ excluded: Binding<Bool>) -> some View {
+        Toggle(isOn: excluded) {
+            Label("Don’t Record", systemImage: "clock.badge.xmark")
+        }
+    }
+
     private var site: SiteSettings { browser.site(for: tab.url) }
     private var compact: Bool { window.layout == .compact }
 
@@ -37,15 +43,13 @@ struct SiteSettingsPanel: View {
                     }
                     .disabled(browser.preferences.privacy.shieldLevel == .off)
                     if !tab.isPrivate, let host = BrowserStore.siteHost(tab.url?.host) {
-                        Toggle(isOn: Binding { browser.isUnrecorded(tab.url) } set: { on in
+                        Self.recordingToggle(Binding { browser.isUnrecorded(tab.url) } set: { on in
                             if on {
                                 browser.addUnrecordedSite(host)
                             } else {
                                 resumeRecording = host
                             }
-                        }) {
-                            Label("Don’t Record", systemImage: "clock.badge.xmark")
-                        }
+                        })
                         .confirmationDialog("Resume recording this site?", isPresented: Binding {
                             resumeRecording != nil
                         } set: { if !$0 { resumeRecording = nil } }, titleVisibility: .visible,

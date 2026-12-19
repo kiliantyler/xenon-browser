@@ -94,6 +94,7 @@ const viewport = journey("Viewport", "testScrollingDownTucksTheToolbarsAndScroll
 const listen = journey("PageTools", "testListeningMakesRoomOnTheSideToolbar");
 const readingVoice = journey("Settings", "testListenVoiceCanFollowSystemSpeech");
 const toolbarHighlight = journey("Settings", "testToolbarHighlightKeepsChosenActionInMore");
+const unrecordedHighlight = journey("Settings", "testUnrecordedSitesHighlightPracticesWithoutChangingTheList");
 const contextualHighlight = journey("Settings", "testContextualHighlightOffersTheSharedSetting");
 const buttonChoices = journey("Settings", "testContextualButtonsKeepChoicesForEachContext");
 const readerToolbar = journey("PageTools", "testReaderAndListeningShareTheSideToolbar");
@@ -150,7 +151,7 @@ const owners = {
     journey("EdgeToolbar", "testToolbarTrayScrollsFromAButtonWithoutAddingIt")],
   "UI/BrowserWalkthrough": ["EssentialsKeepPracticeGesturesOnTheirPage", "PowerFeaturesPageOnFromYoureSet",
     "TabLayoutCarriesIntoSettings", "ReplaysFromAboutAndEditsLiveSettings"].map(name => journey("Settings", "testWalkthrough" + name))
-    .concat(resizeHighlight, toolbarHighlight, contextualHighlight)
+    .concat(resizeHighlight, toolbarHighlight, contextualHighlight, unrecordedHighlight)
     .concat(["testSkippedWalkthroughStaysClosedAfterRelaunch", "testWelcomeCookieChoiceCarriesIntoPrivacySettings",
       "testHighlightsPageBySwipeAndSideTap"].map(name => journey("Settings", name))),
   "UI/ShieldsPanel": [...filters, website, journey("Settings", "testWebsiteSettingsExcludesTheCurrentSite")],
@@ -171,7 +172,7 @@ const core = {
   AppLinks: owners["Browser/AppLinks"], FilterLists: filters, Privacy: [signals, privateTabs, website],
   BrowserLayout: chrome, BrowserMenus: [settings, search, rail], AddressResolution: suggestions,
   PublicSuffixList: [signals, navigation], LibraryModels: shared, TabSets: [session + "/testRestoresAllRegularTabsAndKeepsTheFrontTab", tabs],
-  ReleaseHighlights: [session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption", toolbarHighlight, contextualHighlight,
+  ReleaseHighlights: [session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption", toolbarHighlight, contextualHighlight, unrecordedHighlight,
     journey("Settings", "testHighlightsPageBySwipeAndSideTap")],
   SiteIcons: [hosted + "/SiteIconLifecycleTests"],
 };

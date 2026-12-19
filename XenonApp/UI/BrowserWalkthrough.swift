@@ -16,6 +16,7 @@ struct BrowserWalkthrough: View {
     @Environment(\.layoutDirection) private var direction
     private var recall = HiddenToolbarPreferences()
     private var contextual = ContextualButtonPreferences()
+    @State private var sampleUnrecorded = true
     @State private var swipeStart: Step?
     @State private var paging = false
     @ScaledMetric(relativeTo: .body) private var highlightLimit: CGFloat = 740
@@ -365,6 +366,21 @@ struct BrowserWalkthrough: View {
 
     @ViewBuilder private func preview(_ kind: ReleaseNotes.Highlight.Preview, active: Bool) -> some View {
         switch kind {
+        case .unrecordedSites:
+            VStack(alignment: .leading, spacing: 12) {
+                Text("example.org").font(.headline)
+                SiteSettingsPanel.recordingToggle($sampleUnrecorded)
+                Divider()
+                Label(sampleUnrecorded ? "Hidden from History and Recently Closed" : "Saved to History",
+                      systemImage: sampleUnrecorded ? "eye.slash" : "clock")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.leading)
+            .padding(18)
+            .frame(maxWidth: 350)
+            .background(theme.panel, in: .rect(cornerRadius: 22))
+            .animation(motion, value: sampleUnrecorded)
         case .contextualButtons:
             VStack(spacing: 12) {
                 HStack(spacing: 24) {
