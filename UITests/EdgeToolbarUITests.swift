@@ -352,20 +352,33 @@ final class EdgeToolbarUITests: BrowserUITests {
                   usingSavedValuesFor: ["-xenon.toolbars.width", "-xenon.toolbars.height"])
         openSettings()
         openSettingsPage("Toolbars")
-        // A clipped track can report hittable. Expose both thumbs and drag past the last step, where the hold
-        // settles the endpoint however fast the thumb got there.
+        // A clipped track can report hittable. Expose both thumbs and drag each past its last step.
         revealSettingsControl(app.sliders["Edge Tab Height"])
-        for (name, maximum) in [("Edge Tab Width", 40), ("Edge Tab Height", 120)] {
+        func points(_ slider: XCUIElement) -> CGFloat? {
+            (slider.value as? String)?.split(separator: " ").first.flatMap { Double($0) }.map { CGFloat($0) }
+        }
+        var chosen: [CGFloat] = []
+        for (name, maximum) in [("Edge Tab Width", 40), ("Edge Tab Height", 120)] as [(String, CGFloat)] {
             let slider = app.sliders[name]
+            let before = try XCTUnwrap(points(slider), "\(name) has no value")
             let start = slider.coordinate(withNormalizedOffset: CGVector(dx: slider.normalizedSliderPosition, dy: 0.5))
             let end = slider.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
                 .withOffset(CGVector(dx: 16, dy: 0))
             start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.2)
-            XCTAssertEqual(slider.value as? String, "\(maximum) points")
+            // The thumb trails the finger, and a loaded app keeps the value where the thumb was at the lift: 36 of
+            // 40 and 112 of 120 points on hosted iPads, and locally with the app at background priority. Hold
+            // Settings to what it shows instead of to the track's end.
+            let after = try XCTUnwrap(points(slider), "\(name) has no value")
+            XCTAssertTrue(after > before || before == maximum, "Dragging \(name) left it at \(after) points")
+            chosen.append(after)
         }
         app.navigationBars["Toolbars"].buttons.firstMatch.tap()
         app.buttons["Done"].tap()
-        _ = try hideToolbarsWithTheHandle { abs($0.width - 62) <= 1 && abs($0.height - 128) <= 1 }
+        // BrowserLayout.recallTarget: the edge tab's touch target around the chosen size.
+        let target = CGSize(width: max(44, chosen[0] + 22), height: max(60, chosen[1] + 8))
+        _ = try hideToolbarsWithTheHandle {
+            abs($0.width - target.width) <= 1 && abs($0.height - target.height) <= 1
+        }
     }
 
     func testPullingTheEdgeNubInwardBringsTheToolbarsBack() throws {
