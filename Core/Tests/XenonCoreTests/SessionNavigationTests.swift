@@ -333,6 +333,60 @@ extension BrowserSessionTests {
         }
     }
 
+    func testReaderSuppressesImageAndLinkReferrers() async throws {
+        try await checkReaderReferrers(automatic: false)
+    }
+
+    func testAutomaticReaderHonorsNoReferrerRelation() async throws {
+        try await checkReaderReferrers(automatic: true)
+    }
+
+    private func checkReaderReferrers(automatic: Bool) async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let receiver = try LocalPageFixture { path in
+            if path == "/link" { return ("text/html", Data("<p>Destination</p>".utf8)) }
+            return ("image/png", LocalPageFixture.pixel)
+        }
+        let base = try receiver.url().absoluteString
+        let restriction = automatic ? "rel='external NoReferrer'" : "referrerpolicy='no-referrer'"
+        let prose = String(repeating: "The river winds past the village, then turns towards the mountains. ", count: 10)
+        // Only Readability promotes data-src to src. Neither image can be served from the original page's cache.
+        let article = try LocalPageFixture { _ in
+            ("text/html", Data("""
+                <!doctype html><meta name="referrer" content="origin">
+                <article><h1>Crossing the pass</h1><p>\(prose)</p>
+                <img data-src="\(base)control.png" alt="River">
+                <img data-src="\(base)pass.png" alt="Pass" referrerpolicy="no-referrer">
+                <p><a href="\(base)link" \(restriction)>Map of the pass</a></p></article>
+                """.utf8))
+        }
+        defer { withExtendedLifetime(article) {} }
+        let tab = browser.newTab(isPrivate: true, url: try article.url())
+        if automatic { browser.setAutomaticReader(true, for: tab) }
+        let shown = expectation(description: "Reader opened the article")
+        let observer = tab.$isReader.first(where: { $0 }).sink { _ in shown.fulfill() }
+        defer { observer.cancel() }
+        let images = ["/control.png", "/pass.png"].map { receiver.nextResponse(for: $0) }
+        await completedNavigation(of: tab) { _ = tab.displayWebView() }
+        if !automatic { tab.toggleReader() }
+        await fulfillment(of: [shown], timeout: 15)
+        let view = try XCTUnwrap(tab.loadedWebView)
+        let attributes = try await view.evaluateJavaScript("""
+            [document.images[1].referrerPolicy, document.links[0].referrerPolicy, document.links[0].rel]
+            """) as? [String]
+        await fulfillment(of: images, timeout: 15)
+        XCTAssertTrue(receiver.sentReferrer("/control.png"), "WebKit must send a permitted referrer")
+        XCTAssertFalse(receiver.sentCookieOrReferrer("/pass.png"), "Reader image disclosed the article")
+        XCTAssertEqual(attributes, automatic ? ["no-referrer", "", "noreferrer"] : ["no-referrer", "no-referrer", ""])
+        let linked = receiver.nextResponse(for: "/link")
+        _ = try await view.evaluateJavaScript("document.links[0].click()")
+        await fulfillment(of: [linked], timeout: 15)
+        XCTAssertFalse(receiver.sentCookieOrReferrer("/link"), "Reader link disclosed the article")
+    }
+
     func testPrivateReaderChoicesAndResetStayInTheirTab() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

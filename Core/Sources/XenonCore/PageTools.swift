@@ -226,7 +226,13 @@ public enum PageTools {
           if (tag === 'a' || tag === 'img') {
             const attr = tag === 'a' ? 'href' : 'src';
             const url = webURL(node.getAttribute(attr));
-            if (url) target.setAttribute(attr, url);
+            if (url) {
+              // Setting src can start a request immediately. Never import a policy
+              // that might disclose more than the document would on its own.
+              if (node.referrerPolicy) target.referrerPolicy = 'no-referrer';
+              if (tag === 'a' && node.matches('[rel~="noreferrer" i]')) target.rel = 'noreferrer';
+              target.setAttribute(attr, url);
+            }
             if (tag === 'img') target.alt = node.getAttribute('alt') || '';
           }
           parent.append(target);

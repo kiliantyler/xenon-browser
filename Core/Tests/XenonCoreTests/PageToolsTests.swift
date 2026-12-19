@@ -87,9 +87,9 @@ struct PageToolsTests {
         <p>The route turns towards the river, then climbs past the village to the foot of the mountain.</p>
         <img loading="lazy" srcset="river.jpg 640w" alt="River" onload="void 0">
         <picture><source media="not all" srcset="winter.jpg">
-          <source srcset="/pass.jpg 1x"><img alt="Pass" onerror="void 0"></picture>
+          <source srcset="/pass.jpg 1x"><img alt="Pass" referrerpolicy="no-referrer" onerror="void 0"></picture>
         <img srcset="data:image/png,invalid 1x" src="village.jpg" alt="Village">
-        <img src="bridge.jpg" alt="Bridge">
+        <a href="map" rel="external noreferrer"><img src="bridge.jpg" alt="Bridge"></a>
         <img srcset="file:///private.png 1x" alt="Blocked">
         </article>
         """)
@@ -102,6 +102,7 @@ struct PageToolsTests {
             ["Village", "https://example.test/trail/village.jpg"], ["Bridge", "https://example.test/trail/bridge.jpg"],
             ["Blocked", ""]
         ])
+        #expect(try await run("document.images[1].referrerPolicy", in: view) as? String == "no-referrer")
         let active = "!!document.body.querySelector('picture, source, [srcset], [onload], [onerror]')"
         #expect(try await run(active, in: view) as? Bool == false)
         #expect(try await run(PageTools.reader, in: view) as? Bool == false)
