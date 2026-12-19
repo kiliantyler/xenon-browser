@@ -132,6 +132,7 @@
 		D4A1E219D77A16A2B6E3913F /* CryptoExtras in Frameworks */ = {isa = PBXBuildFile; productRef = 5E60B46211E461A198983A35 /* CryptoExtras */; };
 		D50D7425F69551826E96D126 /* FeedbackIntakeClient in Frameworks */ = {isa = PBXBuildFile; productRef = 19BF4A416CE9F4ADC3F9C1E2 /* FeedbackIntakeClient */; };
 		D5A92F0ACE0146792340A841 /* AppLinksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0439BC97A5B31677CA15672 /* AppLinksTests.swift */; };
+		D91BD7259B27ADC7FDD7D00E /* AdblockFFI.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = DAE84E9CEB6D8A390DDF0F0F /* AdblockFFI.xcframework */; };
 		D9F12E2E48C10EE40E69753A /* WellKnownSites.swift in Sources */ = {isa = PBXBuildFile; fileRef = 507A9D92BD18343986A06A85 /* WellKnownSites.swift */; };
 		DA7677C69DF86B24CC2CC719 /* SaveReading.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7BDA622CD5C7D31C974C9064 /* SaveReading.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		DAA67CE470207D22278D2E06 /* AppIcons.json in Resources */ = {isa = PBXBuildFile; fileRef = 1BF5E83EEC9DCA0AF1BBA989 /* AppIcons.json */; };
@@ -379,6 +380,7 @@
 		D1F2521878A6DE87CD9E01D6 /* LICENSE */ = {isa = PBXFileReference; path = LICENSE; sourceTree = "<group>"; };
 		D5B8B155CB05BFAC44BC8D25 /* LocalPageFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalPageFixture.swift; sourceTree = "<group>"; };
 		DAAC1FAA06560DAAE03E5B4C /* ReleaseNotesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseNotesTests.swift; sourceTree = "<group>"; };
+		DAE84E9CEB6D8A390DDF0F0F /* AdblockFFI.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = AdblockFFI.xcframework; path = .build/AdblockFFI.xcframework; sourceTree = "<group>"; };
 		DB1ED1F036DD6367A5E7A591 /* ShieldsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldsPanel.swift; sourceTree = "<group>"; };
 		DB3B9A98DC2FC84FC3F479D1 /* ToolbarEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolbarEditor.swift; sourceTree = "<group>"; };
 		DE7FD034F5AF23A5B2A8B533 /* Acknowledgements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Acknowledgements.swift; sourceTree = "<group>"; };
@@ -417,6 +419,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D91BD7259B27ADC7FDD7D00E /* AdblockFFI.xcframework in Frameworks */,
 				D50D7425F69551826E96D126 /* FeedbackIntakeClient in Frameworks */,
 				A5321E9CF78524E2B019E9F7 /* X509 in Frameworks */,
 				BBCB0CC9BE38BE6000E38B83 /* SwiftASN1 in Frameworks */,
@@ -565,6 +568,7 @@
 				46F4F3544124FA070B8F30F4 /* XenonApp */,
 				E01899AD77100522ABD47FE3 /* XenonCore */,
 				1443A6B3B1A4D9357E8E8CA5 /* XenonCoreTests */,
+				87FC12118BB0018312FBA954 /* Frameworks */,
 				905E4A4D2A30EFEB5101FBE0 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -584,6 +588,14 @@
 				0E40D2DD7F950BE51E989931 /* XenonUITests.swift */,
 			);
 			path = UITests;
+			sourceTree = "<group>";
+		};
+		87FC12118BB0018312FBA954 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				DAE84E9CEB6D8A390DDF0F0F /* AdblockFFI.xcframework */,
+			);
+			name = Frameworks;
 			sourceTree = "<group>";
 		};
 		905E4A4D2A30EFEB5101FBE0 /* Products */ = {
@@ -1415,6 +1427,10 @@
 				DYLIB_COMPATIBILITY_VERSION = 1;
 				DYLIB_CURRENT_VERSION = 1;
 				DYLIB_INSTALL_NAME_BASE = "@rpath";
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".build\"",
+				);
 				GENERATE_INFOPLIST_FILE = YES;
 				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1438,6 +1454,10 @@
 				DYLIB_COMPATIBILITY_VERSION = 1;
 				DYLIB_CURRENT_VERSION = 1;
 				DYLIB_INSTALL_NAME_BASE = "@rpath";
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".build\"",
+				);
 				GENERATE_INFOPLIST_FILE = YES;
 				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
 				LD_RUNPATH_SEARCH_PATHS = (

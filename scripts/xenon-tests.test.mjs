@@ -152,6 +152,7 @@ function simulatorFixture(t) {
   mkdirSync(join(cwd, "scripts"));
   writeFileSync(join(cwd, "scripts/check-responsiveness.mjs"), "");
   const command = (name, body) => writeFileSync(join(cwd, name), "#!/bin/sh\nset -eu\n" + body, { mode: 0o755 });
+  command("scripts/third-party.sh", '[ "$1" = --build ]');
   command("git", `case "$1" in
     rev-parse) cat head ;;
     show) cat original ;;
@@ -399,8 +400,7 @@ test("a widely used UI helper samples two classes without dropping directly edit
 });
 
 test("test:phone runs only named missing methods on the phone", t => {
-  const cwd = mkdtempSync(join(tmpdir(), "xenon-phone-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const cwd = simulatorFixture(t);
   const method = "XenonUITests/XenonUITests/testReturnOpensTheCompletedLocalService";
   const command = (name, body) => writeFileSync(join(cwd, name), "#!/bin/sh\nset -eu\n" + body, { mode: 0o755 });
   command("git", 'echo fixture');
@@ -637,9 +637,7 @@ for (const outcome of ["recovered", "persistent", "infrastructure", ...startupOu
 }
 
 test("default validation reuses a clean success and invalidates it on changed inputs and failure", t => {
-  const cwd = mkdtempSync(join(tmpdir(), "xenon-receipt-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  mkdirSync(join(cwd, "scripts"));
+  const cwd = simulatorFixture(t);
   writeFileSync(join(cwd, "scripts/check-responsiveness.mjs"),
     'import {appendFileSync} from "node:fs"; appendFileSync("checked", process.env.HEAD_ID + "\\n");');
   const command = (name, source) => writeFileSync(join(cwd, name), "#!/bin/sh\nset -eu\n" + source, { mode: 0o755 });

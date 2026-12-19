@@ -107,7 +107,8 @@ const cookies = [session + "/testOneTrustSavesOnlyRequiredCookies", session + "/
   session + "/testDisablingCookieAnswersRemovesTheScriptOnNextNavigation"];
 const darkPages = [session + "/testLiveSchemeObservationInEitherScriptOrder",
   session + "/testPrivateDarkPageReevaluatesLateStylesAndAppearance", privacy + "/testTurningOffDarkPagesRemovesAnOutstandingPreload"];
-const filters = [privacy + "/testLocalRulesReachFirstAndLazyPagesAndFollowSiteAndPrivateSettings",
+const filters = [privacy + "/testFreshInstallCompilesBundledFiltersOffline",
+  privacy + "/testLocalRulesReachFirstAndLazyPagesAndFollowSiteAndPrivateSettings",
   privacy + "/testAdOptOutKeepsTrackersBlockedWithoutWaitingForCompilation"];
 const library = journey("Library", "testHistoryFromEmptyOverviewSettingsShowsTheChosenPage");
 const typing = journey("Address", "testTypingReplacesOnlyTheCompletedAddressSuffix");
@@ -219,7 +220,8 @@ function testOwner(name) {
   return hostedTests.has(name) ? hosted + "/" + hostedTests.get(name) : ui + "/" + name;
 }
 
-const packageInput = path => path.startsWith("Core/") || path === "Package.swift" || path === "Package.resolved";
+const converterInput = path => path.startsWith("Core/AdblockFFI/") || path === "rust-toolchain.toml";
+const packageInput = path => converterInput(path) || path.startsWith("Core/") || path === "Package.swift" || path === "Package.resolved";
 
 export function plan(paths, methods = new Map()) {
   const chosen = new Set();
@@ -241,7 +243,11 @@ export function plan(paths, methods = new Map()) {
     const model = /^Core\/Sources\/XenonCore\/(\w+)\.swift$/.exec(path)?.[1];
     const suite = /^Core\/Tests\/XenonCoreTests\/(\w+)\.swift$/.exec(path)?.[1];
     const feature = app ?? model;
-    if (feature && Object.hasOwn(app ? owners : core, feature)) {
+    if (converterInput(path)) {
+      add(filters);
+    } else if (path === "XenonApp/Resources/Acknowledgements.json") {
+      add([hosted + "/AcknowledgementsTests", journey("Settings", "testAcknowledgementsCreditAComponentWithItsLicence")]);
+    } else if (feature && Object.hasOwn(app ? owners : core, feature)) {
       add((app ? owners : core)[feature]);
       if (phoneOwners.has(feature)) onPhone(phoneSmoke);
     } else if (path.startsWith("UITests/")) {
@@ -532,7 +538,16 @@ function run(command, args, env = process.env) {
   if (child.status !== 0) throw new Error(command + " exited with " + (child.signal || child.status));
 }
 
+// A local run can build both SwiftPM and Xcode products, or just one of them.
+let builtDependencies = false;
+function buildDependencies() {
+  if (builtDependencies) return;
+  run("scripts/third-party.sh", ["--build"]);
+  builtDependencies = true;
+}
+
 function fast(swift = true) {
+  buildDependencies();
   run("node", ["scripts/check-responsiveness.mjs"]);
   if (swift) run("xcrun", ["swift", "test", "--jobs", "3"]);
 }
@@ -570,6 +585,7 @@ async function full(pad, handset, parallel) {
 // Compile without reserving a device. Once this process exits, the pool can
 // build another checkout while Simlock leases a simulator for XCTest.
 function buildLocalTests(source = checkout()) {
+  buildDependencies();
   const derivedData = resolve("DerivedData");
   run("xcodebuild", ["build-for-testing", "-project", "Xenon.xcodeproj", "-scheme", "Xenon",
     "-derivedDataPath", derivedData, "-destination", "generic/platform=iOS Simulator",

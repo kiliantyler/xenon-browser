@@ -34,6 +34,7 @@ if (require.main === module) {
   try {
     const binary = install();
     const root = join(__dirname, "..");
+    execFileSync("scripts/third-party.sh", ["--build"], { stdio: "inherit", cwd: root });
     // Xcode's script sandbox grants individual files. Derive those paths from the copy manifest.
     const inputs = new Set(["scripts/third-party.sh", "scripts/third-party.json", "package.json"]);
     const { packages, filters } = require("./third-party.json");
