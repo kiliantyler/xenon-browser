@@ -50,7 +50,7 @@ struct ConnectionPanel: View {
 
     var body: some View {
         let connection = tab.connection
-        NavigationStack {
+        NavigationStack(path: $tab.connectionPath) {
             Form {
                 Section {
                     Label {
@@ -68,40 +68,15 @@ struct ConnectionPanel: View {
                 }
                 if tab.blockedPopUps.count > 0 {
                     Section {
-                        Button {
-                            withAnimation(motion) { tab.showsBlockedPopUps.toggle() }
-                            browser.haptics.play(.tap)
-                        } label: {
+                        NavigationLink(value: BrowserTab.ConnectionPage.blockedPopUps) {
                             LabeledContent {
-                                HStack(spacing: 8) {
-                                    Text(tab.blockedPopUps.count.formatted()).contentTransition(.numericText())
-                                    Image(systemName: tab.showsBlockedPopUps ? "chevron.up" : "chevron.down")
-                                        .font(.caption.weight(.semibold))
-                                }
+                                Text(tab.blockedPopUps.count.formatted()).contentTransition(.numericText())
                             } label: {
                                 Label("Blocked Pop-ups", systemImage: "rectangle.on.rectangle")
                             }
                         }
                         .accessibilityLabel("Blocked Pop-ups")
                         .accessibilityValue(tab.blockedPopUps.count.formatted())
-                        .accessibilityHint(tab.showsBlockedPopUps ? "Hide list" : "Show list")
-                        if tab.showsBlockedPopUps {
-                            ForEach(tab.blockedPopUps.recent, id: \.id) { item in
-                                LibraryRow(title: Text(item.url.host ?? ""), detail: item.url.path.isEmpty ? "/" : item.url.path,
-                                           symbol: "arrow.up.forward.square") {
-                                    afterDismissal = {
-                                        Task {
-                                            if await tab.openPopUp(item.id) { browser.haptics.play(.open) }
-                                        }
-                                    }
-                                    dismiss()
-                                }
-                            }
-                        }
-                    } footer: {
-                        if tab.blockedPopUps.count > tab.blockedPopUps.recent.count {
-                            Text("Showing the most recent \(tab.blockedPopUps.recent.count) pop-ups.")
-                        }
                     }
                 }
                 if connection.hasCertificate { certificateSection }
@@ -116,6 +91,12 @@ struct ConnectionPanel: View {
                 }
             }
             .settingsPage("Connection")
+            // The banner can take the user straight to the same page as the Connection row.
+            .navigationDestination(for: BrowserTab.ConnectionPage.self) { page in
+                switch page {
+                case .blockedPopUps: blockedPopUpList
+                }
+            }
             .animation(motion, value: tab.blockedPopUps.count)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -142,10 +123,39 @@ struct ConnectionPanel: View {
             }
         }
         .onDisappear {
-            tab.showsBlockedPopUps = false
+            tab.connectionPath = []
             let next = afterDismissal
             afterDismissal = nil
             next?()
+        }
+    }
+
+    private var blockedPopUpList: some View {
+        Form {
+            Section {
+                ForEach(tab.blockedPopUps.recent, id: \.id) { item in
+                    LibraryRow(title: Text(item.url.host ?? ""), detail: item.url.path.isEmpty ? "/" : item.url.path,
+                               symbol: "arrow.up.forward.square") {
+                        afterDismissal = {
+                            Task {
+                                if await tab.openPopUp(item.id) { browser.haptics.play(.open) }
+                            }
+                        }
+                        dismiss()
+                    }
+                }
+            } footer: {
+                if tab.blockedPopUps.count > tab.blockedPopUps.recent.count {
+                    Text("Showing the most recent \(tab.blockedPopUps.recent.count) pop-ups.")
+                }
+            }
+        }
+        .settingsPage("Blocked Pop-ups")
+        .animation(motion, value: tab.blockedPopUps.count)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                BrowserControl(dismissing: "Close") { dismiss() }
+            }
         }
     }
 

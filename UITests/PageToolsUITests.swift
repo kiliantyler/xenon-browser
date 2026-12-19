@@ -124,6 +124,12 @@ final class PageToolsUITests: BrowserUITests {
         XCTAssertGreaterThan(dismiss.frame.midY, shown.midY, "The notice must follow the address down")
         app.buttons["Show toolbars"].firstMatch.tap()
         dismiss.waitForFrame { $0.matches(shown) }
+        // swipeDown on this short label travels only six points. Drag from its center across the bar.
+        let start = app.staticTexts["Reader isn’t available for this page."]
+            .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 58)),
+                    withVelocity: XCUIGestureVelocity(480), thenHoldForDuration: 0)
+        XCTAssertTrue(dismiss.waitForNonExistence(timeout: uiTimeout), "A downward swipe must dismiss the notice")
     }
 
     func testWebsiteReaderOpensArticlesOnTheNextVisit() throws {

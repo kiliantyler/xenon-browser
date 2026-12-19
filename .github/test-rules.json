@@ -10,6 +10,11 @@
   "filePattern": "((?:Tests|Fixture)[.]swift|[.]test[.][cm]js)$",
   "baseline": ".github/test-rules-baseline.json",
   "rules": {
+    "ready-short-label-swipe": {
+      "paths": ["UITests"],
+      "patterns": ["\\.staticTexts\\[[^\\n]+\\](?:\\.firstMatch)?\\.swipeDown\\("],
+      "message": "test-audit ready: a short label can yield a six-point swipe. Drag from its center far enough to cross the gesture threshold."
+    },
     "ready-retracting-notice": {
       "paths": ["UITests"],
       "multiline": true,

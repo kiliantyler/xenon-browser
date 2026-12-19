@@ -30,6 +30,7 @@ final class AddressUITests: BrowserUITests {
         XCTAssertTrue(blocked.appears())
         XCTAssertEqual(blocked.value as? String, "2")
         blocked.tap()
+        XCTAssertTrue(app.navigationBars["Blocked Pop-ups"].appears(), "The list needs its own page inside Connection")
         let invoice = app.buttons.matching(NSPredicate(format: "label CONTAINS '/invoice'")).firstMatch
         XCTAssertTrue(invoice.appears())
         let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())

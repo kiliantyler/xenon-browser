@@ -4,12 +4,10 @@ import SwiftUI
 /// Page actions stay local to their tab. Window actions appear only once in a split.
 struct BrowserNotices: View {
     @Environment(\.noticeMotion) private var noticeMotion
-    @Environment(\.noticeEdge) private var edge
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.showSheet) private var showSheet
     @ObservedObject var tab: BrowserTab
     @ObservedObject var downloads: DownloadStore
-    @GestureState(resetTransaction: Transaction(animation: .spring(.browser))) private var swipe: CGFloat = 0
 
     var body: some View {
         let primary = browser.selectedTabID == tab.id
@@ -42,7 +40,8 @@ struct BrowserNotices: View {
     @ViewBuilder private var pageNotice: some View {
         if let id = tab.blockedPopUps.noticeID {
             let count = tab.blockedPopUps.count
-            NoticePill(symbol: "rectangle.on.rectangle", trigger: id) {
+            let dismiss: () -> Void = { tab.dismissPopUp(id) }
+            NoticePill(symbol: "rectangle.on.rectangle", trigger: id, dismiss: dismiss) {
                 Text(count == 1 ? "Pop-up blocked" : "\(count.formatted()) pop-ups blocked")
                     .contentTransition(.numericText())
                 BrowserControl(title: count == 1 ? "Open" : "Show blocked pop-ups",
@@ -51,28 +50,15 @@ struct BrowserNotices: View {
                         if await tab.openPopUp(id, fromNotice: true) { browser.haptics.play(.open) }
                     }
                 }
-                BrowserControl(dismissing: "Dismiss pop-up") { tab.dismissPopUp(id) }
+                BrowserControl(dismissing: "Dismiss pop-up", action: dismiss)
             }
-            .offset(x: noticeMotion == nil ? 0 : swipe)
-            .gesture(DragGesture(minimumDistance: 12)
-                .updating($swipe) { value, offset, _ in offset = value.translation.width }
-                .onEnded { value in
-                    let drag = value.translation
-                    guard abs(drag.width) > abs(drag.height),
-                          abs(value.predictedEndTranslation.width) > 80,
-                          tab.dismissPopUp(id) else { return }
-                    browser.haptics.play(.swipeOrBulkClose)
-                })
-            .transition(noticeMotion == nil ? .identity : .asymmetric(
-                insertion: .notice(from: edge),
-                removal: swipe == 0 ? .notice(from: edge) : .move(edge: swipe < 0 ? .leading : .trailing).combined(with: .opacity)
-            ))
             .id(id)
-            .noticeExpiry(id) { tab.dismissPopUp(id) }
+            .noticeExpiry(id, dismiss: dismiss)
         } else if tab.readerUnavailable {
-            NoticePill(symbol: "doc.plaintext") {
+            let dismiss = { tab.readerUnavailable = false }
+            NoticePill(symbol: "doc.plaintext", dismiss: dismiss) {
                 Text("Reader isn’t available for this page.")
-                BrowserControl(dismissing: "Dismiss Reader notice") { tab.readerUnavailable = false }
+                BrowserControl(dismissing: "Dismiss Reader notice", action: dismiss)
             }
         } else {
             switch tab.translation {
@@ -82,13 +68,13 @@ struct BrowserNotices: View {
                     BrowserControl(dismissing: "Cancel Translation", action: tab.toggleTranslation)
                 }
             case .translated(_, showsNotice: true):
-                NoticePill(symbol: "checkmark") {
+                NoticePill(symbol: "checkmark", dismiss: tab.dismissTranslationNotice) {
                     Text("Page translated")
                     BrowserControl(title: "Show Original", symbol: "arrow.uturn.backward", action: tab.toggleTranslation)
                     BrowserControl(dismissing: "Dismiss Translation notice", action: tab.dismissTranslationNotice)
                 }
             case .failed:
-                NoticePill(symbol: "exclamationmark") {
+                NoticePill(symbol: "exclamationmark", dismiss: tab.dismissTranslationNotice) {
                     Text("Couldn’t translate page")
                     BrowserControl(title: "Retry Translation", symbol: "arrow.clockwise", feedback: .silent, action: tab.toggleTranslation)
                     BrowserControl(dismissing: "Dismiss Translation notice", action: tab.dismissTranslationNotice)
@@ -101,19 +87,16 @@ struct BrowserNotices: View {
 
     @ViewBuilder private var downloadNotice: some View {
         if let completed = downloads.completed {
+            let dismiss = { if downloads.completed == completed { downloads.completed = nil } }
             NoticePill(symbol: "checkmark", badgeAction: ("Show Downloads", {
                 guard downloads.completed == completed else { return }
                 downloads.completed = nil
                 showSheet(.downloads, tab)
-            })) {
+            }), dismiss: dismiss) {
                 Text(completed.lastPathComponent).lineLimit(1).truncationMode(.middle)
-                BrowserControl(dismissing: "Dismiss") {
-                    if downloads.completed == completed { downloads.completed = nil }
-                }
+                BrowserControl(dismissing: "Dismiss", action: dismiss)
             }
-            .noticeExpiry(completed) {
-                if downloads.completed == completed { downloads.completed = nil }
-            }
+            .noticeExpiry(completed, dismiss: dismiss)
         } else if let item = downloads.transfers.last {
             NoticePill(symbol: "arrow.down", badgeAction: ("Show Downloads", { showSheet(.downloads, tab) })) {
                 TransferRow(downloads: downloads, item: item)
@@ -130,21 +113,18 @@ struct LibraryNotice: View {
     var body: some View {
         ZStack {
             if let notice = browser.notice {
-                NoticePill(symbol: notice.section.symbol, trigger: notice.id) {
+                let dismiss = { if browser.notice?.id == notice.id { browser.notice = nil } }
+                NoticePill(symbol: notice.section.symbol, trigger: notice.id, dismiss: dismiss) {
                     Text(notice.message)
                     BrowserControl(title: notice.action, symbol: "arrow.uturn.backward", feedback: .actionOwned) {
                         guard browser.notice?.id == notice.id else { return }
                         browser.notice = nil
                         notice.perform(browser)
                     }
-                    BrowserControl(dismissing: "Dismiss") {
-                        if browser.notice?.id == notice.id { browser.notice = nil }
-                    }
+                    BrowserControl(dismissing: "Dismiss", action: dismiss)
                 }
                 .id(notice.id)
-                .noticeExpiry(notice.id) {
-                    if browser.notice?.id == notice.id { browser.notice = nil }
-                }
+                .noticeExpiry(notice.id, dismiss: dismiss)
             }
         }
         .animation(noticeMotion, value: browser.notice?.id)
@@ -184,9 +164,12 @@ private struct NoticePill<Content: View>: View {
     @Environment(\.browserTheme) private var theme
     @Environment(\.browserAnimation) private var motion
     @Environment(\.noticeEdge) private var edge
+    @EnvironmentObject private var browser: BrowserStore
+    @GestureState(resetTransaction: Transaction(animation: .spring(.browser))) private var drag = CGSize.zero
     let symbol: String?
     var trigger: UUID?
     var badgeAction: (title: String, perform: () -> Void)?
+    var dismiss: (() -> Void)?
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -216,7 +199,30 @@ private struct NoticePill<Content: View>: View {
         .shadow(color: theme.secondary.opacity(compact ? 0.08 : 0.18), radius: compact ? 3 : 9, y: compact ? 1 : 4)
         .contentShape(Capsule())
         .geometryGroup()
-        .transition(motion == nil ? .identity : .notice(from: edge))
+        .offset(motion == nil ? .zero : drag)
+        .gesture(DragGesture(minimumDistance: 12, coordinateSpace: .global)
+            .updating($drag) { value, shift, _ in
+                let delta = value.translation
+                shift = abs(delta.width) > abs(delta.height)
+                    ? CGSize(width: delta.width, height: 0)
+                    : CGSize(width: 0, height: max(0, delta.height))
+            }
+            .onEnded { value in
+                let delta = value.translation
+                let projected = value.predictedEndTranslation
+                let sideways = abs(delta.width) > abs(delta.height)
+                guard let dismiss, sideways ? abs(projected.width) > 80 : delta.height > 0 && projected.height > 44
+                else { return }
+                dismiss()
+                browser.haptics.play(.swipeOrBulkClose)
+            }, including: dismiss == nil || edge == nil ? .subviews : .all)
+        .transition(motion == nil ? .identity : .asymmetric(insertion: .notice(from: edge), removal: removal))
+    }
+
+    private var removal: AnyTransition {
+        guard drag != .zero else { return .notice(from: edge) }
+        let exit: Edge = drag.height > 0 ? .bottom : drag.width < 0 ? .leading : .trailing
+        return .move(edge: exit).combined(with: .opacity)
     }
 
     private var badge: some View {
@@ -259,7 +265,9 @@ struct UndoCloseButton: View {
                     }
                     if let perform { perform(restore) } else { withAnimation(motion) { restore() } }
                 } label: {
-                    NoticePill(symbol: "arrow.uturn.backward", trigger: trigger) {
+                    NoticePill(symbol: "arrow.uturn.backward", trigger: trigger, dismiss: {
+                        if browser.undoTabs.first?.id == trigger { browser.dismissUndo() }
+                    }) {
                         Text(last != nil ? "Reopen Tab" : count > 1 ? "Undo Close \(count) Tabs" : "Undo Close")
                             .contentTransition(.numericText())
                             .padding(.trailing, 12)

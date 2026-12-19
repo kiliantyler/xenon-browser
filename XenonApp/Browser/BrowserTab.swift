@@ -179,11 +179,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         }
     }
     @Published private(set) var blockedPopUps = BlockedPopUps()
-    @Published var showsBlockedPopUps = false
+    enum ConnectionPage: Hashable { case blockedPopUps }
+    @Published var connectionPath: [ConnectionPage] = []
 
     private func clearPopUps() {
         if blockedPopUps.count > 0 { blockedPopUps = BlockedPopUps() }
-        if showsBlockedPopUps { showsBlockedPopUps = false }
+        if !connectionPath.isEmpty { connectionPath = [] }
     }
 
     nonisolated static let popUpBannersKey = "xenon.website.popUpBanners"
@@ -2415,7 +2416,7 @@ extension BrowserTab: WKUIDelegate {
             guard dismissPopUp(id) else { return false }
             if blockedPopUps.count > 1 {
                 controls = .shown
-                showsBlockedPopUps = true
+                connectionPath = [.blockedPopUps]
                 showsConnection = true
                 return true
             }
