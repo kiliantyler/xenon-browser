@@ -43,7 +43,7 @@ Only GetMac jobs remove the `registry.npmjs.org` override from `/etc/hosts` and 
 because GetMac's cache sends Brotli that pnpm can't decode.
 
 `Xenon.xcodeproj` is generated from `project.yml` by [XcodeGen](https://github.com/yonaskolb/XcodeGen). Its version is
-pinned in `scripts/xcodegen.cjs`, which downloads and checks that release on first use, so a Homebrew XcodeGen is not
+pinned in `scripts/pinned-releases.cjs`, which downloads and checks that release on first use, so a Homebrew XcodeGen is not
 needed:
 
 ```sh
@@ -217,6 +217,12 @@ class layout sends the entire UI target to the second Mac so a new test cannot d
 Each job keeps its own build products. See the `xenon-regression-*` artifacts for the selected tests,
 results and result bundles from each attempt.
 
+A stock iOS simulator's first boot starts about 280 processes, enough to keep a 3-core hosted Mac fully
+busy for a whole shard (XEN-320). Before booting, each shard turns off the services the tests don't use
+with the pinned [simslim](https://github.com/mobai-app/simslim) and `scripts/simslim.json`, then loads
+one loopback page in Safari. A test that needs a service the profile turns off adds it to the profile's
+`except` (a category) or `keep` (a launchd label).
+
 A failed simulator test gets at most two more attempts on the same device and build. Each attempt
 selects only the methods that just failed. A warning identifies the retries and the original failure
 remains in the results. A retried method that now skips its device check ends its retries: the first
@@ -313,11 +319,11 @@ The app posts a completion notice for a background download only when notificati
 
 ## Tool updates
 
-`pnpm tool-updates` compares the XcodeGen pin and every commit-pinned action, `@maudecode/ci` and the site's
+`pnpm tool-updates` compares the release pins in `scripts/pinned-releases.cjs` (XcodeGen and simslim) and every commit-pinned action, `@maudecode/ci` and the site's
 `@xenonbrowser/design` with upstream, and exits 1 when one is behind. Update the design package with
 `pnpm design-update` ([Design updates](site/README.md#design-updates)). It reads the GitHub API, so set `GITHUB_TOKEN` (for example `GITHUB_TOKEN=$(gh auth token)`)
-to avoid the anonymous rate limit. To update XcodeGen, set `version` and `sha256` in `scripts/xcodegen.cjs` (the SHA-256
-of the release's `xcodegen.zip`), run `pnpm xcodegen generate` and commit the regenerated project. When updating the
+to avoid the anonymous rate limit. To update a pinned release, set its `tag`, `asset` and `sha256` in `scripts/pinned-releases.cjs` (the SHA-256
+of the release asset). For XcodeGen, run `pnpm xcodegen generate` and commit the regenerated project. When updating the
 Xcode pin in `.github/actions/setup-ios`, check that both verification and signing images provide that version.
 Keep `project.yml`'s `xcodeVersion` at 16.0 until Xcode's recommended project settings are reviewed and adopted.
 

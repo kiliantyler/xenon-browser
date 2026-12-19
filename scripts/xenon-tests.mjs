@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import { changedPaths, gitIn, select } from "@maudecode/ci/lib/suites.js";
 import durations from "../.github/test-durations.json" with { type: "json" };
 import routes from "../.github/ci-suites.json" with { type: "json" };
+import { install } from "./pinned-releases.cjs";
 
 const hosted = "XenonTests";
 const ui = "XenonUITests";
@@ -677,9 +678,10 @@ async function recoverIdleStall(path, selection, build, recovery) {
   return simulate(pending, destination, build, 0, undefined, { device, skip });
 }
 
-// After a hosted boot, WebKit can take seconds to commit its first documents (XEN-284), which
-// costs the first tests their 5 s commit stage. Boot the shard's simulator and load loopback
-// pages in Safari until one commits within a second. A failed warm-up leaves xcodebuild to boot.
+// A stock first boot starts about 280 simulator processes, and on a 3-core hosted Mac their threads keep every core
+// busy for the whole shard, so WebKit waits seconds for a CPU and misses the 5 s commit stage (XEN-320). Turn off the
+// services the tests don't use (scripts/simslim.json) while the simulator is still shut down, boot it, then load
+// loopback pages in Safari until one commits within a second. A failed warm-up leaves xcodebuild to boot.
 async function warmSimulator(destination) {
   const started = Date.now();
   const server = createServer((request, response) => {
@@ -687,8 +689,8 @@ async function warmSimulator(destination) {
     response.setHeader("Content-Type", "text/html");
     response.end("<!doctype html><title>Warm-up</title><script>fetch('/committed' + location.search)</script>");
   });
+  let id = destination.match(/^id=(.+)$/)?.[1];
   try {
-    let id = destination.match(/^id=(.+)$/)?.[1];
     const name = destination.match(/^name=([^,]+),OS=latest$/)?.[1];
     if (!id && name) {
       const { devices } = JSON.parse(execFileSync("xcrun", ["simctl", "list", "devices", "available", "-j"], { encoding: "utf8" }));
@@ -698,6 +700,8 @@ async function warmSimulator(destination) {
       id = runtime && devices[runtime].find(device => device.name === name).udid;
     }
     if (!id) throw new Error("no simulator matches " + destination);
+    // simslim leaves the simulator booted slim; its stderr names the cause if it cannot.
+    execFileSync(install("simslim"), ["on", id, "--profile", "scripts/simslim.json"], { timeout: 600_000 });
     execFileSync("xcrun", ["simctl", "bootstatus", id, "-b"], { stdio: "ignore", timeout: 600_000 });
     const booted = Date.now();
     server.listen(0, "127.0.0.1");
@@ -711,12 +715,13 @@ async function warmSimulator(destination) {
       pages.push((Date.now() - opened) / 1000);
       if (pages.at(-1) < 1) break;
     }
-    spawnSync("xcrun", ["simctl", "terminate", id, "com.apple.mobilesafari"], { stdio: "ignore" });
     console.log("Warmed", destination, id, "booted in", (booted - started) / 1000 + "s, pages in", pages.join("s, ") + "s");
     return id;
   } catch (error) {
     console.warn("::warning::Simulator warm-up for " + destination + " failed: " + error.message);
   } finally {
+    // An abandoned page would keep Safari's WebKit busy through the tests.
+    if (id) spawnSync("xcrun", ["simctl", "terminate", id, "com.apple.mobilesafari"], { stdio: "ignore" });
     server.close();
     server.closeAllConnections();
   }

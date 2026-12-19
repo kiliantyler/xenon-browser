@@ -1,0 +1,6 @@
+{
+  "name": "xenon-ci",
+  "description": "Hosted simulator shards: everything off but web services, speech voices and StoreKit testing (XEN-320)",
+  "except": ["web"],
+  "keep": ["com.apple.voiced", "com.apple.sirittsd", "com.apple.storekitd"]
+}
