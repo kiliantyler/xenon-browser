@@ -2033,6 +2033,8 @@ extension BrowserTab: WKNavigationDelegate {
         decidePolicyFor navigationAction: WKNavigationAction,
         preferences: WKWebpagePreferences
     ) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
+        // Marks when WebKit's ask reaches Xenon, so a late "policy asked" names WebKit or Xenon's own awaits below.
+        if navigationAction.targetFrame?.isMainFrame == true { traceNavigation("policy entered", in: webView) }
         DiagnosticLog.record("tab[\(shortID)] decidePolicyAction url=\(DiagnosticLog.redacted(navigationAction.request.url, isPrivate: isPrivate)) type=\(navigationAction.navigationType.rawValue) main=\(navigationAction.targetFrame?.isMainFrame == true)")
         let page = (navigationAction.targetFrame?.isMainFrame == false ? webView.url : navigationAction.request.url)
             .map(Self.publicURL)
