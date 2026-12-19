@@ -589,9 +589,10 @@ public final class XenonFeedbackStore {
         }
     }
 
-    /// A private report owns its draft and retry bytes only for the lifetime of its sheet.
-    /// It can neither replace a saved regular draft nor carry an address into the next report.
-    public init(privateReportFor url: URL?, sharing source: XenonFeedbackStore) {
+    private var isCrashReport = false
+
+    /// Private and crash reports own their drafts and retry bytes only while the sheet is open.
+    private init(temporaryDraft: XenonFeedbackDraft, sharing source: XenonFeedbackStore) {
         client = source.client
         attestor = source.attestor
         defaults = source.defaults
@@ -599,11 +600,23 @@ public final class XenonFeedbackStore {
         nowProvider = source.nowProvider
         directory = source.directory
         privateImages = [:]
+        refused = false
+        draft = temporaryDraft
+    }
+
+    /// Never borrow a saved draft, private recovery, page address or screenshot.
+    public convenience init(crashReportSharing source: XenonFeedbackStore) {
+        self.init(temporaryDraft: XenonFeedbackDraft(notes: "Xenon closed unexpectedly.", areas: [.crashOrFreeze]),
+                  sharing: source)
+        isCrashReport = true
+    }
+
+    public convenience init(privateReportFor url: URL?, sharing source: XenonFeedbackStore) {
+        let context = XenonPageContext(url: url, isPrivate: true)
+        self.init(temporaryDraft: XenonFeedbackDraft(mode: .pageProblem, pageContext: context), sharing: source)
         let recovery = Self.recoveries(in: defaults).first
         savedRevision = recovery
         savedPrivateReport = StoredState.restore(recovery)
-        refused = false
-        draft = XenonFeedbackDraft(mode: .pageProblem, pageContext: XenonPageContext(url: url, isPrivate: true))
         if let url, var parts = URLComponents(url: PageError.sanitizeURL(url), resolvingAgainstBaseURL: false),
            let scheme = parts.scheme?.lowercased(), ["http", "https"].contains(scheme), parts.host != nil {
             parts.query = nil
@@ -674,7 +687,7 @@ public final class XenonFeedbackStore {
         }.value
         guard !Task.isCancelled, draft.requestId == requestID, isEditable,
               draft.includeDiagnostics else { return }
-        diagnosticReports = reports
+        diagnosticReports = isCrashReport ? reports.filter { $0.kind == .crash } : reports
     }
 
     public func imageURL(for image: PreparedFeedbackImage) -> URL {
@@ -734,13 +747,54 @@ public final class XenonFeedbackStore {
         }
     }
 
+    /// A snapshot for the system composer. Never export an intake request, its identifiers or staged photos.
+    public struct SupportEmail: Identifiable, Sendable {
+        public static let recipient = "support@xenonbrowser.com"
+        public static let filename = "Xenon Diagnostics.txt"
+        public let id: UUID
+        public let subject: String
+        public let body: String
+        public let diagnostics: Data?
+
+        public var fallbackURL: URL? {
+            var parts = URLComponents()
+            parts.scheme = "mailto"
+            parts.path = Self.recipient
+            parts.queryItems = [URLQueryItem(name: "subject", value: subject), URLQueryItem(name: "body", value: body)]
+            parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+            return parts.url
+        }
+    }
+
+    private var fallbackTitle: String {
+        draft.reportTitle.isEmpty
+            ? (draft.mode == .pageProblem ? "Problem with \(draft.sharedSite ?? "a page")" : "Xenon Browser feedback")
+            : draft.reportTitle
+    }
+
+    public func supportEmail(snapshot: XenonDiagnosticsSnapshot?) async -> SupportEmail {
+        // Use the new mail draft's identity, never the session marker or feedback request ID.
+        let id = UUID()
+        let crash = isCrashReport || (draft.kind == .bug && draft.picks(.crashOrFreeze))
+        let subject = crash ? "Xenon Crash Report - \(id.uuidString)" : fallbackTitle
+        let body = draft.notes
+        let preview = diagnosticsPreview(snapshot: snapshot)
+        let reports = diagnosticReports
+        return await Task.detached {
+            var file = preview.map { Data($0.utf8) }
+            if file != nil, !reports.isEmpty, let stacks = try? JSONEncoder().encode(reports) {
+                file?.append(Data("\n\n".utf8))
+                file?.append(stacks)
+            }
+            return SupportEmail(id: id, subject: subject, body: body, diagnostics: file)
+        }.value
+    }
+
     /// Fallback GitHub Issues URL used only in builds where `XENON_FEEDBACK_ORIGIN` is unset.
     /// Respects the user's site-sharing and Private-tab rules by using only `draft.reportTitle` and `draft.reportBody`.
     public func githubFallbackURL(diagnostics: String? = nil) -> URL? {
         var components = URLComponents(url: Self.repositoryURL.appending(path: "issues/new"), resolvingAgainstBaseURL: false)
-        let title = draft.reportTitle.isEmpty
-            ? (draft.mode == .pageProblem ? "Problem with \(draft.sharedSite ?? "a page")" : "Xenon Browser feedback")
-            : draft.reportTitle
+        let title = fallbackTitle
         var bodyParts: [String] = []
         if !draft.reportBody.isEmpty { bodyParts.append(draft.reportBody) }
         if draft.includeDiagnostics, let diagnostics, !diagnostics.isEmpty {
@@ -821,6 +875,16 @@ public final class XenonFeedbackStore {
             return (try? JSONSerialization.jsonObject(with: bytes) as? [String: Any])?["diagnostics"] as? String
         }
         guard draft.includeDiagnostics else { return nil }
+        if isCrashReport, let snapshot {
+            // Never include navigation traces or free-form errors, even in a Dev build.
+            return """
+            Xenon Browser \(snapshot.appVersion) (\(snapshot.buildNumber))
+            System: \(snapshot.osVersion)
+            Device: \(snapshot.deviceModel)
+            Unexpected close while active
+            Recent MetricKit crash reports attached: \(metricKitReportCount)
+            """
+        }
         var preview = snapshot
         preview?.metricKitReportCount = metricKitReportCount
         return preview?.formattedText
@@ -828,8 +892,7 @@ public final class XenonFeedbackStore {
 
     public func buildPayload(snapshot: XenonDiagnosticsSnapshot?) -> FeedbackSubmissionPayload {
         let diagReports = draft.includeDiagnostics ? diagnosticReports : []
-        var effectiveSnapshot = draft.includeDiagnostics ? snapshot : nil
-        effectiveSnapshot?.metricKitReportCount = diagReports.count
+        let effectiveSnapshot = draft.includeDiagnostics ? snapshot : nil
 
         return FeedbackSubmissionPayload(
             requestId: draft.requestId,
@@ -843,7 +906,7 @@ public final class XenonFeedbackStore {
                 deviceModel: effectiveSnapshot?.deviceModel,
                 diagnosticReports: diagReports.isEmpty ? nil : diagReports
             ),
-            diagnostics: effectiveSnapshot?.formattedText,
+            diagnostics: diagnosticsPreview(snapshot: effectiveSnapshot),
             attachments: draft.images.isEmpty ? nil : draft.images.map(\.manifest)
         )
     }

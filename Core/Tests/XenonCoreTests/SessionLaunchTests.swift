@@ -10,6 +10,39 @@ import os
 import XenonCore
 
 extension BrowserSessionTests {
+    func testOnlyOneWindowOffersAnInterruptedForegroundSession() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let first = await fixture.browser()
+        first.returnToForeground()
+        XCTAssertNil(first.interruptedSession)
+        first.noteBackgrounding()
+        let clean = await fixture.browser()
+        clean.returnToForeground()
+        XCTAssertNil(clean.interruptedSession, "Background eviction is a clean exit")
+
+        let second = fixture.launch(sceneID: "second", sharing: clean)
+        await second.finishRestoration()
+        second.returnToForeground()
+        XCTAssertNil(second.interruptedSession)
+        clean.noteBackgrounding()
+        // Simulate losing the process with the second scene still active.
+        let relaunched = await fixture.browser()
+        relaunched.returnToForeground()
+        let interruption = try XCTUnwrap(relaunched.interruptedSession)
+        let other = fixture.launch(sceneID: "other", sharing: relaunched)
+        await other.finishRestoration()
+        other.returnToForeground()
+        XCTAssertNil(other.interruptedSession)
+        relaunched.interruptedSession = nil
+        relaunched.noteBackgrounding()
+        relaunched.returnToForeground()
+        XCTAssertNil(relaunched.interruptedSession)
+        let next = await fixture.browser()
+        next.returnToForeground()
+        XCTAssertNotEqual(try XCTUnwrap(next.interruptedSession), interruption)
+    }
+
     func testDefaultBrowserOfferWaitsForHighlightDismissal() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

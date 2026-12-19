@@ -121,7 +121,7 @@ class BrowserUITests: XCTestCase {
         // The test bundle shares the app's marketing version. Ordinary launches have
         // neither an upgrade nor a deferred sheet left by an interrupted preview.
         "-xenon.version": Bundle(for: BrowserUITests.self).object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0",
-        "-xenon.highlights.pending": "()",
+        "-xenon.highlights.pending": "()", "-xenon.feedback.activeSession": "disabled",
         "-xenon.walkthrough.seen": "YES", "-xenon.notes.owed": "NO",
         // Each web view reports when Xenon reached each stage of its navigation, for `trace(_:from:)`.
         "-xenon.navigationTrace": "YES"

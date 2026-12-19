@@ -108,7 +108,7 @@ struct BrowserRootView: View {
             if was == .active, phase != .active { browser.noteLeaving() }
             if phase == .background {
                 browser.noteBackgrounding()
-                if let sheet, sheet.destination == .feedback, browser.isLocked(sheet.tab) { self.sheet = nil }
+                if let sheet, [.feedback, .crashReport].contains(sheet.destination), browser.isLocked(sheet.tab) { self.sheet = nil }
                 if let tab = pageFeedbackTab, browser.isLocked(tab) {
                     feedbackPresentation = nil
                     opensFeedbackAfterShields = false
@@ -182,8 +182,8 @@ struct BrowserRootView: View {
                 BrowserWalkthrough(feedbackOnly: true)
                     .sheetSurface(palette)
                     .presentationDetents([.height(420), .large])
-            case .feedback:
-                feedbackSheet(for: tab)
+            case .feedback, .crashReport:
+                feedbackSheet(for: tab, crashReport: presentation.destination == .crashReport)
             case .shields:
                 if browser.tabs.contains(where: { $0 === tab }) {
                     SiteSettingsPanel(tab: tab) {
@@ -461,8 +461,9 @@ struct BrowserRootView: View {
         )
     }
 
-    private func feedbackSheet(for tab: BrowserTab?, mode: XenonFeedbackMode? = nil) -> some View {
-        FeedbackModalView(store: feedbackStore, tab: tab, initialMode: mode, snapshotProvider: diagnosticsSnapshot)
+    private func feedbackSheet(for tab: BrowserTab?, mode: XenonFeedbackMode? = nil, crashReport: Bool = false) -> some View {
+        FeedbackModalView(store: feedbackStore, tab: tab, initialMode: crashReport ? .general : mode,
+                          crashReport: crashReport, snapshotProvider: diagnosticsSnapshot)
     }
 
     private func presentPageFeedback(for tab: BrowserTab) {
@@ -661,7 +662,7 @@ enum BrowserSheet: String, Identifiable {
         let tab: BrowserTab
     }
 
-    case shields, bookmarks, history, reading, recentlyClosed, favorites, downloads, tabs, startPage, feedback, feedbackIntro, highlights
+    case shields, bookmarks, history, reading, recentlyClosed, favorites, downloads, tabs, startPage, feedback, crashReport, feedbackIntro, highlights
     var id: Self { self }
 }
 

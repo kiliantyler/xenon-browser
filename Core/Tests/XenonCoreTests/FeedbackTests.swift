@@ -331,6 +331,78 @@ final class FeedbackTests: XCTestCase {
     }
 
     @MainActor
+    func testCrashReviewKeepsSavedFeedbackAndSendsNothing() async throws {
+        let name = "FeedbackTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        let directory = FileManager.default.temporaryDirectory.appending(path: name)
+        defer {
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let transport = StubTransport([])
+        let endpoint = try XCTUnwrap(FeedbackEndpoint.parse(origin: "https://intake.example.org", appId: "xenon"))
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let diagnostics = FeedbackDiagnosticStore(directory: directory)
+        let crash = FeedbackDiagnosticReport(kind: .crash, start: now.ISO8601Format(), end: now.ISO8601Format(),
+                                             build: "42", frames: ["11111111-1111-4111-8111-111111111111 + 64"])
+        diagnostics.record([crash], now: now)
+        let store = XenonFeedbackStore(endpoint: endpoint, transport: transport.send, device: StubDeviceAttestation(),
+            defaults: defaults, directory: directory, diagnosticStore: diagnostics, nowProvider: { now })
+        store.open(mode: .pageProblem, pageContext: XenonPageContext(url: URL(string: "https://secret.example"), isPrivate: false))
+        store.edit { $0.notes = "Saved notes" }
+        let saved = try XCTUnwrap(defaults.data(forKey: XenonFeedbackStore.storageKey))
+        let review = XenonFeedbackStore(crashReportSharing: store)
+        await review.prepareDiagnostics()
+        XCTAssertTrue(review.canSend)
+        XCTAssertEqual(review.draft.areas, [.crashOrFreeze])
+        XCTAssertNil(review.draft.pageContext)
+        let snapshot = XenonDiagnosticsSnapshot(appVersion: "1", buildNumber: "42", osVersion: "iOS",
+            deviceModel: "iPhone", viewportSummary: "compact", searchEngineName: "Kagi", privacy: PrivacySettings(),
+            privacyError: "secret", layoutSummary: "Bottom", lastPageError: "secret", devDiagnosticLogTail: "secret")
+        let payload = review.buildPayload(snapshot: snapshot)
+        XCTAssertEqual(payload.client.diagnosticReports, [crash])
+        XCTAssertEqual(payload.diagnostics, review.diagnosticsPreview(snapshot: snapshot))
+        XCTAssertFalse(try XCTUnwrap(payload.diagnostics).contains("secret"))
+        XCTAssertFalse(payload.body.contains("Saved notes"))
+        let email = await review.supportEmail(snapshot: snapshot)
+        let prefix = "Xenon Crash Report - "
+        XCTAssertTrue(email.subject.hasPrefix(prefix), email.subject)
+        XCTAssertNotNil(UUID(uuidString: String(email.subject.dropFirst(prefix.count))))
+        let another = await review.supportEmail(snapshot: snapshot)
+        XCTAssertNotEqual(another.subject, email.subject)
+        XCTAssertEqual(email.body, review.draft.notes)
+        let attachment = String(decoding: try XCTUnwrap(email.diagnostics), as: UTF8.self)
+        XCTAssertTrue(attachment.hasPrefix(try XCTUnwrap(payload.diagnostics)))
+        XCTAssertTrue(attachment.contains(crash.frames[0]))
+        XCTAssertFalse(attachment.contains("secret"))
+        review.edit { $0.includeDiagnostics = false }
+        XCTAssertNil(review.buildPayload(snapshot: snapshot).client.diagnosticReports)
+        XCTAssertEqual(defaults.data(forKey: XenonFeedbackStore.storageKey), saved)
+        XCTAssertTrue(transport.requests.isEmpty)
+    }
+
+    @MainActor
+    func testEmailWithoutDiagnosticsPreservesMultilineFeedbackAndEncodesTheSubject() async throws {
+        let name = "FeedbackTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = XenonFeedbackStore(endpoint: nil, defaults: defaults)
+        store.edit {
+            $0.notes = "Tabs & Search + More?\nSteps #1 & #2"
+            $0.includeDiagnostics = false
+        }
+        let email = await store.supportEmail(snapshot: nil)
+        XCTAssertNil(email.diagnostics)
+        XCTAssertEqual(email.subject, "Tabs & Search + More?")
+        XCTAssertEqual(email.body, store.draft.notes)
+        let url = try XCTUnwrap(email.fallbackURL)
+        let parts = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(parts.path, "support@xenonbrowser.com")
+        XCTAssertEqual(parts.queryItems, [URLQueryItem(name: "subject", value: email.subject),
+                                          URLQueryItem(name: "body", value: email.body)])
+    }
+
+    @MainActor
     func testTransportFailureKeepsTheDraftUntilASuccessfulSend() async throws {
         let name = "FeedbackTests.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
