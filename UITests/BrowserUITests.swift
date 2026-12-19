@@ -415,7 +415,8 @@ class BrowserUITests: XCTestCase {
         waitForAddressKeyboard()
     }
 
-    /// Pass `commits: false` for an address whose page fails instead of committing.
+    /// Pass `commits: false` for an address whose page fails instead of committing, or whose script holds its renderer
+    /// once it commits: XCTest cannot read that page's web view.
     func openAddress(_ address: String, commits: Bool = true) {
         ready(app.textFields.firstMatch).typeText(address)
         // Use the resolved row for fixture setup. The completion test submits Return itself.
