@@ -160,9 +160,16 @@ struct BrowserWalkthrough: View {
         }
     }
 
+    func lessonAxis(in space: CGSize, window: BrowserWindow) -> Axis {
+        // A bottom sheet fits its lesson. Using that fitted height here can switch
+        // the layout back and forth as the text wraps in the narrower column.
+        let height = !highlights.isEmpty && window.usesBottomSheet ? window.size.height : space.height
+        return height < (feedbackOnly ? 380 : 470) && space.width > 540 ? .horizontal : .vertical
+    }
+
     private var content: some View {
         GeometryReader { space in
-            let compact = space.size.height < (feedbackOnly ? 380 : 470) && space.size.width > 540
+            let compact = lessonAxis(in: space.size, window: window) == .horizontal
             if feedbackOnly {
                 page(.feedback, size: space.size, compact: compact, top: space.safeAreaInsets.top)
             } else {
