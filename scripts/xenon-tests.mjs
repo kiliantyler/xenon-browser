@@ -96,6 +96,7 @@ const listen = journey("PageTools", "testListeningMakesRoomOnTheSideToolbar");
 const screenshot = journey("PageTools", "testFullPageScreenshotOpensShareSheet");
 const readingVoice = journey("Settings", "testListenVoiceCanFollowSystemSpeech");
 const toolbarHighlight = journey("Settings", "testToolbarHighlightKeepsChosenActionInMore");
+const screenshotHighlight = journey("Settings", "testScreenshotHighlightShowsThePageMenuRoute");
 const unrecordedHighlight = journey("Settings", "testUnrecordedSitesHighlightPracticesWithoutChangingTheList");
 const contextualHighlight = journey("Settings", "testContextualHighlightOffersTheSharedSetting");
 const buttonChoices = journey("Settings", "testContextualButtonsKeepChoicesForEachContext");
@@ -157,7 +158,7 @@ const owners = {
     journey("EdgeToolbar", "testToolbarTrayScrollsFromAButtonWithoutAddingIt")],
   "UI/BrowserWalkthrough": ["EssentialsKeepPracticeGesturesOnTheirPage", "PowerFeaturesPageOnFromYoureSet",
     "TabLayoutCarriesIntoSettings", "ReplaysFromAboutAndEditsLiveSettings"].map(name => journey("Settings", "testWalkthrough" + name))
-    .concat(resizeHighlight, toolbarHighlight, contextualHighlight, unrecordedHighlight)
+    .concat(resizeHighlight, toolbarHighlight, contextualHighlight, unrecordedHighlight, screenshotHighlight)
     .concat(["testSkippedWalkthroughStaysClosedAfterRelaunch", "testWelcomeCookieChoiceCarriesIntoPrivacySettings",
       "testHighlightsPageBySwipeAndSideTap"].map(name => journey("Settings", name))),
   "UI/ShieldsPanel": [...filters, website, journey("Settings", "testWebsiteSettingsExcludesTheCurrentSite")],
@@ -178,7 +179,7 @@ const core = {
   AppLinks: owners["Browser/AppLinks"], FilterLists: filters, Privacy: [signals, privateTabs, website],
   BrowserLayout: chrome, BrowserMenus: [settings, search, rail], AddressResolution: suggestions,
   PublicSuffixList: [signals, navigation], LibraryModels: shared, TabSets: [session + "/testRestoresAllRegularTabsAndKeepsTheFrontTab", tabs],
-  ReleaseHighlights: [session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption", toolbarHighlight, contextualHighlight, unrecordedHighlight,
+  ReleaseHighlights: [session + "/testHighlightsWaitForOneRegularWindowAndSurviveInterruption", toolbarHighlight, contextualHighlight, unrecordedHighlight, screenshotHighlight,
     journey("Settings", "testHighlightsPageBySwipeAndSideTap")],
   SiteIcons: [hosted + "/SiteIconLifecycleTests"],
 };
@@ -278,8 +279,7 @@ export function plan(paths, methods = new Map()) {
       onPhone(phoneSmoke);
     }
   }
-  if (chosen.has(resizeHighlight)) onPhone([resizeHighlight]);
-  if (chosen.has(screenshot)) onPhone([screenshot]);
+  onPhone([resizeHighlight, screenshot, screenshotHighlight].filter(id => chosen.has(id)));
   const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
   if (paths.some(packageInput)) result.swift = true;
   if (fallback) result.fallback = fallback;

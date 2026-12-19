@@ -85,6 +85,21 @@ final class SettingsUITests: BrowserUITests {
         captureHighlight("Listening buttons")
     }
 
+    func testScreenshotHighlightShowsThePageMenuRoute() {
+        XCUIDevice.shared.orientation = .portrait
+        configure(["-xenon.highlights.pending": "(\"full-page-screenshot\")", "-xenon.highlights.seen": "()"])
+        let route = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label LIKE %@", "*Page Menu*More Page Tools*Full Page Screenshot*")
+        ).firstMatch
+        XCTAssertTrue(route.appears(), "The screenshot highlight should announce the menu path in order")
+        let finish = app.buttons["Finish What’s New"]
+        XCTAssertTrue(finish.appears())
+        XCTAssertLessThanOrEqual(route.frame.maxY, finish.frame.minY)
+        captureHighlight("Full Page Screenshot in What’s New")
+        finish.tap()
+        XCTAssertTrue(route.waitForNonExistence(timeout: uiTimeout))
+    }
+
     func testUnrecordedSitesHighlightPracticesWithoutChangingTheList() {
         XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.highlights.pending": "(\"unrecorded-sites\")", "-xenon.highlights.seen": "()"])
