@@ -769,10 +769,6 @@ final class BrowserPrivacyTests: XCTestCase {
     private func checkAdOptOut(afterRejection: Bool) async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }
-        let local = try LocalPageFixture { path in
-            if path.contains(".png") { return ("image/png", LocalPageFixture.pixel) }
-            return ("text/html", Data("<img src='/ad.png?slot=\(path)'><img src='/tracker.png?slot=\(path)'>".utf8))
-        }
         let ads = fixture.directory.appending(path: "ads.txt")
         let trackers = fixture.directory.appending(path: "trackers.txt")
         // The tracker must survive even when the disabled list declared it first.
@@ -783,11 +779,13 @@ final class BrowserPrivacyTests: XCTestCase {
         let gate = AsyncStream<Void>.makeStream()
         defer { gate.continuation.finish() }
         let hold = CurrentValueSubject<Bool, Never>(false)
+        let compiling = expectation(description: "Compiling the replacement tracker list")
         let filters = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
                                   bundled: ["easylist": ads, "easyprivacy": trackers, "ubo-privacy": sibling],
                                   store: fixture.ruleStore,
                                   compiler: { store, id, json in
-            if hold.value && json.contains("tracker") {
+            if hold.value && id.contains(".filters.") && json.contains("tracker") {
+                compiling.fulfill()
                 var iterator = gate.stream.makeAsyncIterator()
                 _ = await iterator.next()
                 throw CocoaError(.fileWriteUnknown)
@@ -796,22 +794,36 @@ final class BrowserPrivacyTests: XCTestCase {
         })
         let browser = await fixture.browser(filterLists: filters)
         await browser.prepareContentRules()
-        let tab = browser.newTab()
-        let before = try local.url("/before")
-        await completedNavigation(of: tab) { tab.load(before); _ = tab.displayWebView() }
-        XCTAssertEqual(local.count("/ad.png?slot=/before"), 0)
+        let ad = try XCTUnwrap(browser.profile.filters.first { $0.sources == ["easylist"] }?.list)
+        let tracker = try XCTUnwrap(browser.profile.filters.first {
+            Set($0.sources) == ["easylist", "easyprivacy"]
+        }?.list)
+        XCTAssertTrue(browser.profile.activeFilters.contains(ad))
+        XCTAssertTrue(browser.profile.activeFilters.contains(tracker))
+        func checkOptOut(line: UInt = #line) {
+            XCTAssertFalse(browser.profile.activeFilters.contains(ad), line: line)
+            XCTAssertTrue(browser.profile.activeFilters.contains(tracker), line: line)
+        }
         hold.value = true
+        let rejected = expectation(description: "Replacement rejected")
+        let failure = filters.$failed.dropFirst().first { $0.contains("easyprivacy") }.sink { _ in rejected.fulfill() }
+        defer { failure.cancel() }
         if afterRejection {
             gate.continuation.finish()
             let source = try XCTUnwrap(filters.sources.first { $0.id == "easylist" })
             await browser.setFilter(source, enabled: false)
         } else {
             browser.preferences.privacy.blockAds = false
+            // The edit must reach the profile before the rebuild gets an actor turn.
+            checkOptOut()
         }
-        let after = try local.url("/after")
-        await completedNavigation(of: tab) { tab.load(after) }
-        XCTAssertEqual(local.count("/ad.png?slot=/after"), 1)
-        XCTAssertEqual(local.count("/tracker.png?slot=/after"), 0)
+        await fulfillment(of: [compiling], timeout: 15)
+        if !afterRejection {
+            checkOptOut()
+            gate.continuation.finish()
+        }
+        await fulfillment(of: [rejected], timeout: 15)
+        checkOptOut()
     }
 
     func testCategoryEnabledDuringWarmLookupBlocksWithoutRefresh() async throws {
@@ -919,6 +931,7 @@ final class BrowserPrivacyTests: XCTestCase {
         let download = AsyncStream<Void>.makeStream()
         defer { download.continuation.finish() }
         let reject = CurrentValueSubject<Bool, Never>(false)
+        var rejectedTracker = false
         var first = true
         let lists = FilterLists(defaults: fixture.defaults, directory: fixture.directory.appending(path: "Fetched"),
                                 bundled: ["easyprivacy": trackers], store: fixture.ruleStore, fetch: { url in
@@ -944,20 +957,27 @@ final class BrowserPrivacyTests: XCTestCase {
                 _ = await iterator.next()
             }
         }, compiler: { store, id, json in
-            if reject.value { throw CocoaError(.fileWriteUnknown) }
+            if reject.value && id.contains(".filters.") {
+                if json.contains("tracker") { rejectedTracker = true }
+                throw CocoaError(.fileWriteUnknown)
+            }
             return try await store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
         })
         let browser = await fixture.browser(filterLists: lists)
         await browser.prepareContentRules()
         let ads = try XCTUnwrap(lists.sources.first { $0.id == "adguard-base" })
         let privacy = try XCTUnwrap(lists.sources.first { $0.id == "easyprivacy" })
+        let tracker = try XCTUnwrap(browser.profile.filters.first { $0.sources == [privacy.id] }?.list)
+        XCTAssertTrue(browser.profile.activeFilters.contains(tracker))
         let enabling = Task { await browser.setFilter(ads, enabled: true) }
         await fulfillment(of: [fetching], timeout: 15)
         if category {
             let failure = lists.$failed.first { $0.contains(ads.id) }.sink { _ in ready.fulfill() }
             let edit = saved.sink {
+                XCTAssertFalse(browser.profile.activeFilters.contains(tracker))
                 reject.value = true
                 browser.preferences.privacy.blockTrackers = true
+                XCTAssertTrue(browser.profile.activeFilters.contains(tracker))
             }
             defer { failure.cancel(); edit.cancel() }
             browser.preferences.privacy.blockTrackers = false
@@ -965,13 +985,15 @@ final class BrowserPrivacyTests: XCTestCase {
         } else {
             let disabling = Task { await browser.setFilter(privacy, enabled: false) }
             await fulfillment(of: [ready], timeout: 15)
+            XCTAssertFalse(browser.profile.activeFilters.contains(tracker))
             reject.value = true
             await browser.setFilter(privacy, enabled: true)
             await disabling.value
             XCTAssertTrue(lists.failed.contains(privacy.id))
         }
         await enabling.value
-        try await checkBlockedImage("tracker", in: [browser.newTab()])
+        XCTAssertTrue(rejectedTracker)
+        XCTAssertEqual(browser.profile.activeFilters, [tracker])
     }
 
     private func checkBlockedImage(_ image: String, in tabs: [BrowserTab]) async throws {
@@ -994,13 +1016,16 @@ final class BrowserPrivacyTests: XCTestCase {
         defer { fixture.remove() }
         let local = try LocalPageFixture { path in
             if path.contains(".png") { return ("image/png", LocalPageFixture.pixel) }
-            return ("text/html", Data("<img src='/optional.png?slot=\(path)'>".utf8))
+            let html = "<img src='/optional.png?slot=\(path)'><img src='/tracker.png?slot=\(path)'>"
+            return ("text/html", Data(html.utf8))
         }
+        let trackers = fixture.directory.appending(path: "trackers.txt")
+        try edition("1", rule: "/tracker.png$image").write(to: trackers)
         let started = expectation(description: "Optional list requested")
         let response = AsyncStream<Data>.makeStream()
         defer { response.continuation.finish() }
         let directory = fixture.directory.appending(path: "Fetched")
-        let lists = FilterLists(defaults: fixture.defaults, directory: directory, bundled: [:],
+        let lists = FilterLists(defaults: fixture.defaults, directory: directory, bundled: ["easyprivacy": trackers],
                                 store: fixture.ruleStore, fetch: { url in
             XCTAssertEqual(url.lastPathComponent, "2.txt")
             started.fulfill()
@@ -1018,7 +1043,8 @@ final class BrowserPrivacyTests: XCTestCase {
         let waiting = try local.url("/waiting")
         await completedNavigation(of: tab) { tab.load(waiting); _ = tab.displayWebView() }
         XCTAssertEqual(local.count("/optional.png?slot=/waiting"), 1)
-        response.continuation.yield(Data("! Checksum: fixture\n! Version: 1.2\n/optional.png$image".utf8))
+        XCTAssertEqual(local.count("/tracker.png?slot=/waiting"), 0)
+        response.continuation.yield(edition("1.2", rule: "/optional.png$image\n/tracker.png$image"))
         await enabling.value
         let enabled = try local.url("/enabled")
         await completedNavigation(of: tab) { tab.load(enabled) }
@@ -1029,6 +1055,7 @@ final class BrowserPrivacyTests: XCTestCase {
         let disabled = try local.url("/disabled")
         await completedNavigation(of: tab) { tab.load(disabled) }
         XCTAssertEqual(local.count("/optional.png?slot=/disabled"), 1)
+        XCTAssertEqual(local.count("/tracker.png?slot=/disabled"), 0)
     }
 
     func testUnsupportedDownloadKeepsSharedEditionWhileSiblingAdvances() async throws {
