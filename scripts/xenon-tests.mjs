@@ -92,6 +92,7 @@ const phoneSmoke = [held, ...address, shortRail];
 const shared = [...hostedSmoke, ...address, tabs, website];
 const viewport = journey("Viewport", "testScrollingDownTucksTheToolbarsAndScrollingUpReturnsThem");
 const listen = journey("PageTools", "testListeningMakesRoomOnTheSideToolbar");
+const screenshot = journey("PageTools", "testFullPageScreenshotOpensShareSheet");
 const readingVoice = journey("Settings", "testListenVoiceCanFollowSystemSpeech");
 const toolbarHighlight = journey("Settings", "testToolbarHighlightKeepsChosenActionInMore");
 const contextualHighlight = journey("Settings", "testContextualHighlightOffersTheSharedSetting");
@@ -114,6 +115,9 @@ const link = hosted + "/LinkConsentTests/testTappedLinkIsCleanedBeforeTheFirstRe
 const reader = ["testReaderExplainsWhenThePageHasNoArticle", "testLeavingReaderRestoresTheOriginalPageScrollPosition",
   "testWebsiteReaderOpensArticlesOnTheNextVisit"].map(name => journey("PageTools", name));
 const owners = {
+  "Browser/PageOutput": [screenshot, ...["FullPageScreenshotKeepsOneCopyOfEachBandInTheSplitTab",
+    "PrivateLockCancelsPendingScreenshotEvenAfterUnlock", "OversizedPageRefusesScreenshotWithoutSharingAPartialImage",
+    "PrivateLockDismissesMarkup", "PrivateLockDismissesExport"].map(name => session + "/test" + name)],
   "UI/ReaderAppearance": reader,
   "Browser/SpokenArticle": [listen, readingVoice, session + "/testListenToPagePrefersInstalledHighQualityVoicesInTheSpeechLanguage",
     session + "/testOnlyTheFirstListenWithoutAnInstalledVoiceOffersSettings"],
@@ -270,6 +274,7 @@ export function plan(paths, methods = new Map()) {
     }
   }
   if (chosen.has(resizeHighlight)) onPhone([resizeHighlight]);
+  if (chosen.has(screenshot)) onPhone([screenshot]);
   const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
   if (paths.some(packageInput)) result.swift = true;
   if (fallback) result.fallback = fallback;
