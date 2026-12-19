@@ -10,6 +10,11 @@
   "filePattern": "((?:Tests|Fixture)[.]swift|[.]test[.][cm]js)$",
   "baseline": ".github/test-rules-baseline.json",
   "rules": {
+    "snapshot-elements-bound-by-index": {
+      "paths": ["UITests"],
+      "patterns": ["\\ballElementsBoundByIndex\\s*\\.\\s*(?:flatMap|compactMap|map|contains|filter|reduce)\\b"],
+      "message": "test-audit snapshot: read several elements from one app.snapshot(). An element bound by index fails the test when its view leaves between the count and the read."
+    },
     "heavy-filter-publication": {
       "paths": ["Core/Tests"],
       "multiline": true,
