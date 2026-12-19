@@ -509,7 +509,8 @@ class BrowserUITests: XCTestCase {
         guard !app.webViews.matching(identifier: "Page.committed").firstMatch.appears() else {
             origin.mark("committed")
             // The first pages after a simulator boots commit slowest (XEN-315), and a passing test reports no stages,
-            // so the result bundle keeps the timeline of each test process's first ten commits (XEN-317).
+            // so the result bundle keeps the timeline of the first ten commits each test process waits for here,
+            // under the commit stage (XEN-317). Navigations that tests follow without this wait are not counted.
             if Self.tracedCommits < 10 {
                 Self.tracedCommits += 1
                 XCTContext.runActivity(named: "Committed. Fixture saw \(trace(origin, from: mark))") { _ in }
