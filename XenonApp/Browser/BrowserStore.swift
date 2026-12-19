@@ -161,6 +161,8 @@ final class BrowserStore: ObservableObject {
 
         @Published var owesNotes: Bool { didSet { defaults.set(owesNotes, forKey: Keys.owesNotes) } }
         @Published var savingArticles: Set<UUID> = []
+        /// Saves whose parser page process has answered. A slow machine can take seconds to launch one.
+        @Published var parsingArticles: Set<UUID> = []
         @Published var failedArticles: Set<UUID> = []
 
         private let supportsMultipleScenes: Bool
@@ -472,6 +474,10 @@ final class BrowserStore: ObservableObject {
     private(set) var savingArticles: Set<UUID> {
         get { profile.savingArticles }
         set { profile.savingArticles = newValue }
+    }
+    private(set) var parsingArticles: Set<UUID> {
+        get { profile.parsingArticles }
+        set { profile.parsingArticles = newValue }
     }
     private(set) var failedArticles: Set<UUID> {
         get { profile.failedArticles }
@@ -1326,7 +1332,10 @@ final class BrowserStore: ObservableObject {
         guard readingList.contains(where: { $0.id == page.id && $0.offlineCopy == nil }),
               savingArticles.insert(page.id).inserted else { return }
         failedArticles.remove(page.id)
-        defer { savingArticles.remove(page.id) }
+        defer {
+            savingArticles.remove(page.id)
+            parsingArticles.remove(page.id)
+        }
         do {
             let html = try await articles.fetch(page.url)
             // A detached template never loads the page's images or executes its scripts.
@@ -1334,6 +1343,9 @@ final class BrowserStore: ObservableObject {
             let config = WKWebViewConfiguration()
             config.websiteDataStore = .nonPersistent()
             let parser = WKWebView(frame: .zero, configuration: config)
+            // UI tests time the cold launch of the parser's page process apart from the extraction after it.
+            _ = try? await parser.evaluateJavaScript("0")
+            parsingArticles.insert(page.id)
             let result = try await parser.callAsyncJavaScript(#"""
                 const template = document.createElement("template");
                 template.innerHTML = html;
