@@ -69,12 +69,15 @@ extension XCUIElement {
                     withVelocity: XCUIGestureVelocity(600), thenHoldForDuration: 0)
     }
 
-    /// Turns a native switch row over with one tap and waits for the opposite value.
-    /// A tap in the middle can land on the draggable thumb and leave the switch as it was, so tap the open end of
-    /// the track instead. Call it on the row even when the row is itself exposed as a switch.
+    /// Turns a native switch row over with one touch and waits for the opposite value.
+    /// A tap in the middle can land on the draggable thumb and leave the switch as it was, so press the open end of
+    /// the track instead. Holding 0.2 s clears a parent ScrollView's 0.15 s delaysContentTouches timer on loaded
+    /// runners where a 0.05 s synthetic tap inside nested scroll views can be dropped. Call it on the row even when
+    /// the row is itself exposed as a switch.
     func flipSwitch(file: StaticString = #filePath, line: UInt = #line) {
         let isOn = value as? String == "1"
-        switches.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: isOn ? 0.25 : 0.75, dy: 0.5)).tap()
+        switches.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: isOn ? 0.25 : 0.75, dy: 0.5))
+            .press(forDuration: 0.2)
         XCTAssertTrue(settles { self.value as? String == (isOn ? "0" : "1") },
                       "\(self) stayed \(isOn ? "on" : "off") after one tap", file: file, line: line)
     }
@@ -425,11 +428,10 @@ class BrowserUITests: XCTestCase {
         }
         if submitsAddress {
             // A failed load can leave the page before a query sees it, so the request arriving also counts.
+            // Check every quarter second under the same ceiling so a request arriving in the final second is seen.
             let allowed = app.webViews.matching(NSPredicate(format: "identifier IN %@",
                                                             ["Page.requested", "Page.allowed", "Page.committed"])).firstMatch
-            let requested = NSPredicate { _, _ in origin.traffic(route).requests > before.requests || allowed.exists }
-            guard XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: requested, object: nil)],
-                                 timeout: uiTimeout) == .completed else {
+            guard settles({ origin.traffic(route).requests > before.requests || allowed.exists }) else {
                 origin.mark("gave up")
                 return XCTFail("Xenon did not allow the navigation. Fixture saw \(origin.trace(from: mark))",
                                file: file, line: line)

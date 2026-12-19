@@ -1,0 +1,1 @@
+{"entries": [{"category": "Changed", "summary": "New and restored tabs prepare their page scripts and blocking rules in parallel, so pages start loading sooner."}]}

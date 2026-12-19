@@ -739,6 +739,8 @@ final class BrowserStore: ObservableObject {
                 await profile.filterLists.load(compiling: false, settings: profile.preferences.privacy)
                 profile.filtersReady = true
                 profile.updatePrivacy()
+                // Let built-in shields unlock waiting restored pages before compiling missing filter lists.
+                for window in profile.windows.allObjects { await window.privacyUpdateTask?.value }
                 // Category changes during lookup could not schedule their own rebuild.
                 if profile.filters.isEmpty || !profile.filterLists.matchesSelection(profile.preferences.privacy) {
                     _ = await profile.filterLists.rebuild(profile.preferences.privacy).value
@@ -2036,7 +2038,7 @@ final class BrowserStore: ObservableObject {
             let settings = preferences.privacy
             let exceptions = Array(shieldExceptions)
             do {
-                let json = try await Task.detached(priority: .utility) {
+                let json = try await Task.detached(priority: .userInitiated) {
                     try ContentBlockerRuleGenerator.makeJSON(settings: settings, exceptions: exceptions)
                 }.value
                 if currentRuleJSON != json {

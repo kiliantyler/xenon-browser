@@ -128,7 +128,7 @@ final class FilterLists: ObservableObject {
         guard let store else { return [] }
         let request = revision
         if sources.isEmpty {
-            sources = await Task.detached(priority: .utility) {
+            sources = await Task.detached(priority: .userInitiated) {
                 guard let file = Bundle.main.url(forResource: "catalog", withExtension: "json", subdirectory: "FilterLists"),
                       let data = try? Data(contentsOf: file) else { return [] }
                 return (try? JSONDecoder().decode([Source].self, from: data)) ?? []

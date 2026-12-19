@@ -74,7 +74,21 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var darkPages: DarkPages?
     private var cookieAnswers: WKUserScript?
     private var scriptDefaults: AnyCancellable?
+    private var scriptPreparation: Task<Void, Never>?
+    private var webProcessWarmup: Task<Void, Never>?
+    private var installedScripts: InstalledScripts?
     private var lastDarkPreference = false
+
+    private struct InstalledScripts: Equatable {
+        var fingerprinting: Bool
+        var gpc: Bool
+        var dnt: Bool
+        var dark: Bool?
+        var reader: Bool
+        var consent: Bool
+
+        var hasPrivacy: Bool { fingerprinting || gpc || dnt }
+    }
     /// Whether the page holds something of its own at the top of the screen, such as a site's bar.
     @Published private(set) var pinsItsTop = false
     /// Whether the page holds a bar of its own at the bottom of the screen, such as a site's tab bar. Looked
@@ -291,12 +305,18 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         return activate(configuration)
     }
 
-    /// Starts a new tab's page process alongside the keyboard, and records when it answers.
+    /// Starts a new tab's page process alongside the keyboard, installs its page scripts, and records when it answers.
     func prewarm() {
         let webView = displayWebView()
         Task { [weak self] in
-            _ = try? await webView.evaluateJavaScript("0")
-            self?.pageProcessReady = true
+            do { _ = try await webView.evaluateJavaScript("0") } catch { return }
+            await self?.scriptPreparation?.value
+            // Drain WebContent's FIFO queue after installing the page scripts so the first navigation
+            // does not wait behind the user-script IPC batch.
+            if self?.url == nil, self?.loadedWebView === webView {
+                do { _ = try await webView.evaluateJavaScript("0") } catch { return }
+            }
+            if self?.loadedWebView === webView { self?.pageProcessReady = true }
         }
     }
 
@@ -381,10 +401,29 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         webView.registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) {
             [weak self] (_: WKWebView, _: UITraitCollection) in self?.refreshReaderAppearance()
         }
+        installedScripts = nil
         if url != nil { startCoverDeadline() }
         applyPrivacy(to: webView)
-        // A navigation's policy waits for these. Read them while the page process starts and the address is typed.
-        Task { [weak self] in _ = await self?.readPageScripts() }
+        // A navigation's policy waits for these. Read and install them while the page process starts and the address is typed.
+        scriptPreparation?.cancel()
+        scriptPreparation = Task { [weak self, weak webView] in
+            guard let self, let webView else { return }
+            await self.preparePageScripts(for: nil, in: webView)
+        }
+        // A restored tab waits for privacy rules before starting its load; launch the page process in parallel
+        // so it is already running and drained of user-script IPC when the rules arrive.
+        webProcessWarmup?.cancel()
+        webProcessWarmup = nil
+        if let pendingLoad, privacySettings == nil, !shouldDeferPendingLoad(pendingLoad) {
+            webProcessWarmup = Task { [weak self, weak webView] in
+                guard let webView else { return }
+                _ = try? await webView.evaluateJavaScript("0")
+                await self?.scriptPreparation?.value
+                if let self, self.loadedWebView === webView, self.currentNavigation == nil {
+                    _ = try? await webView.evaluateJavaScript("0")
+                }
+            }
+        }
         return webView
     }
 
@@ -394,8 +433,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
               webView.url == nil, !webView.isLoading else { return }
         observations.removeAll()
         scriptDefaults = nil
+        scriptPreparation?.cancel()
+        scriptPreparation = nil
+        webProcessWarmup?.cancel()
+        webProcessWarmup = nil
+        installedScripts = nil
         darkPages = nil
         readerEngine = nil
+        pageProcessReady = false
         pageScriptsReady = false
         cookieAnswers = nil
         loadedWebView = nil
@@ -404,6 +449,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     deinit {
         coverTimeout?.cancel()
         backgroundSuspensionGrace?.cancel()
+        scriptPreparation?.cancel()
+        webProcessWarmup?.cancel()
         observations.forEach { $0.invalidate() }
     }
 
@@ -748,6 +795,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
             url = isPrivate ? Kagi.signedIn(pendingLoad.url, token: kagiToken()) : pendingLoad.url
         }
         self.pendingLoad = nil
+        webProcessWarmup?.cancel()
+        webProcessWarmup = nil
         let navigation = webView.load(URLRequest(url: url))
         track(navigation, restoring: !pendingLoad.countsAsVisit)
     }
@@ -1199,19 +1248,20 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         await darkPages.prepare()
         let source = answersCookies && cookieAnswers == nil ? await PageTools.consentSource.value : nil
         let engine = await reader?.value
-        if darkPages === self.darkPages, !pageScriptsReady { pageScriptsReady = true }
         return (engine, source)
     }
 
-    private func preparePageScripts(for page: URL, in view: WKWebView) async {
+    private func preparePageScripts(for page: URL?, in view: WKWebView) async {
         guard darkPages != nil, view === loadedWebView else { return }
         let (engine, source) = await readPageScripts()
         guard view === loadedWebView else { return }
-        let destination = Self.publicURL(page)
-        stageRules(for: destination, in: view)
+        // A prewarm call must not overwrite theme or script state for a navigation that already started.
+        if page == nil, currentNavigation != nil || committed { return }
+        let destination = (page ?? pendingLoad?.url ?? url).map(Self.publicURL)
+        if let page { stageRules(for: Self.publicURL(page), in: view) }
         let dark = wantsDarkPage(destination, in: view)
-        if engine != nil || answersCookies != (cookieAnswers != nil) {
-            if let engine {
+        if (readerEngine == nil && engine != nil) || answersCookies != (cookieAnswers != nil) || darkPages?.installed == nil {
+            if readerEngine == nil, let engine {
                 readerEngine = WKUserScript(source: engine, injectionTime: .atDocumentEnd,
                                             forMainFrameOnly: true, in: .defaultClient)
             }
@@ -1223,6 +1273,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         } else {
             stageTheme(dark, in: view)
         }
+        if view === loadedWebView, !pageScriptsReady { pageScriptsReady = true }
     }
 
     private func restoreDisplayedPage(in view: WKWebView) {
@@ -1481,20 +1532,31 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     }
 
     private func applyPrivacy(to webView: WKWebView) {
+        let destination = (pendingLoad?.url ?? webView.url ?? url).map(Self.publicURL)
         if let privacySettings {
-            attachRuleLists(to: webView, for: (pendingLoad?.url ?? webView.url ?? url).map(Self.publicURL))
+            attachRuleLists(to: webView, for: destination)
             webView.configuration.defaultWebpagePreferences.allowsContentJavaScript = !privacySettings.blockScripts
         }
-        installScripts(in: webView, dark: darkPages?.installed ?? false)
+        installScripts(in: webView, dark: darkPages?.installed ?? wantsDarkPage(destination, in: webView))
         startPendingLoad(in: webView)
     }
 
     private func installScripts(in webView: WKWebView, dark: Bool) {
+        let desired = InstalledScripts(
+            fingerprinting: privacySettings?.blockFingerprinting == true,
+            gpc: privacySettings?.sendGlobalPrivacyControl == true,
+            dnt: privacySettings?.sendDoNotTrack == true,
+            dark: darkPages?.hasLibrary == true ? dark : nil,
+            reader: readerEngine != nil,
+            consent: answersCookies && cookieAnswers != nil
+        )
+        guard installedScripts != desired else { return }
+        let previous = installedScripts
+        installedScripts = desired
         let controller = webView.configuration.userContentController
-        controller.removeAllUserScripts()
-        if let privacySettings,
-           privacySettings.blockFingerprinting || privacySettings.sendGlobalPrivacyControl || privacySettings.sendDoNotTrack {
-            controller.addUserScript(WKUserScript(
+        let privacyScript: WKUserScript? = if let privacySettings,
+            privacySettings.blockFingerprinting || privacySettings.sendGlobalPrivacyControl || privacySettings.sendDoNotTrack {
+            WKUserScript(
                 source: Self.privacyScript(
                     fingerprintProtection: privacySettings.blockFingerprinting,
                     sendGlobalPrivacyControl: privacySettings.sendGlobalPrivacyControl,
@@ -1502,8 +1564,17 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
                 ),
                 injectionTime: .atDocumentStart,
                 forMainFrameOnly: false
-            ))
+            )
+        } else { nil }
+        // When privacy settings arrive after prewarmed page scripts are already installed, append the
+        // small privacy script instead of removing and re-sending ~1 MB of DarkPages/Readability/Consent scripts.
+        if let previous, let privacyScript, !previous.hasPrivacy,
+           previous.dark == desired.dark, previous.reader == desired.reader, previous.consent == desired.consent {
+            controller.addUserScript(privacyScript)
+            return
         }
+        controller.removeAllUserScripts()
+        if let privacyScript { controller.addUserScript(privacyScript) }
         darkPages?.install(on: controller, enabled: dark)
         if let readerEngine { controller.addUserScript(readerEngine) }
         if answersCookies, let cookieAnswers { controller.addUserScript(cookieAnswers) }
