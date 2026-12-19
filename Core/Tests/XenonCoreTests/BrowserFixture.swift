@@ -98,12 +98,40 @@ extension XCTestCase {
         return window
     }
 
-    /// The file can finish before WebKit restores the address of the document that stayed open.
-    @MainActor func observeDownload(_ downloads: DownloadStore, in view: WKWebView, returningTo page: URL,
-                                    fulfilling expectation: XCTestExpectation) -> AnyCancellable {
-        downloads.$completed.combineLatest(view.publisher(for: \.url))
+    /// Observe the response and publication before acting. WebKit can restore the original address last.
+    @MainActor func observeDownload(_ downloads: DownloadStore, in tab: BrowserTab, returningTo page: URL,
+                                    from server: LocalPageFixture, path: String,
+                                    file: StaticString = #filePath, line: UInt = #line,
+                                    action: @MainActor () async throws -> Void) async throws {
+        let view = try XCTUnwrap(tab.loadedWebView)
+        let sent = server.nextResponse(for: path)
+        let done = XCTestExpectation(description: "The file was published and WebKit restored the page")
+        let observer = downloads.$completed.combineLatest(view.publisher(for: \.url))
             .first { file, address in file != nil && address == page }
-            .sink { _ in expectation.fulfill() }
+            .sink { _ in done.fulfill() }
+        tab.downloads = downloads
+        defer {
+            observer.cancel()
+            tab.downloads = nil
+            if view.isLoading { view.stopLoading() }
+            // Removing the observer alone leaves the background session retrying a retired fixture.
+            for transfer in downloads.transfers { downloads.cancel(transfer) }
+        }
+
+        let start = server.mark("download action")
+        try await action()
+        let result = await XCTWaiter().fulfillment(of: [sent, done], timeout: 15)
+        guard result == .completed else {
+            let traffic = server.traffic(path)
+            let stage = if traffic.requests == 0 { "no complete request" }
+                else if traffic.responses == 0 { "response unfinished" }
+                else if downloads.completed == nil { "file unpublished" }
+                else { "page address not restored" }
+            XCTFail("Download stalled: \(stage). \(server.trace(from: start))", file: file, line: line)
+            return
+        }
+        XCTAssertEqual(view.url, page, file: file, line: line)
+        XCTAssertTrue(downloads.transfers.isEmpty, file: file, line: line)
     }
 
     /// Waits off the main actor, so a fixture can hold a response until the test has looked at the page.

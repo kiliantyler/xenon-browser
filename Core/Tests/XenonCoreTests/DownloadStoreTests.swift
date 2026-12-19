@@ -18,18 +18,17 @@ final class DownloadStoreTests: XCTestCase {
         let browser = await fixture.browser()
         await browser.prepareContentRules()
         let tab = try XCTUnwrap(browser.selectedTab)
-        tab.downloads = downloads
         let view = tab.displayWebView()
         let page = try local.url("/article")
         await completedNavigation(of: tab) { tab.load(page) }
-        let saved = expectation(description: "The full file is in Downloads and the article is still open")
-        let observer = observeDownload(downloads, in: view, returningTo: page, fulfilling: saved)
-        defer { observer.cancel() }
-        _ = try await view.evaluateJavaScript("document.querySelector('a').click()")
-        await fulfillment(of: [saved], timeout: 15)
+        try await observeDownload(downloads, in: tab, returningTo: page, from: local, path: "/notes.txt") {
+            _ = try await view.evaluateJavaScript("document.querySelector('a').click()")
+        }
         let file = try XCTUnwrap(downloads.completed)
         XCTAssertEqual(file.lastPathComponent, "notes.txt")
         XCTAssertEqual(try Data(contentsOf: file), bytes)
+        await downloads.refresh()
+        XCTAssertEqual(downloads.files, [file])
         XCTAssertEqual(local.count("/notes.txt"), 1)
         XCTAssertFalse(local.sentCookieOrReferrer("/notes.txt"), "An anonymous background request must omit page identity")
     }

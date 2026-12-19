@@ -315,19 +315,15 @@ extension BrowserSessionTests {
         }
         let tab = try XCTUnwrap(browser.selectedTab)
         let downloads = DownloadStore(directory: fixture.directory.appending(path: "Downloads"))
-        tab.downloads = downloads
         let view = tab.displayWebView()
         let window = try showing(view)
         defer { window.isHidden = true; window.rootViewController = nil }
         let page = try local.url()
         await completedNavigation(of: tab) { tab.load(page) }
         tab.toggleDarkPage()
-        let finished = expectation(description: "The navigation became a download")
-        let observer = observeDownload(downloads, in: view, returningTo: page, fulfilling: finished)
-        defer { observer.cancel() }
-        _ = try await view.evaluateJavaScript("location.href = '/file.bin'")
-        await fulfillment(of: [finished], timeout: 15)
-        XCTAssertEqual(view.url, page)
+        try await observeDownload(downloads, in: tab, returningTo: page, from: local, path: "/file.bin") {
+            _ = try await view.evaluateJavaScript("location.href = '/file.bin'")
+        }
         XCTAssertTrue(tab.isDarkPage)
         let result = try await view.callAsyncJavaScript("""
             const frame = document.createElement('iframe');
