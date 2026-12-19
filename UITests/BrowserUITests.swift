@@ -426,8 +426,10 @@ class BrowserUITests: XCTestCase {
     /// allowing the response, WebKit committing the document, then the page drawing) has its own ceiling and a
     /// failure says which stage stalled. Pass `createsPage` when the action creates the tab's web view (Undo of a
     /// closed tab, Reopen Closed Tab, a History row with no tab open), or `relaunches` when `action` launches or
-    /// restarts the app to restore one: WebKit then launches the page's process at the action, so the page starting
-    /// its load is a stage of its own before the response is timed. Pass `submitsAddress` when `action` submits an
+    /// restarts the app to restore one: WebKit then launches the page's process at the action, so WebKit starting
+    /// the page's load is a stage of its own, under the cold-launch ceiling, before the request is timed. Xenon
+    /// allows such a navigation before the process can start it: on hosted iPads 3.6–5 s before (XEN-284), so only
+    /// WebKit's start ends the stage. Pass `submitsAddress` when `action` submits an
     /// address: WebKit connects at once, but Xenon puts the keyboard away and readies the page's scripts before it
     /// allows the request, so Xenon allowing the navigation is a stage of its own. Pass `commits: false` for a
     /// response that does not commit a page (a failed load or a background fetch).
@@ -436,10 +438,10 @@ class BrowserUITests: XCTestCase {
                               file: StaticString = #filePath, line: UInt = #line) rethrows {
         guard let origin else { return XCTFail("Missing local origin", file: file, line: line) }
         // Resolved on use, so an action that first launches the app starts the timing.
-        var started: XCUIElement {
+        var marked: XCUIElement {
             app.webViews.matching(NSPredicate(format: "identifier BEGINSWITH 'Page.'")).firstMatch
         }
-        if createsPage, !relaunches, started.exists {
+        if createsPage, !relaunches, marked.exists {
             return XCTFail("A page on screen had already started loading before the action", file: file, line: line)
         }
         let before = origin.traffic(route)
@@ -447,14 +449,17 @@ class BrowserUITests: XCTestCase {
         let mark = origin.mark("action for \(route)")
         try action()
         origin.mark("action returned")
-        if (createsPage || relaunches), !started.appears(within: createsPage ? pageStartTimeout : uiTimeout) {
+        let started = app.webViews.matching(NSPredicate(format: "identifier IN %@",
+                                                        ["Page.started", "Page.allowed", "Page.committed"])).firstMatch
+        if (createsPage || relaunches), !started.appears(within: pageStartTimeout) {
             return XCTFail("WebKit did not start the page's load", file: file, line: line)
         }
         if submitsAddress {
             // A failed load can leave the page before a query sees it, so the request arriving also counts.
             // Check every quarter second under the same ceiling so a request arriving in the final second is seen.
             let allowed = app.webViews.matching(NSPredicate(format: "identifier IN %@",
-                                                            ["Page.requested", "Page.allowed", "Page.committed"])).firstMatch
+                                                            ["Page.requested", "Page.started", "Page.allowed",
+                                                             "Page.committed"])).firstMatch
             guard settles({ origin.traffic(route).requests > before.requests || allowed.exists }) else {
                 origin.mark("gave up")
                 return XCTFail("Xenon did not allow the navigation. Fixture saw \(trace(origin, from: mark))",
@@ -467,9 +472,13 @@ class BrowserUITests: XCTestCase {
         }
         origin.mark("gave up")
         let after = origin.traffic(route)
-        // Xenon marks the page once it lets WebKit send the request, so a missing request names who held it.
-        let holder = app.webViews.matching(identifier: "Page.requested").firstMatch.exists
-            ? "after Xenon allowed the navigation" : "while Xenon had not allowed the navigation"
+        // Xenon marks the page once it lets WebKit send the request and again once WebKit starts it, so a missing
+        // request names who held it.
+        let holder = app.webViews.matching(identifier: "Page.started").firstMatch.exists
+            ? "after WebKit started the load"
+            : app.webViews.matching(identifier: "Page.requested").firstMatch.exists
+            ? "after Xenon allowed the navigation, before WebKit started it"
+            : "while Xenon had not allowed the navigation"
         let stage = app.state != .runningForeground ? "the app left the foreground, state \(app.state.rawValue)"
             : after.responses > before.responses ? "the response finished late"
             : after.requests > before.requests ? "the request arrived but its response did not finish"

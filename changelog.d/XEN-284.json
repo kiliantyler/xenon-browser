@@ -1,1 +1,1 @@
-{"skip": "Traces when each stage of a navigation happens for UI tests; browsing is unchanged."}
+{"skip": "Marks when WebKit starts a page and traces each stage of a navigation for UI tests; browsing is unchanged."}

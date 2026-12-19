@@ -484,8 +484,33 @@ final class BrowserPrivacyTests: XCTestCase {
         await fulfillment(of: [sent], timeout: 5)
         // UI tests name a missing request by this mark: Xenon sets it before WebKit may send the request.
         XCTAssertTrue(opened.allowedNavigation)
-        XCTAssertTrue(["Page.requested", "Page.allowed", "Page.committed"].contains(opened.loadedWebView?.accessibilityIdentifier ?? ""),
+        XCTAssertTrue(["Page.requested", "Page.started", "Page.allowed", "Page.committed"]
+                        .contains(opened.loadedWebView?.accessibilityIdentifier ?? ""),
                       "BrowserTab must sync the navigation stage onto the web view before SwiftUI redraws")
+    }
+
+    /// UI tests give a page whose action creates its web view a ceiling of its own for WebKit to launch the page's
+    /// process and start the load, then time the request. Xenon allows the navigation before WebKit starts it, on a
+    /// hosted iPad by up to 5 s while the process launches, so only WebKit starting the load may mark it started.
+    func testAPageReadsStartedOnlyOnceWebKitStartsItsLoad() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        let tab = browser.newTab()
+        let view = tab.displayWebView()
+        let capture = NavigationCapture()
+        view.navigationDelegate = capture
+        let url = try XCTUnwrap(URL(string: "http://example.test/page"))
+        let navigation = try XCTUnwrap(view.load(URLRequest(url: url)))
+        await fulfillment(of: [capture.captured], timeout: 15)
+        view.navigationDelegate = tab
+        let action = try XCTUnwrap(capture.action)
+        let (decision, _) = await tab.webView(view, decidePolicyFor: action, preferences: WKWebpagePreferences())
+        XCTAssertEqual(decision, .allow)
+        XCTAssertEqual(view.accessibilityIdentifier, "Page.requested",
+                       "Xenon allowed the navigation; WebKit has not started it")
+        tab.webView(view, didStartProvisionalNavigation: navigation)
+        XCTAssertEqual(view.accessibilityIdentifier, "Page.started", "WebKit started the page's load")
     }
 
     func testLocalRulesReachFirstAndLazyPagesAndFollowSiteAndPrivateSettings() async throws {

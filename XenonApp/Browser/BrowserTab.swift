@@ -227,6 +227,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published private(set) var allowedResponse = false { didSet { syncNavigationMarker() } }
     /// Xenon allowed the main frame's navigation to the address last loaded, so WebKit can send its request.
     @Published private(set) var allowedNavigation = false { didSet { syncNavigationMarker() } }
+    /// WebKit started the main frame's load of that address, so its request is on its way. On a page process
+    /// launched for the load, this comes seconds after Xenon allowed it on a loaded machine.
+    @Published private(set) var startedNavigation = false { didSet { syncNavigationMarker() } }
     /// Whether the tab's page process has answered, to a new tab's no-op script or by starting a load.
     /// A slow machine can take seconds to launch one.
     @Published private(set) var pageProcessReady = false { didSet { syncNavigationMarker() } }
@@ -236,9 +239,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// are read and the blocking rules have arrived. UI tests time a first request from here.
     var readyToLoad: Bool { committed || pageProcessReady && pageScriptsReady && privacySettings != nil }
     /// UI tests time each stage of a navigation from here: WebKit starting the page's process, Xenon allowing
-    /// the navigation, Xenon allowing the page's response, then WebKit committing the document.
+    /// the navigation, WebKit starting its load, Xenon allowing the page's response, then WebKit committing the
+    /// document.
     var navigationMarker: String? {
-        committed ? "Page.committed" : allowedResponse ? "Page.allowed"
+        committed ? "Page.committed" : allowedResponse ? "Page.allowed" : startedNavigation ? "Page.started"
             : allowedNavigation ? "Page.requested" : pageProcessReady ? "Page.ready" : nil
     }
 
@@ -549,6 +553,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         committed = false
         allowedResponse = false
         if !started { allowedNavigation = false }
+        startedNavigation = started
         startCoverDeadline()
     }
 
@@ -773,6 +778,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         committed = false
         allowedResponse = false
         allowedNavigation = false
+        startedNavigation = false
         attemptedBundledRecovery = false
         recovering = false
         heldForRules = false
@@ -1714,6 +1720,7 @@ extension BrowserTab: WKNavigationDelegate {
         guard loadedWebView === webView, let navigation, !retired.contains(navigation) else { return }
         cancelPanel()
         track(navigation, started: true)
+        startedNavigation = true
         holdPage(of: webView)
         // Only the page process reports a load it started.
         if !pageProcessReady { pageProcessReady = true }
@@ -2365,4 +2372,3 @@ private extension UIImage {
         }
     }
 }
-
