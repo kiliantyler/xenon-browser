@@ -1,0 +1,33 @@
+name: Check dependencies
+on: workflow_dispatch
+
+# GitHub Scheduler dispatches this workflow on main. A maintainer selects one
+# candidate from its report for pnpm tool-updates --pr in a clean checkout.
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci
+      - name: Compare direct pins with stable releases
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          status=0
+          node scripts/tool-updates.cjs > "$RUNNER_TEMP/pins" || status=$?
+          cat "$RUNNER_TEMP/pins"
+          {
+            echo 'Run pnpm tool-updates --pr ID --ticket XEN-N on a clean main checkout to propose one update.'
+            echo '~~~'
+            cat "$RUNNER_TEMP/pins"
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" = 1 ] && grep -q '^update ' "$RUNNER_TEMP/pins"; then exit 0; fi
+          exit "$status"

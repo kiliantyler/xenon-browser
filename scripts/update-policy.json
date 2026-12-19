@@ -1,0 +1,32 @@
+{
+  "holds": {
+    "node": "Keep the shared LTS major until all runners support the next line.",
+    "xcode": "Verify the version on both signing and verification images.",
+    "rust": "Verify all three AdblockFFI targets before moving the toolchain."
+  },
+  "assets": [
+    {
+      "source": "https://github.com/primer/octicons",
+      "license": "MIT",
+      "files": {
+        "GitHubMark.imageset/github-mark.svg": "4fa9d86cf57ad56c9c563221700423f535cbabe79d5bf28619eef351574b9b59"
+      }
+    },
+    {
+      "source": "https://github.com/simple-icons/simple-icons",
+      "license": "CC0",
+      "files": {
+        "GitBookMark.imageset/GitBookMark.svg": "8acc90ecad34f08d236416a171d5675c64276c2698429be65456efe001809962",
+        "GitKrakenMark.imageset/GitKrakenMark.svg": "bb2b6214dd20b3807056f83b43360f12d93bb9f934fceb1f055532679aa3e75f",
+        "GitMark.imageset/GitMark.svg": "abb91d942f49c40c00695e545b3859b87458eb2a6f65da8ac88f174fa261290a"
+      }
+    },
+    {
+      "source": "https://about.gitlab.com/press/press-kit/",
+      "license": "GitLab trademark",
+      "files": {
+        "GitLabMark.imageset/GitLabMark.svg": "a7989957b4135c1e16bd4f14813e09421bd1f9133b47d8c2512495c57067d699"
+      }
+    }
+  ]
+}
