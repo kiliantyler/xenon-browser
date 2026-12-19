@@ -365,7 +365,11 @@ final class FeedbackTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(payload.diagnostics).contains("secret"))
         XCTAssertFalse(payload.body.contains("Saved notes"))
         let email = await review.supportEmail(snapshot: snapshot)
-        XCTAssertEqual(email.subject, "Xenon closed unexpectedly.")
+        let prefix = "Xenon Crash Report - "
+        XCTAssertTrue(email.subject.hasPrefix(prefix), email.subject)
+        XCTAssertNotNil(UUID(uuidString: String(email.subject.dropFirst(prefix.count))))
+        let another = await review.supportEmail(snapshot: snapshot)
+        XCTAssertNotEqual(another.subject, email.subject)
         XCTAssertEqual(email.body, review.draft.notes)
         let attachment = String(decoding: try XCTUnwrap(email.diagnostics), as: UTF8.self)
         XCTAssertTrue(attachment.hasPrefix(try XCTUnwrap(payload.diagnostics)))

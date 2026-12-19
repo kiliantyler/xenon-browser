@@ -957,8 +957,13 @@ final class SettingsUITests: BrowserUITests {
         let changedElsewhere = NSPredicate(format: "label BEGINSWITH %@", "This report changed in another window")
         XCTAssertFalse(app.staticTexts.matching(changedElsewhere).firstMatch.exists)
         // Simulators have no configured Mail account. The fallback must still offer the diagnostics file.
-        email.tap()
-        XCTAssertTrue(app.buttons["Share Diagnostics"].appears(), "Email Support should prepare the reviewed diagnostics")
+        revealSettingsControl(email)
+        let row = app.cells.containing(.button, identifier: "Email Support").firstMatch
+        XCTAssertTrue(row.appears())
+        captureHighlight("Email Support row")
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["Share Diagnostics"].appears(), "The trailing end of Email Support must open the draft")
+        captureHighlight("Email Support with diagnostics")
     }
 
     func testAcknowledgementsCreditAComponentWithItsLicence() {

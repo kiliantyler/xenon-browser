@@ -507,11 +507,12 @@ struct FeedbackComposerView: View {
                 ))
                 .disabled(!store.isEditable)
                 if !draft.usesAITriage {
-                    BrowserControl(title: "Email Support", symbol: "envelope") {
+                    Button("Email Support") {
                         preparingEmail = true
                         Task {
                             email = await store.supportEmail(snapshot: reviewedSnapshot)
                             preparingEmail = false
+                            browser.haptics.play(.tap)
                         }
                     }
                     .disabled(preparingEmail || (draft.includeDiagnostics && reviewedSnapshot == nil))

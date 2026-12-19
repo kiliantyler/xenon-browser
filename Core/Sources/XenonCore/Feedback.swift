@@ -751,7 +751,7 @@ public final class XenonFeedbackStore {
     public struct SupportEmail: Identifiable, Sendable {
         public static let recipient = "support@xenonbrowser.com"
         public static let filename = "Xenon Diagnostics.txt"
-        public let id = UUID()
+        public let id: UUID
         public let subject: String
         public let body: String
         public let diagnostics: Data?
@@ -773,7 +773,10 @@ public final class XenonFeedbackStore {
     }
 
     public func supportEmail(snapshot: XenonDiagnosticsSnapshot?) async -> SupportEmail {
-        let subject = fallbackTitle
+        // Use the new mail draft's identity, never the session marker or feedback request ID.
+        let id = UUID()
+        let crash = isCrashReport || (draft.kind == .bug && draft.picks(.crashOrFreeze))
+        let subject = crash ? "Xenon Crash Report - \(id.uuidString)" : fallbackTitle
         let body = draft.notes
         let preview = diagnosticsPreview(snapshot: snapshot)
         let reports = diagnosticReports
@@ -783,7 +786,7 @@ public final class XenonFeedbackStore {
                 file?.append(Data("\n\n".utf8))
                 file?.append(stacks)
             }
-            return SupportEmail(subject: subject, body: body, diagnostics: file)
+            return SupportEmail(id: id, subject: subject, body: body, diagnostics: file)
         }.value
     }
 
