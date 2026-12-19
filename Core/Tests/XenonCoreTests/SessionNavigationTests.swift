@@ -121,7 +121,10 @@ extension BrowserSessionTests {
         let view = tab.displayWebView()
         let window = try showing(view)
         defer { window.isHidden = true; window.rootViewController = nil }
-        await completedNavigation(of: tab) { tab.load(url) }
+        // The tab replaces every user script when it first installs its own, so add the clock only after it has.
+        guard await completedNavigation(of: tab, action: { tab.load(url) }) else {
+            throw XCTestError(.failureWhileWaiting)
+        }
         // Install the clock before the next document's consent script, in its isolated world only.
         let world = WKContentWorld.world(name: "XenonConsent")
         view.configuration.userContentController.addUserScript(WKUserScript(source: """
@@ -213,13 +216,15 @@ extension BrowserSessionTests {
         let view = tab.displayWebView()
         let window = try showing(view)
         defer { window.isHidden = true; window.rootViewController = nil }
-        await completedNavigation(of: tab) { tab.load(page) }
+        // The tab replaces every user script when it first installs its own, so add the hook only after it has.
+        guard await completedNavigation(of: tab, action: { tab.load(page) }) else { return }
         // The pinned engine calls window.focus after both success and failure, even on an unfocused view.
         view.configuration.userContentController.addUserScript(WKUserScript(source: """
             const focusWindow = window.focus.bind(window);
             window.focus = () => { focusWindow(); document.dispatchEvent(new Event('finished')); };
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .world(name: "XenonConsent")))
-        await completedNavigation(of: tab) { tab.load(page.appendingPathComponent("banner")) }
+        let next = page.appendingPathComponent("banner")
+        guard await completedNavigation(of: tab, action: { tab.load(next) }) else { return }
         await fulfillment(of: [finished], timeout: 15)
         XCTAssertEqual(banner.submissions("/finished"), ["POST \(saved)"])
     }

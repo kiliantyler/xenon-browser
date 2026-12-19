@@ -47,6 +47,12 @@
       "patterns": ["\\.popoverPresentationController\\?\\.sourceView\\s*===\\s*\\w+\\s*\\|\\|\\s*\\w+\\.popoverPresentationController\\s*==\\s*nil"],
       "message": "test-audit host: verify the presenter on every layout and the source view on popover layouts. A compact sheet can have a popover controller without an anchor."
     },
+    "unheld-script-after-unchecked-navigation": {
+      "paths": ["Core/Tests"],
+      "multiline": true,
+      "patterns": ["\\n\\s*(?:try )?await completedNavigation\\((?:(?!\\n    \\}|completedNavigation\\()[\\s\\S])*?\\.addUserScript\\("],
+      "message": "test-audit unheld: the tab replaces every user script when it first installs its own. Add a test's user script only after `guard await completedNavigation(...)` reports the tab finished its navigation, and stop when it did not."
+    },
     "clock-band-after-scroll": {
       "paths": ["Core/Tests"],
       "multiline": true,
