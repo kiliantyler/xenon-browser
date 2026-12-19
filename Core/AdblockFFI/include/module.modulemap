@@ -1,0 +1,4 @@
+module AdblockFFI {
+    header "AdblockFFI.h"
+    export *
+}

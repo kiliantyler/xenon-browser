@@ -1,15 +1,14 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
-const { readdirSync, statSync } = require("node:fs");
 const { select } = require("@maudecode/ci/lib/suites.js");
 const config = require("../.github/ci-suites.json");
 
 const everySuite = Object.keys(config.suites);
+// Ignore local Cargo and Blaze outputs under Core just as Git does.
 const filesUnder = (dir) =>
-  readdirSync(dir, { recursive: true })
-    .map((name) => `${dir}/${name}`)
-    .filter((path) => statSync(path).isFile());
+  execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", dir], { encoding: "utf8" })
+    .split("\0").filter(Boolean);
 
 test("a documentation or release-note change runs no suite", () => {
   for (const path of ["changelog.d/XEN-1.json", "README.md", "AGENTS.md", "ENGINE.md", "NOTICE.md", "LICENSE", "design-qa.md", "site/README.md", ".github/pull_request_template.md", ".coderabbit.yaml", ".gitignore", ...filesUnder("Docs")]) {
@@ -18,7 +17,7 @@ test("a documentation or release-note change runs no suite", () => {
 });
 
 test("an app, package or project change runs only the iOS suite", () => {
-  for (const path of [...filesUnder("XenonApp"), ...filesUnder("Core"), ...filesUnder("UITests"), ...filesUnder("Config"), "project.yml", "Package.swift", "Xenon.xcodeproj/project.pbxproj", "scripts/xcodegen.cjs", "scripts/third-party.sh", "scripts/third-party.json", "scripts/check-filter-catalog.mjs", "scripts/third-party.test.mjs", "scripts/check-responsiveness.mjs"]) {
+  for (const path of [...filesUnder("XenonApp"), ...filesUnder("Core"), "rust-toolchain.toml", ...filesUnder("UITests"), ...filesUnder("Config"), "project.yml", "Package.swift", "Xenon.xcodeproj/project.pbxproj", "scripts/xcodegen.cjs", "scripts/third-party.sh", "scripts/third-party.json", "scripts/check-filter-catalog.mjs", "scripts/third-party.test.mjs", "scripts/check-responsiveness.mjs"]) {
     assert.deepEqual(select(config, [path]).selected, ["ios"], path);
   }
 });

@@ -52,6 +52,12 @@ pnpm xcodegen generate
 open Xenon.xcodeproj
 ```
 
+Build on Apple silicon with [rustup](https://rustup.rs/) on PATH. Before Xcode resolves dependencies,
+`pnpm xcodegen generate` runs `scripts/third-party.sh --build`. Cargo uses `rust-toolchain.toml` and the
+locked dependencies in `Core/AdblockFFI/Cargo.lock` to build `.build/AdblockFFI.xcframework` for iOS,
+the simulator and macOS package tests. Run the same script after changing the bridge or deleting
+`.build` before using Xcode or SwiftPM directly. The local test runner and pre-push hook run it automatically.
+
 Run the frozen install before Xcode builds and Swift package tests, including after a dependency change.
 Xcode bundles the Public Suffix List, Dark Reader, Consent-O-Matic, its offline rules and license texts from the
 frozen install. To update the Public Suffix List or Consent-O-Matic, change its Git commit in `package.json` and

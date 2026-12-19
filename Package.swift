@@ -19,9 +19,11 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-crypto.git", revision: "b0b1963823fe828065ef49c09c8c9489f43cf7be")
     ],
     targets: [
+        .binaryTarget(name: "AdblockFFI", path: ".build/AdblockFFI.xcframework"),
         .target(
             name: "XenonCore",
             dependencies: [
+                "AdblockFFI",
                 .product(name: "FeedbackIntakeClient", package: "feedback-intake"),
                 .product(name: "X509", package: "swift-certificates"),
                 .product(name: "SwiftASN1", package: "swift-asn1"),

@@ -66,6 +66,17 @@ struct FilterListTests {
         #expect(FilterListConverter.version(of: "[Adblock Plus 2.0]\n! Version: 202612100130\n! Title: EasyList") == "202612100130")
     }
 
+    @Test func uBlockFrameAndNegatedPartyOptionsKeepTheirRestrictions() throws {
+        let made = FilterListConverter.ruleLists(from: """
+        ||ads.example^$frame,3p
+        ||metrics.example^$script,~1p
+        """)
+        #expect(made.skipped == 0)
+        let blocks = try made.lists.flatMap { try rules($0) }.filter { $0["action"]?["type"] as? String == "block" }
+        #expect(blocks.compactMap { $0["trigger"]?["resource-type"] as? [String] } == [["document"], ["script"]])
+        #expect(blocks.compactMap { $0["trigger"]?["load-type"] as? [String] } == [["third-party"], ["third-party"]])
+    }
+
     @Test func overlappingListsSpendOneRulePerSharedFilter() throws {
         let ads = "||ads.example^\n##.sponsor\n||only-ads.example^"
         let mobile = "  ||ads.example^  \n##.sponsor\n||only-mobile.example^"
