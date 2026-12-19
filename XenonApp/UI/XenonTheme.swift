@@ -349,10 +349,19 @@ struct XenonTheme {
 struct Snowpack {
     /// Each small landing column holds up to three overlapping grains.
     static let spacing: CGFloat = 2
-    static func diameter(_ depth: CGFloat) -> CGFloat { 1.0 + depth * 1.35 }
 
-    private static func landingY(_ surface: CGFloat, depth: Int) -> CGFloat {
-        surface - spacing * (0.3 + CGFloat(depth) * 0.75)
+    /// One or two physical pixels, including on 3x displays. A fractional origin blurs a flake over extra pixels.
+    static func speck(x: CGFloat, y: CGFloat, depth: CGFloat, scale: CGFloat) -> CGRect {
+        let side: CGFloat = depth < 0.55 ? 1 : 2
+        return CGRect(x: (x * scale).rounded() / scale, y: (y * scale).rounded() / scale,
+                      width: side / scale, height: side / scale)
+    }
+
+    var scale: CGFloat = 2
+    private var layerHeight: CGFloat { 2 / scale }
+
+    private func landingY(_ surface: CGFloat, depth: Int) -> CGFloat {
+        surface - layerHeight * (0.5 + CGFloat(depth))
     }
 
     struct Ledge {
@@ -381,6 +390,7 @@ struct Snowpack {
 
     private(set) var flakes: [Flake] = []
     private var previous: [UUID: CGRect] = [:]
+    private var deposits: [[Int]] = []
     private var supply = 0.0
     private var sequence = 0
 
@@ -440,7 +450,7 @@ struct Snowpack {
                         let column = Int((f.x - edge.frame.minX) / Self.spacing)
                         let depth = heights[index][column]
                         if depth < 3 {
-                            f.y = Self.landingY(next.y, depth: depth)
+                            f.y = landingY(next.y, depth: depth)
                             heights[index][column] += 1
                             continue
                         }
@@ -463,7 +473,7 @@ struct Snowpack {
                 guard let contact = edge.surface(at: f.x), abs(contact.slope) < 0.94 else { continue }
                 let column = Int((f.x - edge.frame.minX) / Self.spacing)
                 let depth = heights[index][column]
-                let y = Self.landingY(contact.y, depth: depth)
+                let y = landingY(contact.y, depth: depth)
                 // The layer can rise during this step if another flake landed in the same column.
                 guard depth < 3, oldY <= contact.y, f.y >= y else { continue }
                 f.y = y
@@ -476,6 +486,28 @@ struct Snowpack {
         }
         flakes.removeAll { $0.y > size.height + 8 || $0.y < -120 || $0.x < -8 || $0.x > size.width + 8 }
         previous = indices.mapValues { ledges[$0].frame }
+        deposits = heights
+    }
+
+    /// Join adjacent deposits into one thin ridge, following the same curve used for collisions.
+    func snowline(on ledges: [Ledge]) -> CGPath {
+        let path = CGMutablePath()
+        for (edge, columns) in zip(ledges, deposits) where columns.contains(where: { $0 > 0 }) {
+            var floor: [CGPoint] = []
+            for i in columns.indices {
+                let left = i == 0 ? 0 : columns[i - 1]
+                let right = i + 1 == columns.count ? 0 : columns[i + 1]
+                let depth = CGFloat(left + 2 * columns[i] + right) / 4
+                let x = min(edge.frame.maxX, edge.frame.minX + (CGFloat(i) + 0.5) * Self.spacing)
+                guard let contact = edge.surface(at: x) else { continue }
+                let top = CGPoint(x: x, y: contact.y - depth * layerHeight)
+                if floor.isEmpty { path.move(to: top) } else { path.addLine(to: top) }
+                floor.append(CGPoint(x: x, y: contact.y))
+            }
+            for point in floor.reversed() { path.addLine(to: point) }
+            path.closeSubpath()
+        }
+        return path
     }
 }
 
@@ -551,6 +583,7 @@ private struct SnowField: UIViewRepresentable {
     }
 
     func updateUIView(_ field: Field, context: Context) {
+        field.scale = context.environment.displayScale
         field.pane = pane
         field.orientation = orientation
         field.settled.shadowColor = UIColor(theme.secondary).cgColor
@@ -569,6 +602,14 @@ private struct SnowField: UIViewRepresentable {
         var id = UUID()
         weak var motion: SnowMotion?
         private var pack = Snowpack()
+        var scale: CGFloat {
+            get { pack.scale }
+            set {
+                pack.scale = newValue
+                settled.contentsScale = newValue
+                airborne.contentsScale = newValue
+            }
+        }
         private var link: CADisplayLink?
         private var last: CFTimeInterval?
 
@@ -602,6 +643,7 @@ private struct SnowField: UIViewRepresentable {
             let sky = motion.skies[id]?.isEmpty == false
             let dt = min(0.05, display.timestamp - (last ?? display.timestamp))
             last = display.timestamp
+            guard dt > 0 else { return }
             let ledges = motion.ledges[id]?.values.compactMap { edge -> Snowpack.Ledge? in
                 guard edge.frame.intersects(pane), edge.frame.width > 4 else { return nil }
                 let local = edge.frame.offsetBy(dx: -pane.minX, dy: -pane.minY)
@@ -609,19 +651,13 @@ private struct SnowField: UIViewRepresentable {
             } ?? []
             pack.precipitate(in: bounds.size, on: ledges, sky: sky, seconds: dt)
             pack.step(seconds: dt, size: bounds.size, ledges: ledges, force: motion.force(at: .now, orientation: orientation))
-            let piled = CGMutablePath(), flying = CGMutablePath()
-            for f in pack.flakes {
-                if f.support != nil {
-                    let r = Snowpack.spacing * 0.75
-                    piled.addEllipse(in: CGRect(x: f.x - r, y: f.y - 0.8 * r, width: 2 * r, height: 1.6 * r))
-                } else if sky || f.loose {
-                    let d = Snowpack.diameter(f.depth)
-                    flying.addEllipse(in: CGRect(x: f.x - d / 2, y: f.y - d / 2, width: d, height: d))
-                }
+            let flying = CGMutablePath()
+            for f in pack.flakes where f.support == nil && (sky || f.loose) {
+                flying.addRect(Snowpack.speck(x: f.x, y: f.y, depth: f.depth, scale: scale))
             }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            settled.path = piled
+            settled.path = pack.snowline(on: ledges)
             airborne.path = flying
             CATransaction.commit()
         }
@@ -630,6 +666,7 @@ private struct SnowField: UIViewRepresentable {
 
 /// The still sky is always present. Only the flakes need a moving timeline.
 struct Snowfall: View {
+    @Environment(\.displayScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
 
@@ -645,9 +682,8 @@ struct Snowfall: View {
                         let x = (seed * 0.754877).truncatingRemainder(dividingBy: 1) * size.width
                         let y = (seed * 83 + time * (16 + depth * 30)).truncatingRemainder(dividingBy: height)
                         let drift = 12 * sin(time * 0.8 + seed) + 5 * sin(time * 1.3 + seed * 3)
-                        let side = Snowpack.diameter(depth)
-                        let flake = CGRect(x: x + drift, y: y - 6, width: side, height: side)
-                        context.fill(Path(ellipseIn: flake), with: .color(.white.opacity(0.45 + 0.5 * depth)))
+                        let flake = Snowpack.speck(x: x + drift, y: y - 6, depth: depth, scale: scale)
+                        context.fill(Path(flake), with: .color(.white.opacity(0.45 + 0.5 * depth)))
                     }
                 }
             }

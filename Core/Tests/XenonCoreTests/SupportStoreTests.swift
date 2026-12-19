@@ -71,6 +71,16 @@ final class SupportStoreTests: XCTestCase {
     private let snowBounds = CGSize(width: 320, height: 600)
     private let gravity = CGVector(dx: 0, dy: 1)
 
+    func testFallingSnowCoversOneOrTwoPixelsAtEachScreenScale() {
+        for scale: CGFloat in [2, 3] {
+            for (depth, pixels): (CGFloat, CGFloat) in [(0, 1), (1, 2)] {
+                let flake = Snowpack.speck(x: 10.4, y: 21.8, depth: depth, scale: scale)
+                let covered = flake.applying(CGAffineTransform(scaleX: scale, y: scale)).integral
+                XCTAssertEqual(covered.size, CGSize(width: pixels, height: pixels))
+            }
+        }
+    }
+
     func testSnowOnlyPilesWhereFlakesActuallyLandOnTheRoundRail() {
         let rail = Snowpack.Ledge(id: UUID(), frame: CGRect(x: 100, y: 100, width: 48, height: 220), radius: 24)
         var snow = Snowpack()
