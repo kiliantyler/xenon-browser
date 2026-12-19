@@ -589,9 +589,10 @@ public final class XenonFeedbackStore {
         }
     }
 
-    /// A private report owns its draft and retry bytes only for the lifetime of its sheet.
-    /// It can neither replace a saved regular draft nor carry an address into the next report.
-    public init(privateReportFor url: URL?, sharing source: XenonFeedbackStore) {
+    private var isCrashReport = false
+
+    /// Private and crash reports own their drafts and retry bytes only while the sheet is open.
+    private init(temporaryDraft: XenonFeedbackDraft, sharing source: XenonFeedbackStore) {
         client = source.client
         attestor = source.attestor
         defaults = source.defaults
@@ -599,11 +600,23 @@ public final class XenonFeedbackStore {
         nowProvider = source.nowProvider
         directory = source.directory
         privateImages = [:]
+        refused = false
+        draft = temporaryDraft
+    }
+
+    /// Never borrow a saved draft, private recovery, page address or screenshot.
+    public convenience init(crashReportSharing source: XenonFeedbackStore) {
+        self.init(temporaryDraft: XenonFeedbackDraft(notes: "Xenon closed unexpectedly.", areas: [.crashOrFreeze]),
+                  sharing: source)
+        isCrashReport = true
+    }
+
+    public convenience init(privateReportFor url: URL?, sharing source: XenonFeedbackStore) {
+        let context = XenonPageContext(url: url, isPrivate: true)
+        self.init(temporaryDraft: XenonFeedbackDraft(mode: .pageProblem, pageContext: context), sharing: source)
         let recovery = Self.recoveries(in: defaults).first
         savedRevision = recovery
         savedPrivateReport = StoredState.restore(recovery)
-        refused = false
-        draft = XenonFeedbackDraft(mode: .pageProblem, pageContext: XenonPageContext(url: url, isPrivate: true))
         if let url, var parts = URLComponents(url: PageError.sanitizeURL(url), resolvingAgainstBaseURL: false),
            let scheme = parts.scheme?.lowercased(), ["http", "https"].contains(scheme), parts.host != nil {
             parts.query = nil
@@ -674,7 +687,7 @@ public final class XenonFeedbackStore {
         }.value
         guard !Task.isCancelled, draft.requestId == requestID, isEditable,
               draft.includeDiagnostics else { return }
-        diagnosticReports = reports
+        diagnosticReports = isCrashReport ? reports.filter { $0.kind == .crash } : reports
     }
 
     public func imageURL(for image: PreparedFeedbackImage) -> URL {
@@ -821,6 +834,16 @@ public final class XenonFeedbackStore {
             return (try? JSONSerialization.jsonObject(with: bytes) as? [String: Any])?["diagnostics"] as? String
         }
         guard draft.includeDiagnostics else { return nil }
+        if isCrashReport, let snapshot {
+            // Never include navigation traces or free-form errors, even in a Dev build.
+            return """
+            Xenon Browser \(snapshot.appVersion) (\(snapshot.buildNumber))
+            System: \(snapshot.osVersion)
+            Device: \(snapshot.deviceModel)
+            Unexpected close while active
+            Recent MetricKit crash reports attached: \(metricKitReportCount)
+            """
+        }
         var preview = snapshot
         preview?.metricKitReportCount = metricKitReportCount
         return preview?.formattedText
@@ -828,8 +851,7 @@ public final class XenonFeedbackStore {
 
     public func buildPayload(snapshot: XenonDiagnosticsSnapshot?) -> FeedbackSubmissionPayload {
         let diagReports = draft.includeDiagnostics ? diagnosticReports : []
-        var effectiveSnapshot = draft.includeDiagnostics ? snapshot : nil
-        effectiveSnapshot?.metricKitReportCount = diagReports.count
+        let effectiveSnapshot = draft.includeDiagnostics ? snapshot : nil
 
         return FeedbackSubmissionPayload(
             requestId: draft.requestId,
@@ -843,7 +865,7 @@ public final class XenonFeedbackStore {
                 deviceModel: effectiveSnapshot?.deviceModel,
                 diagnosticReports: diagReports.isEmpty ? nil : diagReports
             ),
-            diagnostics: effectiveSnapshot?.formattedText,
+            diagnostics: diagnosticsPreview(snapshot: effectiveSnapshot),
             attachments: draft.images.isEmpty ? nil : draft.images.map(\.manifest)
         )
     }

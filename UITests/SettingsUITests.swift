@@ -876,6 +876,21 @@ final class SettingsUITests: BrowserUITests {
         assertArrivesInPlace(row, on: "Settings", before: before)
     }
 
+    func testUnexpectedCloseOpensCrashReportForReview() {
+        configure(["-xenon.feedback.activeSession": UUID().uuidString])
+        let review = app.buttons["Send Report"]
+        guard review.appears() else { return XCTFail("An interrupted foreground session should offer Send Report") }
+        captureHighlight("Unexpected close notice")
+        review.tap()
+        let message = app.descendants(matching: .any).matching(identifier: "feedback.message").firstMatch
+        XCTAssertTrue(settles { message.exists && message.value as? String == "Xenon closed unexpectedly." })
+        XCTAssertTrue(app.buttons["feedback.sendButton"].appears())
+        captureHighlight("Review crash report")
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(message.waitForNonExistence(timeout: controlTimeout))
+        XCTAssertFalse(review.exists)
+    }
+
     func testSettingsAboutOffersBothTopicsAndLetsYouOptOutOfTriage() {
         openSettings()
         openSettingsPage("About")

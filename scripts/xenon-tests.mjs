@@ -75,6 +75,7 @@ export function regressionShards(files, total) {
 const session = hosted + "/BrowserSessionTests";
 const privacy = hosted + "/BrowserPrivacyTests";
 const journey = (suite, method) => ui + "/" + suite + "UITests" + (method ? "/" + method : "");
+const crashReview = journey("Settings", "testUnexpectedCloseOpensCrashReportForReview");
 const settings = journey("Settings", "testSettingsSurface");
 const search = journey("Settings", "testSettingsSearchOpensToolbarsOnTheActiveLayout");
 const website = journey("Settings", "testWebsiteSettingsPanel");
@@ -138,7 +139,7 @@ const owners = {
   "Browser/BrowserWebView": [...shared, viewport],
   "UI/BrowserRootView": chrome,
   "UI/BrowserChrome": chrome,
-  "UI/BrowserNotices": [held, journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
+  "UI/BrowserNotices": [held, crashReview, journey("TabOverview", "testPageNoticesStayCenteredAboveTheAddressWithASideRail")],
   "UI/SettingsView": [journey("Settings", "testUnrecordedSitesEditor"), launch, settings, search, website, overflow, readingVoice, contextual, buttonChoices,
     journey("Library", "testBookmarkEditorFromSettingsNeedsNoOpenTab"),
     journey("Settings", "testBackgroundChoicesOpenWhileReorderingStartSections"),
@@ -170,13 +171,13 @@ const owners = {
   // A page tapped as the address covers fade out (XenonTheme.fade) proves the covers stop taking touches.
   "UI/XenonTheme": [session + "/testSkySheetColorsThePresentationBelowItsContent", settings, journey("Settings", "testSwipingBackFromSupportReturnsToLockedTheme"),
     journey("Xenon", "testRevealedPasswordInRegularTab")],
-  "UI/FeedbackSheet": [website, journey("EdgeToolbar", "testPrivatePageReportOffersTheAddressAndCanOmitIt"),
+  "UI/FeedbackSheet": [website, crashReview, journey("EdgeToolbar", "testPrivatePageReportOffersTheAddressAndCanOmitIt"),
     journey("EdgeToolbar", "testPrivatePageCanResumeAnOlderReportWithoutAddingTheCurrentAddress"),
     journey("Settings", "testSettingsAboutOffersBothTopicsAndLetsYouOptOutOfTriage")],
   SupportStore: [hosted + "/SupportStoreTests", journey("Settings", "testLockedBrowserThemeOpensSupportWithoutSelectingIt")],
 };
 const core = {
-  Acknowledgements: [], AppIcons: [], CertificateSummary: [], DefaultBrowser: [], Feedback: [],
+  Acknowledgements: [], AppIcons: [], CertificateSummary: [], DefaultBrowser: [], Feedback: [crashReview],
   NavigationFailure: [], PageColour: [], PageTools: reader, ReleaseNotes: [], WellKnownSites: [],
   AppLinks: owners["Browser/AppLinks"], FilterLists: filters, Privacy: [signals, privateTabs, website],
   BrowserLayout: chrome, BrowserMenus: [settings, search, rail], AddressResolution: suggestions,
@@ -286,7 +287,7 @@ export function plan(paths, methods = new Map()) {
       onPhone(phoneSmoke);
     }
   }
-  onPhone([resizeHighlight, screenshot, screenshotHighlight].filter(id => chosen.has(id)));
+  onPhone([resizeHighlight, screenshot, screenshotHighlight, crashReview].filter(id => chosen.has(id)));
   const result = { native, pad: compact(chosen), handset: compact(phoneMethods) };
   if (paths.some(packageInput)) result.swift = true;
   if (fallback) result.fallback = fallback;

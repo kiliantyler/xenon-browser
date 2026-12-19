@@ -63,6 +63,10 @@ final class BrowserApplication: NSObject, UIApplicationDelegate {
         Self.profile.downloads.backgroundCompletion = completionHandler
     }
 
+    func applicationWillTerminate(_ application: UIApplication) {
+        Self.profile.endForegroundSession()
+    }
+
     static var deferredEntry: URL?
 
     static func route(_ url: URL) {

@@ -12,11 +12,12 @@ struct FeedbackModalView: View {
     @EnvironmentObject private var browser: BrowserStore
     @Environment(\.browserTheme) private var theme
     @Environment(\.dynamicTypeSize) private var textSize
-    @State private var privateReport: XenonFeedbackStore?
+    @State private var temporaryReport: XenonFeedbackStore?
     @ScaledMetric private var choiceHeight: CGFloat = 290
     let store: XenonFeedbackStore
     let tab: BrowserTab?
     let initialMode: XenonFeedbackMode?
+    var crashReport = false
     let snapshotProvider: (BrowserTab?) -> XenonDiagnosticsSnapshot
     @State private var mode: XenonFeedbackMode?
     @State private var capturedPageSnapshot: UIImage?
@@ -42,7 +43,7 @@ struct FeedbackModalView: View {
         return NavigationStack {
             ZStack(alignment: .top) {
                 if let mode {
-                    let activeStore = privateReport ?? store
+                    let activeStore = temporaryReport ?? store
                     let page = mode == .pageProblem && !activeStore.reviewingLegacyReport
                         && activeStore.draft.pageContext?.isStartPage != true ? tab : nil
                     FeedbackComposerView(
@@ -103,8 +104,10 @@ struct FeedbackModalView: View {
             return
         }
         // Choosing a topic is the first point at which the saved draft may change.
-        if let page, page.isPrivate {
-            privateReport = XenonFeedbackStore(privateReportFor: page.url, sharing: store)
+        if crashReport {
+            temporaryReport = XenonFeedbackStore(crashReportSharing: store)
+        } else if let page, page.isPrivate {
+            temporaryReport = XenonFeedbackStore(privateReportFor: page.url, sharing: store)
         } else {
             let context = page.map { XenonPageContext(url: $0.url, isPrivate: false) }
             if let page, page.url != nil { capturedPageSnapshot = page.cachedPreview }
