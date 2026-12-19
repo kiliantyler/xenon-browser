@@ -58,10 +58,10 @@ final class LocalPageFixture: @unchecked Sendable {
         }
     }
 
+    private let contentSecurityPolicies: [String: String]
     private let resumeHTML: (@Sendable () -> Void)?
     private let truncateFirst: String?
     private let allowsCrossOrigin: Bool
-    private let contentSecurityPolicies: [String: String]
     private var identifyingRequests = Set<String>()
     private let listener: NWListener
     private let queue = DispatchQueue(label: "XenonTests.LocalPage")
