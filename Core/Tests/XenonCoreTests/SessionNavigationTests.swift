@@ -602,6 +602,65 @@ extension BrowserSessionTests {
         XCTAssertNil(source.blockedPopUps.noticeID)
     }
 
+    func testPopUpRecoveryFollowsTheMainDocumentSandboxThroughHistory() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let tab = browser.newTab(isPrivate: true)
+        let local = try LocalPageFixture(contentSecurityPolicies: [
+            "/blocked": "sandbox allow-scripts",
+            "/inherited": "img-src 'self'; sandbox allow-scripts allow-popups",
+            "/allowed": "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox"
+        ]) { _ in
+            ("text/html", Data("<script>window.attempted = window.open('/receipt') === null</script>".utf8))
+        }
+        let receipt = try local.url("/receipt")
+        for path in ["/blocked", "/inherited", "/ordinary", "/allowed"] {
+            let page = try local.url(path)
+            await completedNavigation(of: tab) { tab.load(page); _ = tab.displayWebView() }
+            let attempted = try await tab.displayWebView().evaluateJavaScript("window.attempted")
+            XCTAssertEqual(attempted as? Bool, true, path)
+            let permitted = path == "/ordinary" || path == "/allowed"
+            XCTAssertEqual(tab.blockedPopUps.recent.map(\.url), permitted ? [receipt] : [], path)
+            XCTAssertEqual(tab.blockedPopUps.noticeID != nil, permitted, path)
+        }
+        let restricted = try XCTUnwrap(tab.navigationHistory(backwards: true).first { $0.url.path == "/inherited" })
+        await completedNavigation(of: tab) { tab.go(to: restricted) }
+        let report = "void window.webkit.messageHandlers.xenonBlockedPopUp.postMessage(new URL('/receipt', location.href).href)"
+        _ = try await tab.displayWebView().evaluateJavaScript(report)
+        XCTAssertEqual(tab.url, restricted.url)
+        XCTAssertEqual(tab.blockedPopUps.count, 0)
+        await completedNavigation(of: tab) { tab.goForward() }
+        _ = try await tab.displayWebView().evaluateJavaScript(report)
+        XCTAssertEqual(tab.blockedPopUps.recent.first?.url, receipt)
+    }
+
+    func testPopUpOpenDiscardsALateAppReplyAfterNavigation() async throws {
+        let fixture = try BrowserFixture()
+        defer { fixture.remove() }
+        let browser = await fixture.browser()
+        await browser.prepareContentRules()
+        let tab = try XCTUnwrap(browser.selectedTab)
+        let local = try LocalPageFixture(contentSecurityPolicies: ["/next": "sandbox allow-scripts"]) { path in
+            let html = path == "/" ? "<script>window.open('https://receipt.test/')</script>" : "<p>Next</p>"
+            return ("text/html", Data(html.utf8))
+        }
+        let page = try local.url(), next = try local.url("/next")
+        await completedNavigation(of: tab) { tab.load(page); _ = tab.displayWebView() }
+        let pending = try XCTUnwrap(tab.blockedPopUps.noticeID)
+        tab.linkVerdict = { _ in .open(nil) }
+        tab.handLink = { [weak tab] _, _ in
+            if let tab { await self.completedNavigation(of: tab) { tab.load(next) } }
+            return false
+        }
+        let opened = await tab.openPopUp(pending, fromNotice: true)
+        XCTAssertEqual(tab.url, next)
+        XCTAssertFalse(opened)
+        XCTAssertTrue(browser.selectedTab === tab)
+        XCTAssertEqual(browser.tabs.count, 1)
+    }
+
     func testMutedPopUpsKeepTheLatestDestinationsWithoutPublishingANotice() async throws {
         let fixture = try BrowserFixture()
         defer { fixture.remove() }

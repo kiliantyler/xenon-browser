@@ -138,7 +138,9 @@ const owners = {
   "Browser/BrowserHaptics": [journey("Settings", "testHapticStrengthPersistsWhenOpenedFromSearch")],
   "Browser/BrowserStore": shared,
   // A History row with no tab open creates the web view, so WebKit launches its page process at the load.
-  "Browser/BrowserTab": [...shared, library],
+  "Browser/BrowserTab": [...shared, library, session + "/testPopUpRecoveryFollowsTheMainDocumentSandboxThroughHistory",
+    session + "/testPopUpOpenDiscardsALateAppReplyAfterNavigation",
+    journey("Xenon", "testAutomaticPopUpWaitsForOpenInPrivateTab"), journey("Xenon", "testTappedLinksAndSignInWindowsOpenWithoutAPrompt")],
   "Browser/BrowserWebView": [...shared, viewport],
   "UI/BrowserRootView": chrome,
   "UI/BrowserChrome": chrome,
