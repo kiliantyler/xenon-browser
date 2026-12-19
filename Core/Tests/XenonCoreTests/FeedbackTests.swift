@@ -364,10 +364,38 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(payload.diagnostics, review.diagnosticsPreview(snapshot: snapshot))
         XCTAssertFalse(try XCTUnwrap(payload.diagnostics).contains("secret"))
         XCTAssertFalse(payload.body.contains("Saved notes"))
+        let email = await review.supportEmail(snapshot: snapshot)
+        XCTAssertEqual(email.subject, "Xenon closed unexpectedly.")
+        XCTAssertEqual(email.body, review.draft.notes)
+        let attachment = String(decoding: try XCTUnwrap(email.diagnostics), as: UTF8.self)
+        XCTAssertTrue(attachment.hasPrefix(try XCTUnwrap(payload.diagnostics)))
+        XCTAssertTrue(attachment.contains(crash.frames[0]))
+        XCTAssertFalse(attachment.contains("secret"))
         review.edit { $0.includeDiagnostics = false }
         XCTAssertNil(review.buildPayload(snapshot: snapshot).client.diagnosticReports)
         XCTAssertEqual(defaults.data(forKey: XenonFeedbackStore.storageKey), saved)
         XCTAssertTrue(transport.requests.isEmpty)
+    }
+
+    @MainActor
+    func testEmailWithoutDiagnosticsPreservesMultilineFeedbackAndEncodesTheSubject() async throws {
+        let name = "FeedbackTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = XenonFeedbackStore(endpoint: nil, defaults: defaults)
+        store.edit {
+            $0.notes = "Tabs & Search + More?\nSteps #1 & #2"
+            $0.includeDiagnostics = false
+        }
+        let email = await store.supportEmail(snapshot: nil)
+        XCTAssertNil(email.diagnostics)
+        XCTAssertEqual(email.subject, "Tabs & Search + More?")
+        XCTAssertEqual(email.body, store.draft.notes)
+        let url = try XCTUnwrap(email.fallbackURL)
+        let parts = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(parts.path, "support@xenonbrowser.com")
+        XCTAssertEqual(parts.queryItems, [URLQueryItem(name: "subject", value: email.subject),
+                                          URLQueryItem(name: "body", value: email.body)])
     }
 
     @MainActor

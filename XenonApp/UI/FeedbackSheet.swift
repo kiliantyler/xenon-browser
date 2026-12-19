@@ -1,4 +1,5 @@
 import FeedbackIntakeClient
+import MessageUI
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -142,6 +143,8 @@ struct FeedbackComposerView: View {
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var isAttachingPageShot = false
     @State private var showsDiagnostics = false
+    @State private var email: XenonFeedbackStore.SupportEmail?
+    @State private var preparingEmail = false
     @State private var confirmDiscard = false
     @State private var prepared: (requestID: UUID, snapshot: XenonDiagnosticsSnapshot)?
     private var reviewedSnapshot: XenonDiagnosticsSnapshot? {
@@ -191,6 +194,13 @@ struct FeedbackComposerView: View {
                     .accessibilityIdentifier("feedback.sendButton")
                 }
                 .sheetRail()
+            }
+        }
+        .sheet(item: $email) { draft in
+            if MFMailComposeViewController.canSendMail() {
+                SupportMailComposer(email: draft)
+            } else {
+                emailFallback(draft)
             }
         }
         .onChange(of: pickedPhotos) { _, items in
@@ -497,7 +507,14 @@ struct FeedbackComposerView: View {
                 ))
                 .disabled(!store.isEditable)
                 if !draft.usesAITriage {
-                    Link("Email Support", destination: URL(string: "mailto:support@xenonbrowser.com")!)
+                    BrowserControl(title: "Email Support", symbol: "envelope") {
+                        preparingEmail = true
+                        Task {
+                            email = await store.supportEmail(snapshot: reviewedSnapshot)
+                            preparingEmail = false
+                        }
+                    }
+                    .disabled(preparingEmail || (draft.includeDiagnostics && reviewedSnapshot == nil))
                 }
             }
         } footer: {
@@ -507,6 +524,41 @@ struct FeedbackComposerView: View {
                 } else {
                     Text("For feedback without AI triage, use email instead.")
                 }
+            }
+        }
+    }
+
+    // Other mail apps can accept a mailto draft but cannot receive files through that URL.
+    private func emailFallback(_ draft: XenonFeedbackStore.SupportEmail) -> some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(XenonFeedbackStore.SupportEmail.recipient).textSelection(.enabled)
+                    Text(draft.subject).fontWeight(.semibold)
+                    if !draft.body.isEmpty { Text(draft.body).textSelection(.enabled) }
+                } footer: {
+                    if draft.diagnostics != nil {
+                        Text("Open Email App fills in your message. Share Diagnostics sends the file to an app you choose. Set up Apple Mail to attach it automatically.")
+                    }
+                }
+                Section {
+                    if let url = draft.fallbackURL {
+                        Link(destination: url) { Label("Open Email App", systemImage: "envelope") }
+                    }
+                    if let data = draft.diagnostics {
+                        ShareLink(item: data, subject: Text(draft.subject), message: Text(draft.body),
+                                  preview: SharePreview(XenonFeedbackStore.SupportEmail.filename)) {
+                            Label("Share Diagnostics", systemImage: "square.and.arrow.up")
+                        }
+                    }
+                }
+            }
+            .settingsPage("Email Support", usesSheetRail: true)
+            .toolbar {
+                ToolbarItem(placement: bottomRail ? .bottomBar : .cancellationAction) {
+                    BrowserControl(dismissing: "Close") { email = nil }
+                }
+                .sheetRail()
             }
         }
     }
@@ -556,7 +608,7 @@ struct FeedbackComposerView: View {
                 }
             }
         }
-        .settingsPage(isPageMode ? "What went wrong?" : "Area")
+        .settingsPage(isPageMode ? "What went wrong?" : "Area", usesSheetRail: true)
     }
 }
 
@@ -592,5 +644,33 @@ private extension XenonTheme {
         .accessibilityLabel(title)
         .accessibilityValue(detail ?? "")
         .accessibilityAddTraits(selected == true ? .isSelected : [])
+    }
+}
+
+/// MessageUI owns editing and sending. The attachments must be in place before presentation.
+private struct SupportMailComposer: UIViewControllerRepresentable {
+    let email: XenonFeedbackStore.SupportEmail
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIViewController(context: Context) -> MFMailComposeViewController {
+        let controller = MFMailComposeViewController()
+        controller.mailComposeDelegate = context.coordinator
+        controller.setToRecipients([XenonFeedbackStore.SupportEmail.recipient])
+        controller.setSubject(email.subject)
+        controller.setMessageBody(email.body, isHTML: false)
+        if let data = email.diagnostics {
+            controller.addAttachmentData(data, mimeType: "text/plain", fileName: XenonFeedbackStore.SupportEmail.filename)
+        }
+        return controller
+    }
+
+    func updateUIViewController(_ controller: MFMailComposeViewController, context: Context) {}
+
+    final class Coordinator: NSObject, MFMailComposeViewControllerDelegate {
+        func mailComposeController(_ controller: MFMailComposeViewController, didFinishWith result: MFMailComposeResult,
+                                   error: Error?) {
+            Task { @MainActor in controller.dismiss(animated: true) }
+        }
     }
 }

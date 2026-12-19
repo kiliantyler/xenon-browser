@@ -877,6 +877,7 @@ final class SettingsUITests: BrowserUITests {
     }
 
     func testUnexpectedCloseOpensCrashReportForReview() {
+        XCUIDevice.shared.orientation = .portrait
         configure(["-xenon.feedback.activeSession": UUID().uuidString])
         let review = app.buttons["Send Report"]
         guard review.appears() else { return XCTFail("An interrupted foreground session should offer Send Report") }
@@ -886,6 +887,21 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertTrue(settles { message.exists && message.value as? String == "Xenon closed unexpectedly." })
         XCTAssertTrue(app.buttons["feedback.sendButton"].appears())
         captureHighlight("Review crash report")
+        let barTop = app.navigationBars["Send Feedback"].frame.minY
+        let area = app.staticTexts["Area"]
+        revealSettingsControl(area)
+        area.tap()
+        let category = app.buttons["Crash or freeze"]
+        XCTAssertTrue(category.appears())
+        category.waitForRest()
+        captureHighlight("Crash report area")
+        let bar = app.navigationBars["Area"]
+        XCTAssertEqual(bar.frame.minY, barTop, accuracy: 2, "Pushing Area must not move the status rail above the sheet")
+        // Back lives in the side rail on Duo and in the navigation bar elsewhere.
+        let back = app.buttons.matching(identifier: "Back").allElementsBoundByIndex.first { $0.isHittable }
+        guard let back else { return XCTFail("Area needs a reachable Back action") }
+        back.tap()
+        XCTAssertTrue(message.appears())
         app.buttons["Close"].firstMatch.tap()
         XCTAssertTrue(message.waitForNonExistence(timeout: controlTimeout))
         XCTAssertFalse(review.exists)
@@ -922,7 +938,7 @@ final class SettingsUITests: BrowserUITests {
         triage.setSwitch(on: true)
         let send = app.buttons["feedback.sendButton"]
         XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: controlTimeout))
-        let email = app.links["Email Support"]
+        let email = app.descendants(matching: .any).matching(identifier: "Email Support").firstMatch
         XCTAssertFalse(email.exists)
         triage.flipSwitch()
         XCTAssertTrue(email.appears())
@@ -933,6 +949,9 @@ final class SettingsUITests: BrowserUITests {
         XCTAssertFalse(send.isEnabled)
         let changedElsewhere = NSPredicate(format: "label BEGINSWITH %@", "This report changed in another window")
         XCTAssertFalse(app.staticTexts.matching(changedElsewhere).firstMatch.exists)
+        // Simulators have no configured Mail account. The fallback must still offer the diagnostics file.
+        email.tap()
+        XCTAssertTrue(app.buttons["Share Diagnostics"].appears(), "Email Support should prepare the reviewed diagnostics")
     }
 
     func testAcknowledgementsCreditAComponentWithItsLicence() {

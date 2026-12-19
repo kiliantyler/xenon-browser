@@ -1,1 +1,5 @@
-{"entries":[{"category":"Added","summary":"If Xenon closes unexpectedly, you can review a crash report the next time you open the browser. Nothing is sent unless you choose to send it."}]}
+{"entries":[
+  {"category":"Added","summary":"If Xenon closes unexpectedly, you can review a crash report the next time you open the browser. Nothing is sent unless you choose to send it."},
+  {"category":"Changed","summary":"Email Support fills in your subject and message. With Apple Mail set up, it also attaches diagnostics when you include them."},
+  {"category":"Fixed","summary":"Choosing a feedback area on iPhone Duo keeps the controls on the side."}
+]}

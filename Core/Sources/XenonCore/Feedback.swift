@@ -747,13 +747,51 @@ public final class XenonFeedbackStore {
         }
     }
 
+    /// A snapshot for the system composer. Never export an intake request, its identifiers or staged photos.
+    public struct SupportEmail: Identifiable, Sendable {
+        public static let recipient = "support@xenonbrowser.com"
+        public static let filename = "Xenon Diagnostics.txt"
+        public let id = UUID()
+        public let subject: String
+        public let body: String
+        public let diagnostics: Data?
+
+        public var fallbackURL: URL? {
+            var parts = URLComponents()
+            parts.scheme = "mailto"
+            parts.path = Self.recipient
+            parts.queryItems = [URLQueryItem(name: "subject", value: subject), URLQueryItem(name: "body", value: body)]
+            parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+            return parts.url
+        }
+    }
+
+    private var fallbackTitle: String {
+        draft.reportTitle.isEmpty
+            ? (draft.mode == .pageProblem ? "Problem with \(draft.sharedSite ?? "a page")" : "Xenon Browser feedback")
+            : draft.reportTitle
+    }
+
+    public func supportEmail(snapshot: XenonDiagnosticsSnapshot?) async -> SupportEmail {
+        let subject = fallbackTitle
+        let body = draft.notes
+        let preview = diagnosticsPreview(snapshot: snapshot)
+        let reports = diagnosticReports
+        return await Task.detached {
+            var file = preview.map { Data($0.utf8) }
+            if file != nil, !reports.isEmpty, let stacks = try? JSONEncoder().encode(reports) {
+                file?.append(Data("\n\n".utf8))
+                file?.append(stacks)
+            }
+            return SupportEmail(subject: subject, body: body, diagnostics: file)
+        }.value
+    }
+
     /// Fallback GitHub Issues URL used only in builds where `XENON_FEEDBACK_ORIGIN` is unset.
     /// Respects the user's site-sharing and Private-tab rules by using only `draft.reportTitle` and `draft.reportBody`.
     public func githubFallbackURL(diagnostics: String? = nil) -> URL? {
         var components = URLComponents(url: Self.repositoryURL.appending(path: "issues/new"), resolvingAgainstBaseURL: false)
-        let title = draft.reportTitle.isEmpty
-            ? (draft.mode == .pageProblem ? "Problem with \(draft.sharedSite ?? "a page")" : "Xenon Browser feedback")
-            : draft.reportTitle
+        let title = fallbackTitle
         var bodyParts: [String] = []
         if !draft.reportBody.isEmpty { bodyParts.append(draft.reportBody) }
         if draft.includeDiagnostics, let diagnostics, !diagnostics.isEmpty {
